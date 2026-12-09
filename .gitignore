@@ -3,3 +3,5 @@ dist
 dev-dist
 test-results
 *.local
+kit
+e2e/out-*.png

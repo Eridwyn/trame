@@ -1,0 +1,64 @@
+/**
+ * Pont vers le module de dessin de l'ancien carnet (copié tel quel dans public/legacy/dessin.html).
+ * Il s'ouvre dans un cadre plein écran au-dessus de Trame.
+ */
+import * as assets from '../store/assets'
+import { ctx } from '../editor/context'
+
+interface InkWindow extends Window { TrameInk?: { open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string): Promise<{ src: string; plan: string | null } | null> } }
+
+let frame: HTMLIFrameElement | null = null
+let ready: Promise<void> | null = null
+let busy = false
+
+function ensureFrame(): Promise<void> {
+  if (ready) return ready
+  frame = document.createElement('iframe')
+  frame.className = 'ink-frame'
+  frame.title = 'Dessin'
+  frame.src = 'legacy/dessin.html'
+  frame.hidden = true
+  document.body.append(frame)
+  ready = new Promise((res, rej) => {
+    const t = setTimeout(() => rej(new Error('le module de dessin ne répond pas')), 15000)
+    addEventListener('message', function on(e) {
+      if (e.origin !== location.origin || e.source !== frame?.contentWindow) return
+      if (e.data?.trame === 'inkReady') { clearTimeout(t); res() }
+    })
+  })
+  addEventListener('message', (e) => {
+    if (e.origin !== location.origin || e.source !== frame?.contentWindow) return
+    if (e.data?.trame === 'openNote' && typeof e.data.id === 'string') ctx.openNote(e.data.id)
+  })
+  ready.catch(() => { frame?.remove(); frame = null; ready = null })
+  return ready
+}
+
+/** Précharge le module (appelé au démarrage, en tâche de fond). */
+export function preloadDrawing() { void ensureFrame().catch(() => {}) }
+
+export type DrawingResult = { src: string; plan: string | null }
+
+/**
+ * Ouvre le dessin. src = dessin existant (SVG), image à annoter, ou null pour un nouveau dessin.
+ * done() n'est appelé que si quelque chose a changé.
+ */
+export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void, notes: { id: string; title: string; folder: string }[] = []) {
+  if (busy) return
+  busy = true
+  try {
+    await ensureFrame()
+    const w = frame!.contentWindow as InkWindow
+    const input = src ? await assets.inlineUrl(src) : null
+    frame!.hidden = false
+    frame!.focus()
+    const r = await w.TrameInk!.open(input, notes, document.documentElement.dataset.theme || 'light')
+    frame!.hidden = true
+    if (r) done(r.src, r.plan)
+  } catch (e) {
+    if (frame) frame.hidden = true
+    ctx.toast('Dessin indisponible : ' + (e instanceof Error ? e.message : e))
+  } finally {
+    busy = false
+  }
+}

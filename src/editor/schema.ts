@@ -79,7 +79,7 @@ function imgAttrs(img: HTMLElement, fig?: Element | null) {
     src: img.getAttribute('src'),
     alt: img.getAttribute('alt'),
     width: styleWidth(img),
-    align: img.classList.contains('center') ? 'center' : null,
+    align: img.classList.contains('center') ? 'center' : img.classList.contains('right') ? 'right' : null,
     caption: fig ? caption(fig) : null,
   }
 }
@@ -88,7 +88,7 @@ function renderMedia(tag: 'img', attrs: Record<string, unknown>, cls: string | n
   const a: Record<string, string> = {}
   if (attrs.src) a.src = String(attrs.src)
   if (attrs.alt) a.alt = String(attrs.alt)
-  const classes = [cls, attrs.align === 'center' ? 'center' : null, attrs.small ? 'small' : null, attrs.cls as string | null].filter(Boolean)
+  const classes = [cls, (attrs.align as string | null) || null, attrs.small ? 'small' : null, attrs.cls as string | null].filter(Boolean)
   if (classes.length) a.class = classes.join(' ')
   if (attrs.width) a.style = `width:${attrs.width}`
   for (const [k, v] of Object.entries(extra)) if (v) a[k] = v
@@ -116,7 +116,7 @@ export const Image = Node.create({
       tag: 'figure',
       getAttrs: (el) => {
         const img = (el as HTMLElement).querySelector(':scope > img:not(.ink)') as HTMLElement | null
-        return img ? { ...imgAttrs(img, el), small: img.classList.contains('small'), cls: extraClasses(img, ['center', 'small']), text: img.getAttribute('data-text') } : false
+        return img ? { ...imgAttrs(img, el), small: img.classList.contains('small'), cls: extraClasses(img, ['center', 'right', 'small']), text: img.getAttribute('data-text') } : false
       },
     },
     {
@@ -124,7 +124,7 @@ export const Image = Node.create({
       getAttrs: (el) => {
         const img = el as HTMLElement
         if (img.closest('a.yt')) return false
-        return { ...imgAttrs(img), small: img.classList.contains('small'), cls: extraClasses(img, ['center', 'small']), text: img.getAttribute('data-text') }
+        return { ...imgAttrs(img), small: img.classList.contains('small'), cls: extraClasses(img, ['center', 'right', 'small']), text: img.getAttribute('data-text') }
       },
     },
   ],

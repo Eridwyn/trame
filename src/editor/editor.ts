@@ -1,0 +1,69 @@
+import { Editor, type JSONContent } from '@tiptap/core'
+import { EditorState, Selection } from '@tiptap/pm/state'
+import { Placeholder } from '@tiptap/extensions'
+import { schemaExtensions } from './schema'
+import { NoteLinkSuggest } from './notelink-suggest'
+import * as assets from '../store/assets'
+import { ctx } from './context'
+
+export function createEditor(el: HTMLElement, onChange: () => void): Editor {
+  const editor = new Editor({
+    element: el,
+    extensions: [
+      ...schemaExtensions(),
+      Placeholder.configure({ placeholder: 'Commence à écrire… « # » titre, « - » liste, « [] » tâche, « [[ » lien vers une note, Ctrl+V pour coller une capture' }),
+      NoteLinkSuggest,
+    ],
+    content: { type: 'doc', content: [{ type: 'paragraph' }] },
+    editorProps: {
+      attributes: { class: 'editor', spellcheck: 'true', lang: 'fr' },
+      handlePaste: (_view, e) => insertFiles(editor, [...(e.clipboardData?.files ?? [])]),
+      handleDrop: (view, e) => {
+        const files = [...((e as DragEvent).dataTransfer?.files ?? [])]
+        if (!files.length) return false
+        const pos = view.posAtCoords({ left: e.clientX, top: e.clientY })
+        if (pos) editor.commands.setTextSelection(pos.pos)
+        return insertFiles(editor, files)
+      },
+    },
+    onUpdate: ({ transaction }) => { if (!transaction.getMeta('trame-load')) onChange() },
+  })
+  return editor
+}
+
+/** Images / vidéos / PDF collés ou glissés : stockés à part, insérés dans la note. */
+function insertFiles(editor: Editor, files: File[]): boolean {
+  const ok = files.filter((f) => /^(image|video)\//.test(f.type) || f.type === 'application/pdf')
+  if (!ok.length) return false
+  void (async () => {
+    for (const f of ok) {
+      try {
+        const ref = await assets.fromFile(f)
+        if (f.type.startsWith('image/')) editor.chain().focus().insertImage({ src: ref, alt: f.name }).run()
+        else if (f.type.startsWith('video/')) editor.chain().focus().insertContent({ type: 'video', attrs: { src: ref } }).run()
+        else editor.chain().focus().insertContent({ type: 'pdfAttachment', attrs: { href: ref, name: f.name, size: Math.round(f.size / 1024) + ' Ko' } }).run()
+      } catch (e) {
+        ctx.toast('Impossible d’ajouter ' + f.name + ' : ' + (e instanceof Error ? e.message : e))
+      }
+    }
+  })()
+  return true
+}
+
+export function loadDoc(editor: Editor, doc: JSONContent) {
+  editor.chain().setMeta('trame-load', true).setMeta('addToHistory', false).setContent(doc, { emitUpdate: false }).run()
+  // historique d'annulation neuf pour chaque note : Ctrl+Z ne doit jamais ramener le contenu d'une autre note
+  const { state } = editor.view
+  editor.view.updateState(EditorState.create({ doc: state.doc, plugins: state.plugins, selection: Selection.atStart(state.doc) }))
+}
+
+export async function pickFiles(accept: string, multiple = true): Promise<File[]> {
+  return new Promise((res) => {
+    const i = document.createElement('input')
+    i.type = 'file'; i.accept = accept; i.multiple = multiple
+    i.onchange = () => res([...(i.files ?? [])])
+    i.click()
+  })
+}
+
+export { insertFiles }

@@ -57,13 +57,14 @@ export class NoteStore {
   get(id: string) { return this.notes.get(id) }
   isDirty(id?: string) { return id ? this.dirty.has(id) : this.dirty.size > 0 }
 
-  async create(folder: string, title = '', doc: JSONContent = EMPTY_DOC): Promise<Note> {
+  /** Crée la note tout de suite en mémoire (utilisable immédiatement) ; l'écriture suit. */
+  create(folder: string, title = '', doc: JSONContent = EMPTY_DOC): Note {
     const now = Date.now()
     const n: Note = { id: uid(), title, folder, doc, created: now, updated: now, pinned: false }
     this.notes.set(n.id, n)
     this.dirty.add(n.id)
     this.emit()
-    await this.flush()
+    void this.flush()
     return n
   }
 
@@ -160,6 +161,17 @@ export class NoteStore {
     }
     if (k) await this.flush()
     else localStorage.removeItem(JOURNAL_KEY)
+  }
+
+  /** Suppression définitive (depuis la corbeille) : la note et ses versions. */
+  async purge(id: string) {
+    await this.flush()
+    const vs = await this.versions(id)
+    await db.del('versions', vs.map((v) => [v.noteId, v.t]))
+    await db.del('notes', [id])
+    this.notes.delete(id)
+    this.dirty.delete(id)
+    this.emit()
   }
 
   // ---------- dossiers ----------

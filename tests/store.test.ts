@@ -14,7 +14,7 @@ beforeEach(async () => {
 describe('enregistrement des notes', () => {
   it("une modification est relue après redémarrage", async () => {
     const s = new NoteStore(); await s.load()
-    const n = await s.create('Général', 'Titre')
+    const n = s.create('Général', 'Titre')
     s.update(n.id, { doc: para('bonjour') })
     await s.flush()
     expect(s.state.kind).toBe('saved')
@@ -25,7 +25,8 @@ describe('enregistrement des notes', () => {
 
   it("si l'écriture échoue : erreur visible, note gardée en mémoire et dans le journal", async () => {
     const s = new NoteStore(); await s.load()
-    const n = await s.create('Général', 'T')
+    const n = s.create('Général', 'T')
+    await s.flush()
     const spy = vi.spyOn(db, 'putMany').mockRejectedValue(new Error('QuotaExceededError'))
     s.update(n.id, { doc: para('précieux') })
     await s.flush()
@@ -43,7 +44,8 @@ describe('enregistrement des notes', () => {
 
   it('le journal de secours est rejoué au démarrage suivant', async () => {
     const s = new NoteStore(); await s.load()
-    const n = await s.create('Général', 'T')
+    const n = s.create('Général', 'T')
+    await s.flush()
     const spy = vi.spyOn(db, 'putMany').mockRejectedValue(new Error('fermeture'))
     s.update(n.id, { doc: para('tapé juste avant de fermer') })
     await s.flush()
@@ -58,7 +60,8 @@ describe('enregistrement des notes', () => {
 
   it('une frappe pendant une écriture reste à enregistrer', async () => {
     const s = new NoteStore(); await s.load()
-    const n = await s.create('Général', 'T')
+    const n = s.create('Général', 'T')
+    await s.flush()
     const real = db.putMany
     const spy = vi.spyOn(db, 'putMany').mockImplementationOnce(async (items) => {
       s.update(n.id, { doc: para('ab') }) // l'utilisateur tape pendant l'écriture de « a »
@@ -77,7 +80,7 @@ describe('enregistrement des notes', () => {
 
   it("une version est photographiée avant la première modification, et on peut la restaurer", async () => {
     const s = new NoteStore(); await s.load()
-    const n = await s.create('Général', 'T', para('original') as never)
+    const n = s.create('Général', 'T', para('original') as never)
     s.update(n.id, { doc: para('modifié') })
     await s.flush()
     const v = await s.versions(n.id)
@@ -91,7 +94,7 @@ describe('enregistrement des notes', () => {
 
   it('pas de nouvelle version à chaque pause de frappe', async () => {
     const s = new NoteStore(); await s.load()
-    const n = await s.create('Général', 'T', para('0') as never)
+    const n = s.create('Général', 'T', para('0') as never)
     for (let i = 1; i < 5; i++) { s.update(n.id, { doc: para(String(i)) }); await s.flush() }
     expect((await s.versions(n.id)).length).toBe(1)
   })

@@ -4,7 +4,8 @@
  */
 import type { NodeViewRendererProps, NodeViewRenderer } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { ctx } from './context'
+import { ctx, linkPainters } from './context'
+import { insertPlanAfter } from './plan'
 
 type Props = NodeViewRendererProps
 
@@ -77,16 +78,21 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
     })
 
     if (kind === 'drawing') {
-      img.addEventListener('dblclick', () => ctx.editDrawing(node.attrs.src, (src) => setAttrs(p, { src })))
+      img.addEventListener('dblclick', () => ctx.editDrawing(node.attrs.src, (src, plan) => {
+        setAttrs(p, { src })
+        const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
+        if (plan && pos != null) insertPlanAfter(p.editor, pos, plan)
+      }))
       img.title = 'Double-clic pour modifier le dessin'
     } else {
-      img.addEventListener('dblclick', () => ctx.editDrawing(node.attrs.src, (src) => {
+      img.addEventListener('dblclick', () => ctx.editDrawing(node.attrs.src, (src, plan) => {
         // une image annotée devient un dessin (même comportement que l'ancien carnet)
         const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
         if (pos == null) return
         const { state, dispatch } = p.editor.view
         const { caption, width, align, alt } = node.attrs
         dispatch(state.tr.replaceWith(pos, pos + node.nodeSize, state.schema.nodes.drawing.create({ src, caption, width, align, alt })))
+        if (plan) insertPlanAfter(p.editor, pos, plan)
       }))
     }
 
@@ -185,10 +191,12 @@ export const noteLinkView: NodeViewRenderer = (p) => {
     dom.href = '#note=' + encodeURIComponent(node.attrs.id)
   }
   paint()
+  linkPainters.add(paint)
   dom.addEventListener('click', (e) => { e.preventDefault(); ctx.openNote(node.attrs.id) })
   return {
     dom,
     update: (n) => { if (n.type !== node.type) return false; node = n as PMNode; paint(); return true },
+    destroy: () => linkPainters.delete(paint),
     ignoreMutation: () => true,
   }
 }

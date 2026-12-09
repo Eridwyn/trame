@@ -1,0 +1,224 @@
+/**
+ * Barre d'outils de l'éditeur + barres contextuelles (tableau, image/dessin).
+ * Chaque bouton est décrit une fois : son action et quand il est « actif ».
+ */
+import type { Editor } from '@tiptap/core'
+import { NodeSelection } from '@tiptap/pm/state'
+import { h, dialog, toast } from './dom'
+import { pickFiles, insertFiles } from '../editor/editor'
+import { ctx } from '../editor/context'
+import { ytId } from '../editor/views'
+
+export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
+export const FG_COLORS = ['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
+export const CELL_COLORS = ['#fef3c7', '#dcfce7', '#dbeafe', '#fce7f3', '#ffedd5', '#f3f4f6']
+
+interface Btn { label: string; title: string; run: (e: Editor) => unknown; active?: (e: Editor) => boolean; enabled?: (e: Editor) => boolean; cls?: string }
+type Item = Btn | '|' | HTMLElement
+
+const c = (e: Editor) => e.chain().focus()
+
+function blockSelect(editor: Editor) {
+  const s = h('select', { class: 'tb-select', title: 'Style du paragraphe' })
+  const opts: [string, string][] = [['p', 'Texte'], ['h1', 'Titre 1'], ['h2', 'Titre 2'], ['h3', 'Titre 3'], ['h4', 'Titre 4'], ['code', 'Code']]
+  for (const [v, t] of opts) s.append(h('option', { value: v, textContent: t }))
+  s.onchange = () => {
+    const v = s.value
+    if (v === 'p') c(editor).setParagraph().run()
+    else if (v === 'code') c(editor).toggleCodeBlock().run()
+    else c(editor).toggleHeading({ level: +v[1] as 1 | 2 | 3 | 4 }).run()
+  }
+  const sync = () => {
+    s.value = editor.isActive('codeBlock') ? 'code' : ([1, 2, 3, 4].map((l) => (editor.isActive('heading', { level: l }) ? 'h' + l : '')).find(Boolean) || 'p')
+  }
+  return { el: s, sync }
+}
+
+function palette(label: string, title: string, colors: string[], apply: (col: string | null) => void, cls: string) {
+  const wrap = h('span', { class: 'tb-pal ' + cls })
+  const main = h('button', { type: 'button', innerHTML: label, title })
+  const pal = h('div', { class: 'pal' })
+  main.onclick = () => pal.classList.toggle('open')
+  for (const col of colors) {
+    const b = h('button', { type: 'button', title: col })
+    b.style.background = col
+    b.onmousedown = (e) => { e.preventDefault(); apply(col); pal.classList.remove('open') }
+    pal.append(b)
+  }
+  const none = h('button', { type: 'button', textContent: '∅', title: 'Aucune' })
+  none.onmousedown = (e) => { e.preventDefault(); apply(null); pal.classList.remove('open') }
+  pal.append(none)
+  const custom = h('input', { type: 'color', title: 'Autre couleur' })
+  custom.onchange = () => { apply(custom.value); pal.classList.remove('open') }
+  pal.append(custom)
+  wrap.append(main, pal)
+  document.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target as Node)) pal.classList.remove('open') })
+  return wrap
+}
+
+async function askLink(editor: Editor) {
+  const prev = editor.getAttributes('link').href || ''
+  const url = await dialog({ title: 'Lien web', input: prev, placeholder: 'https://…', ok: 'Appliquer' })
+  if (url === null) return
+  if (!url.trim()) { c(editor).extendMarkRange('link').unsetLink().run(); return }
+  const href = /^[a-z]+:/i.test(url) ? url.trim() : 'https://' + url.trim()
+  if (editor.state.selection.empty && !editor.isActive('link')) c(editor).insertContent({ type: 'text', text: url.trim(), marks: [{ type: 'link', attrs: { href } }] }).run()
+  else c(editor).extendMarkRange('link').setLink({ href }).run()
+}
+
+async function askVideo(editor: Editor) {
+  const url = await dialog({ title: 'Vidéo YouTube', input: '', placeholder: 'https://www.youtube.com/watch?v=…', ok: 'Insérer' })
+  if (!url) return
+  if (!ytId(url)) { toast('Adresse YouTube non reconnue'); return }
+  c(editor).insertContent({ type: 'youtube', attrs: { href: url.trim() } }).run()
+}
+
+function selectedMedia(editor: Editor) {
+  const s = editor.state.selection
+  if (s instanceof NodeSelection && ['image', 'drawing', 'video', 'youtube'].includes(s.node.type.name)) return s.node
+  return null
+}
+
+export function buildToolbar(root: HTMLElement, editor: Editor) {
+  const bs = blockSelect(editor)
+  const main: Item[] = [
+    { label: '↶', title: 'Annuler (Ctrl+Z)', run: (e) => c(e).undo().run(), enabled: (e) => e.can().undo() },
+    { label: '↷', title: 'Rétablir (Ctrl+Y)', run: (e) => c(e).redo().run(), enabled: (e) => e.can().redo() },
+    '|',
+    bs.el,
+    '|',
+    { label: '<b>B</b>', title: 'Gras (Ctrl+B)', run: (e) => c(e).toggleBold().run(), active: (e) => e.isActive('bold') },
+    { label: '<i>I</i>', title: 'Italique (Ctrl+I)', run: (e) => c(e).toggleItalic().run(), active: (e) => e.isActive('italic') },
+    { label: '<u>U</u>', title: 'Souligné (Ctrl+U)', run: (e) => c(e).toggleUnderline().run(), active: (e) => e.isActive('underline') },
+    { label: '<s>S</s>', title: 'Barré', run: (e) => c(e).toggleStrike().run(), active: (e) => e.isActive('strike') },
+    { label: '<code>&lt;/&gt;</code>', title: 'Code dans le texte (Ctrl+E)', run: (e) => c(e).toggleCode().run(), active: (e) => e.isActive('code') },
+    { label: 'x²', title: 'Exposant', run: (e) => c(e).toggleSuperscript().run(), active: (e) => e.isActive('superscript') },
+    { label: 'x₂', title: 'Indice', run: (e) => c(e).toggleSubscript().run(), active: (e) => e.isActive('subscript') },
+    palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => (col ? c(editor).setColor(col).run() : c(editor).unsetColor().run()), 'fgpal'),
+    palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => (col ? c(editor).setHighlight({ color: col }).run() : c(editor).unsetHighlight().run()), 'hlpal'),
+    { label: '⌫<small>A</small>', title: 'Effacer la mise en forme', run: (e) => c(e).unsetAllMarks().run() },
+    '|',
+    { label: alignIcon('left'), title: 'Aligner à gauche (Ctrl+Maj+L)', run: (e) => c(e).setTextAlign('left').run(), active: (e) => e.isActive({ textAlign: 'left' }) },
+    { label: alignIcon('center'), title: 'Centrer (Ctrl+Maj+E)', run: (e) => c(e).setTextAlign('center').run(), active: (e) => e.isActive({ textAlign: 'center' }) },
+    { label: alignIcon('right'), title: 'Aligner à droite (Ctrl+Maj+R)', run: (e) => c(e).setTextAlign('right').run(), active: (e) => e.isActive({ textAlign: 'right' }) },
+    { label: alignIcon('justify'), title: 'Justifier (Ctrl+Maj+J)', run: (e) => c(e).setTextAlign('justify').run(), active: (e) => e.isActive({ textAlign: 'justify' }) },
+    '|',
+    { label: '•', title: 'Liste à puces', run: (e) => c(e).toggleBulletList().run(), active: (e) => e.isActive('bulletList') },
+    { label: '1.', title: 'Liste numérotée', run: (e) => c(e).toggleOrderedList().run(), active: (e) => e.isActive('orderedList') },
+    { label: '☑', title: 'Liste de tâches', run: (e) => c(e).toggleTaskList().run(), active: (e) => e.isActive('taskList') },
+    { label: '⇤', title: 'Désindenter (Maj+Tab)', run: (e) => c(e).liftListItem(e.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
+    { label: '⇥', title: 'Indenter (Tab)', run: (e) => c(e).sinkListItem(e.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
+    '|',
+    { label: '❝', title: 'Citation', run: (e) => c(e).toggleBlockquote().run(), active: (e) => e.isActive('blockquote') },
+    { label: '💡', title: 'Encadré info', run: (e) => c(e).toggleCallout('info').run(), active: (e) => e.isActive('callout', { kind: 'info' }) },
+    { label: '⚠️', title: 'Encadré attention', run: (e) => c(e).toggleCallout('warn').run(), active: (e) => e.isActive('callout', { kind: 'warn' }) },
+    { label: '✅', title: 'Encadré validé', run: (e) => c(e).toggleCallout('ok').run(), active: (e) => e.isActive('callout', { kind: 'ok' }) },
+    { label: '―', title: 'Séparateur', run: (e) => c(e).setHorizontalRule().run() },
+    '|',
+    { label: '▦', title: 'Insérer un tableau (3 × 3 avec en-tête)', run: (e) => c(e).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+    { label: '🖼', title: 'Insérer une image (ou colle / glisse une capture)', run: async (e) => { const f = await pickFiles('image/*'); if (f.length) insertFiles(e, f) } },
+    { label: '✏️', title: 'Dessin / schéma (Alt+D)', run: (e) => ctx.editDrawing(null, (src, plan) => { c(e).insertDrawing(src).run(); if (plan) c(e).insertContent(plan).run() }) },
+    { label: '🎬', title: 'Vidéo YouTube', run: (e) => askVideo(e) },
+    { label: '📎', title: 'Joindre un PDF ou une vidéo', run: async (e) => { const f = await pickFiles('application/pdf,video/*'); if (f.length) insertFiles(e, f) } },
+    { label: '🔗', title: 'Lien web (Ctrl+K)', run: (e) => askLink(e), active: (e) => e.isActive('link') },
+    { label: '📝', title: 'Lien vers une note (ou tape [[ )', run: (e) => c(e).insertContent('[[').run() },
+  ]
+
+  const table: Item[] = [
+    h('span', { class: 'ctx-label', textContent: 'Tableau' }),
+    { label: '↑＋', title: 'Ligne au-dessus', run: (e) => c(e).addRowBefore().run() },
+    { label: '↓＋', title: 'Ligne en dessous', run: (e) => c(e).addRowAfter().run() },
+    { label: '←＋', title: 'Colonne à gauche', run: (e) => c(e).addColumnBefore().run() },
+    { label: '→＋', title: 'Colonne à droite', run: (e) => c(e).addColumnAfter().run() },
+    { label: '−ligne', title: 'Supprimer la ligne', run: (e) => c(e).deleteRow().run(), cls: 'warn' },
+    { label: '−col.', title: 'Supprimer la colonne', run: (e) => c(e).deleteColumn().run(), cls: 'warn' },
+    '|',
+    { label: '⊞ Fusionner', title: 'Fusionner les cellules sélectionnées (sélectionne-les en glissant)', run: (e) => c(e).mergeCells().run(), enabled: (e) => e.can().mergeCells() },
+    { label: '⊟ Scinder', title: 'Scinder la cellule fusionnée', run: (e) => c(e).splitCell().run(), enabled: (e) => e.can().splitCell() },
+    '|',
+    { label: 'En-tête ligne', title: 'Première ligne en en-tête', run: (e) => c(e).toggleHeaderRow().run() },
+    { label: 'En-tête col.', title: 'Première colonne en en-tête', run: (e) => c(e).toggleHeaderColumn().run() },
+    palette('🎨', 'Couleur de fond des cellules', CELL_COLORS, (col) => c(editor).setCellAttribute('background', col).run(), 'cellpal'),
+    { label: '⤒', title: 'Contenu des cellules en haut', run: (e) => c(e).setCellAttribute('valign', null).run() },
+    { label: '⇕', title: 'Contenu des cellules centré verticalement', run: (e) => c(e).setCellAttribute('valign', 'middle').run() },
+    '|',
+    { label: '🗑 Tableau', title: 'Supprimer tout le tableau', run: (e) => c(e).deleteTable().run(), cls: 'warn' },
+  ]
+
+  const setMedia = (attrs: Record<string, unknown>) => editor.chain().focus().command(({ tr, state }) => {
+    const s = state.selection
+    if (!(s instanceof NodeSelection)) return false
+    tr.setNodeMarkup(s.from, undefined, { ...s.node.attrs, ...attrs })
+    tr.setSelection(NodeSelection.create(tr.doc, s.from))
+    return true
+  }).run()
+  const media: Item[] = [
+    h('span', { class: 'ctx-label', textContent: 'Image' }),
+    { label: '25 %', title: 'Largeur 25 %', run: () => setMedia({ width: '25%', small: false }) },
+    { label: '50 %', title: 'Largeur 50 %', run: () => setMedia({ width: '50%', small: false }) },
+    { label: '75 %', title: 'Largeur 75 %', run: () => setMedia({ width: '75%', small: false }) },
+    { label: '100 %', title: 'Pleine largeur', run: () => setMedia({ width: '100%', small: false }) },
+    { label: 'Auto', title: 'Taille d’origine', run: () => setMedia({ width: null, small: false }) },
+    '|',
+    { label: alignIcon('left'), title: 'À gauche', run: () => setMedia({ align: null }), active: () => !selectedMedia(editor)?.attrs.align },
+    { label: alignIcon('center'), title: 'Centrée', run: () => setMedia({ align: 'center' }), active: () => selectedMedia(editor)?.attrs.align === 'center' },
+    { label: alignIcon('right'), title: 'À droite', run: () => setMedia({ align: 'right' }), active: () => selectedMedia(editor)?.attrs.align === 'right' },
+    '|',
+    { label: '💬 Légende', title: 'Ajouter / modifier la légende', run: async () => { const n = selectedMedia(editor); if (!n) return; const t = await dialog({ title: 'Légende', input: n.attrs.caption || '', ok: 'OK' }); if (t !== null) setMedia({ caption: t.trim() || null }) } },
+    { label: '✏️ Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
+  ]
+
+  const mainBar = h('div', { class: 'tb-row' })
+  const tableBar = h('div', { class: 'tb-row' })
+  const mediaBar = h('div', { class: 'tb-row' })
+  const hint = h('div', { class: 'tb-hint', innerHTML: 'Astuces : <kbd>[[</kbd> lien vers une note · <kbd>Alt+D</kbd> dessin · <kbd>Ctrl+K</kbd> lien web · colle une capture avec <kbd>Ctrl+V</kbd> · clic dans un tableau pour ses outils' })
+  const ctxRow = h('div', { class: 'tb-ctx' }, tableBar, mediaBar, hint)
+  const syncs: (() => void)[] = [bs.sync]
+  const fill = (bar: HTMLElement, items: Item[]) => {
+    for (const it of items) {
+      if (it === '|') { bar.append(h('span', { class: 'sep' })); continue }
+      if (it instanceof HTMLElement) { bar.append(it); continue }
+      const b = h('button', { type: 'button', innerHTML: it.label, title: it.title, class: it.cls ?? '' })
+      b.setAttribute('aria-label', it.title)
+      b.addEventListener('mousedown', (e) => e.preventDefault()) // garde la sélection dans la note
+      b.addEventListener('click', () => { void it.run(editor) })
+      bar.append(b)
+      syncs.push(() => {
+        if (it.active) b.classList.toggle('on', it.active(editor))
+        if (it.enabled) b.disabled = !it.enabled(editor)
+      })
+    }
+  }
+  fill(mainBar, main)
+  fill(tableBar, table)
+  fill(mediaBar, media)
+  root.append(mainBar, ctxRow)
+
+  const sync = () => {
+    syncs.forEach((f) => f())
+    tableBar.hidden = !editor.isActive('table')
+    const m = selectedMedia(editor)
+    mediaBar.hidden = !m
+    if (m) (mediaBar.firstChild as HTMLElement).textContent = { image: 'Image', drawing: 'Dessin', video: 'Vidéo', youtube: 'Vidéo' }[m.type.name] ?? ''
+    hint.hidden = !tableBar.hidden || !mediaBar.hidden
+  }
+  editor.on('transaction', sync)
+  sync()
+
+  // raccourcis clavier en plus de ceux de Tiptap
+  editor.view.dom.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); void askLink(editor) }
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyD' && editor.isEditable) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => { c(editor).insertDrawing(src).run(); if (plan) c(editor).insertContent(plan).run() }) }
+  })
+}
+
+function alignIcon(kind: 'left' | 'center' | 'right' | 'justify') {
+  const rows = { left: [14, 10, 14, 8], center: [14, 10, 14, 10], right: [14, 10, 14, 8], justify: [14, 14, 14, 14] }[kind]
+  const lines = rows.map((w, i) => {
+    const x = kind === 'center' ? (16 - w) / 2 + 1 : kind === 'right' ? 15 - w : 1
+    return `<rect x="${x}" y="${2 + i * 3.5}" width="${w}" height="1.8" rx=".9"/>`
+  }).join('')
+  return `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">${lines}</svg>`
+}
