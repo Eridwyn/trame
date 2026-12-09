@@ -1,0 +1,32 @@
+import type { JSONContent } from '@tiptap/core'
+
+/** Une note telle qu'elle est stockée. Le contenu est le document Tiptap (JSON), jamais du HTML. */
+export interface Note {
+  id: string
+  title: string
+  folder: string
+  doc: JSONContent
+  created: number
+  updated: number
+  pinned: boolean
+  /** Date de mise à la corbeille (absent = note active). */
+  trashed?: number
+  /** Provenance : id de la note dans l'ancien carnet, pour pouvoir réimporter sans doublon. */
+  legacyId?: string
+  /** Date du dernier import depuis l'ancien carnet (pour savoir si la note a été modifiée depuis dans Trame). */
+  imported?: number
+}
+
+/** Photo d'une note à un instant donné (historique des versions). */
+export interface Version {
+  noteId: string
+  t: number
+  title: string
+  doc: JSONContent
+  why: string
+}
+
+export const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] }
+
+export const uid = (): string =>
+  Date.now().toString(36) + Math.random().toString(36).slice(2, 8)

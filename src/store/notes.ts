@@ -1,0 +1,222 @@
+/**
+ * Les notes en mémoire + leur enregistrement.
+ *
+ * Garanties anti-perte (chacune a son test dans tests/store.test.ts) :
+ *  1. Une modification n'est marquée « enregistrée » que lorsque IndexedDB a confirmé l'écriture.
+ *  2. Si l'écriture échoue, la note reste « sale » en mémoire, l'erreur est affichée, et elle n'est
+ *     JAMAIS écrasée par une copie plus ancienne relue depuis la base.
+ *  3. Avant la première modification d'une note (puis toutes les 5 min), une version est photographiée.
+ *  4. À la fermeture de l'onglet, ce qui n'a pas pu être écrit part dans un journal de secours
+ *     (localStorage), rejoué au prochain démarrage.
+ */
+import type { JSONContent } from '@tiptap/core'
+import * as db from './db'
+import { EMPTY_DOC, uid, type Note, type Version } from '../model'
+
+export type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'error'; message: string; ids: string[] }
+
+const SAVE_DELAY = 600
+const SNAP_EVERY = 5 * 60_000
+const JOURNAL_KEY = 'trame-journal'
+
+type Listener = () => void
+
+export class NoteStore {
+  notes = new Map<string, Note>()
+  folders: string[] = []
+  state: SaveState = { kind: 'idle' }
+
+  private dirty = new Set<string>()
+  /** compteur de modifications par note (plus fiable que l'heure : deux frappes peuvent tomber la même milliseconde) */
+  private rev = new Map<string, number>()
+  private failed = new Map<string, string>()
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private writing: Promise<void> = Promise.resolve()
+  private lastSnap = new Map<string, number>()
+  private listeners = new Set<Listener>()
+  private stateListeners = new Set<Listener>()
+
+  onChange(f: Listener) { this.listeners.add(f); return () => this.listeners.delete(f) }
+  onState(f: Listener) { this.stateListeners.add(f); return () => this.stateListeners.delete(f) }
+  private emit() { this.listeners.forEach((f) => f()) }
+  private setState(s: SaveState) { this.state = s; this.stateListeners.forEach((f) => f()) }
+
+  async load() {
+    const all = await db.getAll<Note>('notes')
+    const fresh = new Map(all.map((n) => [n.id, n]))
+    // garantie 2 : une note non enregistrée garde sa version mémoire
+    for (const id of this.dirty) { const m = this.notes.get(id); if (m) fresh.set(id, m) }
+    this.notes = fresh
+    this.folders = (await db.get<string[]>('meta', 'folders')) ?? ['Général']
+    await this.replayJournal()
+    this.emit()
+  }
+
+  get active(): Note[] { return [...this.notes.values()].filter((n) => !n.trashed) }
+  get trash(): Note[] { return [...this.notes.values()].filter((n) => n.trashed) }
+  get(id: string) { return this.notes.get(id) }
+  isDirty(id?: string) { return id ? this.dirty.has(id) : this.dirty.size > 0 }
+
+  async create(folder: string, title = '', doc: JSONContent = EMPTY_DOC): Promise<Note> {
+    const now = Date.now()
+    const n: Note = { id: uid(), title, folder, doc, created: now, updated: now, pinned: false }
+    this.notes.set(n.id, n)
+    this.dirty.add(n.id)
+    this.emit()
+    await this.flush()
+    return n
+  }
+
+  /** Modifie une note en mémoire et programme son enregistrement. */
+  update(id: string, patch: Partial<Omit<Note, 'id'>>) {
+    const n = this.notes.get(id)
+    if (!n) return
+    const last = this.lastSnap.get(id)
+    if (last === undefined || Date.now() - last > SNAP_EVERY) {
+      // garantie 3 : photo de l'état AVANT cette modification
+      this.lastSnap.set(id, Date.now())
+      this.pendingSnaps.set(id, { noteId: id, t: Date.now(), title: n.title, doc: n.doc, why: 'Avant modification' })
+    }
+    Object.assign(n, patch, { updated: Date.now() })
+    this.rev.set(id, (this.rev.get(id) ?? 0) + 1)
+    this.dirty.add(id)
+    this.schedule()
+    if ('title' in patch || 'folder' in patch || 'pinned' in patch || 'trashed' in patch) this.emit()
+  }
+
+  private pendingSnaps = new Map<string, Version>()
+
+  private schedule() {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = setTimeout(() => void this.flush(), SAVE_DELAY)
+  }
+
+  /** Écrit tout ce qui est en attente. Résout quand c'est confirmé ; ne rejette jamais (l'état dit l'erreur). */
+  flush(): Promise<void> {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null }
+    this.writing = this.writing.then(() => this.writeDirty())
+    return this.writing
+  }
+
+  private async writeDirty() {
+    if (!this.dirty.size && !this.pendingSnaps.size) return
+    const ids = [...this.dirty]
+    const snaps = [...this.pendingSnaps.values()].filter((v) => !isEmptyDoc(v.doc) || v.title)
+    // copie figée de ce qu'on écrit : si l'utilisateur tape pendant l'écriture, la note restera sale
+    const copies = ids.map((id) => structuredClone(this.notes.get(id))).filter(Boolean) as Note[]
+    const stamp = new Map(copies.map((c) => [c.id, this.rev.get(c.id) ?? 0]))
+    this.setState({ kind: 'saving' })
+    try {
+      await db.putMany([
+        ...copies.map((n) => ({ store: 'notes' as const, value: n })),
+        ...snaps.map((v) => ({ store: 'versions' as const, value: v })),
+      ])
+      snaps.forEach((v) => this.pendingSnaps.delete(v.noteId))
+      for (const c of copies) {
+        this.failed.delete(c.id)
+        if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id)) this.dirty.delete(c.id)
+      }
+      this.clearJournal(copies.map((c) => c.id))
+      if (snaps.length) void this.prune(snaps.map((s) => s.noteId))
+      this.setState(this.failed.size ? this.errorState() : { kind: 'saved' })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      ids.forEach((id) => this.failed.set(id, msg))
+      this.writeJournal()
+      this.setState(this.errorState())
+    }
+  }
+
+  private errorState(): SaveState {
+    return { kind: 'error', message: [...this.failed.values()][0] ?? 'Erreur', ids: [...this.failed.keys()] }
+  }
+
+  // ---------- journal de secours (garantie 4) ----------
+  writeJournal() {
+    if (!this.dirty.size) return
+    try {
+      const j: Record<string, Note> = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '{}')
+      for (const id of this.dirty) { const n = this.notes.get(id); if (n) j[id] = n }
+      localStorage.setItem(JOURNAL_KEY, JSON.stringify(j))
+    } catch { /* localStorage plein : l'alerte d'erreur reste affichée */ }
+  }
+  private clearJournal(ids: string[]) {
+    try {
+      const raw = localStorage.getItem(JOURNAL_KEY)
+      if (!raw) return
+      const j: Record<string, Note> = JSON.parse(raw)
+      ids.forEach((id) => delete j[id])
+      if (Object.keys(j).length) localStorage.setItem(JOURNAL_KEY, JSON.stringify(j))
+      else localStorage.removeItem(JOURNAL_KEY)
+    } catch { /* rien */ }
+  }
+  private async replayJournal() {
+    let j: Record<string, Note>
+    try { j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '{}') } catch { return }
+    let k = 0
+    for (const n of Object.values(j)) {
+      const cur = this.notes.get(n.id)
+      if (!cur || n.updated >= cur.updated) { this.notes.set(n.id, n); this.dirty.add(n.id); k++ }
+    }
+    if (k) await this.flush()
+    else localStorage.removeItem(JOURNAL_KEY)
+  }
+
+  // ---------- dossiers ----------
+  async setFolders(f: string[]) {
+    this.folders = f
+    await db.put('meta', f, 'folders')
+    this.emit()
+  }
+
+  // ---------- versions ----------
+  async versions(noteId: string): Promise<Version[]> {
+    const v = await db.getAllByIndex<Version>('versions', 'byNote', noteId)
+    return v.sort((a, b) => b.t - a.t)
+  }
+
+  async snapshot(noteId: string, why: string) {
+    const n = this.notes.get(noteId)
+    if (!n) return
+    await this.flush()
+    await db.put('versions', { noteId, t: Date.now(), title: n.title, doc: n.doc, why } satisfies Version)
+  }
+
+  async restore(v: Version) {
+    await this.snapshot(v.noteId, 'Avant restauration')
+    this.update(v.noteId, { title: v.title, doc: structuredClone(v.doc) })
+    this.lastSnap.set(v.noteId, Date.now())
+    await this.flush()
+    this.emit()
+  }
+
+  /** On garde les 30 dernières versions + la dernière de chaque jour pendant 90 jours. */
+  private async prune(ids: string[]) {
+    for (const id of new Set(ids)) {
+      const list = await this.versions(id)
+      const keep = new Set(list.slice(0, 30))
+      const days = new Map<string, Version>()
+      for (const v of [...list].reverse()) if (Date.now() - v.t < 90 * 864e5) days.set(new Date(v.t).toDateString(), v)
+      days.forEach((v) => keep.add(v))
+      const drop = list.filter((v) => !keep.has(v)).map((v) => [v.noteId, v.t])
+      if (drop.length) await db.del('versions', drop).catch(() => {})
+    }
+  }
+
+  // ---------- import en masse (migration) ----------
+  async importMany(notes: Note[], versions: Version[], folders: string[], assets: unknown[] = []) {
+    const items = [
+      ...assets.map((a) => ({ store: 'assets' as const, value: a })),
+      ...notes.map((n) => ({ store: 'notes' as const, value: n })),
+      ...versions.map((v) => ({ store: 'versions' as const, value: v })),
+      { store: 'meta' as const, value: folders, key: 'folders' },
+    ]
+    for (let i = 0; i < items.length; i += 200) await db.putMany(items.slice(i, i + 200))
+    await this.load()
+  }
+}
+
+export function isEmptyDoc(d: JSONContent | undefined): boolean {
+  if (!d || !d.content || !d.content.length) return true
+  return d.content.length === 1 && d.content[0].type === 'paragraph' && !d.content[0].content?.length
+}

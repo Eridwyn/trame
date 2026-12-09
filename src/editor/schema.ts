@@ -1,0 +1,377 @@
+/**
+ * Le schéma des notes : TOUT ce qu'une note peut contenir.
+ * Il sert à la fois à l'éditeur et à la conversion de l'ancien carnet (mêmes règles de lecture du HTML).
+ * Chaque élément de l'ancien carnet a ici une règle de lecture ; ce qui n'en a pas finit dans un
+ * bloc « HTML brut » (rawHtml) plutôt que d'être perdu.
+ */
+import { Extension, Mark, Node, mergeAttributes, type AnyExtension } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import TextAlign from '@tiptap/extension-text-align'
+import { TextStyleKit } from '@tiptap/extension-text-style'
+import Highlight from '@tiptap/extension-highlight'
+import Subscript from '@tiptap/extension-subscript'
+import Superscript from '@tiptap/extension-superscript'
+import { TaskList, TaskItem } from '@tiptap/extension-list'
+import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
+import { CodeBlock } from '@tiptap/extension-code-block'
+import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView } from './views'
+
+// ---------------------------------------------------------------- utilitaires
+const styleWidth = (el: HTMLElement) => {
+  const w = el.style?.width
+  return w && /^\d+(\.\d+)?(%|px)$/.test(w) ? w : null
+}
+const caption = (fig: Element) => fig.querySelector(':scope > figcaption')?.textContent?.trim() || null
+const extraClasses = (el: Element, known: string[]) =>
+  [...el.classList].filter((c) => !known.includes(c)).join(' ') || null
+
+// ---------------------------------------------------------------- encadrés
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    callout: { toggleCallout: (kind: string) => ReturnType }
+    trameMedia: {
+      insertImage: (attrs: { src: string; alt?: string }) => ReturnType
+      insertDrawing: (src: string) => ReturnType
+    }
+  }
+}
+
+export const Callout = Node.create({
+  name: 'callout',
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  addAttributes() {
+    return {
+      kind: {
+        default: 'info',
+        parseHTML: (el) => ['warn', 'ok', 'info'].find((k) => el.classList.contains(k)) ?? 'info',
+        renderHTML: (a) => ({ class: `callout ${a.kind}` }),
+      },
+    }
+  },
+  parseHTML: () => [{ tag: 'div.callout' }],
+  renderHTML: ({ HTMLAttributes }) => ['div', HTMLAttributes, 0],
+  addCommands() {
+    return {
+      toggleCallout:
+        (kind) =>
+        ({ editor, commands }) => {
+          if (editor.isActive('callout', { kind })) return commands.lift('callout')
+          if (editor.isActive('callout')) return commands.updateAttributes('callout', { kind })
+          return commands.wrapIn('callout', { kind })
+        },
+    }
+  },
+})
+
+// ---------------------------------------------------------------- images
+const mediaAttrs = {
+  src: { default: null as string | null },
+  alt: { default: null as string | null },
+  width: { default: null as string | null },
+  align: { default: null as string | null },
+  caption: { default: null as string | null },
+}
+
+function imgAttrs(img: HTMLElement, fig?: Element | null) {
+  return {
+    src: img.getAttribute('src'),
+    alt: img.getAttribute('alt'),
+    width: styleWidth(img),
+    align: img.classList.contains('center') ? 'center' : null,
+    caption: fig ? caption(fig) : null,
+  }
+}
+
+function renderMedia(tag: 'img', attrs: Record<string, unknown>, cls: string | null, extra: Record<string, string | null> = {}) {
+  const a: Record<string, string> = {}
+  if (attrs.src) a.src = String(attrs.src)
+  if (attrs.alt) a.alt = String(attrs.alt)
+  const classes = [cls, attrs.align === 'center' ? 'center' : null, attrs.small ? 'small' : null, attrs.cls as string | null].filter(Boolean)
+  if (classes.length) a.class = classes.join(' ')
+  if (attrs.width) a.style = `width:${attrs.width}`
+  for (const [k, v] of Object.entries(extra)) if (v) a[k] = v
+  const img = [tag, a] as const
+  return attrs.caption ? (['figure', {}, img, ['figcaption', {}, String(attrs.caption)]] as const) : img
+}
+
+export const Image = Node.create({
+  name: 'image',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      ...mediaAttrs,
+      small: { default: false },
+      /** classes d'origine à conserver (ex. pdfpg = page de PDF importée) */
+      cls: { default: null as string | null },
+      /** texte d'une page de PDF importée (pour la recherche) */
+      text: { default: null as string | null },
+    }
+  },
+  parseHTML: () => [
+    {
+      tag: 'figure',
+      getAttrs: (el) => {
+        const img = (el as HTMLElement).querySelector(':scope > img:not(.ink)') as HTMLElement | null
+        return img ? { ...imgAttrs(img, el), small: img.classList.contains('small'), cls: extraClasses(img, ['center', 'small']), text: img.getAttribute('data-text') } : false
+      },
+    },
+    {
+      tag: 'img:not(.ink)',
+      getAttrs: (el) => {
+        const img = el as HTMLElement
+        if (img.closest('a.yt')) return false
+        return { ...imgAttrs(img), small: img.classList.contains('small'), cls: extraClasses(img, ['center', 'small']), text: img.getAttribute('data-text') }
+      },
+    },
+  ],
+  renderHTML: ({ node }) => renderMedia('img', node.attrs, null, { 'data-text': node.attrs.text }) as never,
+  addNodeView: () => imageView,
+  addCommands() {
+    return {
+      insertImage:
+        (attrs) =>
+        ({ commands }) =>
+          commands.insertContent({ type: 'image', attrs }),
+      insertDrawing:
+        (src) =>
+        ({ commands }) =>
+          commands.insertContent({ type: 'drawing', attrs: { src } }),
+    }
+  },
+})
+
+/** Dessin / schéma (module de dessin de l'ancien carnet) : image SVG qui contient ses propres données. */
+export const Drawing = Node.create({
+  name: 'drawing',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes: () => ({ ...mediaAttrs }),
+  parseHTML: () => [
+    {
+      tag: 'figure',
+      priority: 60,
+      getAttrs: (el) => {
+        const img = (el as HTMLElement).querySelector(':scope > img.ink') as HTMLElement | null
+        return img ? imgAttrs(img, el) : false
+      },
+    },
+    { tag: 'img.ink', priority: 60, getAttrs: (el) => imgAttrs(el as HTMLElement) },
+  ],
+  renderHTML: ({ node }) => renderMedia('img', node.attrs, 'ink') as never,
+  addNodeView: () => drawingView,
+})
+
+/** Rangée d'images côte à côte. */
+export const ImageRow = Node.create({
+  name: 'imageRow',
+  group: 'block',
+  content: '(image|drawing)+',
+  addAttributes: () => ({
+    size: { default: null as string | null, parseHTML: (el) => (el.classList.contains('rs-sm') ? 'sm' : el.classList.contains('rs-md') ? 'md' : null) },
+    center: { default: false, parseHTML: (el) => el.classList.contains('center') },
+  }),
+  parseHTML: () => [{ tag: 'div.imgrow' }],
+  renderHTML: ({ node }) => ['div', { class: ['imgrow', node.attrs.size && 'rs-' + node.attrs.size, node.attrs.center && 'center'].filter(Boolean).join(' ') }, 0],
+})
+
+export const Video = Node.create({
+  name: 'video',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes: () => ({ src: { default: null }, width: { default: null } }),
+  parseHTML: () => [{ tag: 'video', getAttrs: (el) => ({ src: (el as HTMLElement).getAttribute('src') ?? (el as HTMLElement).querySelector('source')?.getAttribute('src') ?? null, width: styleWidth(el as HTMLElement) }) }],
+  renderHTML: ({ node }) => ['video', { src: node.attrs.src, controls: 'true', style: node.attrs.width ? `width:${node.attrs.width}` : null }],
+  addNodeView: () => videoView,
+})
+
+/** Carte « vidéo YouTube » (vignette + lien). */
+export const Youtube = Node.create({
+  name: 'youtube',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes: () => ({ href: { default: null }, width: { default: null } }),
+  parseHTML: () => [
+    { tag: 'a.yt', priority: 70, getAttrs: (el) => ({ href: (el as HTMLElement).getAttribute('href'), width: styleWidth(el as HTMLElement) ?? styleWidth((el as HTMLElement).querySelector('img') as HTMLElement ?? (el as HTMLElement)) }) },
+  ],
+  renderHTML: ({ node }) => ['a', { class: 'yt', href: node.attrs.href, style: node.attrs.width ? `width:${node.attrs.width}` : null }, '▶ Vidéo YouTube'],
+  addNodeView: () => youtubeView,
+})
+
+/** Pièce jointe PDF (le fichier d'origine). */
+export const PdfAttachment = Node.create({
+  name: 'pdfAttachment',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  addAttributes: () => ({ href: { default: null }, name: { default: 'document.pdf' }, size: { default: null } }),
+  parseHTML: () => [
+    {
+      tag: 'a.pdfatt',
+      priority: 70,
+      getAttrs: (el) => {
+        const a = el as HTMLElement
+        return { href: a.getAttribute('href'), name: a.getAttribute('data-name') || a.textContent?.replace(/^📎\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').trim(), size: a.querySelector('small')?.textContent?.replace(/[()]/g, '').trim() ?? null }
+      },
+    },
+  ],
+  renderHTML: ({ node }) => ['a', { class: 'pdfatt', href: node.attrs.href, 'data-name': node.attrs.name }, `📎 ${node.attrs.name}${node.attrs.size ? ` (${node.attrs.size})` : ''}`],
+  renderText: ({ node }) => `📎 ${node.attrs.name}`,
+  addNodeView: () => pdfView,
+})
+
+/** Lien vers une autre note : il pointe sur l'identifiant, donc il suit la note si elle est renommée ou déplacée. */
+export const NoteLink = Node.create({
+  name: 'noteLink',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  addAttributes: () => ({ id: { default: null }, title: { default: '' } }),
+  parseHTML: () => [
+    {
+      tag: 'a[href^="#note="]',
+      priority: 80,
+      getAttrs: (el) => {
+        const a = el as HTMLElement
+        const raw = (a.getAttribute('href') || '').slice(6)
+        let id = raw
+        try { id = decodeURIComponent(raw) } catch { /* tel quel */ }
+        return { id, title: a.textContent?.trim() || a.getAttribute('data-nt') || '' }
+      },
+    },
+  ],
+  renderHTML: ({ node }) => ['a', { class: 'notelink', href: '#note=' + encodeURIComponent(node.attrs.id), 'data-nt': node.attrs.title }, node.attrs.title || 'Note'],
+  renderText: ({ node }) => node.attrs.title || 'Note',
+  addNodeView: () => noteLinkView,
+})
+
+/** Filet de sécurité : tout élément non reconnu est gardé tel quel, affiché, jamais perdu. */
+export const RawHtml = Node.create({
+  name: 'rawHtml',
+  group: 'block',
+  atom: true,
+  addAttributes: () => ({ html: { default: '' } }),
+  parseHTML: () =>
+    ['details', 'svg', 'canvas', 'iframe', 'object', 'embed', 'audio', 'dl', 'math', 'div[data-raw]'].map((tag) => ({
+      tag,
+      priority: 90,
+      getAttrs: (el: HTMLElement | string) => ({ html: (el as HTMLElement).hasAttribute?.('data-raw') ? (el as HTMLElement).textContent : (el as HTMLElement).outerHTML }),
+    })),
+  renderHTML: ({ node }) => ['div', { 'data-raw': '' }, node.attrs.html],
+  addNodeView: () => rawView,
+})
+
+export const Kbd = Mark.create({
+  name: 'kbd',
+  parseHTML: () => [{ tag: 'kbd' }],
+  renderHTML: () => ['kbd', 0],
+})
+
+// ---------------------------------------------------------------- tableaux
+const cellAttrs = {
+  background: {
+    default: null as string | null,
+    parseHTML: (el: HTMLElement) => el.style.backgroundColor || null,
+    renderHTML: (a: Record<string, unknown>) => (a.background ? { style: `background-color:${a.background}` } : {}),
+  },
+  nowrap: {
+    default: false,
+    parseHTML: (el: HTMLElement) => el.classList.contains('nw'),
+    renderHTML: (a: Record<string, unknown>) => (a.nowrap ? { class: 'nw' } : {}),
+  },
+  valign: {
+    default: null as string | null,
+    parseHTML: (el: HTMLElement) => el.style.verticalAlign || null,
+    renderHTML: (a: Record<string, unknown>) => (a.valign ? { style: `vertical-align:${a.valign}` } : {}),
+  },
+}
+
+const TrameTable = Table.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      cls: { default: null, parseHTML: (el) => el.getAttribute('class') || null, renderHTML: (a) => (a.cls ? { class: a.cls } : {}) },
+    }
+  },
+})
+const TrameCell = TableCell.extend({ addAttributes() { return { ...this.parent?.(), ...cellAttrs } } })
+const TrameHeader = TableHeader.extend({ addAttributes() { return { ...this.parent?.(), ...cellAttrs } } })
+
+// ---------------------------------------------------------------- listes de tâches (ul.checklist de l'ancien carnet)
+const TrameTaskList = TaskList.extend({
+  parseHTML() { return [...(this.parent?.() ?? []), { tag: 'ul.checklist', priority: 60 }] },
+})
+const TrameTaskItem = TaskItem.extend({
+  addAttributes() {
+    return {
+      checked: {
+        default: false,
+        keepOnSplit: false,
+        parseHTML: (el) => el.getAttribute('data-checked') === 'true' || el.classList.contains('checked'),
+        renderHTML: (a) => ({ 'data-checked': a.checked }),
+      },
+    }
+  },
+  parseHTML() { return [...(this.parent?.() ?? []), { tag: 'ul.checklist > li', priority: 60 }] },
+}).configure({ nested: true })
+
+const TrameCodeBlock = CodeBlock.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      keep: { default: false, parseHTML: (el) => el.classList.contains('pkeep'), renderHTML: (a) => (a.keep ? { class: 'pkeep' } : {}) },
+    }
+  },
+})
+
+// surlignage : <mark> et <span style="background-color">
+const TrameHighlight = Highlight.extend({
+  parseHTML() {
+    return [
+      { tag: 'mark', getAttrs: (el) => ({ color: (el as HTMLElement).style.backgroundColor || (el as HTMLElement).getAttribute('data-color') || null }) },
+      { style: 'background-color', getAttrs: (v) => (v && !/transparent|rgba\(0, 0, 0, 0\)/.test(v as string) ? { color: v } : false) },
+    ]
+  },
+}).configure({ multicolor: true })
+
+/** Extensions communes : schéma des notes. */
+export function schemaExtensions(): AnyExtension[] {
+  return [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3, 4] },
+      codeBlock: false,
+      link: { openOnClick: false, autolink: true, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener noreferrer', target: null } },
+      undoRedo: { depth: 300 },
+    }),
+    TrameCodeBlock,
+    TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right', 'justify'] }),
+    TextStyleKit.configure({ backgroundColor: false, fontFamily: false, lineHeight: false }),
+    TrameHighlight,
+    Subscript,
+    Superscript,
+    Kbd,
+    TrameTaskList,
+    TrameTaskItem,
+    TrameTable.configure({ resizable: true, lastColumnResizable: false, allowTableNodeSelection: true }),
+    TableRow,
+    TrameHeader,
+    TrameCell,
+    Callout,
+    Image,
+    Drawing,
+    ImageRow,
+    Video,
+    Youtube,
+    PdfAttachment,
+    NoteLink,
+    RawHtml,
+  ]
+}
+
+export { Extension, mergeAttributes }
