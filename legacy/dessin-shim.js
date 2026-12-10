@@ -8,9 +8,10 @@ const editor=document.getElementById('editor');
 const imgTools=document.createElement('div');let selImg=null;
 const paper=document.createElement('div');paper.hidden=true;document.body.append(paper);const scrollEl=paper;
 const Hist={cut(){},push(){},mark(){},snap(){}};
-function afterEdit(){} function afterObj(){} function scheduleSave(){} function setSaveStatus(){}
+function afterEdit(){} function afterObj(){} function scheduleSave(){}
+function setSaveStatus(t){if(window.__trameBeat)window.__trameBeat(t)}
 function insertObject(h){editor.insertAdjacentHTML('beforeend',h)}
-function insertBlock(h){editor.insertAdjacentHTML('beforeend',h);return []}
+function insertBlock(h){editor.insertAdjacentHTML('beforeend',h);if(window.__trameBlock)window.__trameBlock(h);return []}
 function saveSel(){} function restoreSel(){} function selInEditor(){return false} function setCaret(){} function hideImgTools(){}
 function buildObjTools(){}
 function insertFiles(){toast('Glisse plutôt le fichier dans la note')}

@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "kit": "npm run build && node scripts/kit.mjs",
     "dessin:extraire": "node scripts/extract-dessin.mjs",
-    "e2e": "node e2e/smoke.mjs && node e2e/dessin.mjs"
+    "e2e": "node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/pdf.mjs"
   },
   "author": "",
   "license": "UNLICENSED",
@@ -35,6 +35,7 @@
     "@playwright/test": "^1.65.2",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
+    "pdfjs-dist": "^3.11.174",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0",

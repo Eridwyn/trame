@@ -5,7 +5,7 @@
 import * as assets from '../store/assets'
 import { ctx } from '../editor/context'
 
-interface InkWindow extends Window { TrameInk?: { open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string): Promise<{ src: string; plan: string | null } | null> } }
+interface InkWindow extends Window { TrameInk?: { open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string): Promise<{ src: string; plan: string | null } | null>; importPdf(file: File, theme: string): Promise<string | null> } }
 
 let frame: HTMLIFrameElement | null = null
 let ready: Promise<void> | null = null
@@ -59,6 +59,25 @@ export async function openDrawing(src: string | null, done: (src: string, plan: 
     if (frame) frame.hidden = true
     ctx.toast('Dessin indisponible : ' + (e instanceof Error ? e.message : e))
   } finally {
+    busy = false
+  }
+}
+
+/** Import d'un PDF avec l'outil de l'ancien carnet. Rend du HTML (pages en images, texte, ou pièce jointe), ou null. */
+export async function importPdfLegacy(file: File): Promise<string | null> {
+  if (busy) return null
+  busy = true
+  try {
+    await ensureFrame()
+    const w = frame!.contentWindow as InkWindow
+    frame!.hidden = false
+    frame!.classList.add('pdf')
+    return await w.TrameInk!.importPdf(file, document.documentElement.dataset.theme || 'light')
+  } catch (e) {
+    ctx.toast('Import PDF impossible : ' + (e instanceof Error ? e.message : e))
+    return null
+  } finally {
+    if (frame) { frame.hidden = true; frame.classList.remove('pdf') }
     busy = false
   }
 }

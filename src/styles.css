@@ -220,3 +220,18 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
   .side,.topbar,.toolbar,#banners{display:none!important}
   .scroll{overflow:visible}
 }
+
+/* outils réseau */
+.tools .tl-tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:12px;flex-wrap:wrap}
+.tools .tl-tabs button{border:none;background:none;padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted)}
+.tools .tl-tabs button.on{color:var(--accent);border-color:var(--accent);font-weight:600}
+.tools .tl-body{display:flex;flex-direction:column;gap:8px}
+.tools .tl-split{font-size:14px;display:flex;align-items:center;gap:6px}
+.tools .dlg-in.small{width:auto;padding:5px 8px}
+.tools textarea.dlg-in{resize:vertical;font-family:Consolas,monospace}
+.tools .tl-out{margin-top:12px;max-height:46vh;overflow:auto}
+.tools .tl-out table{border-collapse:collapse;width:100%;font-size:13.5px;margin:6px 0}
+.tools .tl-out th,.tools .tl-out td{border:1px solid var(--border);padding:5px 8px;text-align:left}
+.tools .tl-out th{background:var(--side)}
+.tools .tl-out code{font-family:Consolas,monospace;font-size:12.5px}
+.merr{color:var(--danger);font-size:14px}

@@ -298,6 +298,7 @@ function toastAct(msg,label,fn,ms){
 }
 const noteHref=id=>'#note='+encodeURIComponent(id);
 const noteIdOf=h=>{const m=/^#note=(.+)$/.exec(String(h||'').trim());if(!m)return null;try{return decodeURIComponent(m[1])}catch(_){return m[1]}};
+function textOf(html){const d=document.createElement('div');d.innerHTML=html;return d.textContent||''}
 /* ===== Cales Trame (avant le module de dessin) =====
    Le module de dessin de l'ancien carnet est copié tel quel. Il croit travailler dans l'ancien éditeur :
    ces petites fonctions jouent ce rôle, dans un éditeur invisible (#editor) d'où Trame relit le résultat. */
@@ -308,9 +309,10 @@ const editor=document.getElementById('editor');
 const imgTools=document.createElement('div');let selImg=null;
 const paper=document.createElement('div');paper.hidden=true;document.body.append(paper);const scrollEl=paper;
 const Hist={cut(){},push(){},mark(){},snap(){}};
-function afterEdit(){} function afterObj(){} function scheduleSave(){} function setSaveStatus(){}
+function afterEdit(){} function afterObj(){} function scheduleSave(){}
+function setSaveStatus(t){if(window.__trameBeat)window.__trameBeat(t)}
 function insertObject(h){editor.insertAdjacentHTML('beforeend',h)}
-function insertBlock(h){editor.insertAdjacentHTML('beforeend',h);return []}
+function insertBlock(h){editor.insertAdjacentHTML('beforeend',h);if(window.__trameBlock)window.__trameBlock(h);return []}
 function saveSel(){} function restoreSel(){} function selInEditor(){return false} function setCaret(){} function hideImgTools(){}
 function buildObjTools(){}
 function insertFiles(){toast('Glisse plutôt le fichier dans la note')}
@@ -2287,6 +2289,30 @@ window.TrameInk={
       Promise.resolve(window.openInk(img)).then(()=>{if(!ov.classList.contains('open')){mo.disconnect();res(null)}});
     });
   }
+};
+/* Import d'un PDF avec le code de l'ancien carnet (pages en images annotables, texte, ou pièce jointe).
+   Rend le HTML produit, ou null si l'utilisateur annule. */
+window.TrameInk.importPdf=function(file,theme){
+  document.documentElement.dataset.theme=theme||'light';
+  editor.innerHTML='';
+  return new Promise(res=>{
+    let done=false,idle=null,seenDlg=false;
+    const dlg=document.getElementById('dlg');
+    const finish=v=>{if(done)return;done=true;mo.disconnect();clearTimeout(idle);clearTimeout(boot);window.__trameBlock=null;window.__trameBeat=null;editor.innerHTML='';res(v)};
+    const arm=ms=>{clearTimeout(idle);idle=setTimeout(()=>{if(!dlg.classList.contains('open'))finish(null)},ms)};
+    window.__trameBlock=h=>finish(h);
+    window.__trameBeat=()=>arm(8000);
+    const mo=new MutationObserver(()=>{if(dlg.classList.contains('open')){seenDlg=true;clearTimeout(idle)}else if(seenDlg)arm(4000)});
+    mo.observe(dlg,{attributes:true,attributeFilter:['class']});
+    const boot=setTimeout(()=>{if(!seenDlg)finish(null)},60000); // PDF illisible, lecteur indisponible…
+    // pdf.js est fourni avec Trame (dossier pdfjs/) : pas de téléchargement, marche hors ligne
+    const local=window.pdfjsLib?Promise.resolve():new Promise((ok,ko)=>{const s=document.createElement('script');s.src='pdfjs/pdf.min.js';
+      s.onload=()=>{window.pdfjsLib.GlobalWorkerOptions.workerSrc=new URL('pdfjs/pdf.worker.min.js',location.href).href;ok()};s.onerror=ko;document.head.append(s)});
+    local.catch(()=>{}).then(()=>{
+      const inp=document.getElementById('filePdf');const dt=new DataTransfer();dt.items.add(file);inp.files=dt.files;
+      inp.dispatchEvent(new Event('change'));
+    });
+  });
 };
 parent.postMessage({trame:'inkReady'},location.origin);
 

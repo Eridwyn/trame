@@ -5,6 +5,9 @@ import { schemaExtensions } from './schema'
 import { NoteLinkSuggest } from './notelink-suggest'
 import * as assets from '../store/assets'
 import { ctx } from './context'
+import { importPdfLegacy } from '../drawing/bridge'
+import { prepareHtml } from '../migration/legacy'
+import type { Asset } from '../store/assets'
 
 export function createEditor(el: HTMLElement, onChange: () => void): Editor {
   const editor = new Editor({
@@ -32,16 +35,18 @@ export function createEditor(el: HTMLElement, onChange: () => void): Editor {
 }
 
 /** Images / vidéos / PDF collés ou glissés : stockés à part, insérés dans la note. */
-function insertFiles(editor: Editor, files: File[]): boolean {
+function insertFiles(editor: Editor, files: File[], attachOnly = false): boolean {
   const ok = files.filter((f) => /^(image|video)\//.test(f.type) || f.type === 'application/pdf')
   if (!ok.length) return false
   void (async () => {
     for (const f of ok) {
       try {
+        if (f.type === 'application/pdf' && !attachOnly) { await importPdf(editor, f); continue }
         const ref = await assets.fromFile(f)
         if (f.type.startsWith('image/')) editor.chain().focus().insertImage({ src: ref, alt: f.name }).run()
         else if (f.type.startsWith('video/')) editor.chain().focus().insertContent({ type: 'video', attrs: { src: ref } }).run()
         else editor.chain().focus().insertContent({ type: 'pdfAttachment', attrs: { href: ref, name: f.name, size: Math.round(f.size / 1024) + ' Ko' } }).run()
+        continue
       } catch (e) {
         ctx.toast('Impossible d’ajouter ' + f.name + ' : ' + (e instanceof Error ? e.message : e))
       }
@@ -67,3 +72,14 @@ export async function pickFiles(accept: string, multiple = true): Promise<File[]
 }
 
 export { insertFiles }
+
+/** PDF : pages en images annotables, texte, ou pièce jointe (outil de l'ancien carnet), puis insertion dans la note. */
+export async function importPdf(editor: Editor, file: File) {
+  const at = editor.state.selection.from
+  const html = await importPdfLegacy(file)
+  if (!html) return
+  const map = new Map<string, Asset>()
+  const body = await prepareHtml(html, map)
+  for (const a of map.values()) await assets.save(a)
+  editor.chain().focus().setTextSelection(Math.min(at, editor.state.doc.content.size)).insertContent(body.innerHTML).run()
+}

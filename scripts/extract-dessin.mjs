@@ -50,7 +50,7 @@ const dlgHtml = lines.find((l) => /id="dlg"/.test(l))
 
 const helpers = [
   /^const uid=/, /^const esc=/, /^function toast\(/, /^function uiDialog\(/, /^const uiConfirm=/,
-  /^function fileToDataURL\(/, /^const kb=/, /^const fold=/, /^function toastAct\(/, /^const noteHref=/, /^const noteIdOf=/,
+  /^function fileToDataURL\(/, /^const kb=/, /^const fold=/, /^function toastAct\(/, /^const noteHref=/, /^const noteIdOf=/, /^function textOf\(/,
 ].map(decl).join('\n')
 
 const shim = readFileSync(join(root, 'legacy', 'dessin-shim.js'), 'utf8')

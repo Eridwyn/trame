@@ -5,9 +5,10 @@
 import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import { h, dialog, toast } from './dom'
-import { pickFiles, insertFiles } from '../editor/editor'
+import { pickFiles, insertFiles, importPdf } from '../editor/editor'
 import { ctx } from '../editor/context'
 import { ytId } from '../editor/views'
+import { openTools } from '../tools/panel'
 
 export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
 export const FG_COLORS = ['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
@@ -119,9 +120,12 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: '🖼', title: 'Insérer une image (ou colle / glisse une capture)', run: async (e) => { const f = await pickFiles('image/*'); if (f.length) insertFiles(e, f) } },
     { label: '✏️', title: 'Dessin / schéma (Alt+D)', run: (e) => ctx.editDrawing(null, (src, plan) => { c(e).insertDrawing(src).run(); if (plan) c(e).insertContent(plan).run() }) },
     { label: '🎬', title: 'Vidéo YouTube', run: (e) => askVideo(e) },
-    { label: '📎', title: 'Joindre un PDF ou une vidéo', run: async (e) => { const f = await pickFiles('application/pdf,video/*'); if (f.length) insertFiles(e, f) } },
+    { label: '📄', title: 'Insérer un PDF : pages en images (annotables), texte, ou pièce jointe', run: async (e) => { const [f] = await pickFiles('application/pdf,.pdf', false); if (f) await importPdf(e, f) } },
+    { label: '📎', title: 'Joindre un fichier PDF ou une vidéo (sans conversion)', run: async (e) => { const f = await pickFiles('application/pdf,video/*'); if (f.length) insertFiles(e, f, true) } },
     { label: '🔗', title: 'Lien web (Ctrl+K)', run: (e) => askLink(e), active: (e) => e.isActive('link') },
     { label: '📝', title: 'Lien vers une note (ou tape [[ )', run: (e) => c(e).insertContent('[[').run() },
+    '|',
+    { label: '🧰', title: 'Outils réseau : calcul IP, VLSM, ports, OSI, masques (Alt+O)', run: (e) => openTools(e) },
   ]
 
   const table: Item[] = [
@@ -210,6 +214,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); void askLink(editor) }
   })
   document.addEventListener('keydown', (e) => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyO' && editor.isEditable) { e.preventDefault(); openTools(editor) }
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyD' && editor.isEditable) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => { c(editor).insertDrawing(src).run(); if (plan) c(editor).insertContent(plan).run() }) }
   })
 }
