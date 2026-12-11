@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import { NoteStore } from '../store/notes'
-import * as assets from '../store/assets'
+import * as media from '../store/media'
+import { migrateInlineFiles } from '../store/migrate-assets'
 import { createEditor, loadDoc } from '../editor/editor'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
@@ -27,6 +28,8 @@ export class App {
   async start() {
     this.layout()
     this.readOnly = !(await this.takeWriterLock())
+    // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
+    if (!this.readOnly) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
     await this.store.load()
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
@@ -82,7 +85,7 @@ export class App {
       toast(`Note « ${title} » créée`)
       return { id: n.id, title: n.title, folder: n.folder }
     }
-    ctx.displayUrl = (src) => assets.displayUrl(src)
+    ctx.displayUrl = (src) => media.displayUrl(src)
     ctx.toast = toast
     ctx.editDrawing = (src, done) => {
       if (this.readOnly) { toast('Lecture seule'); return }

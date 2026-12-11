@@ -4,6 +4,7 @@
  */
 import * as db from './db'
 import { bytesToDataUrl, dataUrlToBytes, type Asset } from './assets'
+import { externalizeDoc, type Sink } from './externalize'
 import type { Note, Version } from '../model'
 
 export interface TrameBackup {
@@ -42,6 +43,10 @@ export async function restoreBackup(b: TrameBackup): Promise<{ notes: number }> 
     const bytes = dataUrlToBytes(a.data)
     if (bytes) items.push({ store: 'assets', value: { id: a.id, type: a.type, size: bytes.data.byteLength, data: bytes.data, created: a.created } satisfies Asset })
   }
+  // une sauvegarde ancienne peut contenir des fichiers intégrés dans le texte : on les range à part
+  const sink: Sink = new Map()
+  b = { ...b, notes: await Promise.all(b.notes.map(async (n) => ({ ...n, doc: await externalizeDoc(n.doc, sink) }))), versions: await Promise.all(b.versions.map(async (v) => ({ ...v, doc: await externalizeDoc(v.doc, sink) }))) }
+  for (const a of sink.values()) items.push({ store: 'assets', value: a })
   const existing = new Map((await db.getAll<Note>('notes')).map((n) => [n.id, n]))
   for (const n of b.notes) {
     const cur = existing.get(n.id)

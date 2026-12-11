@@ -25,6 +25,28 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, parent?
   return e
 }
 
+/**
+ * Chargement à la demande : le fichier n'est lu dans le magasin que quand l'objet approche de
+ * l'écran (une note avec 40 captures n'en charge que quelques-unes à l'ouverture).
+ */
+let observer: IntersectionObserver | null = null
+const pending = new WeakMap<Element, () => void>()
+function whenNear(dom: Element, run: () => void) {
+  if (typeof IntersectionObserver === 'undefined') { run(); return }
+  observer ??= new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue
+      observer!.unobserve(e.target)
+      const f = pending.get(e.target)
+      pending.delete(e.target)
+      f?.()
+    }
+  }, { rootMargin: '1200px 0px' })
+  pending.set(dom, run)
+  observer.observe(dom)
+}
+function forget(dom: Element) { if (pending.delete(dom)) observer?.unobserve(dom) }
+
 /** Image, dessin : cadre + poignée de redimensionnement + légende modifiable. */
 function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
   return (p: Props) => {
@@ -40,11 +62,14 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
     cap.dataset.placeholder = 'Légende…'
 
     let shownSrc = ''
+    let near = false
+    const load = () => { const s = shownSrc; void ctx.displayUrl(s || '').then((u) => { if (shownSrc === s) img.src = u }) }
     const paint = () => {
       const a = node.attrs
       if (a.src !== shownSrc) {
         shownSrc = a.src
-        void ctx.displayUrl(a.src || '').then((u) => { if (shownSrc === a.src) img.src = u })
+        if (near) load()
+        else whenNear(dom, () => { near = true; load() })
       }
       img.alt = a.alt || ''
       dom.style.width = a.width || ''
@@ -103,6 +128,7 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       deselectNode: () => dom.classList.remove('sel'),
       stopEvent: (e) => cap.contains(e.target as Node) || (e.target === handle),
       ignoreMutation: () => true,
+      destroy: () => forget(dom),
     }
   }
 }
@@ -117,7 +143,7 @@ export const videoView: NodeViewRenderer = (p) => {
   const v = el('video', '', dom)
   v.controls = true
   v.preload = 'metadata'
-  const paint = () => { void ctx.displayUrl(node.attrs.src || '').then((u) => { v.src = u }); dom.style.width = node.attrs.width || '' }
+  const paint = () => { const s = node.attrs.src || ''; whenNear(dom, () => void ctx.displayUrl(s).then((u) => { if ((node.attrs.src || '') === s) v.src = u })); dom.style.width = node.attrs.width || '' }
   paint()
   return {
     dom,
@@ -126,6 +152,7 @@ export const videoView: NodeViewRenderer = (p) => {
     deselectNode: () => dom.classList.remove('sel'),
     stopEvent: (e) => e.target === v && e.type !== 'dragstart',
     ignoreMutation: () => true,
+    destroy: () => forget(dom),
   }
 }
 

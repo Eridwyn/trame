@@ -2,7 +2,7 @@
  * Pont vers le module de dessin (legacy/dessin.html, repris de l'ancien carnet).
  * Il s'ouvre dans un cadre plein écran au-dessus de Trame.
  */
-import * as assets from '../store/assets'
+import * as media from '../store/media'
 import { ctx } from '../editor/context'
 
 interface InkWindow extends Window { TrameInk?: { open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string): Promise<{ src: string; plan: string | null } | null>; importPdf(file: File, theme: string): Promise<string | null> } }
@@ -49,7 +49,7 @@ export async function openDrawing(src: string | null, done: (src: string, plan: 
   try {
     await ensureFrame()
     const w = frame!.contentWindow as InkWindow
-    const input = src ? await assets.inlineUrl(src) : null
+    const input = src ? await media.inlineUrl(src) : null
     frame!.hidden = false
     frame!.focus()
     const r = await w.TrameInk!.open(input, notes, document.documentElement.dataset.theme || 'light')
