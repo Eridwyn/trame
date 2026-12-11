@@ -11,7 +11,8 @@ Refonte de `notesTSSR.html` (le « Carnet TSSR ») en TypeScript modulaire, inst
 - **Alignement** gauche / centre / droite / **justifié** par paragraphe (`Ctrl+Maj+L/E/R/J`).
 - **Tableaux** : fusion / scission de cellules, redimensionnement des colonnes à la souris, lignes / colonnes d'en-tête, couleur de fond, alignement vertical.
 - **Images** : coller / glisser, redimensionner (poignée), aligner, légende. Stockées **à part** du texte (dédupliquées).
-- **Dessin** : le module de dessin de l'ancien carnet, réutilisé **tel quel** (extrait automatiquement, cf. plus bas), plan d'adressage compris.
+- **Dessin** : le module de dessin de l'ancien carnet, repris dans Trame, plan d'adressage compris.
+- **Schémas réseau par interfaces** : un équipement a plusieurs interfaces (nom, IP / masque, VLAN ou trunk, MAC), chaque bout de câble est rattaché à une interface ; vérifications (IP en double, sous-réseaux différents sur un même câble ou à travers des switchs du même VLAN, trunk / accès, passerelle) ; génération de config (Cisco IOS, Debian, Windows). Les anciens schémas sont convertis à l'ouverture, sans perte (testé sur une vraie sauvegarde).
 - **Liens entre notes** `[[ ]]` : pointent sur l'identifiant de la note → suivent les renommages et déplacements.
 - **Recherche** tolérante (accents, début de mot, petite faute), classée titre > dossier > texte, texte des dessins compris.
 - **Versions** : photo avant la première modification puis toutes les 5 min ; aperçu et restauration.
@@ -39,15 +40,13 @@ npm run kit          # kit à essayer : kit/Trame (appli + mini-serveur + Lancer
 
 ### Le module de dessin
 
-`public/legacy/dessin.html` est **généré** depuis l'ancien carnet :
+`legacy/dessin.html` vient de l'ancien carnet (copié le 11/12, depuis notesTSSR-ia-schemas.html) et **vit maintenant ici** :
+on le modifie directement. Trame l'ouvre dans un cadre plein écran (`src/drawing/bridge.ts`).
+La partie réseau est en TypeScript dans `src/drawing/net/` (modèle, migration, vérifications, étiquettes, plan, config),
+chargée dans le cadre sous le nom `window.TrameNet`. Le reste sera porté petit à petit.
 
-```bash
-npm run dessin:extraire -- chemin/vers/notesTSSR.html
-```
-
-Le script copie le CSS, le HTML et le script du dessin sans les modifier, et les entoure de petites « cales »
-(`legacy/dessin-shim*.js`) qui remplacent l'ancien éditeur. Trame l'ouvre dans un cadre plein écran
-(`src/drawing/bridge.ts`). Il sera porté en TypeScript petit à petit, à l'étape « interfaces réseau multiples ».
+Essais : `node e2e/interfaces.mjs` (fiche, liaisons, vérifications, config dans Chrome) ;
+`E2E=1 REAL=chemin/sauvegarde.json npx vitest run e2e/net-real.test.ts` (migration sans perte des schémas d'une vraie sauvegarde).
 
 ## Organisation
 
@@ -57,7 +56,8 @@ src/
   store/                IndexedDB (db), notes + enregistrement sûr (notes), fichiers (assets), sauvegarde (backup)
   editor/               schéma des notes (schema), affichage des objets (views), éditeur, [[ ]], plan d'adressage
   migration/legacy.ts   ancien carnet → Trame, avec contrôle
-  drawing/bridge.ts     pont vers le module de dessin
+  drawing/bridge.ts     pont vers le module de dessin (legacy/dessin.html)
+  drawing/net/          schémas réseau : interfaces, migration, vérifications, plan d'adressage, config
   ui/                   appli, barre d'outils, recherche, import, versions
 tests/                  vitest (+ fake-indexeddb)
 e2e/                    essais Chrome (Playwright)

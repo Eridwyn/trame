@@ -47,6 +47,29 @@ export function parseEndLabel(s: string): { name?: string; ip?: string; mask?: s
   return { ...(rest ? { name: rest } : {}), ip: m[1], ...(m[2] ? { mask: m[2] } : {}) }
 }
 
+/**
+ * Interface désignée par une étiquette de bout de liaison (« Gi0/1 », « 10.0.0.1 », « eth1 10.0.0.1/30 ») :
+ * celle qui a cette IP ou ce nom, sinon une nouvelle (ajoutée à `ifs`). `onlyLink` : l'équipement n'a que
+ * ce câble → une interface IP encore sans nom prend ce nom (cas du PC). Rend undefined si l'étiquette est vide.
+ */
+export function ifaceForLabel(ifs: Iface[], label: string, onlyLink: boolean, mkId: () => string = newIfaceId): Iface | undefined {
+  const e = parseEndLabel(label)
+  if (!e.ip && !e.name) return undefined
+  let f: Iface | undefined
+  if (e.ip) f = ifs.find((x) => x.ip === e.ip)
+  if (!f && e.name) f = ifs.find((x) => (x.name || '').toLowerCase() === e.name!.toLowerCase() && (!e.ip || !x.ip))
+  if (!f && !e.ip && onlyLink && ifs.length === 1 && !ifs[0].name) f = ifs[0]
+  if (f) {
+    if (e.name && !f.name) f.name = e.name
+    if (e.ip && !f.ip) f.ip = e.ip
+    if (e.mask && !f.mask) f.mask = e.mask
+    return f
+  }
+  f = { id: mkId(), ...e }
+  ifs.push(f)
+  return f
+}
+
 let seq = 0
 export const newIfaceId = () => 'if' + Date.now().toString(36) + (seq++).toString(36) + Math.random().toString(36).slice(2, 6)
 
@@ -87,17 +110,9 @@ export function migrateDoc(doc: InkDoc, mkId: () => string = newIfaceId): Migrat
         if ((side === 1 ? c.a1 : c.a2) !== el.id) continue
         const lab = side === 1 ? c.l1 : c.l2
         if (!lab || !String(lab).trim()) continue
-        const e = parseEndLabel(String(lab))
-        let f: Iface | undefined
-        if (e.ip) f = ifs.find((x) => x.ip === e.ip)
-        if (!f && e.name && !e.ip) f = ifs.find((x) => (x.name || '').toLowerCase() === e.name!.toLowerCase())
-        if (!f && !e.ip && mine.length === 1 && ifs.length === 1 && !ifs[0].name) f = ifs[0]
-        if (f) { if (e.name && !f.name) f.name = e.name; if (e.mask && !f.mask) f.mask = e.mask }
-        else {
-          f = { id: mkId(), ...e }
-          ifs.push(f)
-          rep.fromLinks++
-        }
+        const n0 = ifs.length
+        const f = ifaceForLabel(ifs, String(lab), mine.length === 1, mkId)!
+        if (ifs.length > n0) rep.fromLinks++
         if (side === 1) c.i1 = f.id; else c.i2 = f.id
         rep.attached++
       }

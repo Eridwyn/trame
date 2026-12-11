@@ -3,6 +3,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
   base: './',
+  // deux pages : l'appli, et le module de dessin (ouvert dans un cadre)
+  build: { rollupOptions: { input: { main: 'index.html', dessin: 'legacy/dessin.html' } } },
   plugins: [
     VitePWA({
       registerType: 'prompt',
