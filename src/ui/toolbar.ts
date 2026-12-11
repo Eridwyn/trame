@@ -9,6 +9,7 @@ import { pickFiles, insertFiles, importPdf } from '../editor/editor'
 import { ctx } from '../editor/context'
 import { ytId } from '../editor/views'
 import { openTools } from '../tools/panel'
+import { alignCells, cellsAlign } from '../editor/table-align'
 
 export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
 export const FG_COLORS = ['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
@@ -143,8 +144,15 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: 'En-tête ligne', title: 'Première ligne en en-tête', run: (e) => c(e).toggleHeaderRow().run() },
     { label: 'En-tête col.', title: 'Première colonne en en-tête', run: (e) => c(e).toggleHeaderColumn().run() },
     palette('🎨', 'Couleur de fond des cellules', CELL_COLORS, (col) => c(editor).setCellAttribute('background', col).run(), 'cellpal'),
-    { label: '⤒', title: 'Contenu des cellules en haut', run: (e) => c(e).setCellAttribute('valign', null).run() },
-    { label: '⇕', title: 'Contenu des cellules centré verticalement', run: (e) => c(e).setCellAttribute('valign', 'middle').run() },
+    '|',
+    { label: alignIcon('left'), title: 'Contenu des cellules à gauche', run: (e) => alignCells(e, null), active: (e) => cellsAlign(e) === null },
+    { label: alignIcon('center'), title: 'Contenu des cellules centré horizontalement', run: (e) => alignCells(e, 'center'), active: (e) => cellsAlign(e) === 'center' },
+    { label: alignIcon('right'), title: 'Contenu des cellules à droite', run: (e) => alignCells(e, 'right'), active: (e) => cellsAlign(e) === 'right' },
+    { label: alignIcon('justify'), title: 'Contenu des cellules justifié', run: (e) => alignCells(e, 'justify'), active: (e) => cellsAlign(e) === 'justify' },
+    '|',
+    { label: '⤒', title: 'Contenu des cellules en haut', run: (e) => c(e).setCellAttribute('valign', null).run(), active: (e) => e.isActive('tableCell', { valign: null }) || e.isActive('tableHeader', { valign: null }) },
+    { label: '⇕', title: 'Contenu des cellules centré verticalement', run: (e) => c(e).setCellAttribute('valign', 'middle').run(), active: (e) => e.isActive('tableCell', { valign: 'middle' }) || e.isActive('tableHeader', { valign: 'middle' }) },
+    { label: '⤓', title: 'Contenu des cellules en bas', run: (e) => c(e).setCellAttribute('valign', 'bottom').run(), active: (e) => e.isActive('tableCell', { valign: 'bottom' }) || e.isActive('tableHeader', { valign: 'bottom' }) },
     '|',
     { label: '🗑 Tableau', title: 'Supprimer tout le tableau', run: (e) => c(e).deleteTable().run(), cls: 'warn' },
   ]

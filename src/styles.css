@@ -235,3 +235,6 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .tools .tl-out th{background:var(--side)}
 .tools .tl-out code{font-family:Consolas,monospace;font-size:12.5px}
 .merr{color:var(--danger);font-size:14px}
+/* barre contextuelle : une seule ligne (défile si l'écran est étroit) pour ne pas décaler la note */
+.tb-ctx .tb-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.tb-ctx .tb-row button{padding:5px 6px;white-space:nowrap;flex:0 0 auto}
