@@ -23,6 +23,7 @@ export default defineConfig({
   test: {
     environment: 'happy-dom',
     setupFiles: ['tests/setup.ts'],
-    include: ['tests/**/*.test.ts'],
+    // essais sur une vraie sauvegarde : E2E=1 REAL=chemin npx vitest run e2e/…
+    include: process.env.E2E ? ['e2e/**/*.test.ts'] : ['tests/**/*.test.ts'],
   },
 })
