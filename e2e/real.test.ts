@@ -1,8 +1,8 @@
-// Conversion d'une vraie sauvegarde : REAL=chemin npx vitest run e2e/real.test.ts --dir e2e
+// Conversion d'une vraie sauvegarde : REAL=chemin npx vitest run --dir e2e e2e/real.test.ts
 import { it } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { convertBackup } from '../src/migration/legacy'
-it('vraie sauvegarde', async () => {
+it.skipIf(!process.env.REAL)('vraie sauvegarde', async () => {
   const b = JSON.parse(readFileSync(process.env.REAL!, 'utf8'))
   const t = Date.now()
   const r = await convertBackup(b)
