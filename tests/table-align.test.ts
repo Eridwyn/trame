@@ -1,10 +1,13 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { CellSelection } from '@tiptap/pm/tables'
 import { schemaExtensions } from '../src/editor/schema'
 import { alignCells, cellsAlign } from '../src/editor/table-align'
 
-const make = () => new Editor({ extensions: schemaExtensions(), content: '<table><tbody><tr><th><p>A</p></th><th><p>B</p></th></tr><tr><td><p>1</p><p>1bis</p></td><td><p>2</p></td></tr></tbody></table>' })
+// éditeurs détruits après chaque test : sinon leurs minuteries tournent après la fin de l'environnement DOM (« document is not defined »)
+const open: Editor[] = []
+afterEach(() => { open.splice(0).forEach((e) => e.destroy()) })
+const make = () => { const e = new Editor({ extensions: schemaExtensions(), content: '<table><tbody><tr><th><p>A</p></th><th><p>B</p></th></tr><tr><td><p>1</p><p>1bis</p></td><td><p>2</p></td></tr></tbody></table>' }); open.push(e); return e }
 const aligns = (e: Editor) => { const out: (string | null)[] = []; e.state.doc.descendants((n) => { if (n.type.name === 'paragraph') out.push(n.attrs.textAlign) }); return out.slice(0, 5) } // + paragraphe final ajouté après le tableau
 
 describe('alignement horizontal dans les tableaux', () => {
