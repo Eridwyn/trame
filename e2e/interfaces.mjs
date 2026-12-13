@@ -2,7 +2,7 @@
 import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
 const srv = await createServer({ root: '/home/user/trame', server: { port: 5181, strictPort: true }, logLevel: 'error' }); await srv.listen()
-const b = await chromium.launch({ channel: 'chrome', headless: true })
+const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
 const p = await b.newPage({ viewport: { width: 1300, height: 850 } })
 const errs = [], fails = []
 const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) fails.push(m) }

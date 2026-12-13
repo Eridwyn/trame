@@ -1,0 +1,298 @@
+/**
+ * Écrans du coffre : création (mot de passe + clé de secours + PIN), ouverture, verrouillage
+ * automatique, réglages.
+ */
+import { h, dialog, toast, $ } from './dom'
+import type { Vault } from '../store/vault'
+import { PIN_TRIES } from '../store/vault'
+
+const AUTOLOCK_KEY = 'trame-autolock'
+export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUTOLOCK_KEY)); return Number.isFinite(v) && localStorage.getItem(AUTOLOCK_KEY) !== null ? v : 15 }
+
+function screen(...kids: (Node | string | null | false)[]) {
+  document.getElementById('lockScreen')?.remove()
+  const card = h('div', { class: 'lock-card' }, h('div', { class: 'lock-brand' }, h('img', { src: 'icon.svg', width: 44, height: 44, alt: '' }), h('span', { textContent: 'Trame' })), ...kids)
+  const s = h('div', { id: 'lockScreen', class: 'lock-screen' }, card)
+  document.body.append(s)
+  return card
+}
+
+const field = (label: string, input: HTMLInputElement) => h('label', { class: 'lock-field' }, h('span', { textContent: label }), input)
+const pwInput = (ph = '', auto = 'current-password') => h('input', { type: 'password', placeholder: ph, autocomplete: auto } as Partial<HTMLInputElement>)
+const pinInput = () => h('input', { type: 'password', inputMode: 'numeric', maxLength: 6, pattern: '\\d{6}', placeholder: '••••••', autocomplete: 'off', class: 'pin' } as Partial<HTMLInputElement>)
+const msg = () => h('p', { class: 'lock-msg', role: 'alert' })
+
+function busy(btn: HTMLButtonElement, on: boolean, text?: string) {
+  btn.disabled = on
+  if (text) btn.textContent = text
+}
+
+/** Qualité du mot de passe, en clair (pas de règles absurdes : la longueur compte). */
+function strength(pw: string): { ok: boolean; text: string } {
+  if (pw.length < 8) return { ok: false, text: 'Au moins 8 caractères.' }
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length
+  if (pw.length >= 16 || (pw.length >= 12 && kinds >= 3)) return { ok: true, text: '✓ Solide.' }
+  return { ok: true, text: 'Acceptable. Une phrase de plusieurs mots est plus sûre et plus facile à retenir.' }
+}
+
+/** Montre l'écran qu'il faut (création ou ouverture) et rend la main quand le coffre est ouvert. */
+export async function gate(v: Vault): Promise<void> {
+  if (!v.exists) await setupFlow(v)
+  else await unlockFlow(v)
+  document.getElementById('lockScreen')?.remove()
+}
+
+// ------------------------------------------------------------------ création
+async function setupFlow(v: Vault) {
+  await new Promise<void>((done) => {
+    const p1 = pwInput('', 'new-password'), p2 = pwInput('', 'new-password')
+    const hint = h('p', { class: 'lock-hint', textContent: 'Au moins 8 caractères.' })
+    const m = msg()
+    const go = h('button', { class: 'btn primary', type: 'button', textContent: 'Créer mon coffre' })
+    const bar = h('progress', { class: 'imp-bar', max: 1, value: 0, hidden: true })
+    screen(
+      h('h2', { textContent: 'Protège ton carnet' }),
+      h('p', { textContent: 'Tes notes vont être chiffrées avec un mot de passe. Sans lui (ou sans la clé de secours qu’on va créer juste après), personne ne peut les lire : ni quelqu’un qui récupère ton PC ou ta clé USB, ni un service de stockage.' }),
+      field('Mot de passe', p1), hint, field('Encore une fois', p2), m, bar, h('div', { class: 'lock-btns' }, go),
+    )
+    p1.oninput = () => { const s = strength(p1.value); hint.textContent = s.text; hint.classList.toggle('good', s.ok) }
+    p1.focus()
+    const submit = async () => {
+      m.textContent = ''
+      if (!strength(p1.value).ok) { m.textContent = 'Mot de passe trop court.'; p1.focus(); return }
+      if (p1.value !== p2.value) { m.textContent = 'Les deux mots de passe sont différents.'; p2.focus(); return }
+      busy(go, true, 'Chiffrement en cours…')
+      bar.hidden = false
+      let code: string
+      try {
+        code = await v.create(p1.value, (d, t) => { bar.max = t; bar.value = d })
+      } catch (e) {
+        // l'en-tête est peut-être déjà écrit : au redémarrage, le mot de passe ouvre et reprend le chiffrement
+        m.textContent = 'Erreur : ' + (e instanceof Error ? e.message : String(e)) + '. Rien n’est perdu : recharge la page et ouvre avec ce mot de passe.'
+        busy(go, false, 'Créer mon coffre')
+        return
+      }
+      await recoveryScreen(code)
+      await pinOffer(v)
+      done()
+    }
+    go.onclick = () => void submit()
+    p2.onkeydown = p1.onkeydown = (e) => { if (e.key === 'Enter') void submit() }
+  })
+}
+
+function recoveryScreen(code: string, title = 'Ta clé de secours'): Promise<void> {
+  return new Promise((done) => {
+    const ok = h('input', { type: 'checkbox' })
+    const go = h('button', { class: 'btn primary', type: 'button', textContent: 'Continuer', disabled: true })
+    const copy = h('button', { class: 'btn', type: 'button', textContent: '📋 Copier' })
+    const dl = h('button', { class: 'btn', type: 'button', textContent: '⬇ Télécharger' })
+    const pr = h('button', { class: 'btn', type: 'button', textContent: '🖨 Imprimer' })
+    screen(
+      h('h2', { textContent: title }),
+      h('p', { textContent: 'Si tu oublies ton mot de passe, cette clé est le SEUL moyen de retrouver tes notes. Imprime-la ou range-la ailleurs que sur ce PC (gestionnaire de mots de passe, papier dans un tiroir…).' }),
+      h('code', { class: 'recovery', textContent: code }),
+      h('div', { class: 'lock-btns left' }, copy, dl, pr),
+      h('label', { class: 'lock-check' }, ok, ' Je l’ai rangée en lieu sûr'),
+      h('div', { class: 'lock-btns' }, go),
+    )
+    const text = `Trame — clé de secours\n\n${code}\n\nCréée le ${new Date().toLocaleString('fr-FR')}.\nElle permet d’ouvrir ton coffre si tu oublies ton mot de passe. Garde-la à l’abri.\n`
+    copy.onclick = () => void navigator.clipboard.writeText(code).then(() => toast('Clé copiée'))
+    dl.onclick = () => {
+      const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: 'trame-cle-de-secours.txt' })
+      a.click()
+    }
+    pr.onclick = () => {
+      const w = open('', '_blank', 'width=600,height=400')
+      if (!w) return
+      w.document.write(`<pre style="font:16px/1.6 monospace;white-space:pre-wrap;padding:24px">${text.replace(/</g, '&lt;')}</pre>`)
+      w.document.close(); w.print()
+    }
+    ok.onchange = () => { go.disabled = !ok.checked }
+    go.onclick = () => done()
+  })
+}
+
+function pinOffer(v: Vault): Promise<void> {
+  return new Promise((done) => {
+    const p = pinInput(), m = msg()
+    const go = h('button', { class: 'btn primary', type: 'button', textContent: 'Activer le PIN' })
+    const skip = h('button', { class: 'btn', type: 'button', textContent: 'Pas maintenant' })
+    screen(
+      h('h2', { textContent: 'Un PIN pour ce PC ?' }),
+      h('p', { textContent: `Pour rouvrir vite après un verrouillage automatique : 6 chiffres, valables seulement dans ce navigateur. Après ${PIN_TRIES} erreurs, le PIN est effacé et il faut le mot de passe.` }),
+      field('PIN (6 chiffres)', p), m, h('div', { class: 'lock-btns' }, skip, go),
+    )
+    p.focus()
+    const submit = async () => {
+      if (!/^\d{6}$/.test(p.value)) { m.textContent = 'Il faut exactement 6 chiffres.'; return }
+      busy(go, true)
+      await v.setPin(p.value)
+      done()
+    }
+    go.onclick = () => void submit()
+    p.onkeydown = (e) => { if (e.key === 'Enter') void submit() }
+    skip.onclick = () => done()
+  })
+}
+
+// ------------------------------------------------------------------ ouverture
+async function unlockFlow(v: Vault) {
+  let mode: 'pin' | 'pw' | 'rec' = (await v.hasPin()) ? 'pin' : 'pw'
+  await new Promise<void>((done) => {
+    const render = async () => {
+      const m = msg()
+      const go = h('button', { class: 'btn primary', type: 'button', textContent: 'Ouvrir' })
+      const links = h('div', { class: 'lock-links' })
+      let input: HTMLInputElement
+      if (mode === 'pin') {
+        input = pinInput()
+        screen(h('h2', { textContent: 'Trame est verrouillée' }), field('PIN', input), m, h('div', { class: 'lock-btns' }, go), links)
+        links.append(h('button', { class: 'link', type: 'button', textContent: 'Utiliser le mot de passe', onclick: () => { mode = 'pw'; void render() } }))
+        input.oninput = () => { if (input.value.length === 6) void submit() }
+      } else if (mode === 'pw') {
+        input = pwInput()
+        screen(h('h2', { textContent: 'Trame est verrouillée' }), field('Mot de passe', input), m, h('div', { class: 'lock-btns' }, go), links)
+        if (await v.hasPin()) links.append(h('button', { class: 'link', type: 'button', textContent: 'Utiliser le PIN', onclick: () => { mode = 'pin'; void render() } }))
+        links.append(h('button', { class: 'link', type: 'button', textContent: 'Mot de passe oublié ? Clé de secours', onclick: () => { mode = 'rec'; void render() } }))
+      } else {
+        input = h('input', { type: 'text', placeholder: 'XXXX-XXXX-…', autocomplete: 'off', spellcheck: false, class: 'mono' })
+        screen(h('h2', { textContent: 'Clé de secours' }), h('p', { textContent: 'Saisis la clé de secours créée avec ton coffre (les tirets et les majuscules ne comptent pas).' }), field('Clé de secours', input), m, h('div', { class: 'lock-btns' }, go), links)
+        links.append(h('button', { class: 'link', type: 'button', textContent: '← Retour', onclick: () => { mode = 'pw'; void render() } }))
+      }
+      input.focus()
+      const submit = async () => {
+        m.textContent = ''
+        busy(go, true, 'Ouverture…')
+        try {
+          if (mode === 'pin') {
+            const r = await v.unlockPin(input.value)
+            if (r === 'ok') return done()
+            if (r === 'blocked') { mode = 'pw'; await render(); $('.lock-msg').textContent = 'Trop d’erreurs : le PIN est effacé. Ouvre avec le mot de passe.'; return }
+            m.textContent = `PIN incorrect. Encore ${await v.pinTriesLeft()} essai(s).`
+            input.value = ''
+          } else if (mode === 'pw') {
+            if (await v.unlockPassword(input.value)) return done()
+            m.textContent = 'Mot de passe incorrect.'
+            input.select()
+          } else {
+            if (await v.unlockRecovery(input.value)) { await newPasswordScreen(v); return done() }
+            m.textContent = 'Clé de secours incorrecte.'
+          }
+        } catch (e) {
+          m.textContent = 'Erreur : ' + (e instanceof Error ? e.message : String(e))
+        }
+        busy(go, false, 'Ouvrir')
+        input.focus()
+      }
+      go.onclick = () => void submit()
+      input.onkeydown = (e) => { if (e.key === 'Enter') void submit() }
+    }
+    void render()
+  })
+}
+
+/** Après une ouverture par clé de secours : on choisit un nouveau mot de passe, sans l'ancien. */
+function newPasswordScreen(v: Vault): Promise<void> {
+  return new Promise((done) => {
+    const p1 = pwInput('', 'new-password'), p2 = pwInput('', 'new-password'), m = msg()
+    const go = h('button', { class: 'btn primary', type: 'button', textContent: 'Enregistrer' })
+    screen(h('h2', { textContent: 'Nouveau mot de passe' }), field('Nouveau mot de passe', p1), field('Encore une fois', p2), m, h('div', { class: 'lock-btns' }, go))
+    p1.focus()
+    go.onclick = async () => {
+      if (!strength(p1.value).ok) { m.textContent = 'Au moins 8 caractères.'; return }
+      if (p1.value !== p2.value) { m.textContent = 'Les deux mots de passe sont différents.'; return }
+      busy(go, true)
+      await v.resetPassword(p1.value)
+      toast('Mot de passe changé')
+      done()
+    }
+  })
+}
+
+// ------------------------------------------------------------------ verrouillage
+export interface Lockable { commitEditor(): void; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean> } }
+
+/** Verrouille : enregistre tout, oublie la clé, recharge la page (plus rien en mémoire). */
+export async function lockNow(app: Lockable, v: Vault): Promise<boolean> {
+  app.commitEditor()
+  await app.store.flush()
+  if (app.store.isDirty() && !(await app.store.writeJournal())) {
+    toast('Verrouillage reporté : des modifications ne sont pas encore enregistrées.')
+    return false
+  }
+  v.lock()
+  document.body.innerHTML = ''
+  location.reload()
+  return true
+}
+
+/** Verrouillage après X minutes sans clavier ni souris (y compris dans la fenêtre de dessin). */
+export function startAutoLock(app: Lockable, v: Vault) {
+  let last = Date.now()
+  const bump = () => { last = Date.now() }
+  const evs = ['pointerdown', 'keydown', 'wheel', 'pointermove']
+  const watch = (w: Window) => evs.forEach((e) => w.addEventListener(e, bump, { capture: true, passive: true }))
+  watch(window)
+  const seen = new WeakSet<Window>()
+  setInterval(() => {
+    for (const f of document.querySelectorAll('iframe')) {
+      try { const w = f.contentWindow; if (w && !seen.has(w)) { seen.add(w); watch(w) } } catch { /* autre origine */ }
+    }
+    const min = autoLockMinutes()
+    if (min > 0 && v.unlocked && Date.now() - last > min * 60_000) void lockNow(app, v)
+  }, 15_000)
+}
+
+// ------------------------------------------------------------------ réglages
+export async function openVaultSettings(app: Lockable, v: Vault) {
+  const hasPin = await v.hasPin()
+  const sel = h('select', {}, ...[0, 1, 5, 15, 30, 60, 240].map((n) => h('option', { value: String(n), textContent: n ? `après ${n} min sans activité` : 'jamais', selected: n === autoLockMinutes() })))
+  sel.onchange = () => { localStorage.setItem(AUTOLOCK_KEY, sel.value); toast('Réglage enregistré') }
+  const act = (label: string, f: () => Promise<void>) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { document.querySelector('.overlay')?.remove(); void f() } })
+  const body = h('div', { class: 'vault-settings' },
+    h('p', { class: 'muted', textContent: `Coffre chiffré (AES-256, mot de passe étiré par Argon2id) créé le ${new Date(v.header!.created).toLocaleDateString('fr-FR')}.` }),
+    h('label', { class: 'lock-field' }, h('span', { textContent: 'Verrouillage automatique' }), sel),
+    h('div', { class: 'lock-btns left' },
+      act('🔒 Verrouiller maintenant', async () => { await lockNow(app, v) }),
+      act('Changer le mot de passe', () => changePasswordDialog(v)),
+      act(hasPin ? 'Changer le PIN' : 'Activer un PIN', () => pinDialog(v)),
+      hasPin ? act('Supprimer le PIN', async () => { await v.removePin(); toast('PIN supprimé') }) : null,
+      act('Nouvelle clé de secours', async () => {
+        const ok = await dialog({ title: 'Nouvelle clé de secours', body: 'L’ancienne clé ne marchera plus. Continuer ?', ok: 'Créer une nouvelle clé' })
+        if (!ok) return
+        const code = await v.newRecovery()
+        await showRecoveryDialog(code)
+      }),
+    ),
+  )
+  await dialog({ title: 'Coffre et sécurité', body, ok: 'Fermer', cancel: false, wide: true })
+}
+
+async function showRecoveryDialog(code: string) {
+  await dialog({ title: 'Ta nouvelle clé de secours', body: h('div', {}, h('p', { textContent: 'Range-la en lieu sûr : elle ne sera plus affichée.' }), h('code', { class: 'recovery', textContent: code })), ok: 'Je l’ai rangée', cancel: false })
+}
+
+async function changePasswordDialog(v: Vault) {
+  const old = pwInput(), p1 = pwInput('', 'new-password'), p2 = pwInput('', 'new-password'), m = msg()
+  const body = h('div', {}, field('Mot de passe actuel', old), field('Nouveau mot de passe', p1), field('Encore une fois', p2), m)
+  for (;;) {
+    const ok = await dialog({ title: 'Changer le mot de passe', body, ok: 'Changer' })
+    if (!ok) return
+    if (!strength(p1.value).ok) { m.textContent = 'Au moins 8 caractères.'; continue }
+    if (p1.value !== p2.value) { m.textContent = 'Les deux nouveaux mots de passe sont différents.'; continue }
+    if (await v.changePassword(old.value, p1.value)) { toast('Mot de passe changé ✅'); return }
+    m.textContent = 'Mot de passe actuel incorrect.'
+  }
+}
+
+async function pinDialog(v: Vault) {
+  const p = pinInput(), m = msg()
+  const body = h('div', {}, h('p', { textContent: 'Valable seulement dans ce navigateur.' }), field('PIN (6 chiffres)', p), m)
+  for (;;) {
+    const ok = await dialog({ title: 'PIN', body, ok: 'Enregistrer' })
+    if (!ok) return
+    if (!/^\d{6}$/.test(p.value)) { m.textContent = 'Il faut exactement 6 chiffres.'; continue }
+    await v.setPin(p.value); toast('PIN enregistré ✅'); return
+  }
+}

@@ -1,12 +1,14 @@
 // Import PDF (outil de l'ancien carnet, pdf.js local) : node e2e/pdf.mjs (après build)
 import { chromium } from '@playwright/test'
 import { preview } from 'vite'
+import { ouvrirCoffre } from './coffre-ui.mjs'
 const srv = await preview({ root: '/home/user/trame', preview: { port: 4176, strictPort: true } })
-const b = await chromium.launch({ channel: 'chrome', headless: true })
+const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
 const p = await b.newPage({ viewport: { width: 1400, height: 900 } })
 const errs = []; p.on('pageerror', (e) => errs.push(e.message))
 try {
   await p.goto('http://localhost:4176/')
+  await ouvrirCoffre(p)
   await p.click('#newNote'); await p.fill('#title', 'PDF'); await p.click('.editor')
   await p.waitForTimeout(2000)
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('.tb-row button[title^="Insérer un PDF"]')])

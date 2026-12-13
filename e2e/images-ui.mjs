@@ -2,13 +2,15 @@
 // npm run build && REAL=chemin node e2e/images-ui.mjs
 import { chromium } from '@playwright/test'
 import { preview } from 'vite'
+import { ouvrirCoffre } from './coffre-ui.mjs'
 const srv = await preview({ root: '/home/user/trame', preview: { port: 4178, strictPort: true } })
-const b = await chromium.launch({ channel: 'chrome', headless: true })
+const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
 const p = await b.newPage({ viewport: { width: 1400, height: 900 } })
 const errs = []; p.on('pageerror', (e) => errs.push(e.message))
 let ok = true
 try {
   await p.goto('http://localhost:4178/')
+  await ouvrirCoffre(p)
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#importBtn')])
   await fc.setFiles(process.env.REAL)
   await p.waitForSelector('.dlg.wide', { timeout: 120000 })
@@ -16,9 +18,8 @@ try {
   await p.waitForSelector('.dlg.wide', { state: 'detached', timeout: 120000 })
   await p.waitForTimeout(500)
   const size = await p.evaluate(async () => {
-    const d = await new Promise((r) => { const q = indexedDB.open('trame'); q.onsuccess = () => r(q.result) })
-    const all = (s) => new Promise((r) => { const q = d.transaction(s).objectStore(s).getAll(); q.onsuccess = () => r(q.result) })
-    const notes = await all('notes')
+    // la base est chiffrée : on relit les notes à travers l'appli
+    const notes = [...window.trame.store.notes.values()]
     const txt = JSON.stringify(notes.map((n) => n.doc))
     return { notes: notes.length, texte: (txt.length / 1e6).toFixed(2) + ' Mo', inline: (txt.match(/base64/g) || []).length }
   })
