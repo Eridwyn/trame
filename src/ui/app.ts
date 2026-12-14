@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import { isPhone, phoneQuery, setView, view } from './phone'
 import { NoteStore } from '../store/notes'
 import * as media from '../store/media'
 import { migrateInlineFiles } from '../store/migrate-assets'
@@ -32,6 +33,8 @@ export class App {
   folder = ALL
   query = ''
   readOnly = false
+  /** téléphone : la note s'ouvre en lecture, ✏️ passe en modification */
+  editing = false
   private editTimer: ReturnType<typeof setTimeout> | null = null
   private history: string[] = []
 
@@ -51,6 +54,7 @@ export class App {
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
     buildToolbar($('#toolbar'), this.editor)
     this.editor.setEditable(!this.readOnly)
+    this.wirePhone()
     if (this.readOnly) this.banner('Trame est déjà ouverte dans un autre onglet : celui-ci est en lecture seule pour éviter d’écraser tes notes.', 'warn')
 
     this.store.onChange(() => { this.renderSide(); repaintNoteLinks() })
@@ -62,6 +66,10 @@ export class App {
     const first = (last && this.store.get(last) && !this.store.get(last)!.trashed) ? last : this.sorted(this.store.active)[0]?.id
     if (first) this.open(first)
     else this.showEmpty()
+    // sur téléphone, on arrive sur la liste (sauf lien direct vers une note)
+    const direct = /^#note=(.+)$/.exec(location.hash)
+    if (direct && this.store.get(decodeURIComponent(direct[1]))) this.open(decodeURIComponent(direct[1]))
+    else if (isPhone()) setView('list')
 
     // garanties à la fermeture / mise en arrière-plan
     addEventListener('beforeunload', (e) => {
@@ -138,12 +146,14 @@ export class App {
   <main class="main">
     <div id="banners"></div>
     <div class="topbar">
+      <button class="iconbtn phone-only" id="listBtn" title="Liste des notes">☰</button>
       <button class="iconbtn" id="backBtn" title="Revenir à la note précédente" hidden>← Retour</button>
       <select id="noteFolder" title="Dossier de la note"></select>
       <button class="iconbtn" id="pinBtn" title="Épingler en haut de la liste">📌</button>
-      <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note">🕘 Versions</button>
+      <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note">🕘<span class="lbl"> Versions</span></button>
       <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille">🗑</button>
       <span class="status" id="status"></span>
+      <button class="iconbtn phone-only" id="editBtn" title="Modifier la note">✏️</button>
     </div>
     <div class="toolbar" id="toolbar"></div>
     <div class="scroll" id="scroll">
@@ -206,7 +216,7 @@ export class App {
   open(id: string, fromLink = false) {
     const n = this.store.get(id)
     if (!n) { toast('Note introuvable'); return }
-    if (this.current?.id === id) return
+    if (this.current?.id === id) { this.showNoteView(); return }
     this.commitEditor()
     if (fromLink && this.current) { this.history.push(this.current.id); $('#backBtn').hidden = false }
     if (n.trashed && !fromLink) { /* consultation depuis la corbeille */ }
@@ -216,17 +226,62 @@ export class App {
     ;($('.paper') as HTMLElement).hidden = false
     ;($('#title') as HTMLInputElement).value = n.title
     loadDoc(this.editor, n.doc)
-    this.editor.setEditable(!this.readOnly && !n.trashed)
+    this.editing = false
+    this.applyEditable()
+    this.showNoteView()
     this.renderTop()
     this.renderSide()
     $('#scroll').scrollTop = 0
-    if (!n.title) ($('#title') as HTMLInputElement).focus()
+    if (!n.title && !isPhone()) ($('#title') as HTMLInputElement).focus()
+  }
+
+  /** Modifiable ? Sur téléphone, seulement après ✏️ (pas de clavier qui surgit à la lecture). */
+  canEdit() { return !this.readOnly && !!this.current && !this.current.trashed && (!isPhone() || this.editing) }
+
+  applyEditable() {
+    const ok = this.canEdit()
+    this.editor.setEditable(ok)
+    ;($('#title') as HTMLInputElement).readOnly = !ok
+    document.body.classList.toggle('editing', ok)
+    const b = $('#editBtn') as HTMLButtonElement
+    b.classList.toggle('on', this.editing)
+    b.textContent = this.editing ? '✓' : '✏️'
+    b.title = this.editing ? 'Terminer (lecture)' : 'Modifier la note'
+    b.disabled = this.readOnly || !this.current || !!this.current.trashed
+  }
+
+  setEditing(on: boolean) {
+    if (!on) this.commitEditor()
+    this.editing = on
+    this.applyEditable()
+    if (on && isPhone()) this.editor.commands.focus()
+  }
+
+  private showNoteView() {
+    if (!isPhone()) return
+    if (view() === 'list') history.pushState({ trame: 'note' }, '')
+    setView('note')
+  }
+
+  showList() {
+    this.commitEditor()
+    if (this.editing) this.setEditing(false)
+    setView('list')
+  }
+
+  private wirePhone() {
+    $('#listBtn').onclick = () => { if (history.state?.trame === 'note') history.back(); else this.showList() }
+    $('#editBtn').onclick = () => this.setEditing(!this.editing)
+    // bouton « retour » du téléphone : revient à la liste
+    addEventListener('popstate', () => { if (isPhone() && view() === 'note') this.showList() })
+    phoneQuery?.addEventListener('change', () => { if (!isPhone()) setView('note'); this.applyEditable() })
   }
 
   private showEmpty() {
     this.current = null
     ;($('.paper') as HTMLElement).hidden = true
     $('#empty').hidden = false
+    this.applyEditable()
     this.renderTop()
   }
 
@@ -272,6 +327,7 @@ export class App {
     const n = this.store.create(folder, title)
     this.query = ''; ($('#q') as HTMLInputElement).value = ''
     this.open(n.id)
+    if (isPhone()) { this.setEditing(true); ($('#title') as HTMLInputElement).focus() }
   }
 
   private async trashCurrent() {
