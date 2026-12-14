@@ -9,6 +9,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { exec } from 'node:child_process'
+import { handleProxy } from './webdav-proxy.mjs'
 
 const PORT = 5317
 const here = dirname(fileURLToPath(import.meta.url))
@@ -18,6 +19,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 createServer(async (req, res) => {
   try {
+    if (handleProxy(req, res)) return // relais vers le NAS (WebDAV)
     let p = decodeURIComponent(new URL(req.url, 'http://x').pathname)
     if (p.endsWith('/')) p += 'index.html'
     const file = normalize(join(root, p))

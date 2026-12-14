@@ -1,11 +1,21 @@
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+// @ts-expect-error module JS sans types
+import { handleProxy } from './scripts/webdav-proxy.mjs'
+
+/** Le relais WebDAV aussi en développement et en aperçu (vite dev / vite preview). */
+const relais = {
+  name: 'trame-relais-webdav',
+  configureServer(s: { middlewares: { use(f: unknown): void } }) { s.middlewares.use((req: unknown, res: unknown, next: () => void) => (handleProxy(req, res) ? undefined : next())) },
+  configurePreviewServer(s: { middlewares: { use(f: unknown): void } }) { s.middlewares.use((req: unknown, res: unknown, next: () => void) => (handleProxy(req, res) ? undefined : next())) },
+}
 
 export default defineConfig({
   base: './',
   // deux pages : l'appli, et le module de dessin (ouvert dans un cadre)
   build: { rollupOptions: { input: { main: 'index.html', dessin: 'legacy/dessin.html' } } },
   plugins: [
+    relais,
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['icon.svg'],
@@ -19,7 +29,7 @@ export default defineConfig({
         display: 'standalone',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,svg,woff2}'], maximumFileSizeToCacheInBytes: 8 * 1024 * 1024 },
+      workbox: { navigateFallbackDenylist: [/^\/__trame\//], globPatterns: ['**/*.{js,css,html,svg,woff2}'], maximumFileSizeToCacheInBytes: 8 * 1024 * 1024 },
     }),
   ],
   test: {
