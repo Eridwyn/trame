@@ -78,3 +78,9 @@ export async function onClose(save: () => Promise<void>) {
     await Promise.race([save().catch((e) => console.error('Trame : enregistrement à la fermeture', e)), new Promise((r) => setTimeout(r, 6000))])
   })
 }
+
+/** Le relais (NAS, capture web) passe par l'exe : à appeler avant le démarrage de l'appli. */
+export async function setupDesktopRelay() {
+  const [{ invoke }, { installDesktopRelay }] = await Promise.all([import('@tauri-apps/api/core'), import('./relay')])
+  installDesktopRelay((cmd, args, opts) => invoke<ArrayBuffer>(cmd, args, opts))
+}

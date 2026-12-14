@@ -3,9 +3,10 @@ import { App } from './ui/app'
 import { preloadDrawing } from './drawing/bridge'
 import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
-import { isDesktop, onClose } from './platform/desktop'
+import { isDesktop, onClose, setupDesktopRelay } from './platform/desktop'
 
 if (navigator.storage?.persist) void navigator.storage.persist()
+if (isDesktop()) await setupDesktopRelay()
 const app = new App()
 // favori « Envoyer à Trame » : si Trame est déjà ouverte ailleurs, la page lui est passée et cet onglet se ferme
 const clip = await takeEarlyClip()

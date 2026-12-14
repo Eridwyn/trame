@@ -3,6 +3,7 @@
 
 mod coffre;
 mod lieux;
+mod relais;
 
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
@@ -19,6 +20,7 @@ pub fn run() {
             coffre::coffre_lire,
             coffre::coffre_ecrire,
             coffre::coffre_supprimer,
+            relais::relais,
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())

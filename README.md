@@ -84,6 +84,8 @@ Tout est rangé à côté de l'exe : `Coffre/` (le coffre chiffré, même format
 `Trame-donnees/` (copie de travail du navigateur intégré WebView2). Rien n'est écrit sur le PC ; si le dossier
 de l'exe n'est pas modifiable, repli sur `%LOCALAPPDATA%\Trame`. Les chemins de dossiers choisis sont rangés
 relatifs à la clé (`@cle/…`, `@lecteur/…`) pour survivre au changement de lettre de lecteur.
+Le relais (WebDAV vers le NAS, capture de pages web) est dans l'exe (`src-tauri/src/relais.rs`) : les appels
+`__trame/…` de la page y sont détournés (`src/platform/relay.ts`), sans port ouvert ni Node.
 
 ```bash
 npm run tauri dev    # fenêtre de développement

@@ -115,7 +115,7 @@ pub fn ecrire(racine: &Path, nom: &str, data: &[u8]) -> std::io::Result<String> 
 }
 
 /// Décode un en-tête passé avec encodeURIComponent (les chemins peuvent avoir des accents).
-fn decoder(s: &str) -> String {
+pub fn decoder(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
