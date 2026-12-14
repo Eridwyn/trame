@@ -122,7 +122,7 @@ describe('lien chiffré', () => {
     expect(link).toBe(`https://trame.pages.dev/lire.html#1.d1AbC_d-9.${key}`)
     const p = parseLink(new URL(link).hash)!
     expect(p.src).toEqual({ kind: 'drive', id: '1AbC_d-9' })
-    expect(await openPage(data, p.key)).toBe('<p>Secret VLAN</p>')
+    expect(await openPage(data, p.key)).toEqual({ html: '<p>Secret VLAN</p>', expires: null })
     const other = (await sealPage('x')).key
     await expect(openPage(data, other)).rejects.toThrow()
   })
@@ -133,5 +133,52 @@ describe('lien chiffré', () => {
     const js = makeLink('https://t.dev/', { kind: 'url', url: 'javascript:alert(1)' }, key)
     expect(parseLink(new URL(js).hash)).toBeNull()
     expect(parseLink('#1.dabc.court')).toBeNull()
+  })
+})
+
+import 'fake-indexeddb/auto'
+import { addLink, loadLinks, purgeExpired, revoke, mergeLinks, isActive, type ShareLink } from '../src/share/links'
+import type { LinkHost, Source } from '../src/share/link'
+import * as db from '../src/store/db'
+
+describe('liens : durée, purge, révocation', () => {
+  const fakeHost = (ready = true) => {
+    const removed: string[] = []
+    const h: LinkHost = { id: 'fake', name: 'Faux Drive', ready: () => ready, upload: async () => ({ kind: 'drive', id: 'x' }), remove: async (s: Source) => { removed.push(s.kind === 'drive' ? s.id : s.url) } }
+    return { h, removed }
+  }
+  const base = { title: 'T', notes: 1, host: 'fake', url: 'https://t/lire.html#…' }
+  it('l’expiration est dans le contenu chiffré', async () => {
+    const { data, key } = await sealPage('<p>x</p>', 1234)
+    expect((await openPage(data, key)).expires).toBe(1234)
+  })
+  it('purge : seuls les liens expirés sont supprimés du stockage ; stockage absent → réessayé plus tard', async () => {
+    await db.closeDB()
+    await new Promise<void>((r) => { const q = indexedDB.deleteDatabase(db.DB_NAME); q.onsuccess = q.onerror = () => r() })
+    const now = Date.now()
+    await addLink({ ...base, src: { kind: 'drive', id: 'vieux' }, expires: now - 1000 })
+    await addLink({ ...base, src: { kind: 'drive', id: 'actif' }, expires: now + 864e5 })
+    await addLink({ ...base, src: { kind: 'drive', id: 'toujours' }, expires: null })
+    const off = fakeHost(false)
+    expect(await purgeExpired([off.h], now)).toEqual({ purged: 0, waiting: 1 })
+    const on = fakeHost()
+    expect(await purgeExpired([on.h], now)).toEqual({ purged: 1, waiting: 0 })
+    expect(on.removed).toEqual(['vieux'])
+    const l = (await loadLinks()).list
+    expect(l.filter((x) => isActive(x, now)).map((x) => (x.src as { id: string }).id)).toEqual(['actif', 'toujours'])
+    // révocation à la main
+    await revoke(l.find((x) => (x.src as { id: string }).id === 'toujours')!.id, [on.h])
+    expect(on.removed).toEqual(['vieux', 'toujours'])
+    // 31 jours plus tard : les liens retirés depuis 30 jours disparaissent ; « actif » a expiré entre-temps → purgé
+    await purgeExpired([on.h], now + 31 * 864e5)
+    const later = (await loadLinks()).list
+    expect(later.map((x) => (x.src as { id: string }).id)).toEqual(['actif'])
+    expect(later[0].removed).toBe(now + 31 * 864e5)
+  })
+  it('synchro : un lien révoqué sur un appareil est révoqué partout', () => {
+    const l: ShareLink = { id: 'a', ...base, src: { kind: 'drive', id: 'f' }, created: 1, expires: null, updated: 5 }
+    const m = mergeLinks({ list: [{ ...l, removed: 9, updated: 9 }] }, { list: [{ ...l, title: 'renommé', updated: 20 }, { ...l, id: 'b' }] })
+    expect(m.list.find((x) => x.id === 'a')!.removed).toBe(9)
+    expect(m.list.length).toBe(2)
   })
 })

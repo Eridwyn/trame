@@ -17,7 +17,7 @@ import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
 import { openModules } from '../modules/ui'
 import { forgetTemplates } from '../modules/commandes'
-import { openShare } from '../share/ui'
+import { openShare, startLinkPurge } from '../share/ui'
 
 const ALL = '__all', TRASH = '__trash'
 
@@ -69,7 +69,7 @@ export class App {
     })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { this.commitEditor(); void this.store.flush() } })
     startAutoLock(this, this.vault)
-    if (!this.readOnly) void this.sync.start()
+    if (!this.readOnly) { void this.sync.start(); startLinkPurge() }
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 

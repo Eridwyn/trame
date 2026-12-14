@@ -44,13 +44,17 @@ async function main() {
       : 'Impossible de télécharger le partage pour l’instant (connexion ?). Réessaie dans un moment.')
     return
   }
-  let html: string
-  try { html = await openPage(data, link.key) } catch {
+  let html: string, expires: number | null
+  try { ({ html, expires } = await openPage(data, link.key)) } catch {
     message('Lien incorrect', 'Le partage existe, mais la clé du lien ne permet pas de l’ouvrir. Vérifie que tu as copié le lien en entier.')
     return
   }
+  if (expires !== null && Date.now() > expires) {
+    message('Partage expiré', `Ce lien n’est plus valable depuis le ${new Date(expires).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })}. Demande un nouveau lien à la personne qui te l’a envoyé.`)
+    return
+  }
   document.title = /<title>([^<]*)<\/title>/.exec(html)?.[1]?.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&') || 'Partage Trame'
-  document.body.innerHTML = `<div class="bar"><img src="icon.svg" alt="">Partage Trame chiffré, déchiffré dans ton navigateur</div>`
+  document.body.innerHTML = `<div class="bar"><img src="icon.svg" alt="">Partage Trame chiffré, déchiffré dans ton navigateur${expires ? ' · valable jusqu’au ' + new Date(expires).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</div>`
   const f = document.createElement('iframe')
   // isolé : aucun script ne peut s'y exécuter (pas de allow-scripts, et la page partagée a sa propre CSP) ;
   // allow-same-origin ne sert qu'à faire marcher les ancres # des liens [[ ]] (sans script, il ne donne accès à rien) ;

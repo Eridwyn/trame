@@ -15,17 +15,22 @@ const aes = (raw: Uint8Array) => crypto.subtle.importKey('raw', buf(raw), 'AES-G
 
 export type Source = { kind: 'drive'; id: string } | { kind: 'url'; url: string }
 
-/** Chiffre la page : rend le fichier à déposer et la clé (qui n'ira que dans le lien). */
-export async function sealPage(html: string): Promise<{ data: Uint8Array; key: string }> {
+/**
+ * Chiffre la page : rend le fichier à déposer et la clé (qui n'ira que dans le lien).
+ * La date d'expiration est DANS le contenu chiffré : la page de lecture refuse un partage expiré
+ * même si le fichier n'a pas encore été purgé du stockage.
+ */
+export async function sealPage(html: string, expires: number | null = null): Promise<{ data: Uint8Array; key: string }> {
   const raw = random(32)
-  const data = await envelope.seal(await aes(raw), utf8.encode(html))
+  const data = await envelope.seal(await aes(raw), utf8.encode(JSON.stringify({ v: 1, expires, html })))
   const key = b64u(raw)
   raw.fill(0)
   return { data, key }
 }
 
-export async function openPage(data: Uint8Array, key: string): Promise<string> {
-  return fromUtf8(await envelope.open(await aes(fromB64u(key)), data))
+export async function openPage(data: Uint8Array, key: string): Promise<{ html: string; expires: number | null }> {
+  const p = JSON.parse(fromUtf8(await envelope.open(await aes(fromB64u(key)), data))) as { v: 1; expires: number | null; html: string }
+  return { html: p.html, expires: p.expires ?? null }
 }
 
 export function makeLink(base: string, src: Source, key: string): string {
@@ -45,7 +50,14 @@ export function parseLink(hash: string): { src: Source; key: string } | null {
 }
 
 /** Un stockage capable de publier un fichier en lecture pour « toute personne ayant le lien » (Google Drive…). */
-export interface LinkHost { name: string; ready(): boolean; upload(data: Uint8Array, name: string): Promise<Source> }
+export interface LinkHost {
+  id: string
+  name: string
+  ready(): boolean
+  upload(data: Uint8Array, name: string): Promise<Source>
+  /** Supprime le fichier publié (sans erreur s'il n'existe déjà plus). */
+  remove(src: Source): Promise<void>
+}
 export const linkHosts: LinkHost[] = []
 
 /** Adresse publique de Trame en ligne (là où se trouve lire.html), fixée à la construction. */

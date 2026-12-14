@@ -7,6 +7,7 @@ import { collect, linksOf, cleanForShare } from './collect'
 import { makePage } from './render'
 import { makePackage, readPackage, withNewIds } from './package'
 import { sealPage, makeLink, linkHosts, publicBase } from './link'
+import { loadLinks, addLink, revoke, purgeExpired, isActive, DURATIONS, DEFAULT_DURATION } from './links'
 
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
 const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'partage').slice(0, 80)
@@ -36,11 +37,13 @@ export function openShare(app: App) {
   const bLink = btn('🔗', 'Lien à envoyer', 'Un lien qui ouvre la page directement. Chiffré : la clé n’est que dans le lien, ton stockage ne voit rien.')
   const bPdf = btn('🖨', 'PDF', 'Ouvre l’impression : choisis « Enregistrer au format PDF ». Les liens renvoient aux bonnes pages.')
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
+  const mine = h('div', { class: 'sh-links' })
   const box = h('div', { class: 'dlg wide share', role: 'dialog' },
     h('h3', { textContent: '📤 Partager' }),
     h('div', { class: 'section-label', textContent: 'Quoi ?' }), modes, list, warn,
     h('div', { class: 'section-label', textContent: 'Titre du partage' }), title,
     h('div', { class: 'section-label', textContent: 'Sous quelle forme ?' }), h('div', { class: 'sh-outs' }, bLink, bHtml, bPkg, bPdf),
+    mine,
     h('div', { class: 'dlg-btns' }, close))
   const ov = h('div', { class: 'overlay' }, box)
   const done = () => ov.remove()
@@ -80,6 +83,35 @@ export function openShare(app: App) {
   }
   render()
 
+  async function renderLinks() {
+    const all = (await loadLinks()).list.sort((a, b) => b.created - a.created)
+    mine.innerHTML = ''
+    if (!all.length) return
+    const active = all.filter((l) => isActive(l))
+    mine.append(h('div', { class: 'section-label', textContent: `Mes liens de partage (${active.length} actif${active.length > 1 ? 's' : ''})` }))
+    const ul = h('div', { class: 'sh-linklist' })
+    for (const l of all) {
+      const on = isActive(l)
+      const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré, supprimé le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}`)
+        : !on ? 'expiré, en attente de purge' : l.expires ? `jusqu’au ${fmt(l.expires)}` : 'sans limite'
+      const row = h('div', { class: 'sh-link' + (on ? '' : ' off') }, h('span', {}, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · créé le ${fmt(l.created)} · ${state}` })))
+      if (on) {
+        const cp = h('button', { class: 'btn small', textContent: '📋', title: 'Copier le lien' })
+        cp.onclick = async () => { await navigator.clipboard.writeText(l.url); toast('Lien copié') }
+        const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
+        rv.onclick = async () => {
+          if (!(await dialog({ title: 'Révoquer ce lien ?', body: `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
+          try { await revoke(l.id, linkHosts); toast('Lien révoqué') } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
+          void renderLinks()
+        }
+        row.append(cp, rv)
+      }
+      ul.append(row)
+    }
+    mine.append(ul)
+  }
+  void renderLinks()
+
   const busy = async (b: HTMLButtonElement, f: () => Promise<void>) => {
     b.disabled = true; b.classList.add('busy')
     try { await f() } catch (e) { await dialog({ title: 'Partage impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) } finally { b.disabled = false; b.classList.remove('busy') }
@@ -99,15 +131,23 @@ export function openShare(app: App) {
         h('p', { class: 'muted', textContent: 'En attendant : page web (.html) ou paquet chiffré (.trame).' })) })
       return
     }
-    const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
-    const { data, key } = await sealPage(html)
+    const dur = h('select', { class: 'dlg-in' })
+    DURATIONS.forEach(([label], i) => dur.append(h('option', { value: String(i), textContent: label, selected: i === DEFAULT_DURATION })))
+    if ((await dialog({ title: '🔗 Durée du lien', ok: 'Créer le lien', body: h('div', {}, h('p', { textContent: 'Passé ce délai, le lien ne s’ouvre plus et le fichier est supprimé de ' + host.name + ' (purge automatique). Tu peux aussi le révoquer avant.' }), dur) })) === null) return
+    const ms = DURATIONS[+dur.value][1]
+    const expires = ms === null ? null : Date.now() + ms
+    const t = title.value.trim() || 'Partage'
+    const html = await makePage(chosen(), { title: t })
+    const { data, key } = await sealPage(html, expires)
     const src = await host.upload(data, fileName(title.value) + '.trame-lien')
     const url = makeLink(base, src, key)
+    await addLink({ title: t, notes: chosen().length, host: host.id, src, url, expires })
+    void renderLinks()
     const input = h('input', { class: 'dlg-in', value: url, readOnly: true })
     const copy = h('button', { class: 'btn small', textContent: '📋 Copier le lien' })
     copy.onclick = async () => { await navigator.clipboard.writeText(url); toast('Lien copié') }
     await dialog({ title: '🔗 Lien prêt', cancel: false, ok: 'Fermer', wide: true, body: h('div', {}, h('p', { textContent: `Déposé sur ${host.name}. Toute personne qui a ce lien peut lire le partage (et seulement elle) : envoie-le comme tu veux.` }), input, copy,
-      h('p', { class: 'muted', textContent: `Pour le retirer, supprime le fichier « ${fileName(title.value)}.trame-lien » de ${host.name}.` })) })
+      h('p', { class: 'muted', textContent: expires ? `Valable jusqu’au ${fmt(expires)}. Tu peux le révoquer avant dans « Mes liens de partage ».` : 'Sans limite de durée : pense à le révoquer quand il ne sert plus (« Mes liens de partage »).' })) })
   })
   bPdf.onclick = () => busy(bPdf, async () => {
     const w = window.open('', '_blank')
@@ -125,6 +165,15 @@ export function openShare(app: App) {
     downloadBlob(fileName(title.value) + '.trame', blob)
     toast(`Partage chiffré téléchargé (${(blob.size / 1048576).toFixed(1)} Mo). Donne le mot de passe par un autre moyen que le fichier (SMS, de vive voix…).` + (missing ? ` ⚠ ${missing} fichier(s) joint(s) introuvable(s).` : ''), 8000)
   })
+}
+
+const fmt = (t: number) => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** Purge des liens expirés : au démarrage puis toutes les heures. */
+export function startLinkPurge() {
+  const run = () => void purgeExpired(linkHosts).then((r) => { if (r.purged) toast(`${r.purged} lien${r.purged > 1 ? 's' : ''} de partage expiré${r.purged > 1 ? 's' : ''} : fichier${r.purged > 1 ? 's' : ''} supprimé${r.purged > 1 ? 's' : ''} de ton stockage`) }).catch((e) => console.warn('Trame : purge des partages', e))
+  setTimeout(run, 20_000)
+  setInterval(run, 3600_000)
 }
 
 /** Mot de passe du partage, saisi deux fois. */
