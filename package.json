@@ -9,7 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "kit": "npm run build && node scripts/kit.mjs",
-    "e2e": "node e2e/coffre.mjs && node e2e/synchro.mjs && node e2e/nas.mjs && node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs && node e2e/modules.mjs"
+    "e2e": "node e2e/coffre.mjs && node e2e/synchro.mjs && node e2e/nas.mjs && node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs && node e2e/modules.mjs && node e2e/partage.mjs"
   },
   "author": "",
   "license": "UNLICENSED",

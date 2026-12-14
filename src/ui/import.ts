@@ -3,12 +3,15 @@ import { convertBackup, isLegacyBackup, type NoteReport } from '../migration/leg
 import { pickFiles } from '../editor/editor'
 import { h, dialog, toast } from './dom'
 import * as db from '../store/db'
+import { importPackage } from '../share/ui'
+import { isPackage } from '../share/package'
 import { isTrameBackup, restoreBackup, makeZipBackup, readZipBackup, restoreVaultContent, downloadBlob } from '../store/backup'
 
 /** Import de la sauvegarde JSON de l'ancien carnet, avec rapport de contrôle avant d'écrire quoi que ce soit. */
 export async function openImport(app: App) {
-  const [file] = await pickFiles('.json,application/json,.zip,application/zip', false)
+  const [file] = await pickFiles('.json,application/json,.zip,application/zip,.trame', false)
   if (!file) return
+  if (/\.trame$/i.test(file.name) || isPackage(await file.arrayBuffer())) return importPackage(app, file)
   if (/\.zip$/i.test(file.name) || file.type.includes('zip')) return restoreZip(app, file)
   let data: unknown
   try { data = JSON.parse(await file.text()) } catch { await dialog({ title: 'Fichier illisible', body: "Ce fichier n'est pas une sauvegarde JSON valide.", cancel: false }); return }

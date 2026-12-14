@@ -1,0 +1,114 @@
+import { describe, it, expect } from 'vitest'
+import type { Note } from '../src/model'
+import { collect, linksOf, backlinks, cleanForShare } from '../src/share/collect'
+import { buildPage, noteBody, anchor, inlineDoc, noteCss } from '../src/share/render'
+import { makePackage, readPackage, withNewIds, assetIds, isPackage } from '../src/share/package'
+import { prepare, type Asset } from '../src/store/assets'
+import { readZip } from '../src/store/zip'
+import { fromUtf8 } from '../src/crypto/bytes'
+
+const FAST = { m: 256, t: 1, p: 1 }
+const link = (id: string, title: string) => ({ type: 'noteLink', attrs: { id, title } })
+const note = (id: string, title: string, content: unknown[], extra: Partial<Note> = {}): Note =>
+  ({ id, title, folder: 'Réseau', doc: { type: 'doc', content: content as never }, created: 1, updated: 2, pinned: false, ...extra })
+const para = (...c: unknown[]) => ({ type: 'paragraph', content: c })
+const txt = (text: string) => ({ type: 'text', text })
+
+// A → B → C ; A → D (corbeille) ; E isolée
+const A = note('a', 'VLAN', [para(txt('voir '), link('b', 'Trunk'), txt(' et '), link('d', 'Vieux'))])
+const B = note('b', 'Trunk', [para(link('c', 'STP'))])
+const C = note('c', 'STP', [para(txt('fin'))])
+const D = note('d', 'Vieux', [], { trashed: 5 })
+const E = note('e', 'Seule', [], { folder: 'Autre' })
+const all = new Map([A, B, C, D, E].map((n) => [n.id, n]))
+
+describe('choix des notes à partager', () => {
+  it('liens [[ ]] d’une note', () => { expect(linksOf(A.doc)).toEqual(['b', 'd']) })
+  it('profondeur 0, 1, tout ; jamais la corbeille', () => {
+    expect(collect(all, ['a'], 0).map((n) => n.id)).toEqual(['a'])
+    expect(collect(all, ['a'], 1).map((n) => n.id)).toEqual(['a', 'b'])
+    expect(collect(all, ['a'], Infinity).map((n) => n.id)).toEqual(['a', 'b', 'c'])
+  })
+  it('liens retour', () => { expect(backlinks([A, B, C]).get('c')!.map((n) => n.id)).toEqual(['b']) })
+  it('copie propre : ni épingle ni traces de l’ancien carnet', () => {
+    const n = cleanForShare({ ...A, pinned: true, legacyId: 'x', imported: 3 })
+    expect(n.pinned).toBe(false); expect('legacyId' in n).toBe(false); expect('imported' in n).toBe(false)
+  })
+})
+
+describe('page web autonome', () => {
+  it('liens vers les notes partagées → ancres ; vers les autres → texte simple', () => {
+    const html = noteBody(A.doc, new Set(['a', 'b']))
+    expect(html).toContain(`href="#${anchor('b')}"`)
+    expect(html).not.toContain('#note=')
+    expect(html).toMatch(/<span class="notelink off"[^>]*>Vieux<\/span>/)
+  })
+  it('rien qui s’exécute : scripts, onerror, javascript: retirés (même dans un bloc HTML brut)', () => {
+    const doc = { type: 'doc', content: [
+      { type: 'rawHtml', attrs: { html: '<p>ok</p><script>alert(1)</script><img src="x" onerror="alert(2)"><a href="javascript:alert(3)">x</a>' } },
+      para({ type: 'text', text: 'lien', marks: [{ type: 'link', attrs: { href: 'javascript:alert(4)' } }] }),
+    ] }
+    const html = noteBody(doc as never, new Set())
+    expect(html).toContain('<p>ok</p>')
+    expect(html).not.toMatch(/script|onerror|javascript:/i)
+  })
+  it('page complète : sommaire, une section par note, liens retour, verrou CSP', () => {
+    const page = buildPage([A, B, C].map(cleanForShare), { title: 'Cours <réseau>' })
+    expect(page).toContain('<title>Cours &lt;réseau&gt;</title>')
+    for (const id of ['a', 'b', 'c']) expect(page).toContain(`<section id="${anchor(id)}">`)
+    expect(page).toContain('Notes qui renvoient ici')
+    expect(page).toContain("default-src 'none'")
+    expect(page).not.toMatch(/<script/i)
+  })
+  it('les fichiers internes sont intégrés (asset: → data:)', async () => {
+    const doc = { type: 'doc', content: [{ type: 'image', attrs: { src: 'asset:' + 'f'.repeat(40) } }, { type: 'youtube', attrs: { href: 'https://youtu.be/x' } }] }
+    const out = await inlineDoc(doc as never, async (s) => (s.startsWith('asset:') ? 'data:image/png;base64,AAAA' : s))
+    expect(out.content![0].attrs!.src).toBe('data:image/png;base64,AAAA')
+    expect(out.content![1].attrs!.href).toBe('https://youtu.be/x')
+  })
+  it('styles des notes repris de l’appli, thème sombre selon l’appareil', () => {
+    const css = noteCss(':root{--a:1}\n[data-theme="dark"]{--a:2}\n.editor h1{x:1}\n.side{y:1}\n@media (max-width:5px){.editor h2{z:1}}')
+    expect(css).toContain(':root{--a:1}')
+    expect(css).toContain('prefers-color-scheme:dark')
+    expect(css).toContain('.editor h1{x:1}')
+    expect(css).not.toContain('.side')
+  })
+})
+
+describe('paquet chiffré .trame', () => {
+  const png = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]).buffer
+  it('aller-retour complet, rien en clair, mauvais mot de passe refusé', async () => {
+    const a = await prepare('image/png', png)
+    const withImg = note('i', 'Secret VLAN 42', [{ type: 'image', attrs: { src: 'asset:' + a.id } }, para(link('c', 'STP'))])
+    expect(assetIds([withImg])).toEqual([a.id])
+    const { blob, missing } = await makePackage([withImg, C], 'Mon partage', 'motdepasse1', FAST, async (id) => (id === a.id ? a : undefined))
+    expect(missing).toBe(0)
+    const bytes = await blob.arrayBuffer()
+    expect(isPackage(bytes)).toBe(true)
+    for (const f of readZip(bytes)) expect(fromUtf8(f.data)).not.toMatch(/Secret|STP|Mon partage/)
+    expect(await readPackage(bytes, 'mauvais')).toBe('bad-password')
+    const r = await readPackage(bytes, 'motdepasse1')
+    if (r === 'bad-password') throw new Error()
+    expect(r.title).toBe('Mon partage')
+    expect(r.notes.map((n) => n.title)).toEqual(['Secret VLAN 42', 'STP'])
+    expect(r.assets[0].id).toBe(a.id)
+    expect(new Uint8Array(r.assets[0].data)).toEqual(new Uint8Array(png))
+  })
+  it('un fichier joint dont le contenu ne correspond pas à son empreinte est refusé', async () => {
+    const a = await prepare('image/png', png)
+    const fake: Asset = { ...a, data: new Uint8Array([9, 9, 9]).buffer }
+    const n = note('i', 'x', [{ type: 'image', attrs: { src: 'asset:' + a.id } }])
+    const { blob } = await makePackage([n], 't', 'motdepasse1', FAST, async () => fake)
+    const r = await readPackage(await blob.arrayBuffer(), 'motdepasse1')
+    if (r === 'bad-password') throw new Error()
+    expect(r.assets).toEqual([]); expect(r.rejected).toBe(1)
+  })
+  it('un fichier zip quelconque n’est pas un partage', () => {
+    expect(isPackage(new Uint8Array([1, 2, 3]).buffer)).toBe(false)
+  })
+  it('nouveaux identifiants à l’import : les liens entre notes reçues suivent', () => {
+    const [a2, b2] = withNewIds([A, B])
+    expect(a2.id).not.toBe('a'); expect(b2.id).not.toBe('b')
+    expect(linksOf(a2.doc)).toEqual([b2.id, 'd'])
+  })
+})
