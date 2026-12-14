@@ -19,7 +19,7 @@ let dbp: Promise<IDBDatabase> | null = null
 
 // ---------------------------------------------------------------- chiffrement
 /** Clés « meta » jamais chiffrées (il faut pouvoir les lire coffre verrouillé). */
-export const CLEAR_META = new Set(['vault', 'pin'])
+export const CLEAR_META = new Set(['vault', 'pin', 'sync:folder'])
 export const ENC = '__trm'
 
 let key: CryptoKey | null = null
@@ -149,6 +149,18 @@ export async function putRaw(store: StoreName, items: { key: IDBValidKey; rec: u
   const p = done(t)
   const s = t.objectStore(store)
   for (const i of items) { if (store === 'meta') s.put(i.rec, i.key); else s.put(i.rec) }
+  return p
+}
+
+/** Écrit des enregistrements déjà préparés dans plusieurs magasins, et en efface d'autres, en UNE transaction. */
+export async function rawTransaction(puts: { store: StoreName; key: IDBValidKey; rec: unknown }[], dels: { store: StoreName; key: IDBValidKey }[] = []): Promise<void> {
+  if (!puts.length && !dels.length) return
+  const d = await openDB()
+  const stores = [...new Set([...puts.map((p) => p.store), ...dels.map((p) => p.store)])]
+  const t = d.transaction(stores, 'readwrite')
+  const p = done(t)
+  for (const x of dels) t.objectStore(x.store).delete(x.key)
+  for (const x of puts) { const s = t.objectStore(x.store); if (x.store === 'meta') s.put(x.rec, x.key); else s.put(x.rec) }
   return p
 }
 

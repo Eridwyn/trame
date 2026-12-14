@@ -1,0 +1,285 @@
+/**
+ * Synchronisation du coffre avec un stockage (dossier, NAS, Drive).
+ *
+ * Principe « à trois points » : pour chaque fichier on garde ce qu'il était des deux côtés à la
+ * dernière synchro réussie (la « base »). En comparant base / ici / là-bas on sait qui a changé :
+ *   - changé d'un seul côté   → on recopie vers l'autre (y compris une suppression) ;
+ *   - changé des deux côtés   → note : la plus récente gagne, l'autre va dans l'HISTORIQUE (jamais perdue) ;
+ *                               réglages : liste des dossiers fusionnée, sinon celui d'ici gagne ;
+ *   - supprimé d'un côté, modifié de l'autre → la modification gagne (rien n'est perdu).
+ *
+ * Garanties (tests/sync.test.ts) :
+ *  - Un fichier reçu est déchiffré et vérifié (nom, magasin, clé) AVANT d'être rangé ; sinon refusé.
+ *  - Une note en cours de modification ici n'est jamais écrasée : elle est reprise au tour suivant.
+ *  - Un fichier joint supprimé ailleurs mais encore utilisé ici est gardé (et renvoyé).
+ *  - Une synchro coupée en route se reprend sans dégât (chaque étape peut être rejouée).
+ *  - Les copies « en conflit » créées par un outil de synchro (SynologyDrive, OneDrive…) sont lues :
+ *    leur contenu va dans l'historique de la note, puis elles sont effacées.
+ */
+import * as db from '../store/db'
+import * as K from '../crypto/keys'
+import * as envelope from '../crypto/envelope'
+import { decode } from '../crypto/codec'
+import { buf, fromUtf8, toB64, utf8 } from '../crypto/bytes'
+import { fileName, HEADER_FILE, isLocalOnly, keyString, STORE } from '../store/vault-files'
+import type { Vault } from '../store/vault'
+import type { Storage } from './storage'
+import type { Note, Version } from '../model'
+
+const STATE_KEY = 'sync:state'
+const ORDER: db.StoreName[] = ['assets', 'versions', 'meta', 'notes']
+const NAME_RE = /^[nvam]\/[0-9a-f]{32}$/
+const CONFLICT_RE = /^n\/([0-9a-f]{32}).+$/
+
+interface Base { l: string; r: string }
+interface State { vault: string; files: Record<string, Base> }
+
+export interface SyncReport {
+  up: number
+  down: number
+  deleted: number
+  /** titres des notes modifiées des deux côtés (la version perdante est dans l'historique) */
+  conflicts: string[]
+  /** notes changées ici par la synchro (pour rafraîchir l'affichage) */
+  changedNotes: string[]
+  /** fichiers refusés (abîmés, modifiés à la main, d'un autre coffre) */
+  rejected: string[]
+  /** notes laissées pour le tour suivant parce qu'on était en train de les modifier */
+  postponed: number
+  /** l'en-tête (mot de passe changé ailleurs, nouvelle clé de secours) a été repris */
+  headerAdopted: boolean
+}
+
+export class VaultMismatch extends Error {
+  constructor(readonly remote: K.VaultHeader) { super('Ce stockage contient un autre coffre'); this.name = 'VaultMismatch' }
+}
+
+export interface SyncHooks {
+  /** la note est-elle modifiée et pas encore écrite ? (on ne l'écrase pas) */
+  isDirty(id: string): boolean
+  /** fichiers joints encore utilisés ici (on ne les supprime pas) */
+  usedAssets(): Promise<Set<string>>
+}
+
+const sha = async (b: Uint8Array) => toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', buf(b)))).slice(0, 22)
+
+async function readState(vaultId: string): Promise<State> {
+  const s = await db.get<State>('meta', STATE_KEY)
+  return s && s.vault === vaultId ? s : { vault: vaultId, files: {} }
+}
+export async function forgetState() { await db.del('meta', [STATE_KEY]) }
+
+interface Local { store: db.StoreName; key: IDBValidKey; env: Uint8Array; hash: string }
+
+export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks): Promise<SyncReport> {
+  const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false }
+  for (let round = 0; round < 3; round++) {
+    const again = await oneRound(vault, st, hooks, rep)
+    if (!again) break
+  }
+  return rep
+}
+
+async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncReport): Promise<boolean> {
+  if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  const master = vault.masterCopy()
+  try {
+    const dataKey = await K.dataKey(master), names = await K.nameKey(master)
+    const state = await readState(vault.header.id)
+    const remoteList = await st.list()
+    const remote = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f.fp]))
+    let again = false
+
+    // ---------- en-tête du coffre
+    const localHeader = utf8.encode(JSON.stringify(vault.header, null, 1))
+    const lh = await sha(localHeader)
+    if (!remote.has(HEADER_FILE)) {
+      state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader) }
+    } else {
+      const raw = await st.read(HEADER_FILE)
+      let rh: K.VaultHeader | null = null
+      try { rh = JSON.parse(fromUtf8(raw!)) } catch { /* illisible */ }
+      if (!rh || rh.format !== 'trame-vault') throw new Error('coffre.json illisible dans le stockage')
+      if (rh.id !== vault.header.id) throw new VaultMismatch(rh)
+      const rfp = remote.get(HEADER_FILE)!
+      const when = (x: K.VaultHeader) => x.changed ?? x.created
+      if (JSON.stringify(rh) === JSON.stringify(vault.header)) state.files[HEADER_FILE] = { l: lh, r: rfp }
+      else if (when(rh) > when(vault.header)) {
+        // mot de passe changé (ou nouvelle clé de secours) sur un autre appareil : la clé maître est la même
+        await vault.adoptHeader(rh)
+        rep.headerAdopted = true
+        state.files[HEADER_FILE] = { l: await sha(utf8.encode(JSON.stringify(rh, null, 1))), r: rfp }
+      } else state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader) }
+    }
+
+    // ---------- état d'ici
+    const local = new Map<string, Local>()
+    for (const store of ORDER) {
+      for (const { key, rec } of await db.rawEntries(store)) {
+        if (store === 'meta' && isLocalOnly(String(key))) continue
+        let sealed = rec
+        if (!db.isSealed(sealed)) sealed = await db.sealRecord(store, rec, store === 'meta' ? key : undefined)
+        if (!db.isSealed(sealed)) throw new db.LockedError()
+        const env = sealed[db.ENC]
+        local.set(await fileName(names, store, keyString(key)), { store, key, env, hash: await sha(env) })
+      }
+    }
+
+    /** Lit et VÉRIFIE un fichier distant. */
+    const fetchRemote = async (name: string) => {
+      const data = await st.read(name)
+      if (!data) return null
+      try {
+        const r = decode(await envelope.open(dataKey, data))
+        const store = STORE[name.split('/')[0]]
+        if (r.s !== store || (await fileName(names, store, r.k)) !== name) throw new Error()
+        return { data, rec: r, store }
+      } catch { rep.rejected.push(name); return null }
+    }
+    const keyOf = (store: db.StoreName, k: string): IDBValidKey => {
+      if (store !== 'versions') return k
+      const [id, t] = k.split('\u0000'); return [id, Number(t)]
+    }
+    const storeRaw = (store: db.StoreName, k: string, env: Uint8Array, rec: unknown) => {
+      const key = keyOf(store, k)
+      const raw = store === 'meta' ? { [db.ENC]: env }
+        : store === 'versions' ? { noteId: (rec as Version).noteId, t: (rec as Version).t, [db.ENC]: env }
+        : { id: key, [db.ENC]: env }
+      return db.putRaw(store, [{ key, rec: raw }])
+    }
+    const upload = async (name: string, L: Local) => {
+      state.files[name] = { l: L.hash, r: await st.write(name, L.env) }
+      rep.up++
+    }
+    const download = async (name: string): Promise<boolean> => {
+      const got = await fetchRemote(name)
+      if (!got) return false
+      const { data, rec, store } = got
+      if (store === 'notes' && hooks.isDirty(rec.k)) { rep.postponed++; return false }
+      await storeRaw(store, rec.k, data, rec.v)
+      state.files[name] = { l: await sha(data), r: remote.get(name)! }
+      if (store === 'notes') rep.changedNotes.push(rec.k)
+      rep.down++
+      return true
+    }
+    let used: Set<string> | null = null
+
+    const all = new Set([...local.keys(), ...[...remote.keys()].filter((n) => n !== HEADER_FILE), ...Object.keys(state.files).filter((n) => n !== HEADER_FILE)])
+    const sorted = [...all].sort((a, b) => ORDER.indexOf(STORE[a[0]]) - ORDER.indexOf(STORE[b[0]]))
+    let ops = 0
+    for (const name of sorted) {
+      const L = local.get(name), R = remote.get(name), B = state.files[name]
+      if (!L && !R) { delete state.files[name]; continue }
+      if (L && !R) {
+        if (B && L.hash === B.l) {
+          // supprimé là-bas, inchangé ici → on supprime ici… sauf un fichier joint encore utilisé
+          if (L.store === 'assets') {
+            used ??= await hooks.usedAssets()
+            if (used.has(String(L.key))) { await upload(name, L); continue }
+          }
+          if (L.store === 'notes' && hooks.isDirty(String(L.key))) { rep.postponed++; continue }
+          await db.del(L.store, [L.key])
+          delete state.files[name]
+          if (L.store === 'notes') rep.changedNotes.push(String(L.key))
+          rep.deleted++
+        } else await upload(name, L)
+      } else if (!L && R) {
+        if (B && R === B.r) { await st.remove(name); delete state.files[name]; rep.deleted++ }
+        else await download(name)
+      } else if (L && R) {
+        const lc = !B || L.hash !== B.l, rc = !B || R !== B.r
+        if (!lc && !rc) continue
+        if (lc && !rc) await upload(name, L)
+        else if (!lc && rc) {
+          // un outil de synchro peut remplacer un fichier par une version PLUS ANCIENNE (dernier envoyé
+          // au NAS ≠ dernier modifié) : une note n'est jamais remplacée par une plus ancienne
+          if (L.store === 'notes') { if (await resolveConflict(name, L)) again = true }
+          else await download(name)
+        } else if (await resolveConflict(name, L)) again = true
+      }
+      if (++ops % 100 === 0) await db.put('meta', state, STATE_KEY) // reprise possible si coupé
+    }
+
+    // ---------- copies « en conflit » laissées par un outil de synchro
+    for (const f of remoteList) {
+      const m = CONFLICT_RE.exec(f.name)
+      if (!m || NAME_RE.test(f.name)) continue
+      const data = await st.read(f.name)
+      if (!data) continue
+      try {
+        const r = decode(await envelope.open(dataKey, data))
+        if (r.s !== 'notes' || (await fileName(names, 'notes', r.k)) !== 'n/' + m[1]) throw new Error()
+        const n = r.v as Note
+        await db.put('versions', { noteId: n.id, t: await freeT(n.id, n.updated), title: n.title, doc: n.doc, why: 'Copie en conflit trouvée dans le stockage' } satisfies Version)
+        rep.conflicts.push(n.title || 'Sans titre')
+        await st.remove(f.name)
+        again = true
+      } catch { rep.rejected.push(f.name) }
+    }
+
+    await db.put('meta', state, STATE_KEY)
+    await db.put('meta', Date.now(), 'sync:last')
+    return again
+
+    /** Note modifiée des deux côtés : la plus récente gagne, l'autre va dans l'historique. */
+    async function resolveConflict(name: string, L: Local): Promise<boolean> {
+      const got = await fetchRemote(name)
+      if (!got) return false
+      const { rec, store, data } = got
+      if (store === 'assets' || store === 'versions') {
+        // contenu identique par construction (empreinte, ou photo datée) : on garde celle d'ici
+        state.files[name] = { l: L.hash, r: remote.get(name)! }
+        return false
+      }
+      if (store === 'meta') {
+        if (rec.k === 'folders') {
+          const mine = (await db.get<string[]>('meta', 'folders')) ?? []
+          const merged = [...new Set([...mine, ...(rec.v as string[])])]
+          await db.put('meta', merged, 'folders')
+          rep.changedNotes.push('') // force un rafraîchissement des dossiers
+          return true
+        }
+        await upload(name, L)
+        return false
+      }
+      const id = rec.k
+      if (hooks.isDirty(id)) { rep.postponed++; return false }
+      const theirs = rec.v as Note
+      const mine = await db.get<Note>('notes', id)
+      if (!mine) { await download(name); return false }
+      if (JSON.stringify(mine) === JSON.stringify(theirs)) {
+        state.files[name] = { l: L.hash, r: remote.get(name)! }
+        return false
+      }
+      if (theirs.updated > mine.updated && L.hash === state.files[name]?.l) {
+        // simple mise à jour venue d'ailleurs (rien n'avait changé ici)
+        await storeRaw('notes', id, data, theirs)
+        state.files[name] = { l: await sha(data), r: remote.get(name)! }
+        rep.changedNotes.push(id)
+        rep.down++
+        return false
+      }
+      const theirsWins = theirs.updated > mine.updated
+      const loser = theirsWins ? mine : theirs
+      await db.put('versions', {
+        noteId: id, t: await freeT(id, loser.updated), title: loser.title, doc: loser.doc,
+        why: theirsWins ? 'Conflit de synchro : version de cet appareil' : 'Conflit de synchro : version de l’autre appareil',
+      } satisfies Version)
+      rep.conflicts.push(mine.title || theirs.title || 'Sans titre')
+      if (theirsWins) {
+        await storeRaw('notes', id, data, theirs)
+        state.files[name] = { l: await sha(data), r: remote.get(name)! }
+        rep.changedNotes.push(id)
+        rep.down++
+      } else await upload(name, L)
+      return true // la version perdante part au tour suivant
+    }
+  } finally { master.fill(0) }
+}
+
+/** Une heure de version libre pour cette note (deux versions ne peuvent pas avoir la même). */
+async function freeT(noteId: string, t: number): Promise<number> {
+  const taken = new Set((await db.getAllByIndex<Version>('versions', 'byNote', noteId)).map((v) => v.t))
+  while (taken.has(t)) t++
+  return t
+}

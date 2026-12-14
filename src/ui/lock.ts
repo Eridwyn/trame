@@ -5,6 +5,7 @@
 import { h, dialog, toast, $ } from './dom'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES } from '../store/vault'
+import { joinFromFolder } from './sync'
 
 const AUTOLOCK_KEY = 'trame-autolock'
 export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUTOLOCK_KEY)); return Number.isFinite(v) && localStorage.getItem(AUTOLOCK_KEY) !== null ? v : 15 }
@@ -54,6 +55,15 @@ async function setupFlow(v: Vault) {
       h('h2', { textContent: 'Protège ton carnet' }),
       h('p', { textContent: 'Tes notes vont être chiffrées avec un mot de passe. Sans lui (ou sans la clé de secours qu’on va créer juste après), personne ne peut les lire : ni quelqu’un qui récupère ton PC ou ta clé USB, ni un service de stockage.' }),
       field('Mot de passe', p1), hint, field('Encore une fois', p2), m, bar, h('div', { class: 'lock-btns' }, go),
+      h('div', { class: 'lock-links' }, h('button', {
+        class: 'link', type: 'button', textContent: 'J’ai déjà un coffre dans un dossier (autre PC, clé USB, SynologyDrive)',
+        onclick: async () => {
+          const ok = await joinFromFolder(v, (title) => dialog({ title: 'Ouvrir le coffre du dossier', input: '', placeholder: title, password: true, ok: 'Ouvrir' }))
+          if (!ok) return
+          await pinOffer(v)
+          done()
+        },
+      })),
     )
     p1.oninput = () => { const s = strength(p1.value); hint.textContent = s.text; hint.classList.toggle('good', s.ok) }
     p1.focus()
