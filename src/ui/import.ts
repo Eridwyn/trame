@@ -3,12 +3,13 @@ import { convertBackup, isLegacyBackup, type NoteReport } from '../migration/leg
 import { pickFiles } from '../editor/editor'
 import { h, dialog, toast } from './dom'
 import * as db from '../store/db'
-import { isTrameBackup, restoreBackup, makeBackup, download } from '../store/backup'
+import { isTrameBackup, restoreBackup, makeZipBackup, readZipBackup, restoreVaultContent, downloadBlob } from '../store/backup'
 
 /** Import de la sauvegarde JSON de l'ancien carnet, avec rapport de contrôle avant d'écrire quoi que ce soit. */
 export async function openImport(app: App) {
-  const [file] = await pickFiles('.json,application/json', false)
+  const [file] = await pickFiles('.json,application/json,.zip,application/zip', false)
   if (!file) return
+  if (/\.zip$/i.test(file.name) || file.type.includes('zip')) return restoreZip(app, file)
   let data: unknown
   try { data = JSON.parse(await file.text()) } catch { await dialog({ title: 'Fichier illisible', body: "Ce fichier n'est pas une sauvegarde JSON valide.", cancel: false }); return }
   if (isTrameBackup(data)) {
@@ -68,12 +69,36 @@ function reportList(list: NoteReport[]) {
   return ul
 }
 
-/** Télécharge une sauvegarde complète de Trame (un seul fichier). */
+/** Télécharge une sauvegarde complète de Trame : le coffre chiffré, dans un .zip. */
 export async function exportBackup(app: App) {
   app.commitEditor()
   await app.store.flush()
-  const b = await makeBackup()
-  download(`trame-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(b))
+  const zip = await makeZipBackup(app.vault)
+  downloadBlob(`trame-sauvegarde-${new Date().toISOString().slice(0, 10)}.zip`, zip)
   localStorage.setItem('trame-last-export', String(Date.now()))
-  toast(`Sauvegarde téléchargée (${b.notes.length} notes) 💾`)
+  toast(`Sauvegarde chiffrée téléchargée (${(zip.size / 1048576).toFixed(1)} Mo) 💾 Il faudra ton mot de passe pour la rouvrir.`, 6000)
+}
+
+/** Restaure une sauvegarde .zip (de ce coffre, ou d'un autre avec son mot de passe). */
+async function restoreZip(app: App, file: File) {
+  const bytes = await file.arrayBuffer()
+  let r
+  try {
+    r = await readZipBackup(bytes, app.vault)
+    while (r === 'need-secret' || r === 'bad-secret') {
+      const secret = await dialog({
+        title: 'Sauvegarde d’un autre coffre',
+        body: r === 'bad-secret' ? 'Mot de passe (ou clé de secours) incorrect. Réessaie.' : 'Cette sauvegarde a été faite avec un autre mot de passe (autre PC, ou avant un changement). Saisis le mot de passe de cette sauvegarde, ou sa clé de secours.',
+        input: '', placeholder: 'Mot de passe de la sauvegarde', password: true, ok: 'Ouvrir',
+      })
+      if (secret === null) return
+      r = await readZipBackup(bytes, app.vault, secret)
+    }
+  } catch (e) { await dialog({ title: 'Sauvegarde illisible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
+  const warn = r.rejected.length ? ` ⚠ ${r.rejected.length} fichier(s) abîmé(s) ou modifié(s) dans le .zip : ignorés.` : ''
+  const ok = await dialog({ title: 'Restaurer une sauvegarde Trame', body: `${r.notes.length} note(s), ${r.assets.length} fichier(s) joint(s). Les notes plus récentes déjà présentes sont gardées ; rien n'est supprimé.${warn}`, ok: 'Restaurer' })
+  if (!ok) return
+  app.commitEditor(); await app.store.flush()
+  try { await restoreVaultContent(r) } catch (e) { await dialog({ title: 'Restauration impossible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
+  await app.store.load(); app.renderSide(); toast('Sauvegarde restaurée ✅')
 }

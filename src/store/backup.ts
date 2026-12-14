@@ -6,6 +6,9 @@ import * as db from './db'
 import { bytesToDataUrl, dataUrlToBytes, type Asset } from './assets'
 import { externalizeDoc, type Sink } from './externalize'
 import type { Note, Version } from '../model'
+import { masterOf, type Vault } from './vault'
+import { readZip, writeZip } from './zip'
+import { readHeader, readVaultFiles, vaultFiles, type VaultContent } from './vault-files'
 
 export interface TrameBackup {
   format: 'trame-backup'
@@ -38,11 +41,23 @@ export async function makeBackup(withVersions = true): Promise<TrameBackup> {
 
 /** Restaure : ajoute / remplace par identifiant, ne supprime rien de ce qui existe déjà. */
 export async function restoreBackup(b: TrameBackup): Promise<{ notes: number }> {
-  const items: { store: db.StoreName; value: unknown; key?: IDBValidKey }[] = []
+  const assets: Asset[] = []
   for (const a of b.assets) {
     const bytes = dataUrlToBytes(a.data)
-    if (bytes) items.push({ store: 'assets', value: { id: a.id, type: a.type, size: bytes.data.byteLength, data: bytes.data, created: a.created } satisfies Asset })
+    if (bytes) assets.push({ id: a.id, type: a.type, size: bytes.data.byteLength, data: bytes.data, created: a.created })
   }
+  return restoreParts({ notes: b.notes, versions: b.versions, assets, folders: b.folders, meta: b.meta ?? {} })
+}
+
+export interface Parts { notes: Note[]; versions: Version[]; assets: Asset[]; folders: string[]; meta: Record<string, unknown> }
+
+/**
+ * Fusionne un contenu venu d'ailleurs (sauvegarde .json ou .zip) :
+ * la plus récente de deux notes gagne, l'autre va dans l'historique. Rien n'est supprimé.
+ */
+export async function restoreParts(b: Parts): Promise<{ notes: number }> {
+  const items: { store: db.StoreName; value: unknown; key?: IDBValidKey }[] = []
+  for (const a of b.assets) items.push({ store: 'assets', value: a })
   // une sauvegarde ancienne peut contenir des fichiers intégrés dans le texte : on les range à part
   const sink: Sink = new Map()
   b = { ...b, notes: await Promise.all(b.notes.map(async (n) => ({ ...n, doc: await externalizeDoc(n.doc, sink) }))), versions: await Promise.all(b.versions.map(async (v) => ({ ...v, doc: await externalizeDoc(v.doc, sink) }))) }
@@ -52,7 +67,7 @@ export async function restoreBackup(b: TrameBackup): Promise<{ notes: number }> 
     const cur = existing.get(n.id)
     if (cur && cur.updated >= n.updated) {
       // la version déjà présente est plus récente : on la garde, celle du fichier va dans l'historique
-      items.push({ store: 'versions', value: { noteId: n.id, t: n.updated, title: n.title, doc: n.doc, why: 'Depuis une sauvegarde' } satisfies Version })
+      if (cur.updated !== n.updated) items.push({ store: 'versions', value: { noteId: n.id, t: n.updated, title: n.title, doc: n.doc, why: 'Depuis une sauvegarde' } satisfies Version })
       continue
     }
     if (cur) items.push({ store: 'versions', value: { noteId: cur.id, t: Date.now(), title: cur.title, doc: cur.doc, why: 'Avant restauration de sauvegarde' } satisfies Version })
@@ -64,6 +79,39 @@ export async function restoreBackup(b: TrameBackup): Promise<{ notes: number }> 
   for (const [k, v] of Object.entries(b.meta ?? {})) if (k.startsWith('ink:')) items.push({ store: 'meta', value: v, key: k })
   for (let i = 0; i < items.length; i += 200) await db.putMany(items.slice(i, i + 200))
   return { notes: b.notes.length }
+}
+
+// ---------------------------------------------------------------- sauvegarde .zip chiffrée
+/** Sauvegarde complète = le coffre tel quel (chiffré) dans un .zip. Rien n'est déchiffré. */
+export async function makeZipBackup(v: Vault): Promise<Blob> {
+  if (!v.header) throw new Error('Pas de coffre')
+  const master = v.masterCopy()
+  try { return writeZip(await vaultFiles(v.header, master)) } finally { master.fill(0) }
+}
+
+/** Lit une sauvegarde .zip. `secret` (mot de passe ou clé de secours) n'est utile que si elle vient d'un AUTRE coffre. */
+export async function readZipBackup(file: ArrayBuffer, v: Vault, secret?: string): Promise<VaultContent | 'need-secret' | 'bad-secret'> {
+  const files = readZip(file)
+  const h = readHeader(files)
+  if (!h) throw new Error('Ce .zip n’est pas une sauvegarde Trame')
+  let master: Uint8Array | null
+  if (v.header && h.id === v.header.id && v.unlocked) master = v.masterCopy()
+  else if (secret === undefined) return 'need-secret'
+  else master = await masterOf(h, secret)
+  if (!master) return 'bad-secret'
+  try { return await readVaultFiles(files, h, master) } finally { master.fill(0) }
+}
+
+export async function restoreVaultContent(c: VaultContent) {
+  return restoreParts({ notes: c.notes, versions: c.versions, assets: c.assets, folders: (c.meta.folders as string[]) ?? [], meta: c.meta })
+}
+
+export function downloadBlob(name: string, blob: Blob) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
 
 export function download(name: string, text: string, type = 'application/json') {

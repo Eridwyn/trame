@@ -238,3 +238,29 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 /* barre contextuelle : une seule ligne (défile si l'écran est étroit) pour ne pas décaler la note */
 .tb-ctx .tb-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
 .tb-ctx .tb-row button{padding:5px 6px;white-space:nowrap;flex:0 0 auto}
+
+/* ---------- coffre : écrans de création / ouverture ---------- */
+.lock-screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:1000;padding:20px;overflow:auto}
+.lock-card{width:min(440px,100%);background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:28px 30px;box-shadow:0 10px 40px rgba(20,20,60,.12)}
+.lock-card h2{margin:6px 0 10px;font-size:20px}
+.lock-card p{color:var(--muted);line-height:1.5;font-size:14px;margin:0 0 14px}
+.lock-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;margin-bottom:8px}
+.lock-field{display:flex;flex-direction:column;gap:5px;margin:10px 0;font-size:13px;font-weight:600}
+.lock-field input,.lock-field select{padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:15px;outline:none}
+.lock-field input:focus{border-color:var(--accent)}
+.lock-field input.pin{letter-spacing:.5em;font-size:22px;text-align:center}
+.lock-field input.mono,.recovery{font-family:ui-monospace,Consolas,monospace}
+.lock-hint{font-size:12.5px!important;margin:-4px 0 6px!important}
+.lock-hint.good{color:#15803d!important}
+.lock-msg{color:var(--danger)!important;font-weight:600;min-height:1em;margin:6px 0!important}
+.lock-btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
+.lock-btns.left{justify-content:flex-start}
+.lock-links{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:16px}
+.lock-check{display:flex;align-items:center;gap:8px;margin-top:16px;font-weight:600}
+button.link{background:none;border:none;color:var(--accent);cursor:pointer;font:inherit;font-size:13.5px;padding:2px}
+button.link:hover{text-decoration:underline}
+code.recovery{display:block;padding:14px;border-radius:10px;background:var(--accent-soft);color:var(--text);font-size:16px;line-height:1.6;word-break:break-all;text-align:center;letter-spacing:.04em;user-select:all;margin:8px 0}
+.vault-settings .lock-btns{justify-content:flex-start}
+.brand-tools{margin-left:auto;display:flex;gap:4px}
+.brand-tools button{border:1px solid transparent;background:none;border-radius:8px;padding:4px 6px;font-size:14px;cursor:pointer;opacity:.75}
+.brand-tools button:hover{opacity:1;border-color:var(--border);background:var(--panel)}

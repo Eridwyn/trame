@@ -1,9 +1,10 @@
 // Essai de bout en bout dans Chrome : node e2e/smoke.mjs (après npm run build ; lance « vite preview »)
 import { chromium } from '@playwright/test'
 import { preview, createServer } from 'vite'
+import { ouvrirCoffre } from './coffre-ui.mjs'
 
 const srv = await preview({ root: '/home/user/trame', preview: { port: 4173, strictPort: true } })
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
 const errors = []
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
@@ -11,6 +12,7 @@ page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + 
 const shot = (n) => page.screenshot({ path: `e2e/out-${n}.png` })
 try {
   await page.goto('http://localhost:4173/')
+  await ouvrirCoffre(page)
   await page.waitForSelector('#importBtn')
   await shot('1-vide')
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#importBtn')])
@@ -37,6 +39,7 @@ try {
   await page.waitForTimeout(1500)
   console.log('STATUT:', await page.textContent('#status'))
   await page.reload()
+  await ouvrirCoffre(page)
   await page.waitForTimeout(1200)
   console.log('APRES RECHARGEMENT H1:', await page.textContent('.editor h1'))
   // [[ suggestion

@@ -7,7 +7,7 @@
  *     JAMAIS écrasée par une copie plus ancienne relue depuis la base.
  *  3. Avant la première modification d'une note (puis toutes les 5 min), une version est photographiée.
  *  4. À la fermeture de l'onglet, ce qui n'a pas pu être écrit part dans un journal de secours
- *     (localStorage), rejoué au prochain démarrage.
+ *     (localStorage), rejoué au prochain démarrage. Coffre ouvert, ce journal est chiffré.
  *  5. Le texte écrit ne contient jamais de gros fichier : images, vidéos, PDF et fonds de dessins
  *     partent dans le magasin de fichiers DANS LA MÊME TRANSACTION que la note (jamais de référence
  *     vers un fichier non écrit).
@@ -22,6 +22,10 @@ export type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'error';
 const SAVE_DELAY = 600
 const SNAP_EVERY = 5 * 60_000
 const JOURNAL_KEY = 'trame-journal'
+const JOURNAL_ENC = 'trame-journal-enc'
+
+/** Chiffre le journal de secours (fourni par le coffre une fois ouvert). */
+export interface TextCrypt { sealText(s: string): Promise<string>; openText(s: string): Promise<string> }
 
 type Listener = () => void
 
@@ -29,6 +33,7 @@ export class NoteStore {
   notes = new Map<string, Note>()
   folders: string[] = []
   state: SaveState = { kind: 'idle' }
+  crypt: TextCrypt | null = null
 
   private dirty = new Set<string>()
   /** compteur de modifications par note (plus fiable que l'heure : deux frappes peuvent tomber la même milliseconde) */
@@ -131,13 +136,13 @@ export class NoteStore {
         this.failed.delete(c.id)
         if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id)) this.dirty.delete(c.id)
       }
-      this.clearJournal(copies.map((c) => c.id))
+      await this.clearJournal(copies.map((c) => c.id))
       if (snaps.length) void this.prune(snaps.map((s) => s.noteId))
       this.setState(this.failed.size ? this.errorState() : { kind: 'saved' })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       ids.forEach((id) => this.failed.set(id, msg))
-      this.writeJournal()
+      await this.writeJournal()
       this.setState(this.errorState())
     }
   }
@@ -147,34 +152,53 @@ export class NoteStore {
   }
 
   // ---------- journal de secours (garantie 4) ----------
-  writeJournal() {
-    if (!this.dirty.size) return
-    try {
-      const j: Record<string, Note> = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '{}')
-      for (const id of this.dirty) { const n = this.notes.get(id); if (n) j[id] = n }
-      localStorage.setItem(JOURNAL_KEY, JSON.stringify(j))
-    } catch { /* localStorage plein : l'alerte d'erreur reste affichée */ }
+  private async readJournal(): Promise<Record<string, Note>> {
+    const j: Record<string, Note> = {}
+    try { Object.assign(j, JSON.parse(localStorage.getItem(JOURNAL_KEY) || '{}')) } catch { /* illisible */ }
+    const enc = localStorage.getItem(JOURNAL_ENC)
+    if (enc && this.crypt) {
+      try { Object.assign(j, JSON.parse(await this.crypt.openText(enc))) } catch { /* autre coffre ou abîmé : on le laisse */ }
+    }
+    return j
   }
-  private clearJournal(ids: string[]) {
-    try {
-      const raw = localStorage.getItem(JOURNAL_KEY)
-      if (!raw) return
-      const j: Record<string, Note> = JSON.parse(raw)
-      ids.forEach((id) => delete j[id])
+  private async saveJournal(j: Record<string, Note>) {
+    if (!this.crypt) {
       if (Object.keys(j).length) localStorage.setItem(JOURNAL_KEY, JSON.stringify(j))
       else localStorage.removeItem(JOURNAL_KEY)
+      return
+    }
+    // coffre ouvert : jamais de texte en clair dans localStorage
+    if (Object.keys(j).length) localStorage.setItem(JOURNAL_ENC, await this.crypt.sealText(JSON.stringify(j)))
+    else localStorage.removeItem(JOURNAL_ENC)
+    localStorage.removeItem(JOURNAL_KEY)
+  }
+  /** Rend une promesse : coffre ouvert, le chiffrement est asynchrone. */
+  async writeJournal(): Promise<boolean> {
+    if (!this.dirty.size) return true
+    try {
+      const j = await this.readJournal()
+      for (const id of this.dirty) { const n = this.notes.get(id); if (n) j[id] = n }
+      await this.saveJournal(j)
+      return true
+    } catch { return false /* localStorage plein : l'alerte d'erreur reste affichée */ }
+  }
+  private async clearJournal(ids: string[]) {
+    try {
+      if (!localStorage.getItem(JOURNAL_KEY) && !localStorage.getItem(JOURNAL_ENC)) return
+      const j = await this.readJournal()
+      ids.forEach((id) => delete j[id])
+      await this.saveJournal(j)
     } catch { /* rien */ }
   }
   private async replayJournal() {
-    let j: Record<string, Note>
-    try { j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '{}') } catch { return }
+    const j = await this.readJournal()
     let k = 0
     for (const n of Object.values(j)) {
       const cur = this.notes.get(n.id)
       if (!cur || n.updated >= cur.updated) { this.notes.set(n.id, n); this.dirty.add(n.id); k++ }
     }
     if (k) await this.flush()
-    else localStorage.removeItem(JOURNAL_KEY)
+    else await this.saveJournal({}).catch(() => {})
   }
 
   /** Suppression définitive (depuis la corbeille) : la note et ses versions. */

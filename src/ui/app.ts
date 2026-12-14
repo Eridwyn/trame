@@ -11,11 +11,14 @@ import { openImport, exportBackup } from './import'
 import { openVersions } from './versions'
 import { openDrawing } from '../drawing/bridge'
 import type { Note } from '../model'
+import { Vault } from '../store/vault'
+import { gate, lockNow, openVaultSettings, startAutoLock } from './lock'
 
 const ALL = '__all', TRASH = '__trash'
 
 export class App {
   store = new NoteStore()
+  vault = new Vault()
   search = new Search()
   editor!: Editor
   current: Note | null = null
@@ -26,6 +29,11 @@ export class App {
   private history: string[] = []
 
   async start() {
+    // rien n'est lu avant l'ouverture du coffre (création au premier lancement)
+    document.documentElement.dataset.theme = localStorage.getItem('trame-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    await this.vault.init()
+    await gate(this.vault)
+    this.store.crypt = this.vault
     this.layout()
     this.readOnly = !(await this.takeWriterLock())
     // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
@@ -50,9 +58,10 @@ export class App {
     // garanties à la fermeture / mise en arrière-plan
     addEventListener('beforeunload', (e) => {
       this.commitEditor()
-      if (this.store.isDirty()) { this.store.writeJournal(); void this.store.flush(); e.preventDefault() }
+      if (this.store.isDirty()) { void this.store.writeJournal(); void this.store.flush(); e.preventDefault() }
     })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { this.commitEditor(); void this.store.flush() } })
+    startAutoLock(this, this.vault)
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 
@@ -99,7 +108,7 @@ export class App {
     document.body.innerHTML = `
 <div class="app">
   <aside class="side">
-    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small></div>
+    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
     <div class="search"><span>⌕</span><input id="q" type="search" placeholder="Rechercher (Ctrl+F)…" autocomplete="off"></div>
     <button class="newbtn" id="newNote">＋ Nouvelle note</button>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier">＋</button></div>
@@ -107,8 +116,8 @@ export class App {
     <div class="section-title" id="listTitle">Notes</div>
     <div class="notes" id="notes"></div>
     <div class="side-foot">
-      <button id="importBtn" title="Importer la sauvegarde de l'ancien carnet, ou restaurer une sauvegarde Trame (fichier .json)">⇪ Importer</button>
-      <button id="exportBtn" title="Télécharger une sauvegarde complète de Trame (notes, dessins, images, versions)">💾 Sauvegarder</button>
+      <button id="importBtn" title="Importer la sauvegarde de l'ancien carnet (.json), ou restaurer une sauvegarde Trame (.zip ou .json)">⇪ Importer</button>
+      <button id="exportBtn" title="Télécharger une sauvegarde complète et chiffrée de Trame (.zip : notes, dessins, images, versions)">💾 Sauvegarder</button>
       <button id="themeBtn" title="Thème clair / sombre">◐</button>
     </div>
   </aside>
@@ -144,11 +153,14 @@ export class App {
     $('#importBtn').onclick = $('#emptyImport').onclick = () => void openImport(this)
     $('#addFolder').onclick = () => void this.addFolder()
     $('#exportBtn').onclick = () => void exportBackup(this)
+    $('#vaultBtn').onclick = () => void openVaultSettings(this, this.vault)
+    $('#lockBtn').onclick = () => void lockNow(this, this.vault)
     const q = $('#q') as HTMLInputElement
     q.oninput = () => { this.query = q.value; this.renderSide() }
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.shiftKey) { e.preventDefault(); q.focus(); q.select() }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.commitEditor(); void this.store.flush() }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); void lockNow(this, this.vault) }
       if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); this.newNote() }
     })
     const title = $('#title') as HTMLInputElement

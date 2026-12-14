@@ -9,7 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "kit": "npm run build && node scripts/kit.mjs",
-    "e2e": "node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs"
+    "e2e": "node e2e/coffre.mjs && node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs"
   },
   "author": "",
   "license": "UNLICENSED",
@@ -28,6 +28,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
     "@tiptap/suggestion": "^3.35.2",
+    "hash-wasm": "^4.13.0",
     "minisearch": "^7.2.0"
   },
   "devDependencies": {

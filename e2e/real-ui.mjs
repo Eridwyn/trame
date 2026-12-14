@@ -1,12 +1,14 @@
 // Import d'une vraie sauvegarde dans Chrome : REAL=chemin node e2e/real-ui.mjs (après build)
 import { chromium } from '@playwright/test'
 import { preview } from 'vite'
+import { ouvrirCoffre } from './coffre-ui.mjs'
 const srv = await preview({ root: '/home/user/trame', preview: { port: 4177, strictPort: true } })
-const b = await chromium.launch({ channel: 'chrome', headless: true })
+const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
 const p = await b.newPage({ viewport: { width: 1400, height: 900 } })
 const errs = []; p.on('pageerror', (e) => errs.push(e.message))
 try {
   await p.goto('http://localhost:4177/')
+  await ouvrirCoffre(p)
   const t0 = Date.now()
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#importBtn')])
   await fc.setFiles(process.env.REAL)

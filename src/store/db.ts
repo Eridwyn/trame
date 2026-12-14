@@ -2,13 +2,70 @@
  * Accès bas niveau à IndexedDB.
  * Règle d'or : une écriture n'est « faite » que lorsque la transaction est terminée (oncomplete).
  * Toute erreur (quota plein, base bloquée…) remonte comme une promesse rejetée, jamais en silence.
+ *
+ * Chiffrement transparent : dès que le coffre existe, chaque enregistrement est rangé sous forme
+ * d'enveloppe chiffrée ({ clé visible, __trm: octets }). Le reste de l'appli ne voit que du clair.
+ * Seuls restent lisibles : les identifiants (aléatoires), l'heure des versions, l'en-tête du coffre
+ * et l'enveloppe du PIN (eux-mêmes chiffrés).
  */
+import * as envelope from '../crypto/envelope'
+import { encode, decode } from '../crypto/codec'
 export const DB_NAME = 'trame'
 const DB_VERSION = 1
 
 export type StoreName = 'notes' | 'versions' | 'assets' | 'meta'
 
 let dbp: Promise<IDBDatabase> | null = null
+
+// ---------------------------------------------------------------- chiffrement
+/** Clés « meta » jamais chiffrées (il faut pouvoir les lire coffre verrouillé). */
+export const CLEAR_META = new Set(['vault', 'pin'])
+export const ENC = '__trm'
+
+let key: CryptoKey | null = null
+let locked = false
+
+export class LockedError extends Error {
+  constructor() { super('Coffre verrouillé'); this.name = 'LockedError' }
+}
+
+/** Donne (ou retire) la clé de chiffrement. `lockedWithoutKey` : le coffre existe mais n'est pas ouvert. */
+export function setKey(k: CryptoKey | null, lockedWithoutKey = false) { key = k; locked = !k && lockedWithoutKey }
+export const isLocked = () => locked
+export const hasKey = () => !!key
+
+const keyString = (store: StoreName, k: IDBValidKey): string => (Array.isArray(k) ? k.map(String).join('\u0000') : String(k))
+const isClear = (store: StoreName, k: IDBValidKey | undefined) => store === 'meta' && CLEAR_META.has(String(k))
+
+/** Clé (au sens IndexedDB) d'un objet à ranger dans un magasin à clé interne. */
+function inlineKey(store: StoreName, v: Record<string, unknown>): IDBValidKey {
+  return store === 'versions' ? [v.noteId as string, v.t as number] : (v.id as string)
+}
+
+/** Chiffre un objet pour son magasin (à faire AVANT d'ouvrir la transaction). */
+export async function sealRecord(store: StoreName, value: unknown, k?: IDBValidKey): Promise<unknown> {
+  const id = k ?? inlineKey(store, value as Record<string, unknown>)
+  if (isClear(store, id)) return value
+  if (!key) { if (locked) throw new LockedError(); return value }
+  const compress = !(store === 'assets' && /^(image\/(jpe?g|png|webp|gif|avif)|video\/|audio\/|application\/(zip|pdf))/.test(String((value as { type?: string }).type)))
+  const e = await envelope.seal(key, encode({ s: store, k: keyString(store, id), v: value }), compress)
+  if (store === 'meta') return { [ENC]: e }
+  if (store === 'versions') return { noteId: (value as { noteId: string }).noteId, t: (value as { t: number }).t, [ENC]: e }
+  return { id, [ENC]: e }
+}
+
+export const isSealed = (r: unknown): r is Record<string, unknown> & { [ENC]: Uint8Array } =>
+  !!r && typeof r === 'object' && (r as Record<string, unknown>)[ENC] instanceof Uint8Array
+
+/** Ouvre un enregistrement lu dans un magasin (un enregistrement en clair est rendu tel quel). */
+export async function openRecord<T>(store: StoreName, rec: unknown, k?: IDBValidKey): Promise<T> {
+  if (!isSealed(rec)) return rec as T
+  if (!key) throw new LockedError()
+  const r = decode(await envelope.open(key, rec[ENC]))
+  const id = k ?? inlineKey(store, rec as Record<string, unknown>)
+  if (r.s !== store || r.k !== keyString(store, id)) throw new envelope.CorruptError('Enregistrement déplacé ou échangé : refusé')
+  return r.v as T
+}
 
 export function openDB(name = DB_NAME): Promise<IDBDatabase> {
   if (dbp) return dbp
@@ -57,30 +114,60 @@ function req<T>(r: IDBRequest<T>): Promise<T> {
   })
 }
 
-export async function get<T>(store: StoreName, key: IDBValidKey): Promise<T | undefined> {
+export async function get<T>(store: StoreName, k: IDBValidKey): Promise<T | undefined> {
   const d = await openDB()
-  return req(d.transaction(store, 'readonly').objectStore(store).get(key)) as Promise<T | undefined>
+  const r = await req(d.transaction(store, 'readonly').objectStore(store).get(k))
+  return r === undefined ? undefined : openRecord<T>(store, r, store === 'meta' ? k : undefined)
 }
 
 export async function getAll<T>(store: StoreName): Promise<T[]> {
+  if (store === 'meta') return (await entries<T>('meta')).map((e) => e.value)
   const d = await openDB()
-  return req(d.transaction(store, 'readonly').objectStore(store).getAll()) as Promise<T[]>
+  const all = await req(d.transaction(store, 'readonly').objectStore(store).getAll())
+  return Promise.all(all.map((r) => openRecord<T>(store, r)))
 }
 
-export async function getAllByIndex<T>(store: StoreName, index: string, key: IDBValidKey): Promise<T[]> {
+export async function getAllByIndex<T>(store: StoreName, index: string, k: IDBValidKey): Promise<T[]> {
   const d = await openDB()
-  return req(d.transaction(store, 'readonly').objectStore(store).index(index).getAll(key)) as Promise<T[]>
+  const all = await req(d.transaction(store, 'readonly').objectStore(store).index(index).getAll(k))
+  return Promise.all(all.map((r) => openRecord<T>(store, r)))
+}
+
+/** Tous les enregistrements BRUTS (chiffrés tels quels) avec leur clé. */
+export async function rawEntries(store: StoreName): Promise<{ key: IDBValidKey; rec: unknown }[]> {
+  const d = await openDB()
+  const s = d.transaction(store, 'readonly').objectStore(store)
+  const [keys, recs] = await Promise.all([req(s.getAllKeys()), req(s.getAll())])
+  return keys.map((k, i) => ({ key: k, rec: recs[i] }))
+}
+
+/** Écrit des enregistrements déjà préparés (chiffrés ou en clair), en une transaction. */
+export async function putRaw(store: StoreName, items: { key: IDBValidKey; rec: unknown }[]): Promise<void> {
+  if (!items.length) return
+  const d = await openDB()
+  const t = d.transaction(store, 'readwrite')
+  const p = done(t)
+  const s = t.objectStore(store)
+  for (const i of items) { if (store === 'meta') s.put(i.rec, i.key); else s.put(i.rec) }
+  return p
+}
+
+export async function entries<T>(store: StoreName): Promise<{ key: IDBValidKey; value: T }[]> {
+  const raw = await rawEntries(store)
+  return Promise.all(raw.map(async ({ key: k, rec }) => ({ key: k, value: await openRecord<T>(store, rec, store === 'meta' ? k : undefined) })))
 }
 
 /** Écrit plusieurs objets dans plusieurs magasins en UNE transaction : tout ou rien. */
 export async function putMany(items: { store: StoreName; value: unknown; key?: IDBValidKey }[]): Promise<void> {
   if (!items.length) return
+  // le chiffrement est asynchrone : il se fait AVANT la transaction (sinon elle se fermerait en route)
+  const sealed = await Promise.all(items.map(async (i) => ({ ...i, value: await sealRecord(i.store, i.value, i.key) })))
   const d = await openDB()
   const stores = [...new Set(items.map((i) => i.store))]
   const t = d.transaction(stores, 'readwrite')
   const p = done(t)
   try {
-    for (const i of items) {
+    for (const i of sealed) {
       const s = t.objectStore(i.store)
       if (i.key !== undefined) s.put(i.value, i.key)
       else s.put(i.value)

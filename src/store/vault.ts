@@ -1,0 +1,226 @@
+/**
+ * Le coffre : création, ouverture (mot de passe, clé de secours, PIN), verrouillage, réglages.
+ *
+ * Garanties (testées dans tests/vault.test.ts) :
+ *  - Sans la bonne clé, rien n'est lisible ; un enregistrement abîmé ou échangé est refusé.
+ *  - Chiffrer un carnet existant est reprenable : si l'opération est coupée, ce qui reste en clair
+ *    reste lisible et sera chiffré à l'ouverture suivante. Rien n'est réécrit avant d'être chiffré.
+ *  - Changer de mot de passe ne rechiffre rien (seule la clé maître est ré-enveloppée).
+ *  - PIN : 5 essais faux et il est effacé ; il faut alors le mot de passe.
+ */
+import * as db from './db'
+import * as K from '../crypto/keys'
+import { buf, fromB64, fromUtf8, random, toB64, utf8 } from '../crypto/bytes'
+import * as envelope from '../crypto/envelope'
+
+export const PIN_TRIES = 5
+const ENCRYPTED_FLAG = 'enc:v1'
+
+interface PinRecord {
+  kdf: K.Kdf
+  w: K.Wrapped
+  tries: number
+  /** clé propre à ce navigateur (non exportable) : le PIN seul ne suffit pas hors de ce navigateur */
+  dev?: CryptoKey
+  devW?: K.Wrapped
+}
+
+export type PinResult = 'ok' | 'bad' | 'blocked'
+
+/** Ouvre la clé maître d'un AUTRE coffre (sauvegarde venue d'ailleurs) avec son mot de passe ou sa clé de secours. */
+export async function masterOf(h: K.VaultHeader, secret: string): Promise<Uint8Array | null> {
+  const aad = (w: string) => `trame:${h.id}:${w}`
+  const code = K.parseRecovery(secret)
+  if (code) { const m = await K.unwrap(await K.recoveryKey(code, h.id), h.rec, aad('rec')); if (m) return m }
+  return K.unwrap(await K.passwordKey(secret, h.kdf), h.pw, aad('pw'))
+}
+
+export class Vault {
+  header: K.VaultHeader | null = null
+  private master: Uint8Array | null = null
+  /** pour les tests : Argon2 plus léger */
+  kdfParams = K.KDF_DEFAULT
+
+  get exists() { return !!this.header }
+  get unlocked() { return !!this.master }
+
+  /** Lit l'en-tête : s'il existe, la base est considérée verrouillée jusqu'à l'ouverture. */
+  async init() {
+    this.header = (await db.get<K.VaultHeader>('meta', 'vault')) ?? null
+    db.setKey(null, !!this.header)
+  }
+
+  private aad(what: string) { return `trame:${this.header!.id}:${what}` }
+
+  /** Crée le coffre et chiffre tout ce qui existe déjà. Rend la clé de secours (à montrer UNE fois). */
+  async create(password: string, progress?: (done: number, total: number) => void): Promise<string> {
+    if (this.header) throw new Error('Le coffre existe déjà')
+    const master = random(32)
+    const code = random(K.RECOVERY_BYTES)
+    const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
+    const id = toB64(random(12)).replace(/[+/=]/g, '')
+    this.header = { format: 'trame-vault', v: 1, id, created: Date.now(), kdf, pw: { iv: '', ct: '' }, rec: { iv: '', ct: '' } }
+    this.header.pw = await K.wrap(await K.passwordKey(password, kdf), master, this.aad('pw'))
+    this.header.rec = await K.wrap(await K.recoveryKey(code, id), master, this.aad('rec'))
+    // l'en-tête d'abord : si tout s'arrête ensuite, le mot de passe ouvre déjà le coffre
+    await db.put('meta', this.header, 'vault')
+    await this.open(master, false)
+    await this.encryptExisting(progress)
+    return K.formatRecovery(code)
+  }
+
+  async unlockPassword(password: string): Promise<boolean> {
+    if (!this.header) return false
+    const m = await K.unwrap(await K.passwordKey(password, this.header.kdf), this.header.pw, this.aad('pw'))
+    if (!m) return false
+    await this.open(m)
+    return true
+  }
+
+  async unlockRecovery(text: string): Promise<boolean> {
+    if (!this.header) return false
+    const code = K.parseRecovery(text)
+    if (!code) return false
+    const m = await K.unwrap(await K.recoveryKey(code, this.header.id), this.header.rec, this.aad('rec'))
+    if (!m) return false
+    await this.open(m)
+    return true
+  }
+
+  private async open(master: Uint8Array, convert = true) {
+    this.master = master
+    db.setKey(await K.dataKey(master))
+    if (convert) await this.encryptExisting()
+  }
+
+  /** Chiffre ce qui est encore en clair (reprend là où une opération coupée s'est arrêtée). */
+  async encryptExisting(progress?: (done: number, total: number) => void) {
+    if (!this.master) throw new db.LockedError()
+    if (await db.get('meta', ENCRYPTED_FLAG)) return
+    const stores: db.StoreName[] = ['meta', 'notes', 'versions', 'assets']
+    const todo: { store: db.StoreName; key: IDBValidKey; rec: unknown }[] = []
+    for (const s of stores) for (const e of await db.rawEntries(s)) {
+      if (!db.isSealed(e.rec) && !(s === 'meta' && db.CLEAR_META.has(String(e.key)))) todo.push({ store: s, ...e })
+    }
+    let n = 0
+    // par petits paquets : chaque paquet est chiffré PUIS écrit en une transaction (tout ou rien)
+    for (let i = 0; i < todo.length; i += 50) {
+      const chunk = todo.slice(i, i + 50)
+      const byStore = new Map<db.StoreName, { key: IDBValidKey; rec: unknown }[]>()
+      for (const t of chunk) {
+        const rec = await db.sealRecord(t.store, t.rec, t.store === 'meta' ? t.key : undefined)
+        if (!byStore.has(t.store)) byStore.set(t.store, [])
+        byStore.get(t.store)!.push({ key: t.key, rec })
+      }
+      for (const [s, items] of byStore) await db.putRaw(s, items)
+      n += chunk.length
+      progress?.(n, todo.length)
+    }
+    await db.put('meta', Date.now(), ENCRYPTED_FLAG)
+  }
+
+  /** Oublie la clé (l'appli doit ensuite effacer ce qu'elle affiche : on recharge la page). */
+  lock() {
+    this.master?.fill(0)
+    this.master = null
+    db.setKey(null, true)
+  }
+
+  async changePassword(oldPassword: string, newPassword: string): Promise<boolean> {
+    if (!this.header || !this.master) return false
+    const check = await K.unwrap(await K.passwordKey(oldPassword, this.header.kdf), this.header.pw, this.aad('pw'))
+    if (!check) return false
+    const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
+    const h = { ...this.header, kdf, pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
+    await db.put('meta', h, 'vault')
+    this.header = h
+    return true
+  }
+
+  /** Nouveau mot de passe sans l'ancien (après ouverture par la clé de secours). */
+  async resetPassword(newPassword: string) {
+    if (!this.header || !this.master) throw new db.LockedError()
+    const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
+    const h = { ...this.header, kdf, pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
+    await db.put('meta', h, 'vault')
+    this.header = h
+  }
+
+  /** Nouvelle clé de secours : l'ancienne ne marche plus. */
+  async newRecovery(): Promise<string> {
+    if (!this.header || !this.master) throw new db.LockedError()
+    const code = random(K.RECOVERY_BYTES)
+    const h = { ...this.header, rec: await K.wrap(await K.recoveryKey(code, this.header.id), this.master, this.aad('rec')) }
+    await db.put('meta', h, 'vault')
+    this.header = h
+    return K.formatRecovery(code)
+  }
+
+  // ---------------------------------------------------------------- PIN (propre à cet appareil)
+  async hasPin(): Promise<boolean> { return !!(await db.get<PinRecord>('meta', 'pin')) }
+
+  async setPin(pin: string) {
+    if (!this.header || !this.master) throw new db.LockedError()
+    if (!/^\d{6}$/.test(pin)) throw new Error('Le PIN doit faire 6 chiffres')
+    const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
+    const inner = await K.wrap(await K.passwordKey(pin, kdf), this.master, this.aad('pin'))
+    const rec: PinRecord = { kdf, w: inner, tries: 0 }
+    try {
+      const dev = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+      const iv = random(12)
+      const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: buf(iv) }, dev, buf(utf8.encode(JSON.stringify(inner))))
+      rec.dev = dev
+      rec.devW = { iv: toB64(iv), ct: toB64(new Uint8Array(ct)) }
+      rec.w = { iv: '', ct: '' }
+    } catch { /* navigateur sans clé non exportable stockable : PIN seul */ }
+    await db.put('meta', rec, 'pin')
+  }
+
+  async removePin() { await db.del('meta', ['pin']) }
+
+  async unlockPin(pin: string): Promise<PinResult> {
+    if (!this.header) return 'blocked'
+    const rec = await db.get<PinRecord>('meta', 'pin')
+    if (!rec) return 'blocked'
+    // l'essai est compté AVANT d'être tenté : recharger la page ne remet pas le compteur à zéro
+    rec.tries++
+    if (rec.tries > PIN_TRIES) { await this.removePin(); return 'blocked' }
+    await db.put('meta', rec, 'pin')
+    let inner = rec.w
+    if (rec.dev && rec.devW) {
+      try {
+        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf(fromB64(rec.devW.iv)) }, rec.dev, buf(fromB64(rec.devW.ct)))
+        inner = JSON.parse(fromUtf8(new Uint8Array(pt)))
+      } catch { await this.removePin(); return 'blocked' }
+    }
+    const m = /^\d{6}$/.test(pin) ? await K.unwrap(await K.passwordKey(pin, rec.kdf), inner, this.aad('pin')) : null
+    if (!m) {
+      if (rec.tries >= PIN_TRIES) { await this.removePin(); return 'blocked' }
+      return 'bad'
+    }
+    rec.tries = 0
+    await db.put('meta', rec, 'pin')
+    await this.open(m)
+    return 'ok'
+  }
+
+  async pinTriesLeft(): Promise<number> {
+    const rec = await db.get<PinRecord>('meta', 'pin')
+    return rec ? PIN_TRIES - rec.tries : 0
+  }
+
+  // ---------------------------------------------------------------- pour le journal de secours et l'export
+  async sealText(s: string): Promise<string> {
+    if (!this.master) throw new db.LockedError()
+    return toB64(await envelope.seal(await K.dataKey(this.master), utf8.encode(s)))
+  }
+  async openText(b64: string): Promise<string> {
+    if (!this.master) throw new db.LockedError()
+    return fromUtf8(await envelope.open(await K.dataKey(this.master), fromB64(b64)))
+  }
+  /** Copie de la clé maître (pour lire un fichier de ce même coffre). */
+  masterCopy(): Uint8Array {
+    if (!this.master) throw new db.LockedError()
+    return this.master.slice()
+  }
+}

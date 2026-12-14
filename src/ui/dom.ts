@@ -24,9 +24,9 @@ export function toast(msg: string, ms = 3500) {
 }
 
 /** Petite fenêtre de dialogue (remplace prompt/confirm du navigateur). */
-export function dialog(opts: { title: string; body?: Node | string; input?: string; placeholder?: string; ok?: string; cancel?: string | false; danger?: boolean; wide?: boolean }): Promise<string | null> {
+export function dialog(opts: { title: string; body?: Node | string; input?: string; placeholder?: string; password?: boolean; ok?: string; cancel?: string | false; danger?: boolean; wide?: boolean }): Promise<string | null> {
   return new Promise((res) => {
-    const input = opts.input !== undefined ? h('input', { class: 'dlg-in', value: opts.input, placeholder: opts.placeholder ?? '' }) : null
+    const input = opts.input !== undefined ? h('input', { class: 'dlg-in', value: opts.input, placeholder: opts.placeholder ?? '', type: opts.password ? 'password' : 'text' }) : null
     const okB = h('button', { class: 'btn primary' + (opts.danger ? ' danger' : ''), textContent: opts.ok ?? 'OK', type: 'button' })
     const noB = opts.cancel === false ? null : h('button', { class: 'btn', textContent: opts.cancel ?? 'Annuler', type: 'button' })
     const body = typeof opts.body === 'string' ? h('p', { textContent: opts.body }) : opts.body ?? null

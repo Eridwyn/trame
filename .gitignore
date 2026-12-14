@@ -5,3 +5,4 @@ test-results
 *.local
 kit
 e2e/out-*.png
+e2e/out-*.zip

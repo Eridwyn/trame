@@ -18,9 +18,12 @@ Refonte de `notesTSSR.html` (le « Carnet TSSR ») en TypeScript modulaire, inst
 - **Versions** : photo avant la première modification puis toutes les 5 min ; aperçu et restauration.
 - **Import de l'ancien carnet** avec **rapport de contrôle** (texte et nombre de chaque objet avant / après, note par note).
 - **Images hors du texte** : images, vidéos, PDF joints et fonds de dessins (captures annotées, pages de PDF) sont rangés dans un magasin de fichiers, référencés par empreinte (`asset:<sha256>`) : une même image n'est stockée qu'une fois, quel que soit le nombre de notes ou de versions qui l'utilisent. Le dessin (formes, interfaces, texte) reste dans la note. Les fichiers sont chargés à la demande, quand ils approchent de l'écran.
-- **Sauvegarde complète** en un fichier (notes, dossiers, versions, images, bibliothèque d'icônes du dessin) et restauration.
+- **Coffre chiffré** : au premier lancement, un mot de passe chiffre tout le carnet, y compris la copie dans le navigateur (AES-256-GCM, clé maître enveloppée par le mot de passe étiré avec Argon2id, 64 Mio). Clé de secours à imprimer, PIN à 6 chiffres propre à l'appareil (effacé après 5 erreurs), verrouillage automatique (15 min par défaut, Ctrl+L pour verrouiller tout de suite), changement de mot de passe sans rien rechiffrer.
+- **Sauvegarde complète chiffrée** en un .zip (le coffre tel quel : un fichier par note, version, image ou réglage, noms opaques) et restauration, y compris dans un autre navigateur avec le mot de passe d'origine. Les anciennes sauvegardes .json se restaurent toujours.
 
 ## Garanties anti-perte (testées)
+
+- Coffre (tests/vault.test.ts) : rien de lisible dans la base ni dans le .zip ; enregistrement abîmé ou échangé refusé ; chiffrement d'un carnet existant reprenable s'il est coupé ; journal de secours chiffré ; PIN bloqué après 5 erreurs même en rechargeant.
 
 1. Une modification n'est « enregistrée » que quand la base l'a confirmé.
 2. Écriture impossible (disque plein…) → bandeau rouge, la note reste en mémoire **et** dans un journal de secours ; jamais écrasée par une copie plus ancienne.
@@ -58,7 +61,8 @@ Fichiers hors du texte : `E2E=1 REAL=… npx vitest run e2e/assets-real.test.ts`
 ```
 src/
   model.ts              Note, Version
-  store/                IndexedDB (db), notes + enregistrement sûr (notes), fichiers (assets), sortie des fichiers du texte (externalize, migrate-assets), affichage à la demande (media), sauvegarde (backup)
+  store/                IndexedDB (db), notes + enregistrement sûr (notes), fichiers (assets), sortie des fichiers du texte (externalize, migrate-assets), affichage à la demande (media), sauvegarde .zip (backup, zip, vault-files), coffre (vault)
+  crypto/               enveloppe chiffrée + compression (envelope), clés et Argon2id (keys), mise en octets (codec)
   editor/               schéma des notes (schema), affichage des objets (views), éditeur, [[ ]], plan d'adressage
   migration/legacy.ts   ancien carnet → Trame, avec contrôle
   drawing/bridge.ts     pont vers le module de dessin (legacy/dessin.html)
