@@ -19,6 +19,8 @@ export interface VaultHeader {
   v: 1
   id: string
   created: number
+  /** dernière modification (mot de passe, clé de secours) : la plus récente gagne entre appareils */
+  changed?: number
   kdf: Kdf
   pw: Wrapped
   rec: Wrapped

@@ -13,12 +13,14 @@ import { openDrawing } from '../drawing/bridge'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
 import { gate, lockNow, openVaultSettings, startAutoLock } from './lock'
+import { SyncManager } from './sync'
 
 const ALL = '__all', TRASH = '__trash'
 
 export class App {
   store = new NoteStore()
   vault = new Vault()
+  sync = new SyncManager(this)
   search = new Search()
   editor!: Editor
   current: Note | null = null
@@ -62,6 +64,7 @@ export class App {
     })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { this.commitEditor(); void this.store.flush() } })
     startAutoLock(this, this.vault)
+    if (!this.readOnly) void this.sync.start()
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 
@@ -108,7 +111,7 @@ export class App {
     document.body.innerHTML = `
 <div class="app">
   <aside class="side">
-    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
+    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="syncBtn" class="off" title="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
     <div class="search"><span>⌕</span><input id="q" type="search" placeholder="Rechercher (Ctrl+F)…" autocomplete="off"></div>
     <button class="newbtn" id="newNote">＋ Nouvelle note</button>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier">＋</button></div>
@@ -153,6 +156,7 @@ export class App {
     $('#importBtn').onclick = $('#emptyImport').onclick = () => void openImport(this)
     $('#addFolder').onclick = () => void this.addFolder()
     $('#exportBtn').onclick = () => void exportBackup(this)
+    $('#syncBtn').onclick = () => void this.sync.openPanel()
     $('#vaultBtn').onclick = () => void openVaultSettings(this, this.vault)
     $('#lockBtn').onclick = () => void lockNow(this, this.vault)
     const q = $('#q') as HTMLInputElement
@@ -219,6 +223,25 @@ export class App {
     if (this.editTimer) return
     this.editTimer = setTimeout(() => this.commitEditor(), 300)
     this.renderStatus('…')
+  }
+
+  /** La note est-elle en train d'être tapée (pas encore copiée dans la mémoire) ? */
+  isEditing(id: string) { return !!this.editTimer && this.current?.id === id }
+
+  /** Après une synchro : relit les notes ; la note affichée est rechargée si elle a changé ailleurs. */
+  async refreshAfterSync(ids: string[]) {
+    await this.store.load()
+    this.renderSide()
+    const cur = this.current
+    if (!cur) return
+    const fresh = this.store.get(cur.id)
+    if (!fresh || fresh.trashed) { this.showEmpty(); return }
+    this.current = fresh
+    if (ids.includes(cur.id) && !this.isEditing(cur.id) && !this.store.isDirty(cur.id)) {
+      ;($('#title') as HTMLInputElement).value = fresh.title
+      loadDoc(this.editor, fresh.doc)
+      this.renderTop()
+    }
   }
 
   /** Copie le contenu de l'éditeur dans la note (mémoire) ; l'enregistrement suit automatiquement. */

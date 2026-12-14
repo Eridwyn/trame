@@ -131,8 +131,54 @@ export class Vault {
     const check = await K.unwrap(await K.passwordKey(oldPassword, this.header.kdf), this.header.pw, this.aad('pw'))
     if (!check) return false
     const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
-    const h = { ...this.header, kdf, pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
+    const h = { ...this.header, kdf, changed: Date.now(), pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
     await db.put('meta', h, 'vault')
+    this.header = h
+    return true
+  }
+
+  /** En-tête mis à jour ailleurs (même coffre, même clé maître) : nouveau mot de passe, nouvelle clé de secours. */
+  async adoptHeader(h: K.VaultHeader) {
+    if (!this.header || h.id !== this.header.id) throw new Error('Autre coffre')
+    await db.put('meta', h, 'vault')
+    this.header = h
+  }
+
+  /**
+   * Rejoindre un AUTRE coffre (trouvé dans un dossier, sur un autre PC…) : tout ce qui est ici est
+   * rechiffré avec sa clé, en UNE transaction (jamais un mélange des deux clés). Rien n'est perdu :
+   * les notes d'ici seront ajoutées au coffre rejoint à la synchro.
+   */
+  async join(h: K.VaultHeader, secret: string): Promise<boolean> {
+    const m = await masterOf(h, secret)
+    if (!m) return false
+    if (this.header && !this.master) throw new db.LockedError()
+    const content: { store: db.StoreName; key: IDBValidKey; value: unknown }[] = []
+    for (const s of ['meta', 'notes', 'versions', 'assets'] as db.StoreName[]) {
+      for (const e of await db.entries(s)) {
+        if (s === 'meta' && (db.CLEAR_META.has(String(e.key)) || String(e.key).startsWith('sync:'))) continue
+        content.push({ store: s, key: e.key, value: e.value })
+      }
+    }
+    const key = await K.dataKey(m)
+    db.setKey(key)
+    const puts: { store: db.StoreName; key: IDBValidKey; rec: unknown }[] = []
+    try {
+      for (const c of content) puts.push({ store: c.store, key: c.key, rec: await db.sealRecord(c.store, c.value, c.store === 'meta' ? c.key : undefined) })
+      puts.push({ store: 'meta', key: 'vault', rec: h })
+      puts.push({ store: 'meta', key: 'enc:v1', rec: await db.sealRecord('meta', Date.now(), 'enc:v1') })
+      // ce qui n'est pas réécrit (PIN de l'ancien coffre, état de synchro) est effacé dans la même transaction
+      const dels = (await db.rawEntries('meta')).map((e) => String(e.key))
+        .filter((k) => k === 'pin' || (k.startsWith('sync:') && !db.CLEAR_META.has(k)))
+        .map((k) => ({ store: 'meta' as const, key: k }))
+      await db.rawTransaction(puts, dels)
+    } catch (e) {
+      // rien n'a été écrit : on revient à l'ancienne clé
+      db.setKey(this.master ? await K.dataKey(this.master) : null, !!this.header)
+      throw e
+    }
+    this.master?.fill(0)
+    this.master = m
     this.header = h
     return true
   }
@@ -141,7 +187,7 @@ export class Vault {
   async resetPassword(newPassword: string) {
     if (!this.header || !this.master) throw new db.LockedError()
     const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
-    const h = { ...this.header, kdf, pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
+    const h = { ...this.header, kdf, changed: Date.now(), pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
     await db.put('meta', h, 'vault')
     this.header = h
   }
@@ -150,7 +196,7 @@ export class Vault {
   async newRecovery(): Promise<string> {
     if (!this.header || !this.master) throw new db.LockedError()
     const code = random(K.RECOVERY_BYTES)
-    const h = { ...this.header, rec: await K.wrap(await K.recoveryKey(code, this.header.id), this.master, this.aad('rec')) }
+    const h = { ...this.header, changed: Date.now(), rec: await K.wrap(await K.recoveryKey(code, this.header.id), this.master, this.aad('rec')) }
     await db.put('meta', h, 'vault')
     this.header = h
     return K.formatRecovery(code)

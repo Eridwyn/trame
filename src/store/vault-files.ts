@@ -23,11 +23,12 @@ import type { Note, Version } from '../model'
 
 export const HEADER_FILE = 'coffre.json'
 const DIR: Record<db.StoreName, string> = { notes: 'n', versions: 'v', assets: 'a', meta: 'm' }
-const STORE: Record<string, db.StoreName> = { n: 'notes', v: 'versions', a: 'assets', m: 'meta' }
+export const STORE: Record<string, db.StoreName> = { n: 'notes', v: 'versions', a: 'assets', m: 'meta' }
 /** Réglages propres à un appareil : ne voyagent pas. */
-const LOCAL_ONLY = new Set(['vault', 'pin', 'enc:v1'])
+const LOCAL_ONLY_KEYS = new Set(['vault', 'pin', 'enc:v1'])
+export const isLocalOnly = (k: string) => LOCAL_ONLY_KEYS.has(k) || k.startsWith('sync:') || k.startsWith('cleanup:')
 
-const keyString = (k: IDBValidKey) => (Array.isArray(k) ? k.map(String).join('\u0000') : String(k))
+export const keyString = (k: IDBValidKey) => (Array.isArray(k) ? k.map(String).join('\u0000') : String(k))
 
 export async function fileName(names: CryptoKey, store: db.StoreName, k: string): Promise<string> {
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', names, buf(utf8.encode(store + '\u0000' + k))))
@@ -40,7 +41,7 @@ export async function vaultFiles(header: K.VaultHeader, master: Uint8Array): Pro
   const out: ZipEntry[] = [{ name: HEADER_FILE, data: utf8.encode(JSON.stringify(header, null, 1)) }]
   for (const store of ['meta', 'notes', 'versions', 'assets'] as db.StoreName[]) {
     for (const { key, rec } of await db.rawEntries(store)) {
-      if (store === 'meta' && LOCAL_ONLY.has(String(key))) continue
+      if (store === 'meta' && isLocalOnly(String(key))) continue
       let sealed = rec
       if (!db.isSealed(sealed)) sealed = await db.sealRecord(store, rec, store === 'meta' ? key : undefined)
       if (!db.isSealed(sealed)) throw new db.LockedError()
