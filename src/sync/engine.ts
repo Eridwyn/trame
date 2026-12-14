@@ -25,6 +25,8 @@ import { fileName, HEADER_FILE, isLocalOnly, keyString, STORE } from '../store/v
 import type { Vault } from '../store/vault'
 import type { Storage } from './storage'
 import type { Note, Version } from '../model'
+import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modules'
+import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 
 const STATE_KEY = 'sync:state'
 const ORDER: db.StoreName[] = ['assets', 'versions', 'meta', 'notes']
@@ -159,6 +161,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       await storeRaw(store, rec.k, data, rec.v)
       state.files[name] = { l: await sha(data), r: remote.get(name)! }
       if (store === 'notes') rep.changedNotes.push(rec.k)
+      else if (store === 'meta') rep.changedNotes.push('') // dossiers, modules, modèles : l'écran doit les relire
       rep.down++
       return true
     }
@@ -237,6 +240,16 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           const merged = [...new Set([...mine, ...(rec.v as string[])])]
           await db.put('meta', merged, 'folders')
           rep.changedNotes.push('') // force un rafraîchissement des dossiers
+          return true
+        }
+        if (rec.k === MOD_KEY || rec.k === TPL_KEY) {
+          // réglages modifiés des deux côtés : fusion (le plus récent gagne, modèle par modèle)
+          const mine = await db.get<never>('meta', rec.k)
+          const merged = rec.k === MOD_KEY ? mergeModules(mine, rec.v as ModuleState) : mergeTemplates(mine, rec.v as TemplateStore)
+          if (JSON.stringify(merged) === JSON.stringify(rec.v)) { await storeRaw('meta', rec.k, data, rec.v); state.files[name] = { l: await sha(data), r: remote.get(name)! }; rep.changedNotes.push(''); return false }
+          if (JSON.stringify(merged) === JSON.stringify(mine)) { await upload(name, L); return false }
+          await db.put('meta', merged, rec.k) // mélange des deux : écrit ici, envoyé au tour suivant
+          rep.changedNotes.push('')
           return true
         }
         await upload(name, L)
