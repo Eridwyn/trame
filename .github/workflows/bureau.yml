@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   windows:
     runs-on: windows-latest
@@ -26,8 +28,14 @@ jobs:
           New-Item -ItemType Directory -Force out/Trame | Out-Null
           Copy-Item src-tauri/target/release/trame.exe out/Trame/Trame.exe
           Copy-Item scripts/LISEZ-MOI-bureau.txt out/Trame/LISEZ-MOI.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Trame-windows
-          path: out/
-          retention-days: 30
+      # Le quota d'artefacts du compte est plein : l'exe est déposé dans une « pré-version » GitHub (privée comme le dépôt).
+      - name: Dépôt de l'aperçu
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path out/Trame -DestinationPath Trame-windows.zip -Force
+          $tag = if ('${{ github.event_name }}' -eq 'pull_request') { 'apercu-pr${{ github.event.number }}' } else { 'apercu-main' }
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --prerelease --target '${{ github.event.pull_request.head.sha || github.sha }}' --title "Trame.exe ($tag)" --notes "Aperçu de Trame.exe, fabriqué automatiquement. Remplacé à chaque modification." }
+          gh release upload $tag Trame-windows.zip --clobber
