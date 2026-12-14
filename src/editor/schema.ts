@@ -341,6 +341,16 @@ const TrameHighlight = Highlight.extend({
 }).configure({ multicolor: true })
 
 /** Extensions communes : schéma des notes. */
+/** Commentaire en marge sur un passage (annotation) : le texte est souligné, le commentaire s'affiche au survol. */
+export const Comment = Mark.create({
+  name: 'comment',
+  inclusive: false,
+  excludes: '',
+  addAttributes: () => ({ text: { default: '', parseHTML: (el) => el.getAttribute('data-comment') || '' } }),
+  parseHTML: () => [{ tag: 'span[data-comment]' }],
+  renderHTML: ({ mark }) => ['span', { class: 'cmt', 'data-comment': mark.attrs.text, title: '💬 ' + mark.attrs.text }, 0],
+})
+
 export function schemaExtensions(): AnyExtension[] {
   return [
     StarterKit.configure({
@@ -371,6 +381,7 @@ export function schemaExtensions(): AnyExtension[] {
     PdfAttachment,
     NoteLink,
     RawHtml,
+    Comment,
   ]
 }
 

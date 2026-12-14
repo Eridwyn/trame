@@ -70,6 +70,15 @@ async function askLink(editor: Editor) {
   else c(editor).extendMarkRange('link').setLink({ href }).run()
 }
 
+async function askComment(editor: Editor) {
+  const prev = editor.getAttributes('comment').text as string | undefined
+  const t = await dialog({ title: prev ? '💬 Modifier le commentaire' : '💬 Commenter ce passage', input: prev ?? '', placeholder: 'Ton commentaire (vide = supprimer)', ok: prev ? 'Enregistrer' : 'Ajouter' })
+  if (t === null) return
+  const ch = c(editor).extendMarkRange('comment')
+  if (!t.trim()) ch.unsetMark('comment').run()
+  else ch.setMark('comment', { text: t.trim() }).run()
+}
+
 async function askVideo(editor: Editor) {
   const url = await dialog({ title: 'Vidéo YouTube', input: '', placeholder: 'https://www.youtube.com/watch?v=…', ok: 'Insérer' })
   if (!url) return
@@ -99,6 +108,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: 'x²', title: 'Exposant', run: (e) => c(e).toggleSuperscript().run(), active: (e) => e.isActive('superscript') },
     { label: 'x₂', title: 'Indice', run: (e) => c(e).toggleSubscript().run(), active: (e) => e.isActive('subscript') },
     palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => (col ? c(editor).setColor(col).run() : c(editor).unsetColor().run()), 'fgpal'),
+    { label: '💬', title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
     palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => (col ? c(editor).setHighlight({ color: col }).run() : c(editor).unsetHighlight().run()), 'hlpal'),
     { label: '⌫<small>A</small>', title: 'Effacer la mise en forme', run: (e) => c(e).unsetAllMarks().run() },
     '|',
