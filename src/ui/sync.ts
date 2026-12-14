@@ -9,6 +9,7 @@ import { syncOnce, forgetState, VaultMismatch, type SyncReport } from '../sync/e
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
 import type { Storage } from '../sync/storage'
+import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
 import type { VaultHeader } from '../crypto/keys'
@@ -17,6 +18,8 @@ import type { NoteStore } from '../store/notes'
 export const FOLDER_KEY = 'sync:folder'
 /** réglages WebDAV (adresse, identifiant, mot de passe du NAS) : CHIFFRÉS comme le reste */
 export const WEBDAV_KEY = 'sync:webdav'
+/** Trame.exe : dossier du coffre (« @cle/Coffre » par défaut = à côté de l'exe ; « off » = pas de synchro) */
+export const NATIVE_KEY = 'sync:native'
 const EVERY = 60_000
 const AFTER_SAVE = 4_000
 
@@ -46,6 +49,11 @@ export class SyncManager {
     if (dav) {
       this.storage = new WebDavStorage(dav)
       void this.syncNow()
+    } else if (isDesktop()) {
+      // Trame.exe : le coffre est rangé à côté de l'exe (sur la clé) sans rien demander
+      const root = (await db.get<string>('meta', NATIVE_KEY).catch(() => undefined)) ?? (await lieux()).coffre
+      if (root !== 'off') { this.storage = new NativeFolderStorage(root); void this.syncNow() }
+      else void this.dailyCleanup()
     } else if (dir && folderSupported()) {
       this.storage = new FolderStorage(dir)
       if (await permission(dir, false)) void this.syncNow()
@@ -155,11 +163,20 @@ export class SyncManager {
     const cfg = await webdavForm(cur)
     if (!cfg) return
     await db.put('meta', cfg, WEBDAV_KEY)
-    await db.del('meta', [FOLDER_KEY])
+    await db.del('meta', [FOLDER_KEY, NATIVE_KEY])
     await this.use(new WebDavStorage(cfg), `NAS « ${new WebDavStorage(cfg).label} »`)
   }
 
   async choose() {
+    if (isDesktop()) {
+      const root = await pickNativeFolder().catch(() => null)
+      if (!root) return
+      await db.put('meta', root, NATIVE_KEY)
+      await db.del('meta', [WEBDAV_KEY, FOLDER_KEY])
+      const st = new NativeFolderStorage(root)
+      await this.use(st, `Dossier « ${st.label} »`)
+      return
+    }
     if (!folderSupported()) { await dialog({ title: 'Synchro par dossier', body: 'Ce navigateur ne sait pas écrire dans un dossier. Utilise Chrome ou Edge.', cancel: false }); return }
     let dir: FileSystemDirectoryHandle
     try { dir = await pickFolder() } catch { return }
@@ -169,7 +186,8 @@ export class SyncManager {
   }
 
   async disconnect() {
-    await db.del('meta', [FOLDER_KEY, WEBDAV_KEY])
+    await db.del('meta', [FOLDER_KEY, WEBDAV_KEY, NATIVE_KEY])
+    if (isDesktop()) await db.put('meta', 'off', NATIVE_KEY)
     await forgetState()
     this.storage = null
     document.getElementById('syncBanner')?.remove()
@@ -259,6 +277,7 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
 
 /** Écran de premier lancement : ouvrir un coffre qui existe déjà (dossier ou NAS). Rend true si c'est fait. */
 export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>): Promise<boolean> {
+  if (isDesktop()) return joinExistingDesktop(v, ask)
   const where = await dialog({ title: 'Où est ton coffre ?', body: h('p', { textContent: 'Dans un dossier (clé USB, dossier SynologyDrive…) ou directement sur ton NAS (WebDAV) ?' }), ok: '🖧 Sur le NAS', cancel: '📁 Dans un dossier' })
   if (where) {
     const cfg = await webdavForm()
@@ -287,5 +306,30 @@ async function joinFrom(v: Vault, st: Storage, ask: (title: string) => Promise<s
     if (await v.join(hdr, pw)) break
     title = 'Incorrect : réessaie'
   }
+  return true
+}
+
+/** Trame.exe : ouvrir le coffre de la clé, d'un autre dossier ou du NAS. */
+async function joinExistingDesktop(v: Vault, ask: (title: string) => Promise<string | null>): Promise<boolean> {
+  const here = await defaultVaultHere()
+  let root: string | null = null
+  if (here) {
+    const ok = await dialog({ title: 'Où est ton coffre ?', body: h('p', { textContent: 'Un coffre est déjà rangé à côté de Trame.exe. L’ouvrir ?' }), ok: 'Ouvrir le coffre de la clé', cancel: 'Ailleurs…' })
+    if (ok) root = (await lieux()).coffre
+  }
+  if (!root) {
+    const nas = await dialog({ title: 'Où est ton coffre ?', body: h('p', { textContent: 'Dans un dossier (clé USB, dossier SynologyDrive…) ou directement sur ton NAS (WebDAV) ?' }), ok: '🖧 Sur le NAS', cancel: '📁 Dans un dossier' })
+    if (nas) {
+      const cfg = await webdavForm()
+      if (!cfg) return false
+      if (!(await joinFrom(v, new WebDavStorage(cfg), ask))) return false
+      await db.put('meta', cfg, WEBDAV_KEY)
+      return true
+    }
+    root = await pickNativeFolder().catch(() => null)
+    if (!root) return false
+  }
+  if (!(await joinFrom(v, new NativeFolderStorage(root), ask))) return false
+  await db.put('meta', root, NATIVE_KEY)
   return true
 }
