@@ -20,10 +20,12 @@ Refonte de `notesTSSR.html` (le « Carnet TSSR ») en TypeScript modulaire, inst
 - **Images hors du texte** : images, vidéos, PDF joints et fonds de dessins (captures annotées, pages de PDF) sont rangés dans un magasin de fichiers, référencés par empreinte (`asset:<sha256>`) : une même image n'est stockée qu'une fois, quel que soit le nombre de notes ou de versions qui l'utilisent. Le dessin (formes, interfaces, texte) reste dans la note. Les fichiers sont chargés à la demande, quand ils approchent de l'écran.
 - **Coffre chiffré** : au premier lancement, un mot de passe chiffre tout le carnet, y compris la copie dans le navigateur (AES-256-GCM, clé maître enveloppée par le mot de passe étiré avec Argon2id, 64 Mio). Clé de secours à imprimer, PIN à 6 chiffres propre à l'appareil (effacé après 5 erreurs), verrouillage automatique (15 min par défaut, Ctrl+L pour verrouiller tout de suite), changement de mot de passe sans rien rechiffrer.
 - **Synchro par dossier** (clé USB, SynologyDrive, OneDrive…) : le coffre y est rangé fichier par fichier, chiffré, noms opaques ; seuls les fichiers changés sont écrits. Synchro à l'ouverture, après chaque enregistrement, toutes les minutes. Conflits : la note la plus récente gagne, l'autre va dans l'historique ; une suppression ne l'emporte jamais sur une modification ; les copies « en conflit » des outils de synchro sont reversées dans l'historique. Un 2e PC ouvre le coffre du dossier dès le premier lancement (« J'ai déjà un coffre »). Ménage quotidien des fichiers joints inutilisés depuis plus de 7 jours.
+- **Synchro avec le NAS en direct (WebDAV)** : Synology (paquet « WebDAV Server », HTTPS 5006), Nextcloud ou tout serveur WebDAV. Par défaut la page passe par le petit serveur local (`/__trame/dav`, relais sans réglage CORS côté NAS, certificat auto-signé accepté sur demande) ; sinon en direct si le NAS autorise Trame (CORS). Écriture par fichier temporaire puis renommage. Identifiants du NAS rangés chiffrés dans le coffre.
 - **Sauvegarde complète chiffrée** en un .zip (le coffre tel quel : un fichier par note, version, image ou réglage, noms opaques) et restauration, y compris dans un autre navigateur avec le mot de passe d'origine. Les anciennes sauvegardes .json se restaurent toujours.
 
 ## Garanties anti-perte (testées)
 
+- WebDAV (tests/webdav.test.ts, tests/relais.test.ts) : contrat du stockage sur un faux NAS, réponses PROPFIND de vrais serveurs, synchro entre deux appareils à travers le NAS, relais local (transmission complète, refus des autres pages web).
 - Synchro (tests/sync.test.ts, deux appareils simulés) : propagation dans les deux sens, conflits, suppression contre modification, note en cours de frappe jamais écrasée, fichier abîmé refusé, version plus ancienne remise par le NAS refusée, copie en conflit récupérée, image encore utilisée gardée, synchro coupée reprise, changement de mot de passe propagé, rejoindre un autre coffre ; ménage des orphelins.
 - Coffre (tests/vault.test.ts) : rien de lisible dans la base ni dans le .zip ; enregistrement abîmé ou échangé refusé ; chiffrement d'un carnet existant reprenable s'il est coupé ; journal de secours chiffré ; PIN bloqué après 5 erreurs même en rechargeant.
 
@@ -64,7 +66,7 @@ Fichiers hors du texte : `E2E=1 REAL=… npx vitest run e2e/assets-real.test.ts`
 src/
   model.ts              Note, Version
   store/                IndexedDB (db), notes + enregistrement sûr (notes), fichiers (assets), sortie des fichiers du texte (externalize, migrate-assets), affichage à la demande (media), sauvegarde .zip (backup, zip, vault-files), coffre (vault)
-  sync/                 stockages (storage : interface + mémoire, folder : dossier), synchro à trois points (engine)
+  sync/                 stockages (storage : interface + mémoire, folder : dossier, webdav : NAS), synchro à trois points (engine)
   crypto/               enveloppe chiffrée + compression (envelope), clés et Argon2id (keys), mise en octets (codec)
   editor/               schéma des notes (schema), affichage des objets (views), éditeur, [[ ]], plan d'adressage
   migration/legacy.ts   ancien carnet → Trame, avec contrôle

@@ -9,6 +9,7 @@ rmSync(join(root, 'kit'), { recursive: true, force: true })
 mkdirSync(out, { recursive: true })
 cpSync(join(root, 'dist'), join(out, 'app'), { recursive: true })
 cpSync(join(root, 'scripts', 'serveur.mjs'), join(out, 'serveur.mjs'))
+cpSync(join(root, 'scripts', 'webdav-proxy.mjs'), join(out, 'webdav-proxy.mjs'))
 writeFileSync(join(out, 'Lancer-Trame.cmd'), '@echo off\r\ncd /d "%~dp0"\r\ntitle Trame\r\nnode serveur.mjs\r\nif errorlevel 1 pause\r\n')
 writeFileSync(join(out, 'LISEZ-MOI.txt'), [
   'TRAME (aperçu) — la nouvelle version du carnet',

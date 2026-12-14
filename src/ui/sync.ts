@@ -7,12 +7,16 @@ import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
 import { syncOnce, forgetState, VaultMismatch, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
+import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
+import type { Storage } from '../sync/storage'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
 import type { VaultHeader } from '../crypto/keys'
 import type { NoteStore } from '../store/notes'
 
 export const FOLDER_KEY = 'sync:folder'
+/** réglages WebDAV (adresse, identifiant, mot de passe du NAS) : CHIFFRÉS comme le reste */
+export const WEBDAV_KEY = 'sync:webdav'
 const EVERY = 60_000
 const AFTER_SAVE = 4_000
 
@@ -28,7 +32,7 @@ export interface SyncHost {
 type Status = { kind: 'off' } | { kind: 'wait' } | { kind: 'busy' } | { kind: 'ok'; at: number } | { kind: 'error'; msg: string } | { kind: 'reconnect' }
 
 export class SyncManager {
-  storage: FolderStorage | null = null
+  storage: Storage | null = null
   status: Status = { kind: 'off' }
   private running: Promise<void> | null = null
   private again = false
@@ -37,8 +41,12 @@ export class SyncManager {
   constructor(private app: SyncHost) {}
 
   async start() {
+    const dav = await db.get<WebDavConfig>('meta', WEBDAV_KEY).catch(() => undefined)
     const dir = await db.get<FileSystemDirectoryHandle>('meta', FOLDER_KEY).catch(() => undefined)
-    if (dir && folderSupported()) {
+    if (dav) {
+      this.storage = new WebDavStorage(dav)
+      void this.syncNow()
+    } else if (dir && folderSupported()) {
       this.storage = new FolderStorage(dir)
       if (await permission(dir, false)) void this.syncNow()
       else this.askReconnect()
@@ -55,11 +63,13 @@ export class SyncManager {
 
   /** Après un redémarrage du navigateur, il faut un clic pour réautoriser l'accès au dossier. */
   private askReconnect() {
+    if (!(this.storage instanceof FolderStorage)) return
+    const folder = this.storage
     this.setStatus({ kind: 'reconnect' })
     const b = this.app.banner(`Synchro en pause : autorise à nouveau l’accès au dossier « ${this.storage!.label} ». `, 'warn', 'syncBanner')
     const btn = h('button', { class: 'btn small', type: 'button', textContent: 'Reprendre la synchro' })
     btn.onclick = async () => {
-      if (await permission(this.storage!.dir, true)) { b.remove(); void this.syncNow() }
+      if (await permission(folder.dir, true)) { b.remove(); void this.syncNow() }
     }
     b.append(btn)
   }
@@ -104,7 +114,7 @@ export class SyncManager {
         usedAssets: () => usedAssets([...this.app.store.notes.values()]),
       })
     } catch (e) {
-      if (e instanceof VaultMismatch) { this.setStatus({ kind: 'error', msg: 'autre coffre dans ce dossier' }); void this.offerJoin(e.remote); return }
+      if (e instanceof VaultMismatch) { this.setStatus({ kind: 'error', msg: 'autre coffre à cet endroit' }); void this.offerJoin(e.remote); return }
       const msg = e instanceof Error ? e.message : String(e)
       if ((e as DOMException)?.name === 'NotAllowedError') { this.askReconnect(); return }
       this.setStatus({ kind: 'error', msg })
@@ -131,42 +141,58 @@ export class SyncManager {
   }
 
   // ------------------------------------------------------------------ réglages
+  private async use(st: Storage, what: string) {
+    await forgetState()
+    this.storage = st
+    document.getElementById('syncBanner')?.remove()
+    toast(`${what} : première synchro…`)
+    await this.syncNow()
+    if (this.status.kind === 'ok') toast('Synchro faite ✅')
+  }
+
+  async chooseWebDav() {
+    const cur = await db.get<WebDavConfig>('meta', WEBDAV_KEY).catch(() => undefined)
+    const cfg = await webdavForm(cur)
+    if (!cfg) return
+    await db.put('meta', cfg, WEBDAV_KEY)
+    await db.del('meta', [FOLDER_KEY])
+    await this.use(new WebDavStorage(cfg), `NAS « ${new WebDavStorage(cfg).label} »`)
+  }
+
   async choose() {
     if (!folderSupported()) { await dialog({ title: 'Synchro par dossier', body: 'Ce navigateur ne sait pas écrire dans un dossier. Utilise Chrome ou Edge.', cancel: false }); return }
     let dir: FileSystemDirectoryHandle
     try { dir = await pickFolder() } catch { return }
     await db.put('meta', dir, FOLDER_KEY)
-    await forgetState()
-    this.storage = new FolderStorage(dir)
-    document.getElementById('syncBanner')?.remove()
-    toast(`Dossier « ${dir.name} » choisi : première synchro…`)
-    await this.syncNow()
-    if (this.status.kind === 'ok') toast('Synchro faite ✅')
+    await db.del('meta', [WEBDAV_KEY])
+    await this.use(new FolderStorage(dir), `Dossier « ${dir.name} »`)
   }
 
   async disconnect() {
-    await db.del('meta', [FOLDER_KEY])
+    await db.del('meta', [FOLDER_KEY, WEBDAV_KEY])
     await forgetState()
     this.storage = null
     document.getElementById('syncBanner')?.remove()
     this.setStatus({ kind: 'off' })
-    toast('Synchro arrêtée (le dossier et son contenu ne sont pas touchés)')
+    toast('Synchro arrêtée (le contenu du dossier ou du NAS n’est pas touché)')
   }
 
   /** Le dossier contient un autre coffre : on propose de le rejoindre (les notes d'ici y sont ajoutées). */
   async offerJoin(remote: VaultHeader) {
     const body = h('div', {},
-      h('p', { textContent: `Ce dossier contient un autre coffre Trame (créé le ${new Date(remote.created).toLocaleDateString('fr-FR')}, sans doute sur un autre PC).` }),
+      h('p', { textContent: `${this.storage instanceof WebDavStorage ? 'Le NAS' : 'Ce dossier'} contient un autre coffre Trame (créé le ${new Date(remote.created).toLocaleDateString('fr-FR')}, sans doute sur un autre PC).` }),
       h('p', { textContent: 'Pour synchroniser, ce navigateur doit le rejoindre : tes notes d’ici y seront ajoutées (rien n’est perdu), et Trame s’ouvrira ensuite ici avec le mot de passe de ce coffre. Le PIN de ce PC sera à refaire.' }),
     )
-    let label = 'Mot de passe du coffre du dossier (ou sa clé de secours)'
+    let label = 'Mot de passe de ce coffre (ou sa clé de secours)'
     for (;;) {
-      const pw = await dialog({ title: 'Rejoindre le coffre du dossier', body, input: '', placeholder: label, password: true, ok: 'Rejoindre' })
+      const pw = await dialog({ title: 'Rejoindre ce coffre', body, input: '', placeholder: label, password: true, ok: 'Rejoindre' })
       if (pw === null) { await this.disconnect(); return }
       this.app.commitEditor(); await this.app.store.flush()
       if (await this.app.vault.join(remote, pw)) break
       label = 'Incorrect : réessaie'
     }
+    // rejoindre efface les réglages de synchro chiffrés avec l'ancienne clé : on remet ceux du NAS
+    if (this.storage instanceof WebDavStorage) await db.put('meta', this.storage.cfg, WEBDAV_KEY)
     toast('Coffre rejoint ✅ Synchro…')
     await this.app.refreshAfterSync([])
     await this.syncNow()
@@ -176,15 +202,17 @@ export class SyncManager {
     const s = this.status
     const orphans = this.app.vault.unlocked ? await findOrphans(undefined, [...this.app.store.notes.values()]) : []
     const last = await db.get<number>('meta', 'sync:last').catch(() => undefined)
+    const where = this.storage instanceof WebDavStorage ? `NAS : « ${this.storage.label} »` : this.storage ? `Dossier : « ${this.storage.label} »` : ''
     const act = (label: string, f: () => Promise<void>, cls = 'btn') => h('button', { class: cls, type: 'button', textContent: label, onclick: () => { document.querySelector('.overlay')?.remove(); void f() } })
     const body = h('div', { class: 'vault-settings' },
       h('p', { textContent: this.storage
-        ? `Dossier : « ${this.storage.label} ». ${s.kind === 'error' ? '⚠ ' + s.msg : s.kind === 'reconnect' ? '⚠ accès à réautoriser' : last ? 'Dernière synchro : ' + new Date(last).toLocaleString('fr-FR') : ''}`
-        : 'Aucun dossier. Choisis un dossier de ta clé USB, ou ton dossier SynologyDrive : Trame y range ton coffre (chiffré), et tes autres PC peuvent s’y synchroniser.' }),
+        ? `${where}. ${s.kind === 'error' ? '⚠ ' + s.msg : s.kind === 'reconnect' ? '⚠ accès à réautoriser' : last ? 'Dernière synchro : ' + new Date(last).toLocaleString('fr-FR') : ''}`
+        : 'Pas de synchro. Choisis un dossier (clé USB, dossier SynologyDrive) ou ton NAS en direct (WebDAV) : Trame y range ton coffre (chiffré), et tes autres PC peuvent s’y synchroniser.' }),
       h('p', { class: 'muted', textContent: 'Les fichiers du dossier sont chiffrés et ont des noms sans signification : sans ton mot de passe, ils sont illisibles. Si une note est modifiée sur deux appareils, la plus récente gagne et l’autre version va dans l’historique.' }),
       h('div', { class: 'lock-btns left' },
-        act(this.storage ? 'Changer de dossier…' : 'Choisir un dossier…', () => this.choose(), this.storage ? 'btn' : 'btn primary'),
-        this.storage ? act('Synchroniser maintenant', async () => { if (this.status.kind === 'reconnect') { if (await permission(this.storage!.dir, true)) document.getElementById('syncBanner')?.remove(); else return } await this.syncNow(); if (this.status.kind === 'ok') toast('Synchro faite ✅') }) : null,
+        act('📁 Dossier…', () => this.choose(), this.storage ? 'btn' : 'btn primary'),
+        act('🖧 NAS (WebDAV)…', () => this.chooseWebDav(), this.storage ? 'btn' : 'btn primary'),
+        this.storage ? act('Synchroniser maintenant', async () => { if (this.status.kind === 'reconnect' && this.storage instanceof FolderStorage) { if (await permission(this.storage.dir, true)) document.getElementById('syncBanner')?.remove(); else return } await this.syncNow(); if (this.status.kind === 'ok') toast('Synchro faite ✅') }) : null,
         this.storage ? act('Arrêter la synchro', () => this.disconnect()) : null,
       ),
       h('p', { class: 'muted', textContent: orphans.length
@@ -200,15 +228,58 @@ export class SyncManager {
   }
 }
 
-/** Écran de premier lancement : ouvrir un coffre qui existe déjà dans un dossier. Rend true si c'est fait. */
-export async function joinFromFolder(v: Vault, ask: (title: string) => Promise<string | null>): Promise<boolean> {
+/** Fenêtre de réglage du NAS : on ne rend la config qu'une fois la connexion vérifiée. */
+export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | null> {
+  const relay = await relayAvailable()
+  const inp = (v: string, ph: string, type = 'text') => h('input', { value: v, placeholder: ph, type, autocomplete: type === 'password' ? 'current-password' : 'off', spellcheck: false } as Partial<HTMLInputElement>)
+  const url = inp(cur?.url ?? '', 'https://192.168.1.10:5006/home/Trame')
+  const user = inp(cur?.user ?? '', 'identifiant DSM')
+  const pass = inp(cur?.pass ?? '', 'mot de passe DSM', 'password')
+  const insecure = h('input', { type: 'checkbox', checked: cur?.insecure ?? false })
+  const direct = h('input', { type: 'checkbox', checked: cur ? cur.via === 'direct' : !relay })
+  const m = h('p', { class: 'lock-msg', role: 'alert' })
+  const field = (label: string, i: HTMLElement) => h('label', { class: 'lock-field' }, h('span', { textContent: label }), i)
+  const body = h('div', {},
+    h('p', { class: 'muted', textContent: 'Sur le NAS Synology : installe le paquet « WebDAV Server » et active HTTPS (port 5006). Choisis un dossier partagé où ton compte peut écrire ; Trame y crée son dossier.' }),
+    field('Adresse WebDAV + dossier', url), field('Identifiant', user), field('Mot de passe', pass),
+    h('label', { class: 'lock-check' }, insecure, ' Certificat du NAS « auto-signé » (adresse IP locale) : l’accepter'),
+    h('label', { class: 'lock-check' }, direct, relay ? ' Parler au NAS directement (sinon : via le serveur local de Trame, recommandé)' : ' Parler au NAS directement (le serveur local de Trame n’est pas lancé : il faut que le NAS autorise Trame, CORS)'),
+    m,
+  )
+  for (;;) {
+    const ok = await dialog({ title: 'NAS (WebDAV)', body, ok: 'Tester et utiliser', wide: true })
+    if (!ok) return null
+    const cfg: WebDavConfig = { url: url.value.trim(), user: user.value.trim(), pass: pass.value, via: direct.checked ? 'direct' : 'relais', insecure: insecure.checked }
+    if (!/^https?:\/\/./.test(cfg.url)) { m.textContent = 'L’adresse doit commencer par https:// (ou http://).'; continue }
+    if (cfg.via === 'direct' && cfg.insecure) { m.textContent = 'Un certificat auto-signé ne peut être accepté que via le serveur local de Trame.'; continue }
+    m.textContent = 'Connexion…'
+    try { await new WebDavStorage(cfg).check(); return cfg } catch (e) { m.textContent = e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** Écran de premier lancement : ouvrir un coffre qui existe déjà (dossier ou NAS). Rend true si c'est fait. */
+export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>): Promise<boolean> {
+  const where = await dialog({ title: 'Où est ton coffre ?', body: h('p', { textContent: 'Dans un dossier (clé USB, dossier SynologyDrive…) ou directement sur ton NAS (WebDAV) ?' }), ok: '🖧 Sur le NAS', cancel: '📁 Dans un dossier' })
+  if (where) {
+    const cfg = await webdavForm()
+    if (!cfg) return false
+    if (!(await joinFrom(v, new WebDavStorage(cfg), ask))) return false
+    await db.put('meta', cfg, WEBDAV_KEY)
+    return true
+  }
   if (!folderSupported()) { toast('Ce navigateur ne sait pas ouvrir un dossier : utilise Chrome ou Edge.'); return false }
   let dir: FileSystemDirectoryHandle
   try { dir = await pickFolder() } catch { return false }
-  const raw = await new FolderStorage(dir).read('coffre.json')
+  if (!(await joinFrom(v, new FolderStorage(dir), ask))) return false
+  await db.put('meta', dir, FOLDER_KEY)
+  return true
+}
+
+async function joinFrom(v: Vault, st: Storage, ask: (title: string) => Promise<string | null>): Promise<boolean> {
+  const raw = await st.read('coffre.json')
   let hdr: VaultHeader | null = null
   try { hdr = raw ? JSON.parse(new TextDecoder().decode(raw)) : null } catch { /* illisible */ }
-  if (!hdr || hdr.format !== 'trame-vault') { toast('Pas de coffre Trame dans ce dossier (fichier coffre.json absent).', 6000); return false }
+  if (!hdr || hdr.format !== 'trame-vault') { toast('Pas de coffre Trame à cet endroit (fichier coffre.json absent).', 6000); return false }
   let title = 'Mot de passe de ce coffre (ou sa clé de secours)'
   for (;;) {
     const pw = await ask(title)
@@ -216,6 +287,5 @@ export async function joinFromFolder(v: Vault, ask: (title: string) => Promise<s
     if (await v.join(hdr, pw)) break
     title = 'Incorrect : réessaie'
   }
-  await db.put('meta', dir, FOLDER_KEY)
   return true
 }
