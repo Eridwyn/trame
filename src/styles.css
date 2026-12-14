@@ -301,3 +301,16 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 .side-foot button{white-space:nowrap}
 #themeBtn,#modulesBtn{flex:none;min-width:34px}
 .cmds .dlg-btns{flex-wrap:wrap}
+/* capture web */
+.newrow{display:flex;margin:0 14px 12px;gap:6px}
+.newrow .newbtn{margin:0;flex:1}
+.newrow .clipbtn{flex:none;width:44px;padding:10px 0}
+.clipper .section-label{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 6px;font-weight:600}
+.clipper .muted.small{font-size:12.5px;margin:6px 0 0}
+.clip-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.clip-row .dlg-in{flex:1;min-width:200px}
+.clip-row p{flex:1;min-width:220px;margin:0}
+.clip-fav{display:inline-block;padding:8px 14px;border-radius:9px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;cursor:grab;white-space:nowrap}
+/* commentaires (annotations) */
+.editor .cmt{background:rgba(250,204,21,.22);border-bottom:2px dotted #d97706;cursor:help}
+.editor .cmt::after{content:"💬";font-size:10px;vertical-align:super;margin-left:1px}
