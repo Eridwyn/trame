@@ -27,7 +27,9 @@ export async function openClipper(app: App) {
   const go = h('button', { class: 'btn primary', textContent: '📥 Capturer', disabled: !relay })
   const status = h('p', { class: 'muted small', textContent: relay ? 'La page devient une note normale (modifiable, annotable), rangée dans le dossier « Web ». Images comprises, lisible hors ligne.' : '⚠ La capture par adresse passe par le petit serveur de Trame (Lancer-Trame.cmd) : il n’est pas joignable ici. Le favori ci-dessous marche quand même.' })
   const fav = h('a', { class: 'clip-fav', href: bookmarklet(location.origin + location.pathname.replace(/\/[^/]*$/, '')), textContent: '📥 Envoyer à Trame', title: 'Glisse-moi dans ta barre de favoris' })
-  fav.onclick = (e) => { e.preventDefault(); toast('Glisse ce bouton dans ta barre de favoris (ne clique pas dessus ici)') }
+  fav.onclick = (e) => { e.preventDefault(); toast('Ce bouton se glisse dans la barre de favoris : il ne sert à rien de cliquer dessus ici') }
+  const copyFav = h('button', { class: 'btn', textContent: '📋 Copier le favori' })
+  copyFav.onclick = async () => { await navigator.clipboard.writeText(fav.href); toast('Favori copié : colle-le comme « adresse » d’un nouveau favori') }
   const word = h('button', { class: 'btn', textContent: '📝 Document Word (.docx)' })
   const pdf = h('button', { class: 'btn', textContent: '📄 PDF' })
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
@@ -35,7 +37,12 @@ export async function openClipper(app: App) {
     h('h3', { textContent: '📥 Capturer' }),
     h('div', { class: 'section-label', textContent: 'Une page web' }), h('div', { class: 'clip-row' }, url, go), status,
     h('div', { class: 'section-label', textContent: 'Le favori « Envoyer à Trame »' }),
-    h('div', { class: 'clip-row' }, fav, h('p', { class: 'muted small', innerHTML: 'Glisse ce bouton dans ta <b>barre de favoris</b> (Ctrl+Maj+B pour l’afficher). Ensuite, sur n’importe quelle page, un clic l’envoie dans Trame, <b>même une page où tu es connecté</b>. Si tu as sélectionné un passage, Trame te propose de ne garder que lui.' })),
+    h('p', { class: 'muted small', innerHTML: 'Un <b>favori spécial</b> : quand tu cliques dessus <b>pendant que tu lis une page web</b>, la page part dans Trame (même une page où tu es connecté ; si tu as sélectionné un passage, Trame propose de ne garder que lui).' }),
+    h('div', { class: 'clip-row' }, fav, copyFav),
+    h('ol', { class: 'clip-steps' },
+      h('li', { innerHTML: 'Facile : <b>glisse</b> le bouton violet (clic maintenu) jusque dans ta <b>barre de favoris</b>, sous la barre d’adresse (Ctrl+Maj+B pour l’afficher).' }),
+      h('li', { innerHTML: 'Si ça ne marche pas (Vivaldi…) : clique <b>📋 Copier le favori</b>, puis <b>clic droit sur la barre de favoris → Nouveau favori</b> (Vivaldi : aussi Ctrl+D puis « Modifier »). Nom : <i>Envoyer à Trame</i>. Adresse : <b>colle</b> (Ctrl+V). Enregistre.' }),
+      h('li', { innerHTML: 'Ensuite, sur une page à garder : clique le favori <b>Envoyer à Trame</b>. Trame s’ouvre et te demande de confirmer. Laisse <b>Lancer-Trame.cmd</b> tourner.' })),
     h('div', { class: 'section-label', textContent: 'Un document' }), h('div', { class: 'clip-row' }, word, pdf),
     h('p', { class: 'muted small', textContent: 'Word : texte, titres, listes, tableaux et images deviennent modifiables. PDF : texte modifiable, ou pages en images à annoter.' }),
     h('div', { class: 'dlg-btns' }, close))
@@ -97,18 +104,21 @@ export async function takeEarlyClip(): Promise<Pending | null> {
   const hash = location.hash
   if (!hash.startsWith('#clip')) return null
   history.replaceState(null, '', location.pathname + location.search)
-  const direct = /^#clip=(.+)$/.exec(hash)
-  if (direct) { const url = decodeURIComponent(direct[1]); return /^https?:\/\//i.test(url) ? { kind: 'url', url } : null }
+  const m = /^#clip=(.+)$/.exec(hash)
+  let url: string | null = null
+  try { url = m ? decodeURIComponent(m[1]) : null } catch { /* abîmé */ }
+  const byUrl: Pending | null = url && /^https?:\/\//i.test(url) ? { kind: 'url', url } : null
   const opener = window.opener as Window | null
-  if (!opener) return null
+  // pas de lien avec l'onglet d'origine (site qui le coupe, ou favori ouvert dans le même onglet) : par l'adresse
+  if (!opener) return byUrl
   return new Promise((res) => {
-    const t = setTimeout(() => { removeEventListener('message', on); res(null) }, 15_000)
+    const t = setTimeout(() => { removeEventListener('message', on); res(byUrl) }, 4000)
     const on = (e: MessageEvent) => {
       if (e.source !== opener || !isClipMsg(e.data)) return
       clearTimeout(t); removeEventListener('message', on); res({ kind: 'page', msg: e.data })
     }
     addEventListener('message', on)
-    opener.postMessage({ trame: 'clip-ready' }, '*') // seule information envoyée : « prêt »
+    try { opener.postMessage({ trame: 'clip-ready' }, '*') } catch { /* onglet d'origine fermé */ } // seule information envoyée : « prêt »
   })
 }
 

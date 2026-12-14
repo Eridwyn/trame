@@ -135,6 +135,8 @@ export async function relayImage(u: string): Promise<Blob | null> {
 
 /** Le lien « favori » à glisser dans la barre de favoris du navigateur. */
 export function bookmarklet(origin: string): string {
-  const code = `(()=>{const T=${JSON.stringify(origin)};let sel='';const s=getSelection();if(s&&s.rangeCount&&!s.isCollapsed){const d=document.createElement('div');for(let i=0;i<s.rangeCount;i++)d.append(s.getRangeAt(i).cloneContents());sel=d.innerHTML}const w=open(T+'/#clip','trame');if(!w){location.href=T+'/#clip='+encodeURIComponent(location.href);return}const m={trame:'clip',url:location.href,title:document.title,html:document.documentElement.outerHTML,sel};const f=e=>{if(e.origin===T&&e.data&&e.data.trame==='clip-ready'){w.postMessage(m,T);removeEventListener('message',f)}};addEventListener('message',f);setTimeout(()=>removeEventListener('message',f),600000)})()`
+  // L'adresse de la page part toujours dans le lien (#clip=…) : si le site empêche Trame de lui parler
+  // (beaucoup de sites coupent le lien entre onglets, « COOP »), Trame capture la page par son adresse.
+  const code = `(()=>{const T=${JSON.stringify(origin)};let sel='';const s=getSelection();if(s&&s.rangeCount&&!s.isCollapsed){const d=document.createElement('div');for(let i=0;i<s.rangeCount;i++)d.append(s.getRangeAt(i).cloneContents());sel=d.innerHTML}const u=T+'/#clip='+encodeURIComponent(location.href);const w=open(u,'trame');if(!w){location.href=u;return}const m={trame:'clip',url:location.href,title:document.title,html:document.documentElement.outerHTML,sel};const f=e=>{if(e.origin===T&&e.data&&e.data.trame==='clip-ready'){w.postMessage(m,T);removeEventListener('message',f)}};addEventListener('message',f);setTimeout(()=>removeEventListener('message',f),600000)})()`
   return 'javascript:' + encodeURIComponent(code).replace(/%2C/g, ',').replace(/%3D/g, '=').replace(/%3A/g, ':').replace(/%2F/g, '/')
 }

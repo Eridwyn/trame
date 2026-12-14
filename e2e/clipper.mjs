@@ -10,6 +10,7 @@ const para = '<p>Le protocole DHCP attribue automatiquement une adresse IP, un m
 const site = createServer((req, res) => {
   if (req.url === '/vieux') { res.writeHead(301, { location: '/article' }); return res.end() }
   if (req.url === '/article') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(`<html><head><title>DHCP en 5 minutes - Le Blog</title></head><body><nav>ACCUEIL | MENU</nav><article><h1>DHCP en 5 minutes</h1>${para.repeat(5)}<img src="/schema.png" alt="DORA"><p>Fin</p></article><aside>PUB PUB</aside></body></html>`) }
+  if (req.url === '/coop') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cross-origin-opener-policy': 'same-origin' }); return res.end(`<html><head><title>Page protégée</title></head><body><article><h1>Page protégée COOP</h1>${para.repeat(5)}</article></body></html>`) }
   if (req.url === '/schema.png') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(PNG) }
   res.writeHead(404).end()
 }).listen(4999)
@@ -74,6 +75,14 @@ try {
   ok(notes.filter((t) => t.includes('DHCP')).length === 2, 'seconde capture créée')
   ok((await page.$$('.editor p')).length <= 3, 'seulement le passage sélectionné')
 
+  // 3b) site qui coupe le lien entre onglets (COOP) : Trame capture par l'adresse
+  const coop = await ctx.newPage()
+  await coop.goto('http://localhost:4999/coop')
+  await coop.evaluate((code) => { eval(decodeURIComponent(code.slice('javascript:'.length))) }, href)
+  await page.waitForSelector('.dlg:has-text("Capturer cette page")', { timeout: 15000 })
+  ok((await page.textContent('.dlg:has-text("Capturer cette page")')).includes('localhost:4999/coop'), 'sans lien entre onglets (site « COOP », Vivaldi…) : capture par l’adresse, dans l’onglet Trame')
+  await page.click('.dlg:has-text("Capturer cette page") .btn.primary')
+  await page.waitForFunction(() => document.querySelectorAll('.note-item').length === 3, null, { timeout: 15000 })
   // 4) Word
   await page.click('#clipBtn')
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('.clipper .btn:has-text("Word")')])
@@ -89,7 +98,7 @@ try {
   await p2.waitForSelector('.dlg:has-text("Capturer cette page")', { timeout: 15000 })
   ok(!(await p2.$('.dlg:has-text("Capturer cette page") input[type=checkbox]')), 'Trame fermée : ouverte par le favori, capture proposée après le mot de passe')
   await p2.click('.dlg:has-text("Capturer cette page") .btn.primary')
-  await p2.waitForFunction(() => document.querySelectorAll('.note-item').length === 4)
+  await p2.waitForFunction(() => document.querySelectorAll('.note-item').length === 5)
   ok(true, 'troisième capture créée')
   const page_ = p2
   // 5) module coupé → bouton masqué
