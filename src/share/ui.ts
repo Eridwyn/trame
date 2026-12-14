@@ -6,6 +6,7 @@ import type { Note } from '../model'
 import { collect, linksOf, cleanForShare } from './collect'
 import { makePage } from './render'
 import { makePackage, readPackage, withNewIds } from './package'
+import { sealPage, makeLink, linkHosts, publicBase } from './link'
 
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
 const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'partage').slice(0, 80)
@@ -32,13 +33,14 @@ export function openShare(app: App) {
   const btn = (icon: string, name: string, desc: string) => h('button', { type: 'button', class: 'sh-out' }, h('span', { class: 'sh-ic', textContent: icon }), h('span', {}, h('b', { textContent: name }), h('small', { textContent: desc })))
   const bHtml = btn('🌐', 'Page web (.html)', 'Un seul fichier, lisible dans n’importe quel navigateur, même sans Trame. Liens [[ ]] cliquables, images et dessins compris.')
   const bPkg = btn('🔒', 'Paquet chiffré (.trame)', 'Protégé par un mot de passe. S’ouvre dans Trame (⇪ Importer), dessins toujours modifiables.')
+  const bLink = btn('🔗', 'Lien à envoyer', 'Un lien qui ouvre la page directement. Chiffré : la clé n’est que dans le lien, ton stockage ne voit rien.')
   const bPdf = btn('🖨', 'PDF', 'Ouvre l’impression : choisis « Enregistrer au format PDF ». Les liens renvoient aux bonnes pages.')
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const box = h('div', { class: 'dlg wide share', role: 'dialog' },
     h('h3', { textContent: '📤 Partager' }),
     h('div', { class: 'section-label', textContent: 'Quoi ?' }), modes, list, warn,
     h('div', { class: 'section-label', textContent: 'Titre du partage' }), title,
-    h('div', { class: 'section-label', textContent: 'Sous quelle forme ?' }), h('div', { class: 'sh-outs' }, bHtml, bPkg, bPdf),
+    h('div', { class: 'section-label', textContent: 'Sous quelle forme ?' }), h('div', { class: 'sh-outs' }, bLink, bHtml, bPkg, bPdf),
     h('div', { class: 'dlg-btns' }, close))
   const ov = h('div', { class: 'overlay' }, box)
   const done = () => ov.remove()
@@ -74,7 +76,7 @@ export function openShare(app: App) {
     const ids = new Set(c.map((n) => n.id))
     const out = new Set(c.flatMap((n) => linksOf(n.doc)).filter((id) => !ids.has(id) && all.get(id) && !all.get(id)!.trashed))
     warn.textContent = `${c.length} note${c.length > 1 ? 's' : ''} partagée${c.length > 1 ? 's' : ''}.` + (out.size ? ` ${out.size} lien${out.size > 1 ? 's' : ''} vers des notes non incluses : ils s’afficheront en texte simple.` : ' Tous les liens [[ ]] restent cliquables.')
-    for (const b of [bHtml, bPkg, bPdf]) b.disabled = !c.length
+    for (const b of [bLink, bHtml, bPkg, bPdf]) b.disabled = !c.length
   }
   render()
 
@@ -86,6 +88,26 @@ export function openShare(app: App) {
     const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
     downloadBlob(fileName(title.value) + '.html', new Blob([html], { type: 'text/html' }))
     toast(`Page téléchargée (${(html.length / 1048576).toFixed(1)} Mo) : envoie-la par mail, clé USB… Elle s’ouvre dans n’importe quel navigateur.`, 6000)
+  })
+  bLink.onclick = () => busy(bLink, async () => {
+    const host = linkHosts.find((x) => x.ready())
+    const base = publicBase()
+    if (!host || !base) {
+      await dialog({ title: '🔗 Lien à envoyer : bientôt', cancel: false, body: h('div', {},
+        h('p', { textContent: 'Le lien chiffré est prêt côté Trame. Il manque encore :' }),
+        h('ul', {}, h('li', { textContent: (host ? '✅' : '⏳') + ' un stockage qui publie le fichier : Google Drive (ton identifiant OAuth, PR 6)' }), h('li', { textContent: (base ? '✅' : '⏳') + ' Trame en ligne (sans aucune donnée) pour ouvrir les liens' })),
+        h('p', { class: 'muted', textContent: 'En attendant : page web (.html) ou paquet chiffré (.trame).' })) })
+      return
+    }
+    const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
+    const { data, key } = await sealPage(html)
+    const src = await host.upload(data, fileName(title.value) + '.trame-lien')
+    const url = makeLink(base, src, key)
+    const input = h('input', { class: 'dlg-in', value: url, readOnly: true })
+    const copy = h('button', { class: 'btn small', textContent: '📋 Copier le lien' })
+    copy.onclick = async () => { await navigator.clipboard.writeText(url); toast('Lien copié') }
+    await dialog({ title: '🔗 Lien prêt', cancel: false, ok: 'Fermer', wide: true, body: h('div', {}, h('p', { textContent: `Déposé sur ${host.name}. Toute personne qui a ce lien peut lire le partage (et seulement elle) : envoie-le comme tu veux.` }), input, copy,
+      h('p', { class: 'muted', textContent: `Pour le retirer, supprime le fichier « ${fileName(title.value)}.trame-lien » de ${host.name}.` })) })
   })
   bPdf.onclick = () => busy(bPdf, async () => {
     const w = window.open('', '_blank')

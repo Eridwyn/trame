@@ -112,3 +112,26 @@ describe('paquet chiffré .trame', () => {
     expect(linksOf(a2.doc)).toEqual([b2.id, 'd'])
   })
 })
+
+import { sealPage, openPage, makeLink, parseLink } from '../src/share/link'
+describe('lien chiffré', () => {
+  it('scellé / ouvert ; la clé n’est que dans le lien (après #) ; mauvaise clé refusée', async () => {
+    const { data, key } = await sealPage('<p>Secret VLAN</p>')
+    expect(fromUtf8(data)).not.toContain('Secret')
+    const link = makeLink('https://trame.pages.dev/index.html?x=1#note=a', { kind: 'drive', id: '1AbC_d-9' }, key)
+    expect(link).toBe(`https://trame.pages.dev/lire.html#1.d1AbC_d-9.${key}`)
+    const p = parseLink(new URL(link).hash)!
+    expect(p.src).toEqual({ kind: 'drive', id: '1AbC_d-9' })
+    expect(await openPage(data, p.key)).toBe('<p>Secret VLAN</p>')
+    const other = (await sealPage('x')).key
+    await expect(openPage(data, other)).rejects.toThrow()
+  })
+  it('source « adresse » : seulement http(s) ; lien abîmé → null', async () => {
+    const { key } = await sealPage('x')
+    const l = makeLink('https://t.dev/', { kind: 'url', url: 'https://nas.exemple/s/abc' }, key)
+    expect(parseLink(new URL(l).hash)!.src).toEqual({ kind: 'url', url: 'https://nas.exemple/s/abc' })
+    const js = makeLink('https://t.dev/', { kind: 'url', url: 'javascript:alert(1)' }, key)
+    expect(parseLink(new URL(js).hash)).toBeNull()
+    expect(parseLink('#1.dabc.court')).toBeNull()
+  })
+})

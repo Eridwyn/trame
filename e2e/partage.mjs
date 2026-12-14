@@ -40,6 +40,13 @@ try {
   ok((await page.textContent('.share .muted.small')).includes('3 notes partagées'), 'tout ce qui est relié = 3 notes')
   await shot(page, '1-fenetre')
 
+  // 0) lien : pas encore de stockage branché → explication claire
+  await page.click('.sh-out:has-text("Lien à envoyer")')
+  await page.waitForSelector('.dlg:has-text("bientôt")')
+  ok((await page.textContent('.dlg:has-text("bientôt")')).includes('Google Drive'), 'lien : explique ce qu’il manque')
+  await shot(page, '1b-lien-bientot')
+  await page.click('.dlg:has-text("bientôt") .btn.primary')
+
   // 1) page web
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.sh-out:has-text("Page web")')])
   const html = readFileSync(await dl.path(), 'utf8')
