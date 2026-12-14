@@ -19,8 +19,25 @@ export async function hasRelay(): Promise<boolean> {
 
 export async function fetchViaRelay(url: string): Promise<Response> {
   const r = await fetch('__trame/clip?url=' + encodeURIComponent(url), { headers: { 'X-Trame': '1' }, cache: 'no-store' })
-  if (!r.ok) throw new Error(r.status === 413 ? 'page trop lourde' : (await r.text().catch(() => '')) || 'HTTP ' + r.status)
+  if (!r.ok) throw new Error(relayError(r.status, r.headers.get('content-type') || '', await r.text().catch(() => '')))
   return r
+}
+
+/** Protection anti-robot (Cloudflare, etc.) : la page reçue n'est qu'une vérification. */
+export const isBotWall = (html: string) => /<title>\s*(just a moment|attention required|un instant|vérification|checking your browser|access denied|ddos-guard)/i.test(html) || /cf-browser-verification|challenge-platform|cf_chl_|captcha-delivery/i.test(html)
+
+export const BOT_MSG = 'ce site bloque la capture automatique (protection anti-robot). Copie la page dans ton navigateur (Ctrl+A puis Ctrl+C) et colle-la dans « Coller une page ».'
+
+/** Message court et clair, jamais le HTML de la page d'erreur. */
+export function relayError(status: number, type: string, body: string): string {
+  if (/^(Relais|Adresse|Requête|Redirection)/.test(body)) return body // message du serveur de Trame lui-même
+  if (isBotWall(body) || status === 403 || status === 429 || status === 503) return BOT_MSG
+  if (status === 404 || status === 410) return 'page introuvable (adresse à vérifier)'
+  if (status === 413) return 'page trop lourde'
+  if (status === 502 && /^Site injoignable/.test(body)) return 'site injoignable (adresse ou connexion à vérifier)'
+  if (status === 508) return 'trop de redirections'
+  if (!/html/.test(type) && body.length < 200) return body || 'erreur ' + status
+  return 'le site a répondu par une erreur (' + status + ')'
 }
 
 /** Rend les adresses absolues et choisit la vraie image quand le site la charge « à la demande ». */
@@ -124,6 +141,7 @@ export async function clipUrl(url: string): Promise<Clip> {
   const cs = /charset=([\w-]+)/i.exec(type)?.[1] || /<meta[^>]+charset=["']?([\w-]+)/i.exec(new TextDecoder('latin1').decode(buf.slice(0, 4096)))?.[1] || 'utf-8'
   let html: string
   try { html = new TextDecoder(cs).decode(buf) } catch { html = new TextDecoder().decode(buf) }
+  if (isBotWall(html)) throw new Error(BOT_MSG)
   return clipHtml(html, final, { getImage: relayImage })
 }
 

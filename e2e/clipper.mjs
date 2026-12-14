@@ -11,6 +11,7 @@ const site = createServer((req, res) => {
   if (req.url === '/vieux') { res.writeHead(301, { location: '/article' }); return res.end() }
   if (req.url === '/article') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(`<html><head><title>DHCP en 5 minutes - Le Blog</title></head><body><nav>ACCUEIL | MENU</nav><article><h1>DHCP en 5 minutes</h1>${para.repeat(5)}<img src="/schema.png" alt="DORA"><p>Fin</p></article><aside>PUB PUB</aside></body></html>`) }
   if (req.url === '/coop') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cross-origin-opener-policy': 'same-origin' }); return res.end(`<html><head><title>Page protégée</title></head><body><article><h1>Page protégée COOP</h1>${para.repeat(5)}</article></body></html>`) }
+  if (req.url === '/protege') { res.writeHead(403, { 'content-type': 'text/html; charset=UTF-8' }); return res.end(`<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><script>window._cf_chl_opt={}</script><script src="/cdn-cgi/challenge-platform/h/b/orchestrate"></script></body></html>`) }
   if (req.url === '/schema.png') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(PNG) }
   res.writeHead(404).end()
 }).listen(4999)
@@ -60,6 +61,25 @@ try {
   ok((await page.textContent('.dlg:has-text("Capturer cette page")')).includes('localhost:4999/coop'), 'adresse reçue par #clip= : passée à l’onglet Trame déjà ouvert, capturée après confirmation')
   await page.click('.dlg:has-text("Capturer cette page") .btn.primary')
   await page.waitForFunction(() => document.querySelectorAll('.note-item').length === 2, null, { timeout: 15000 })
+  // 3c) site protégé par un anti-robot : message court, puis « Coller une page »
+  await page.click('#clipBtn')
+  await page.fill('.clipper input[type=url]', 'http://localhost:4999/protege')
+  await page.click('.clipper .btn.primary')
+  await page.waitForFunction(() => /anti-robot/.test(document.querySelector('.clipper')?.textContent || ''), null, { timeout: 15000 })
+  const msg = await page.textContent('.clipper')
+  ok(!msg.includes('<!DOCTYPE') && !msg.includes('_cf_chl'), 'site protégé : message court, sans le HTML de la page')
+  await shot(page, '6-anti-robot')
+  await page.focus('.clip-paste')
+  await page.evaluate(() => {
+    const dt = new DataTransfer()
+    dt.setData('text/html', '<h1>Article protégé</h1><p>Le <strong>NAT</strong> traduit les adresses privées.</p><img src="http://localhost:4999/schema.png" alt="NAT">')
+    dt.setData('text/plain', 'Article protégé')
+    document.querySelector('.clip-paste').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  })
+  await page.waitForFunction(() => document.querySelector('#title')?.value === 'Article protégé', null, { timeout: 15000 })
+  ok((await page.textContent('.editor strong')) === 'NAT' && await page.$eval('.editor img', (i) => i.naturalWidth === 16), 'page collée : gras et image gardés')
+  ok((await page.$eval('.editor .callout a', (a) => a.getAttribute('href'))) === 'http://localhost:4999/protege', 'adresse saisie notée comme source')
+  await shot(page, '7-colle')
   // 4) Word
   await page.click('#clipBtn')
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('.clipper .btn:has-text("Word")')])

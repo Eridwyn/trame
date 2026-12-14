@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { describe, it, expect } from 'vitest'
-import { clipHtml, absolutize, clean, bookmarklet } from '../src/clip/web'
+import { clipHtml, absolutize, clean, bookmarklet, relayError, isBotWall, BOT_MSG } from '../src/clip/web'
 
 const ARTICLE = `<!doctype html><html><head><title>Le VLAN expliqué | Blog Réseau</title><meta property="og:site_name" content="Blog Réseau"></head>
 <body><nav><a href="/">Accueil</a> <a href="/contact">Contact</a> MENU MENU</nav>
@@ -84,3 +84,33 @@ describe('import Word et commentaires', () => {
   })
 })
 import { generateJSON } from '@tiptap/core'
+
+const CF = `<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title><meta http-equiv="refresh" content="390"></head><body><div class="main-wrapper"><noscript>Enable JavaScript and cookies to continue</noscript></div><script>window._cf_chl_opt={cvId:'3'};</script><script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script></body></html>`
+describe('erreurs de capture', () => {
+  it('protection anti-robot : message court, jamais le HTML', () => {
+    expect(isBotWall(CF)).toBe(true)
+    expect(isBotWall(ARTICLE)).toBe(false)
+    const m = relayError(403, 'text/html; charset=UTF-8', CF)
+    expect(m).toBe(BOT_MSG)
+    expect(m).not.toContain('<')
+    expect(relayError(429, 'text/html', '<html>trop</html>')).toBe(BOT_MSG)
+  })
+  it('autres erreurs : courtes et compréhensibles', () => {
+    expect(relayError(404, 'text/html', '<html><body>' + 'x'.repeat(5000) + '</body></html>')).toMatch(/introuvable/)
+    expect(relayError(500, 'text/html', '<html>' + 'x'.repeat(5000) + '</html>')).toBe('le site a répondu par une erreur (500)')
+    expect(relayError(502, 'text/plain', 'Site injoignable : ENOTFOUND')).toMatch(/injoignable/)
+    expect(relayError(403, 'text/plain', 'Relais réservé à Trame')).toBe('Relais réservé à Trame')
+  })
+})
+describe('coller une page', () => {
+  it('garde la mise en forme et les images d’un passage collé', async () => {
+    const html = '<meta charset="utf-8"><!--StartFragment--><h2>Le routage</h2><p>Un <strong>routeur</strong> relie des réseaux.</p><ul><li>statique</li><li>dynamique</li></ul><img src="https://site.exemple/r.png" alt="schéma"><!--EndFragment-->'
+    const asked: string[] = []
+    const c = await clipHtml(html, 'about:blank', { title: '', selection: html, getImage: async (u) => { asked.push(u); return null } })
+    const t = text(c.doc)
+    expect(t).toContain('"type":"bold"')
+    expect(t).toContain('"type":"bulletList"')
+    expect(t).toContain('routeur')
+    expect(asked).toEqual(['https://site.exemple/r.png'])
+  })
+})

@@ -26,12 +26,39 @@ export async function openClipper(app: App) {
   const url = h('input', { class: 'dlg-in', type: 'url', placeholder: 'https://… colle l’adresse d’une page', spellcheck: false })
   const go = h('button', { class: 'btn primary', textContent: '📥 Capturer', disabled: !relay })
   const status = h('p', { class: 'muted small', textContent: relay ? 'La page devient une note normale (modifiable, annotable), rangée dans le dossier « Web ». Images comprises, lisible hors ligne.' : '⚠ La capture par adresse passe par le petit serveur de Trame (Lancer-Trame.cmd) : il n’est pas joignable ici.' })
+  const paste = h('div', { class: 'clip-paste', contentEditable: 'true', role: 'textbox', 'aria-label': 'Coller une page' } as Partial<HTMLDivElement>)
+  paste.dataset.ph = 'Clique ici puis Ctrl+V : colle une page ou un passage copié dans ton navigateur (Ctrl+A puis Ctrl+C sur la page).'
+  paste.onpaste = (e) => {
+    e.preventDefault()
+    const html = e.clipboardData?.getData('text/html') || ''
+    const text = e.clipboardData?.getData('text/plain') || ''
+    if (!html && !text) return
+    void fromPaste(html || text.split(/\n{2,}/).map((p) => `<p>${p.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!).replace(/\n/g, '<br>')}</p>`).join(''))
+  }
+  const fromPaste = async (html: string) => {
+    let u = url.value.trim()
+    if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u
+    paste.textContent = '⏳ Import…'
+    try {
+      const c = await clipHtml(html, u || 'about:blank', { title: '', selection: html, getImage: relay ? relayImage : undefined })
+      if (!u) c.doc.content = c.doc.content!.slice(1) // pas de source connue : pas d'encadré « Source »
+      done()
+      const first = new DOMParser().parseFromString(html, 'text/html').querySelector('h1,h2,title')?.textContent?.trim()
+      const title = first?.slice(0, 200) || 'Page collée'
+      const k = u ? 1 : 0, h1 = c.doc.content![k] // titre déjà dans le champ titre : pas de doublon dans le texte
+      if (h1?.type === 'heading' && (h1.content || []).map((n) => n.text || '').join('').trim() === title) c.doc.content!.splice(k, 1)
+      await newNote(app, title, c.doc)
+      toast('Page collée ✅' + report(c), 6000)
+    } catch (e) { paste.textContent = ''; status.textContent = '⚠ Collage impossible : ' + (e instanceof Error ? e.message : e) }
+  }
   const word = h('button', { class: 'btn', textContent: '📝 Document Word (.docx)' })
   const pdf = h('button', { class: 'btn', textContent: '📄 PDF' })
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const box = h('div', { class: 'dlg wide clipper', role: 'dialog' },
     h('h3', { textContent: '📥 Capturer' }),
     h('div', { class: 'section-label', textContent: 'Une page web' }), h('div', { class: 'clip-row' }, url, go), status,
+    h('div', { class: 'section-label', textContent: 'Ou coller une page' }), paste,
+    h('p', { class: 'muted small', textContent: 'Pour les sites qui bloquent la capture : la mise en forme et les images sont gardées. Si tu as mis l’adresse au-dessus, elle est notée comme source.' }),
     h('div', { class: 'section-label', textContent: 'Un document' }), h('div', { class: 'clip-row' }, word, pdf),
     h('p', { class: 'muted small', textContent: 'Word : texte, titres, listes, tableaux et images deviennent modifiables. PDF : texte modifiable, ou pages en images à annoter.' }),
     h('div', { class: 'dlg-btns' }, close))

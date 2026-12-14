@@ -316,3 +316,6 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 .editor .cmt::after{content:"💬";font-size:10px;vertical-align:super;margin-left:1px}
 .clip-steps{margin:8px 0 0;padding-left:20px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
 .clip-steps b{color:var(--text)}
+.clip-paste{min-height:64px;max-height:120px;overflow:auto;border:2px dashed var(--border);border-radius:10px;padding:10px 12px;font-size:13.5px;outline:none}
+.clip-paste:focus{border-color:var(--accent)}
+.clip-paste:empty::before{content:attr(data-ph);color:var(--muted)}
