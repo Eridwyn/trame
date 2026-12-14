@@ -31,6 +31,7 @@ export function handleProxy(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end('{"relais":1}')
     return true
   }
+  if (path === '/__trame/clip') { handleClip(req, res); return true }
   if (path !== '/__trame/dav') return false
   if (!localOnly(req)) { res.writeHead(403).end('Relais réservé à Trame'); return true }
   let target
@@ -54,4 +55,41 @@ export function handleProxy(req, res) {
   up.on('error', (e) => { if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('NAS injoignable : ' + e.message) })
   req.pipe(up)
   return true
+}
+
+// ---------------------------------------------------------------- capture de pages web
+const CLIP_MAX = 25 * 1024 * 1024
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+
+/**
+ * Récupère une page web (ou une image) pour le clipper : le navigateur ne peut pas lire une page
+ * d'un autre site (CORS), le serveur local si. Lecture seule (GET), redirections suivies (5 max),
+ * 25 Mo max ; mêmes protections que le relais (localhost + en-tête X-Trame).
+ */
+function handleClip(req, res) {
+  if (!localOnly(req) || req.method !== 'GET') { res.writeHead(403).end('Relais réservé à Trame'); return }
+  let target
+  try { target = new URL(new URL(req.url, 'http://x').searchParams.get('url') || '') } catch { res.writeHead(400).end('Adresse invalide'); return }
+  const go = (url, left) => {
+    if (!/^https?:$/.test(url.protocol)) { res.writeHead(400).end('Adresse refusée'); return }
+    const lib = url.protocol === 'https:' ? https : http
+    const up = lib.get(url, { headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,image/*,*/*;q=0.8', 'accept-language': 'fr-FR,fr;q=0.9,en;q=0.7' }, timeout: 30000 }, (r) => {
+      if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
+        r.resume()
+        if (left <= 0) { res.writeHead(508).end('Trop de redirections'); return }
+        let next
+        try { next = new URL(r.headers.location, url) } catch { res.writeHead(502).end('Redirection invalide'); return }
+        go(next, left - 1); return
+      }
+      const len = Number(r.headers['content-length'] || 0)
+      if (len > CLIP_MAX) { r.resume(); res.writeHead(413).end('Trop gros'); return }
+      res.writeHead(r.statusCode || 502, { 'Content-Type': r.headers['content-type'] || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Trame-Final-Url': encodeURI(url.href) })
+      let n = 0
+      r.on('data', (c) => { n += c.length; if (n > CLIP_MAX) { r.destroy(); res.end() } })
+      r.pipe(res)
+    })
+    up.on('timeout', () => up.destroy(new Error('Le site ne répond pas')))
+    up.on('error', (e) => { if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Site injoignable : ' + e.message) })
+  }
+  go(target, 5)
 }

@@ -45,3 +45,15 @@ describe('modules et profils', () => {
     expect(mergeModules(undefined, a)).toBe(a)
   })
 })
+
+import { resolve } from '../src/modules/modules'
+describe('nouveau module après un choix déjà enregistré', () => {
+  it('profil tout prêt : suit la liste actuelle du profil (le nouveau module apparaît)', () => {
+    expect(resolve({ profile: 'tssr', on: ['reseau', 'commandes', 'dessin', 'pdf', 'video'], t: 1 })).toContain('web')
+    expect(resolve({ profile: 'simple', on: [], t: 1 })).toEqual([])
+  })
+  it('choix personnalisé : ce qui était coché + les modules apparus depuis', () => {
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1 }).sort()).toEqual(['reseau', 'web'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web'] })).toEqual(['reseau'])
+  })
+})
