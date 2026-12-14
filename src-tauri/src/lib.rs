@@ -3,15 +3,30 @@
 
 mod coffre;
 mod lieux;
+mod maj;
 mod relais;
 
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub fn run() {
+    // relancé par une mise à jour : on laisse à l'ancien exe le temps de se fermer
+    if std::env::args().any(|a| a == maj::APRES_MAJ) {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    }
+    maj::menage_au_lancement();
     let lieux = lieux::Lieux::detecter();
     let donnees = lieux.donnees.clone();
     tauri::Builder::default()
+        // un seul Trame à la fois : relancer l'exe ramène la fenêtre déjà ouverte
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _dossier| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(lieux)
         .invoke_handler(tauri::generate_handler![
             coffre::trame_lieux,
@@ -21,6 +36,8 @@ pub fn run() {
             coffre::coffre_ecrire,
             coffre::coffre_supprimer,
             relais::relais,
+            maj::maj_verifier,
+            maj::maj_installer,
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())

@@ -6,7 +6,8 @@ import { h, dialog, toast, $ } from './dom'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES } from '../store/vault'
 import { joinExisting } from './sync'
-import { isDesktop, defaultVaultHere } from '../platform/desktop'
+import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
+import { manualUpdateCheck } from './update'
 
 const AUTOLOCK_KEY = 'trame-autolock'
 export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUTOLOCK_KEY)); return Number.isFinite(v) && localStorage.getItem(AUTOLOCK_KEY) !== null ? v : 15 }
@@ -285,6 +286,13 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
       }),
     ),
   )
+  if (isDesktop()) {
+    const l = await lieux()
+    body.append(
+      h('p', { class: 'muted', textContent: `Trame.exe ${l.version}${l.portable ? ' · portable : tout est rangé à côté de l’exe' : ' · données dans ' + l.racine}.` }),
+      h('div', { class: 'lock-btns left' }, act('Rechercher une mise à jour', () => manualUpdateCheck(app as unknown as Parameters<typeof manualUpdateCheck>[0]))),
+    )
+  }
   await dialog({ title: 'Coffre et sécurité', body, ok: 'Fermer', cancel: false, wide: true })
 }
 
