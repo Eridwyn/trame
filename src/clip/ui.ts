@@ -3,7 +3,7 @@ import type { App } from '../ui/app'
 import type { JSONContent } from '@tiptap/core'
 import { h, toast, dialog } from '../ui/dom'
 import { pickFiles, importPdf } from '../editor/editor'
-import { clipUrl, clipHtml, hasRelay, relayImage, bookmarklet, type Clip } from './web'
+import { clipUrl, clipHtml, hasRelay, relayImage, type Clip } from './web'
 import { docxToDoc } from './docs'
 
 export const CLIP_FOLDER = 'Web'
@@ -25,24 +25,13 @@ export async function openClipper(app: App) {
   const relay = await hasRelay()
   const url = h('input', { class: 'dlg-in', type: 'url', placeholder: 'https://… colle l’adresse d’une page', spellcheck: false })
   const go = h('button', { class: 'btn primary', textContent: '📥 Capturer', disabled: !relay })
-  const status = h('p', { class: 'muted small', textContent: relay ? 'La page devient une note normale (modifiable, annotable), rangée dans le dossier « Web ». Images comprises, lisible hors ligne.' : '⚠ La capture par adresse passe par le petit serveur de Trame (Lancer-Trame.cmd) : il n’est pas joignable ici. Le favori ci-dessous marche quand même.' })
-  const fav = h('a', { class: 'clip-fav', href: bookmarklet(location.origin + location.pathname.replace(/\/[^/]*$/, '')), textContent: '📥 Envoyer à Trame', title: 'Glisse-moi dans ta barre de favoris' })
-  fav.onclick = (e) => { e.preventDefault(); toast('Ce bouton se glisse dans la barre de favoris : il ne sert à rien de cliquer dessus ici') }
-  const copyFav = h('button', { class: 'btn', textContent: '📋 Copier le favori' })
-  copyFav.onclick = async () => { await navigator.clipboard.writeText(fav.href); toast('Favori copié : colle-le comme « adresse » d’un nouveau favori') }
+  const status = h('p', { class: 'muted small', textContent: relay ? 'La page devient une note normale (modifiable, annotable), rangée dans le dossier « Web ». Images comprises, lisible hors ligne.' : '⚠ La capture par adresse passe par le petit serveur de Trame (Lancer-Trame.cmd) : il n’est pas joignable ici.' })
   const word = h('button', { class: 'btn', textContent: '📝 Document Word (.docx)' })
   const pdf = h('button', { class: 'btn', textContent: '📄 PDF' })
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const box = h('div', { class: 'dlg wide clipper', role: 'dialog' },
     h('h3', { textContent: '📥 Capturer' }),
     h('div', { class: 'section-label', textContent: 'Une page web' }), h('div', { class: 'clip-row' }, url, go), status,
-    h('div', { class: 'section-label', textContent: 'Le favori « Envoyer à Trame »' }),
-    h('p', { class: 'muted small', innerHTML: 'Un <b>favori spécial</b> : quand tu cliques dessus <b>pendant que tu lis une page web</b>, la page part dans Trame (même une page où tu es connecté ; si tu as sélectionné un passage, Trame propose de ne garder que lui).' }),
-    h('div', { class: 'clip-row' }, fav, copyFav),
-    h('ol', { class: 'clip-steps' },
-      h('li', { innerHTML: 'Facile : <b>glisse</b> le bouton violet (clic maintenu) jusque dans ta <b>barre de favoris</b>, sous la barre d’adresse (Ctrl+Maj+B pour l’afficher).' }),
-      h('li', { innerHTML: 'Si ça ne marche pas (Vivaldi…) : clique <b>📋 Copier le favori</b>, puis <b>clic droit sur la barre de favoris → Nouveau favori</b> (Vivaldi : aussi Ctrl+D puis « Modifier »). Nom : <i>Envoyer à Trame</i>. Adresse : <b>colle</b> (Ctrl+V). Enregistre.' }),
-      h('li', { innerHTML: 'Ensuite, sur une page à garder : clique le favori <b>Envoyer à Trame</b>. Trame s’ouvre et te demande de confirmer. Laisse <b>Lancer-Trame.cmd</b> tourner.' })),
     h('div', { class: 'section-label', textContent: 'Un document' }), h('div', { class: 'clip-row' }, word, pdf),
     h('p', { class: 'muted small', textContent: 'Word : texte, titres, listes, tableaux et images deviennent modifiables. PDF : texte modifiable, ou pages en images à annoter.' }),
     h('div', { class: 'dlg-btns' }, close))
@@ -87,7 +76,7 @@ export async function openClipper(app: App) {
   }
 }
 
-// ---------------------------------------------------------------- favori « Envoyer à Trame »
+// ---------------------------------------------------------------- réception d'une capture (#clip) — le favori lui-même est mis de côté pour l'instant
 /*
  * Le favori ouvre Trame (#clip) puis lui envoie la page par postMessage. Souvent, Trame est déjà
  * ouverte dans un autre onglet (qui seul a le droit d'écrire) : l'onglet ouvert par le favori lui

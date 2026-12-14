@@ -53,36 +53,13 @@ try {
   ok((await page.getAttribute('.editor .cmt', 'data-comment')) === 'Vérifier le bail par défaut', 'commentaire posé sur le passage')
   await shot(page, '3-commentaire')
 
-  // 3) favori « Envoyer à Trame » depuis une page (avec sélection)
-  const href = await (await page.click('#clipBtn'), page.getAttribute('.clip-fav', 'href'))
-  await page.click('.clipper .btn:has-text("Fermer")')
-  const other = await ctx.newPage()
-  await other.goto('http://localhost:4999/article')
-  await other.evaluate(() => { const r = document.createRange(); r.selectNodeContents(document.querySelectorAll('article p')[1]); getSelection().removeAllRanges(); getSelection().addRange(r) })
-  const [popup] = await Promise.all([
-    ctx.waitForEvent('page'),
-    other.evaluate((code) => { eval(decodeURIComponent(code.slice('javascript:'.length))) }, href),
-  ])
-  await page.waitForSelector('.dlg:has-text("Capturer cette page")', { timeout: 15000 })
-  ok(true, 'la page arrive dans l’onglet Trame déjà ouvert (sans redemander le mot de passe)')
-  await popup.waitForEvent('close', { timeout: 5000 }).catch(() => {})
-  ok(popup.isClosed() || (await popup.textContent('body')).includes('Envoyé à Trame'), 'l’onglet du favori se referme')
-  ok((await page.isChecked('.dlg:has-text("Capturer cette page") input[type=checkbox]')), 'passage sélectionné proposé')
-  await shot(page, '4-favori')
-  await page.click('.dlg:has-text("Capturer cette page") .btn.primary')
-  await page.waitForTimeout(1200)
-  const notes = await page.$$eval('.note-item .t', (x) => x.map((e) => e.textContent))
-  ok(notes.filter((t) => t.includes('DHCP')).length === 2, 'seconde capture créée')
-  ok((await page.$$('.editor p')).length <= 3, 'seulement le passage sélectionné')
-
   // 3b) site qui coupe le lien entre onglets (COOP) : Trame capture par l'adresse
   const coop = await ctx.newPage()
-  await coop.goto('http://localhost:4999/coop')
-  await coop.evaluate((code) => { eval(decodeURIComponent(code.slice('javascript:'.length))) }, href)
+  await coop.goto('http://localhost:4173/#clip=' + encodeURIComponent('http://localhost:4999/coop'))
   await page.waitForSelector('.dlg:has-text("Capturer cette page")', { timeout: 15000 })
-  ok((await page.textContent('.dlg:has-text("Capturer cette page")')).includes('localhost:4999/coop'), 'sans lien entre onglets (site « COOP », Vivaldi…) : capture par l’adresse, dans l’onglet Trame')
+  ok((await page.textContent('.dlg:has-text("Capturer cette page")')).includes('localhost:4999/coop'), 'adresse reçue par #clip= : passée à l’onglet Trame déjà ouvert, capturée après confirmation')
   await page.click('.dlg:has-text("Capturer cette page") .btn.primary')
-  await page.waitForFunction(() => document.querySelectorAll('.note-item').length === 3, null, { timeout: 15000 })
+  await page.waitForFunction(() => document.querySelectorAll('.note-item').length === 2, null, { timeout: 15000 })
   // 4) Word
   await page.click('#clipBtn')
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('.clipper .btn:has-text("Word")')])
@@ -91,16 +68,7 @@ try {
   ok((await page.textContent('.editor table')).includes('SRV-AD') && (await page.textContent('.editor strong, .editor b')) === 'wbadmin', 'Word : tableau et gras modifiables')
   await shot(page, '5-word')
 
-  // 4b) Trame fermée : le favori ouvre Trame, on ouvre le coffre, puis la capture est proposée
-  await page.close()
-  const [p2] = await Promise.all([ctx.waitForEvent('page'), other.evaluate((code) => { getSelection().removeAllRanges(); eval(decodeURIComponent(code.slice('javascript:'.length))) }, href)])
-  await ouvrirCoffre(p2)
-  await p2.waitForSelector('.dlg:has-text("Capturer cette page")', { timeout: 15000 })
-  ok(!(await p2.$('.dlg:has-text("Capturer cette page") input[type=checkbox]')), 'Trame fermée : ouverte par le favori, capture proposée après le mot de passe')
-  await p2.click('.dlg:has-text("Capturer cette page") .btn.primary')
-  await p2.waitForFunction(() => document.querySelectorAll('.note-item').length === 5)
-  ok(true, 'troisième capture créée')
-  const page_ = p2
+  const page_ = page
   // 5) module coupé → bouton masqué
   await page_.click('#modulesBtn'); await page_.click('.md-prof:has-text("Notes simples")'); await page_.click('.mods .btn.primary')
   ok(await page_.isHidden('#clipBtn'), 'module « Capture web » coupé : bouton masqué')
