@@ -8,10 +8,14 @@
  *  3. Avant la première modification d'une note (puis toutes les 5 min), une version est photographiée.
  *  4. À la fermeture de l'onglet, ce qui n'a pas pu être écrit part dans un journal de secours
  *     (localStorage), rejoué au prochain démarrage.
+ *  5. Le texte écrit ne contient jamais de gros fichier : images, vidéos, PDF et fonds de dessins
+ *     partent dans le magasin de fichiers DANS LA MÊME TRANSACTION que la note (jamais de référence
+ *     vers un fichier non écrit).
  */
 import type { JSONContent } from '@tiptap/core'
 import * as db from './db'
 import { EMPTY_DOC, uid, type Note, type Version } from '../model'
+import { externalizeDoc, type Sink } from './externalize'
 
 export type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'error'; message: string; ids: string[] }
 
@@ -108,10 +112,20 @@ export class NoteStore {
     const stamp = new Map(copies.map((c) => [c.id, this.rev.get(c.id) ?? 0]))
     this.setState({ kind: 'saving' })
     try {
+      // garantie 5 : fichiers intégrés → magasin de fichiers, écrits avec la note
+      const sink: Sink = new Map()
+      for (const c of copies) c.doc = await externalizeDoc(c.doc, sink)
+      for (const v of snaps) v.doc = await externalizeDoc(v.doc, sink)
       await db.putMany([
+        ...[...sink.values()].map((a) => ({ store: 'assets' as const, value: a })),
         ...copies.map((n) => ({ store: 'notes' as const, value: n })),
         ...snaps.map((v) => ({ store: 'versions' as const, value: v })),
       ])
+      // la mémoire suit la version allégée, si rien n'a bougé pendant l'écriture
+      for (const c of copies) {
+        const m = this.notes.get(c.id)
+        if (m && (this.rev.get(c.id) ?? 0) === stamp.get(c.id) && m.doc !== c.doc) m.doc = c.doc
+      }
       snaps.forEach((v) => this.pendingSnaps.delete(v.noteId))
       for (const c of copies) {
         this.failed.delete(c.id)
@@ -191,7 +205,12 @@ export class NoteStore {
     const n = this.notes.get(noteId)
     if (!n) return
     await this.flush()
-    await db.put('versions', { noteId, t: Date.now(), title: n.title, doc: n.doc, why } satisfies Version)
+    const sink: Sink = new Map()
+    const doc = await externalizeDoc(n.doc, sink)
+    await db.putMany([
+      ...[...sink.values()].map((a) => ({ store: 'assets' as const, value: a })),
+      { store: 'versions', value: { noteId, t: Date.now(), title: n.title, doc, why } satisfies Version },
+    ])
   }
 
   async restore(v: Version) {
@@ -217,6 +236,10 @@ export class NoteStore {
 
   // ---------- import en masse (migration) ----------
   async importMany(notes: Note[], versions: Version[], folders: string[], assets: unknown[] = []) {
+    const sink: Sink = new Map()
+    notes = await Promise.all(notes.map(async (n) => ({ ...n, doc: await externalizeDoc(n.doc, sink) })))
+    versions = await Promise.all(versions.map(async (v) => ({ ...v, doc: await externalizeDoc(v.doc, sink) })))
+    assets = [...assets, ...sink.values()]
     const items = [
       ...assets.map((a) => ({ store: 'assets' as const, value: a })),
       ...notes.map((n) => ({ store: 'notes' as const, value: n })),

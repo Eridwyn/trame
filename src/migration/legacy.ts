@@ -12,6 +12,7 @@ import { getSchema, type JSONContent } from '@tiptap/core'
 import { DOMParser as PMDOMParser, type Schema } from '@tiptap/pm/model'
 import { schemaExtensions } from '../editor/schema'
 import { dataUrlToBytes, prepare, ASSET_PREFIX, type Asset } from '../store/assets'
+import { externalizeSvg, isSvgDataUrl, MIN_EXTERNAL } from '../store/externalize'
 import type { Note, Version } from '../model'
 
 export interface LegacyNote {
@@ -115,10 +116,11 @@ export async function prepareHtml(html: string, assets: Map<string, Asset>): Pro
     if (!h.style.textAlign) h.style.textAlign = h.getAttribute('align') || ''
   })
 
-  // fichiers intégrés (data:) → magasin de fichiers ; les dessins gardent leur SVG (il contient leurs données)
+  // fichiers intégrés (data:) → magasin de fichiers ; les dessins gardent leur SVG (il contient leurs
+  // données), mais les images qu'il embarque (fond d'une capture annotée, page de PDF) sortent aussi
   const take = async (e: Element, attr: string) => {
     const v = e.getAttribute(attr) || ''
-    if (!v.startsWith('data:') || v.length < 1500) return
+    if (!v.startsWith('data:') || v.length < MIN_EXTERNAL) return
     const b = dataUrlToBytes(v)
     if (!b) return
     const a = await prepare(b.type, b.data)
@@ -128,6 +130,10 @@ export async function prepareHtml(html: string, assets: Map<string, Asset>): Pro
   for (const e of body.querySelectorAll('img:not(.ink)')) await take(e, 'src')
   for (const e of body.querySelectorAll('video, video source')) await take(e, 'src')
   for (const e of body.querySelectorAll('a.pdfatt')) await take(e, 'href')
+  for (const e of body.querySelectorAll('img.ink')) {
+    const v = e.getAttribute('src') || ''
+    if (isSvgDataUrl(v)) { const s = await externalizeSvg(v, assets); if (s !== v) e.setAttribute('src', s) }
+  }
   return body
 }
 

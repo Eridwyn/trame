@@ -17,6 +17,7 @@ Refonte de `notesTSSR.html` (le « Carnet TSSR ») en TypeScript modulaire, inst
 - **Recherche** tolérante (accents, début de mot, petite faute), classée titre > dossier > texte, texte des dessins compris.
 - **Versions** : photo avant la première modification puis toutes les 5 min ; aperçu et restauration.
 - **Import de l'ancien carnet** avec **rapport de contrôle** (texte et nombre de chaque objet avant / après, note par note).
+- **Images hors du texte** : images, vidéos, PDF joints et fonds de dessins (captures annotées, pages de PDF) sont rangés dans un magasin de fichiers, référencés par empreinte (`asset:<sha256>`) : une même image n'est stockée qu'une fois, quel que soit le nombre de notes ou de versions qui l'utilisent. Le dessin (formes, interfaces, texte) reste dans la note. Les fichiers sont chargés à la demande, quand ils approchent de l'écran.
 - **Sauvegarde complète** en un fichier (notes, dossiers, versions, images, bibliothèque d'icônes du dessin) et restauration.
 
 ## Garanties anti-perte (testées)
@@ -27,6 +28,7 @@ Refonte de `notesTSSR.html` (le « Carnet TSSR ») en TypeScript modulaire, inst
 4. Une frappe pendant une écriture n'est jamais perdue.
 5. Un seul onglet écrit à la fois (les autres passent en lecture seule).
 6. Import / restauration : ne remplace jamais une note plus récente ; l'autre version part dans l'historique.
+7. Le texte enregistré ne contient jamais de gros fichier : ils partent dans le magasin **dans la même écriture** que la note (jamais de référence vers un fichier absent). Un dessin n'est allégé que si, ré-assemblé, il redonne exactement le SVG d'origine ; sinon il reste tel quel. Les notes et versions déjà présentes sont migrées une fois au démarrage, note par note, tout ou rien.
 
 ## Développer
 
@@ -48,12 +50,15 @@ chargée dans le cadre sous le nom `window.TrameNet`. Le reste sera porté petit
 Essais : `node e2e/interfaces.mjs` (fiche, liaisons, vérifications, config dans Chrome) ;
 `E2E=1 REAL=chemin/sauvegarde.json npx vitest run e2e/net-real.test.ts` (migration sans perte des schémas d'une vraie sauvegarde).
 
+Fichiers hors du texte : `E2E=1 REAL=… npx vitest run e2e/assets-real.test.ts` (chaque dessin ré-assemblé = l'original, migration d'une base existante) ;
+`npm run build && REAL=… node e2e/images-ui.mjs` (dans Chrome : toutes les images et tous les dessins s'affichent, fond présent dans l'éditeur de dessin).
+
 ## Organisation
 
 ```
 src/
   model.ts              Note, Version
-  store/                IndexedDB (db), notes + enregistrement sûr (notes), fichiers (assets), sauvegarde (backup)
+  store/                IndexedDB (db), notes + enregistrement sûr (notes), fichiers (assets), sortie des fichiers du texte (externalize, migrate-assets), affichage à la demande (media), sauvegarde (backup)
   editor/               schéma des notes (schema), affichage des objets (views), éditeur, [[ ]], plan d'adressage
   migration/legacy.ts   ancien carnet → Trame, avec contrôle
   drawing/bridge.ts     pont vers le module de dessin (legacy/dessin.html)
