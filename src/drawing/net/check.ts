@@ -1,0 +1,227 @@
+/**
+ * Vérification de l'adressage d'un schéma (modèle par interfaces).
+ *
+ * Par interface : IP / masque invalides, adresse réseau ou broadcast, IP en double (dans tout le schéma),
+ * IP ou VLAN différents de la zone dessinée autour (« VLAN 10 — 192.168.10.0/24 »).
+ * Par équipement : nom / MAC en double, deux interfaces du même nom, passerelle invalide, hors des réseaux
+ * de l'équipement, ou absente du schéma.
+ * Par liaison : les équipements qui se « voient » (câble direct, ou à travers des switchs dans le même VLAN)
+ * doivent être dans le même sous-réseau ; VLAN différents ou trunk d'un côté / accès de l'autre.
+ */
+import { isConn, isStamp, L2, ROUTERS, type Iface, type InkDoc, type InkEl } from './types'
+import { ipNum, ipStr, maskBits, netOf, bcOf, cidr } from './ip'
+
+export interface Zone { el: InkEl; label: string; net?: number; bits?: number; vlan?: string }
+
+const center = (n: InkEl) => [(n.x || 0) + (n.s || 0) / 2, (n.y || 0) + (n.s || 0) / 2]
+const inside = (z: InkEl, n: InkEl) => {
+  const [cx, cy] = center(n)
+  return cx > Math.min(z.x1!, z.x2!) && cx < Math.max(z.x1!, z.x2!) && cy > Math.min(z.y1!, z.y2!) && cy < Math.max(z.y1!, z.y2!)
+}
+export function zoneInfo(z: InkEl): Zone {
+  const lb = String(z.lb || ''), o: Zone = { el: z, label: lb.split('\n')[0] }
+  const m = /\b((?:\d{1,3}\.){3}\d{1,3})\/(\d{1,2})\b/.exec(lb)
+  if (m && ipNum(m[1]) != null && +m[2] <= 32) { o.bits = +m[2]; o.net = netOf(ipNum(m[1])!, o.bits) }
+  const v = /\bvlan\s*(\d{1,4})\b/i.exec(lb)
+  if (v) o.vlan = v[1]
+  return o
+}
+/** zones (rectangles étiquetés) qui contiennent l'icône, la plus petite d'abord */
+export function zonesOf(doc: InkDoc, n: InkEl): Zone[] {
+  if (!isStamp(n)) return []
+  return doc.els.filter((z) => z.t === 'rect' && z.lb && z.sh !== 'dia' && inside(z, n))
+    .sort((a, b) => Math.abs((a.x2! - a.x1!) * (a.y2! - a.y1!)) - Math.abs((b.x2! - b.x1!) * (b.y2! - b.y1!)))
+    .map(zoneInfo)
+}
+
+const vlanNum = (v?: string) => String(v || '').replace(/\D/g, '')
+export const ifaceLabel = (f: Iface) => f.name || f.ip || ''
+
+/** Interface à un bout de liaison : celle rattachée, sinon la seule de l'équipement. */
+export function endIface(eq: InkEl | undefined, iid: string | undefined): Iface | undefined {
+  if (!eq?.ifs?.length) return undefined
+  if (iid) return eq.ifs.find((f) => f.id === iid)
+  return eq.ifs.length === 1 ? eq.ifs[0] : undefined
+}
+
+function trunkCarries(f: Iface, v: string) {
+  const t = String(f.trunk || '').trim().toLowerCase()
+  if (!t || /tous|all/.test(t)) return true
+  return t.split(/[\s,;]+/).some((x) => {
+    const r = /^(\d+)-(\d+)$/.exec(x)
+    return r ? +v >= +r[1] && +v <= +r[2] : x === v
+  })
+}
+
+export interface CheckResult {
+  /** problèmes par équipement (icône) */
+  byEl: Map<InkEl, string[]>
+  /** problèmes par liaison */
+  byLink: Map<InkEl, string[]>
+}
+
+export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => k || '?'): CheckResult {
+  const byEl = new Map<InkEl, string[]>(), byLink = new Map<InkEl, string[]>()
+  const add = (e: InkEl, m: string) => { const L = byEl.get(e) || []; if (!L.includes(m)) L.push(m); byEl.set(e, L) }
+  const addL = (c: InkEl, m: string) => { const L = byLink.get(c) || []; if (!L.includes(m)) L.push(m); byLink.set(c, L) }
+  const SS = doc.els.filter(isStamp), CC = doc.els.filter(isConn)
+  const byId = new Map(SS.filter((e) => e.id).map((e) => [e.id!, e]))
+  const nm = (e: InkEl) => e.p?.name || String(e.lb || '').split('\n')[0].replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g, '').trim() || kindName(e.k)
+  const fnm = (e: InkEl, f: Iface) => nm(e) + (f.name ? ' ' + f.name : '')
+  const isRt = (e: InkEl) => ROUTERS.includes(e.k || '')
+
+  // bits connus d'une interface : son masque, sinon celui de la zone (sauf routeurs, qui en traversent plusieurs)
+  const zc = new Map<InkEl, Zone[]>()
+  const zones = (e: InkEl) => { if (!zc.has(e)) zc.set(e, zonesOf(doc, e)); return zc.get(e)! }
+  const bitsOf = (e: InkEl, f: Iface) => {
+    const b = maskBits(f.mask)
+    if (b != null) return b
+    if (isRt(e)) return null
+    return zones(e).find((z) => z.bits != null)?.bits ?? null
+  }
+
+  // doublons dans tout le schéma
+  const dup = (key: (e: InkEl, f?: Iface) => string | null, perIface: boolean, msg: (k: string, others: string) => string) => {
+    const m = new Map<string, { e: InkEl; f?: Iface }[]>()
+    for (const e of SS) for (const f of perIface ? e.ifs || [] : [undefined]) {
+      const k = key(e, f)
+      if (!k) continue
+      m.set(k, [...(m.get(k) || []), { e, f }])
+    }
+    for (const L of m.values()) if (L.length > 1) for (const x of L) {
+      const others = L.filter((y) => y !== x).map((y) => (y.e === x.e && y.f ? 'son interface ' + (y.f.name || '?') : nm(y.e))).join(', ')
+      add(x.e, msg(perIface ? ifaceLabel(x.f!) : '', others))
+    }
+  }
+  dup((_e, f) => { const n = ipNum(f?.ip); return n == null ? null : String(n) }, true, (_k, o) => `IP en double (avec ${o})`)
+  dup((_e, f) => (f?.mac ? f.mac.replace(/[^0-9a-f]/gi, '').toLowerCase() || null : null), true, (_k, o) => `Adresse MAC en double (avec ${o})`)
+  dup((e) => (e.p?.name ? e.p.name.toLowerCase() : null), false, () => 'Nom en double')
+
+  const allIps = new Set<number>()
+  for (const e of SS) for (const f of e.ifs || []) { const n = ipNum(f.ip); if (n != null) allIps.add(n) }
+
+  for (const e of SS) {
+    const ifs = e.ifs || [], rt = isRt(e), zs = zones(e)
+    const names = new Map<string, number>()
+    for (const f of ifs) if (f.name) names.set(f.name.toLowerCase(), (names.get(f.name.toLowerCase()) || 0) + 1)
+    for (const [n, c] of names) if (c > 1) add(e, `Deux interfaces s'appellent « ${ifs.find((f) => f.name?.toLowerCase() === n)!.name} »`)
+    for (const f of ifs) {
+      const w = f.name ? f.name + ' : ' : ''
+      const ip = ipNum(f.ip), b = maskBits(f.mask)
+      if (f.ip && ip == null) add(e, `${w}adresse IP invalide « ${f.ip} »`)
+      if (f.mask && b == null) add(e, `${w}masque invalide « ${f.mask} »`)
+      const bits = bitsOf(e, f)
+      if (ip != null && bits != null && bits <= 30) {
+        if (ip === netOf(ip, bits)) add(e, `${w}${f.ip} est l'adresse du réseau ${cidr(ip, bits)} : pas utilisable pour un équipement`)
+        else if (ip === bcOf(ip, bits)) add(e, `${w}${f.ip} est l'adresse de diffusion (broadcast) de ${cidr(ip, bits)}`)
+      }
+      if (!rt && ip != null) {
+        const z = zs.find((q) => q.bits != null)
+        if (z && netOf(ip, z.bits!) !== z.net) add(e, `${w}IP hors du réseau de la zone « ${z.label} » (${ipStr(z.net!)}/${z.bits})`)
+        if (z && b != null && b !== z.bits) add(e, `${w}masque /${b} différent de celui de la zone (/${z.bits})`)
+        const zv = zs.find((q) => q.vlan)?.vlan, fv = vlanNum(f.vlan)
+        if (zv && fv && zv !== fv) add(e, `${w}VLAN ${fv} alors que la zone est en VLAN ${zv}`)
+      }
+    }
+    // passerelle par défaut
+    const gwS = e.p?.gw
+    if (gwS) {
+      const gw = ipNum(gwS)
+      if (gw == null) add(e, `Passerelle invalide « ${gwS} »`)
+      else {
+        const nets = ifs.map((f) => { const ip = ipNum(f.ip), b = bitsOf(e, f); return ip != null && b != null ? { ip, b } : null }).filter((x): x is { ip: number; b: number } => !!x)
+        if (ifs.some((f) => ipNum(f.ip) === gw) && !rt) add(e, `La passerelle ${gwS} est l'adresse de l'équipement lui-même`)
+        else if (nets.length && !nets.some((x) => netOf(gw, x.b) === netOf(x.ip, x.b))) add(e, `Passerelle ${gwS} hors des réseaux de l'équipement (${nets.map((x) => cidr(x.ip, x.b)).join(', ')})`)
+        else if (!allIps.has(gw) && SS.some(isRt)) add(e, `Aucun équipement du schéma n'a l'adresse de la passerelle ${gwS}`)
+      }
+    }
+  }
+
+  // liaisons directes : VLAN, trunk / accès
+  for (const c of CC) {
+    const A = c.a1 ? byId.get(c.a1) : undefined, B = c.a2 ? byId.get(c.a2) : undefined
+    if (!A || !B) continue
+    const fa = c.i1 ? endIface(A, c.i1) : undefined, fb = c.i2 ? endIface(B, c.i2) : undefined
+    if (c.i1 && !fa) addL(c, `Interface rattachée introuvable côté ${nm(A)}`)
+    if (c.i2 && !fb) addL(c, `Interface rattachée introuvable côté ${nm(B)}`)
+    if (fa && fb && L2.includes(A.k || '') && L2.includes(B.k || '')) {
+      if (!!fa.trunk !== !!fb.trunk) addL(c, `${fnm(A, fa)} est en ${fa.trunk ? 'trunk' : 'accès'} mais ${fnm(B, fb)} en ${fb.trunk ? 'trunk' : 'accès'}`)
+      else if (!fa.trunk && vlanNum(fa.vlan) && vlanNum(fb.vlan) && vlanNum(fa.vlan) !== vlanNum(fb.vlan)) addL(c, `VLAN ${vlanNum(fa.vlan)} d'un côté, VLAN ${vlanNum(fb.vlan)} de l'autre`)
+    }
+  }
+
+  // même réseau local : on suit les câbles à travers les équipements de niveau 2 (en respectant les VLAN)
+  const linksOf = new Map<string, { c: InkEl; side: 1 | 2 }[]>()
+  for (const c of CC) for (const side of [1, 2] as const) {
+    const id = side === 1 ? c.a1 : c.a2
+    if (id && byId.has(id)) linksOf.set(id, [...(linksOf.get(id) || []), { c, side }])
+  }
+  const portOf = (e: InkEl, c: InkEl, side: 1 | 2) => (side === 1 ? (c.i1 ? endIface(e, c.i1) : L2.includes(e.k || '') ? undefined : endIface(e, undefined)) : (c.i2 ? endIface(e, c.i2) : L2.includes(e.k || '') ? undefined : endIface(e, undefined)))
+  type Hit = { e: InkEl; f: Iface; via: InkEl }
+  const reach = (e: InkEl, f: Iface): Hit[] => {
+    const hits: Hit[] = [], seen = new Set<string>()
+    const walk = (c: InkEl, side: 1 | 2, tag: string | null, first: InkEl) => {
+      const other = side === 1 ? 2 : 1, oid = other === 1 ? c.a1 : c.a2, O = oid ? byId.get(oid) : undefined
+      if (!O || O === e) return
+      const g = portOf(O, c, other)
+      if (g && ipNum(g.ip) != null) { hits.push({ e: O, f: g, via: first }); return }
+      if (!g && !L2.includes(O.k || '')) {
+        const withIp = (O.ifs || []).filter((x) => ipNum(x.ip) != null)
+        if (withIp.length === 1) hits.push({ e: O, f: withIp[0], via: first })
+        return
+      }
+      if (!L2.includes(O.k || '')) {
+        // port physique d'un routeur : ses sous-interfaces (Gi0/0.10) dans le VLAN qui arrive
+        if (g?.name) for (const s of O.ifs || []) if (s.name?.startsWith(g.name + '.') && ipNum(s.ip) != null && (!tag || !vlanNum(s.vlan) || vlanNum(s.vlan) === tag)) hits.push({ e: O, f: s, via: first })
+        return
+      }
+      // entrée dans un switch
+      let t = tag
+      if (g && !g.trunk && vlanNum(g.vlan)) { if (t && t !== vlanNum(g.vlan)) return; t = vlanNum(g.vlan) }
+      if (g && g.trunk && t && !trunkCarries(g, t)) return
+      const key = O.id + '|' + (t || '')
+      if (seen.has(key)) return
+      seen.add(key)
+      // interfaces IP du switch (SVI) dans ce VLAN
+      for (const s of O.ifs || []) if (ipNum(s.ip) != null && !(linksOf.get(O.id!) || []).some((x) => (x.side === 1 ? x.c.i1 : x.c.i2) === s.id) && (!t || !vlanNum(s.vlan) || vlanNum(s.vlan) === t)) hits.push({ e: O, f: s, via: first })
+      for (const { c: k, side: ks } of linksOf.get(O.id!) || []) {
+        if (k === c) continue
+        const h = ks === 1 ? (k.i1 ? endIface(O, k.i1) : undefined) : (k.i2 ? endIface(O, k.i2) : undefined)
+        if (h && ipNum(h.ip) != null) continue
+        if (h && t) { if (h.trunk ? !trunkCarries(h, t) : vlanNum(h.vlan) && vlanNum(h.vlan) !== t) continue }
+        walk(k, ks, h && !h.trunk && vlanNum(h.vlan) ? vlanNum(h.vlan) : t, first)
+      }
+    }
+    for (const { c, side } of linksOf.get(e.id || '') || []) {
+      const p = portOf(e, c, side)
+      if (p !== f) continue
+      walk(c, side, f.trunk ? null : vlanNum(f.vlan) || null, c)
+    }
+    return hits
+  }
+  const done = new Set<string>()
+  for (const e of SS) for (const f of e.ifs || []) {
+    const ip = ipNum(f.ip)
+    if (ip == null) continue
+    for (const h of reach(e, f)) {
+      const ip2 = ipNum(h.f.ip)!, k = [e.id + f.id, h.e.id + h.f.id].sort().join('~')
+      if (done.has(k)) continue
+      done.add(k)
+      const b1 = bitsOf(e, f), b2 = bitsOf(h.e, h.f)
+      const ba = b1 ?? b2, bb = b2 ?? b1
+      if (ba == null || bb == null) continue
+      const direct = (h.via.a1 === e.id && h.via.a2 === h.e.id) || (h.via.a2 === e.id && h.via.a1 === h.e.id)
+      const where = direct ? 'reliés par un câble' : 'dans le même réseau local'
+      if (netOf(ip, ba) !== netOf(ip2, ba) || netOf(ip, bb) !== netOf(ip2, bb)) {
+        const m = `${fnm(e, f)} (${f.ip}${b1 != null ? '/' + b1 : ''}) et ${fnm(h.e, h.f)} (${h.f.ip}${b2 != null ? '/' + b2 : ''}) sont ${where} mais pas dans le même sous-réseau` + (direct ? '' : ' (VLAN à préciser sur les ports du switch ?)')
+        add(e, m); add(h.e, m); if (direct) addL(h.via, m)
+      } else if (b1 != null && b2 != null && b1 !== b2) {
+        const m = `${fnm(e, f)} est en /${b1} mais ${fnm(h.e, h.f)} en /${b2} sur le même réseau`
+        add(e, m); add(h.e, m); if (direct) addL(h.via, m)
+      }
+    }
+  }
+  // problèmes de liaison : aussi signalés sur les équipements des deux bouts
+  for (const [c, L] of byLink) for (const id of [c.a1, c.a2]) { const e = id ? byId.get(id) : undefined; if (e) L.forEach((m) => add(e, m)) }
+  return { byEl, byLink }
+}

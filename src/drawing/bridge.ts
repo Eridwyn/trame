@@ -1,5 +1,5 @@
 /**
- * Pont vers le module de dessin de l'ancien carnet (copié tel quel dans public/legacy/dessin.html).
+ * Pont vers le module de dessin (legacy/dessin.html, repris de l'ancien carnet).
  * Il s'ouvre dans un cadre plein écran au-dessus de Trame.
  */
 import * as assets from '../store/assets'

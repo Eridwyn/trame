@@ -1,4 +1,4 @@
-// Conversion d'une vraie sauvegarde : REAL=chemin npx vitest run --dir e2e e2e/real.test.ts
+// Conversion d'une vraie sauvegarde : E2E=1 REAL=chemin npx vitest run e2e/real.test.ts
 import { it } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { convertBackup } from '../src/migration/legacy'

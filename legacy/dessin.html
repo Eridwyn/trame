@@ -2,7 +2,7 @@
 <html lang="fr"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dessin</title>
-<!-- Généré par scripts/extract-dessin.mjs depuis notesTSSR-ia-schemas.html — ne pas modifier à la main. -->
+<!-- Module de dessin, repris de l'ancien carnet (notesTSSR-ia-schemas.html) le 11/12 ; il vit désormais ici et évolue avec Trame. -->
 <style>
 :root{
   --bg:#f6f7fb; --panel:#ffffff; --side:#eef0f7; --text:#1d2033; --muted:#6b7090;
@@ -156,7 +156,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 #inkChk .cki{padding:6px 8px;border-radius:7px;cursor:pointer;font-size:13px;max-width:380px}#inkChk .cki:hover{background:var(--hover)}
 .inkprops td.ipc{display:flex;gap:4px}.inkprops .ipfree{border:1px solid var(--border);background:var(--panel);border-radius:6px;padding:0 7px;color:var(--accent);cursor:pointer;white-space:nowrap;font-size:12px}
 .inkprops .ipw{color:#dc2626;font-size:12px;margin-top:6px;line-height:1.35}.inkprops .ipw:empty{display:none}
-.inkprops{position:absolute;z-index:6;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:10px 12px;width:360px;max-width:calc(100% - 8px);font-size:13px;color:var(--text)}
+.inkprops{position:absolute;z-index:6;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:10px 12px;width:470px;max-height:calc(100% - 8px);overflow:auto;max-width:calc(100% - 8px);font-size:13px;color:var(--text)}
 .inkprops .iph{font-size:13px;margin-bottom:6px;color:var(--muted)}.inkprops .iph b{color:var(--text)}
 .inkprops table{border-collapse:collapse;width:100%}.inkprops td{padding:2px 3px;vertical-align:middle}
 .inkprops td:first-child{width:22px}.inkprops input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;cursor:pointer}
@@ -185,6 +185,22 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 .pdfopts label{display:flex;align-items:center;gap:8px}
 @media (max-width:800px){.inkbar button{min-width:30px;padding:0 5px}.inkbar input[type=range]{width:70px}.inkhint{display:none}}
 @media print{.inkov{display:none!important}}
+/* interfaces dans la fiche, configuration générée */
+.inkprops .ipih{display:flex;align-items:center;gap:8px;margin:8px 0 4px;font-size:12.5px;color:var(--muted)}.inkprops .ipih b{color:var(--text)}.inkprops .ipih span{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.inkprops .ipih label{display:flex;align-items:center;gap:3px;cursor:pointer}.inkprops.multi .ipifs,.inkprops.multi .ipadd{display:none}
+.inkprops .ifr{display:grid;grid-template-columns:1fr 1.35fr 22px .7fr .8fr auto 22px;gap:3px;align-items:center;padding:5px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px}
+.inkprops .ifr input:not([type=checkbox]){min-width:0;width:100%;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-size:12.5px;outline:none}
+.inkprops .ifr input:focus{border-color:var(--accent)}.inkprops .ifr .ifmac{grid-column:1/3}.inkprops .ifr .ifdesc{grid-column:3/8}
+.inkprops .ifr .ifpeer{grid-column:1/8;font-size:11.5px;color:var(--muted)}.inkprops .ifr .ifpeer:empty{display:none}
+.inkprops .iftr{display:flex;align-items:center;gap:2px;font-size:11px;color:var(--muted);cursor:pointer}.inkprops .iftr input{width:13px;height:13px}
+.inkprops .ifrm,.inkprops .ifr .ipfree{border:1px solid var(--border);background:var(--panel);border-radius:6px;padding:2px 0;color:var(--muted);cursor:pointer;font-size:12px}.inkprops .ifr .ipfree{color:var(--accent)}
+.inkprops .ifrm:hover{color:#dc2626;border-color:#dc2626}
+.inkprops .ipadd{display:flex;gap:6px}.inkprops .ipadd button{border:1px dashed var(--border);background:var(--panel);border-radius:7px;padding:4px 10px;color:var(--accent);cursor:pointer}
+.inkcfg{position:absolute;z-index:7;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,calc(100% - 16px));background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:10px 12px;display:flex;flex-direction:column;gap:6px;color:var(--text)}
+.inkcfg .cfgh{display:flex;align-items:center;gap:6px}.inkcfg .cfgh b{margin-right:auto}.inkcfg select,.inkcfg button{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:6px;padding:4px 8px}
+.inkcfg textarea{height:min(420px,60vh);font:12.5px/1.45 ui-monospace,Consolas,monospace;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:8px;resize:vertical}
+.inkcfg small{color:var(--muted);font-size:11px}
+.dlghint{display:block;color:var(--muted);font-size:11px;margin-top:2px;font-weight:400}
 </style>
 </head><body>
 <div id="editor"></div><div id="toolbar" hidden></div>
@@ -273,7 +289,7 @@ function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show'
 function uiDialog({title,text,fields=[],buttons}){
   return new Promise(res=>{
     const m=$('#dlg'),body=$('#dlgBody'),foot=$('#dlgFoot');$('#dlgT').textContent=title;
-    body.innerHTML=(text?`<p class="dlgtext">${text}</p>`:'')+fields.map((f,i)=>`<label class="dlglab">${esc(f.label)}<input class="minput" data-i="${i}" type="${f.type||'text'}"${f.min!=null?` min="${f.min}"`:''}${f.max!=null?` max="${f.max}"`:''} placeholder="${esc(f.placeholder||'')}" value="${esc(f.value==null?'':f.value)}" autocomplete="off" spellcheck="false"></label>`).join('');
+    body.innerHTML=(text?`<p class="dlgtext">${text}</p>`:'')+fields.map((f,i)=>`<label class="dlglab">${esc(f.label)}<input class="minput" data-i="${i}" type="${f.type||'text'}"${f.min!=null?` min="${f.min}"`:''}${f.max!=null?` max="${f.max}"`:''} placeholder="${esc(f.placeholder||'')}" value="${esc(f.value==null?'':f.value)}" autocomplete="off" spellcheck="false"${f.list?` list="dlgl${i}"`:''}>${f.list?`<datalist id="dlgl${i}">${f.list.map(o=>`<option value="${esc(o[0])}">${esc(o[1]||'')}</option>`).join('')}</datalist>`:''}${f.hint?`<small class="dlghint">${esc(f.hint)}</small>`:''}</label>`).join('');
     foot.innerHTML=buttons.map((b,i)=>`<button type="button" class="mbtn ${b.kind||''}" data-b="${i}">${b.label}</button>`).join('');
     let done=false;
     const vals=()=>[...body.querySelectorAll('input')].map(x=>x.value);
@@ -799,19 +815,19 @@ function netOf(el,p){ // {net,bits} : masque de la fiche, sinon réseau de la zo
   for(const z of zonesOf(el)){const c=zoneCIDR(z);if(c)return {net:(c.net&maskOfBits(c.bits))>>>0,bits:c.bits,src:'zone',z}}
   return ip!=null?{net:(ip&maskOfBits(24))>>>0,bits:24,src:'def'}:null;
 }
-function usedIPs(except){const u=new Set();for(const e of doc.els){if(e.t!=='stamp'||e===except)continue;const q=propsOf(e).p;const a=ipNum(q.ip);if(a!=null)u.add(a);const g=ipNum(q.gw);if(g!=null)u.add(g)}return u}
+function usedIPs(except){const u=new Set();for(const e of doc.els){if(e.t!=='stamp'||e===except)continue;for(const f of e.ifs||[]){const a=ipNum(f.ip);if(a!=null)u.add(a)}const g=ipNum((e.p||{}).gw);if(g!=null)u.add(g)}return u}
 function nextFreeIP(from,bits,used){ // première adresse hôte libre après « from » (puis depuis le début du réseau)
   if(bits>30)return null;const m=maskOfBits(bits),net=(from&m)>>>0,bc=(net|(~m>>>0))>>>0;
   for(let c=from+1;c<bc;c++)if(!used.has(c))return c;
   for(let c=net+1;c<=from&&c<bc;c++)if(!used.has(c))return c;return null;
 }
 function nextName(n){const m=/^(.*?)(\d+)(\D*)$/.exec(n);if(m)return m[1]+String(+m[2]+1).padStart(m[2].length,'0')+m[3];return n+'-2'}
-function smartInc(list){ // copies : nom +1, IP libre suivante, MAC effacée
-  const names=new Set(doc.els.filter(e=>e.t==='stamp').map(e=>(propsOf(e).p.name||'').toLowerCase())),used=usedIPs();let lost=0;
-  for(const el of list){if(el.t!=='stamp')continue;const {p,pv}=propsOf(el);if(!p.name&&!p.ip&&!p.mac)continue;
+function smartInc(list){ // copies : nom +1, IP libre suivante sur chaque interface, MAC effacées
+  const names=new Set(doc.els.filter(e=>e.t==='stamp').map(e=>((e.p||{}).name||'').toLowerCase())),used=usedIPs();let lost=0;
+  for(const el of list){if(el.t!=='stamp')continue;const p={...(el.p||{})},pv=(el.pv||PDEF).slice(),ifs=(el.ifs||[]).map(f=>({...f}));if(!p.name&&!ifs.length)continue;
     if(p.name){let n=p.name;for(let i=0;i<999;i++){n=nextName(n);if(!names.has(n.toLowerCase()))break}p.name=n;names.add(n.toLowerCase())}
-    if(p.ip){const a=ipNum(p.ip),nw=a!=null?netOf(el,p):null;const nx=nw?nextFreeIP(a,nw.bits,used):null;if(nx!=null){p.ip=ipStr(nx);used.add(nx)}else{delete p.ip;lost++}}
-    delete p.mac;applyProps(el,p,pv)}
+    for(const f of ifs){if(f.ip){const a=ipNum(f.ip),nw=a!=null?netOf(el,f):null;const nx=nw?nextFreeIP(a,nw.bits,used):null;if(nx!=null){f.ip=ipStr(nx);used.add(nx)}else{delete f.ip;lost++}}delete f.mac}
+    applyProps(el,p,pv,ifs,list)}
   if(lost)toast('⚠️ Plus d\'adresse libre dans le réseau : IP laissée vide sur '+lost+' copie(s)');
 }
 
@@ -820,35 +836,14 @@ const vis=e=>!(doc&&doc.lh||[]).includes(e.ly||'base');
 const ROUTERS=['router','firewall','l3switch','modem','isp','loadbal','proxy'];
 const VPAL=['#2563eb','#16a34a','#ea580c','#9333ea','#db2777','#0891b2','#ca8a04','#dc2626','#4f46e5','#0d9488'];
 let VL=[],lastIssues=new Map();
-function vlanOf(e){const p=propsOf(e).p;const v=String(p.vlan||'').replace(/\D/g,'');if(v)return v;for(const z of zonesOf(e)){const zv=zoneVLAN(z);if(zv)return zv}return null}
+function vlanOf(e){const f=(e.ifs||[]).find(f=>f.vlan);const v=String(f?f.vlan:'').replace(/\D/g,'');if(v)return v;for(const z of zonesOf(e)){const zv=zoneVLAN(z);if(zv)return zv}return null}
 function computeVC(){if(!doc)return;const st=doc.els.filter(e=>e.t==='stamp'),V=new Map(st.map(e=>[e,vlanOf(e)]));
   VL=[...new Set([...V.values()].filter(Boolean))].sort((a,b)=>a-b);
   for(const e of st){const v=V.get(e);e._vc=doc.vc&&v?VPAL[VL.indexOf(v)%VPAL.length]:undefined}}
 const vlanColor=v=>VPAL[VL.indexOf(v)%VPAL.length];
 function vlanZoneName(v){const z=doc.els.find(q=>q.t==='rect'&&q.lb&&zoneVLAN(q)===v);if(!z)return '';
   return z.lb.split('\n')[0].replace(/\bvlan\s*\d+\b/i,'').replace(/\b(?:\d{1,3}\.){3}\d{1,3}\/\d{1,2}\b/,'').replace(/^[\s\-–—:·|,()]+|[\s\-–—:·|,()]+$/g,'').trim()}
-function checkNet(){
-  const out=new Map(),add=(e,m)=>{if(!out.has(e))out.set(e,[]);out.get(e).push(m)};
-  const SS=doc.els.filter(e=>e.t==='stamp'),P=new Map(SS.map(e=>[e,propsOf(e).p])),nm=e=>P.get(e).name||(STAMPS[e.k]||['?'])[0];
-  const groups=f=>{const m=new Map();for(const e of SS){const v=f(P.get(e));if(v==null||v==='')continue;const k=String(v).toLowerCase();if(!m.has(k))m.set(k,[]);m.get(k).push(e)}return [...m.values()].filter(L=>L.length>1)};
-  for(const L of groups(p=>ipNum(p.ip)))L.forEach(e=>add(e,'IP '+P.get(e).ip+' en double (avec '+L.filter(x=>x!==e).map(nm).join(', ')+')'));
-  for(const L of groups(p=>p.name))L.forEach(e=>add(e,'Nom « '+P.get(e).name+' » en double'));
-  for(const L of groups(p=>p.mac?p.mac.replace(/[^0-9a-f]/gi,''):null))L.forEach(e=>add(e,'Adresse MAC en double (avec '+L.filter(x=>x!==e).map(nm).join(', ')+')'));
-  for(const e of SS){const p=P.get(e),ip=ipNum(p.ip),gw=ipNum(p.gw),b=maskBits(p.mask),rt=ROUTERS.includes(e.k);
-    if(p.ip&&ip==null)add(e,'Adresse IP invalide : '+p.ip);
-    if(p.mask&&b==null)add(e,'Masque invalide : '+p.mask);
-    if(p.gw&&gw==null)add(e,'Passerelle invalide : '+p.gw);
-    const zs=zonesOf(e);let zc=null,zz=null;for(const z of zs){const c=zoneCIDR(z);if(c){zc=c;zz=z;break}}
-    const bits=b!=null?b:zc&&!rt?zc.bits:null;
-    if(ip!=null&&bits!=null&&bits<=30){const m=maskOfBits(bits),net=(ip&m)>>>0,bc=(net|(~m>>>0))>>>0;
-      if(ip===net)add(e,'C\'est l\'adresse du réseau ('+ipStr(net)+'/'+bits+') : pas utilisable pour un équipement');
-      else if(ip===bc)add(e,'C\'est l\'adresse de diffusion (broadcast) du réseau : pas utilisable');
-      if(gw!=null){if(((gw&m)>>>0)!==net)add(e,'Passerelle '+p.gw+' hors du réseau '+ipStr(net)+'/'+bits);else if(gw===ip&&!rt)add(e,'La passerelle est l\'adresse de l\'équipement lui-même')}}
-    if(!rt&&zc&&ip!=null){const m=maskOfBits(zc.bits);if(((ip&m)>>>0)!==((zc.net&m)>>>0))add(e,'IP hors du réseau de la zone « '+zz.lb.split('\n')[0]+' » ('+ipStr((zc.net&m)>>>0)+'/'+zc.bits+')');
-      if(b!=null&&b!==zc.bits)add(e,'Masque /'+b+' différent de celui de la zone (/'+zc.bits+')')}
-    const zv=zs.map(zoneVLAN).find(Boolean),pv=String(p.vlan||'').replace(/\D/g,'');if(!rt&&pv&&zv&&pv!==zv)add(e,'VLAN '+pv+' alors que la zone est en VLAN '+zv)}
-  return out;
-}
+function checkNet(){return window.TrameNet.checkDoc(doc,k=>(STAMPS[k]||['?'])[0]).byEl}
 function drawIssues(c){
   lastIssues=checkNet();let n=0;for(const L of lastIssues.values())n+=L.length;
   const bt=document.getElementById('inkChkBtn');if(bt){bt.innerHTML='✔'+(n?'<b class="ckn">'+n+'</b>':'');bt.classList.toggle('ok',!n&&doc.els.some(e=>e.t==='stamp'))}
@@ -864,46 +859,65 @@ function chkMenu(){
   m.innerHTML=`<h4>Vérification de l'adressage</h4>`+(L.length?L.map(([e,t],i)=>`<div class="cki" data-ci="${i}"><b>${esc(propsOf(e).p.name||(STAMPS[e.k]||['?'])[0])}</b> : ${esc(t)}</div>`).join(''):
     `<div style="padding:6px 2px;color:var(--muted);max-width:330px">${doc.els.some(e=>e.t==='stamp')?'✅ Aucun problème détecté.':'Aucune icône dans le schéma.'}</div>`)+
     `<label style="margin-top:6px"><input type="checkbox" id="inkChkShow"${S.chk===false?'':' checked'}> Afficher les ❗ sur le schéma</label>
-    <small style="display:block;color:var(--muted);margin-top:4px;max-width:330px">Contrôles : IP / nom / MAC en double, IP réseau ou broadcast, passerelle hors sous-réseau, IP ou masque différents de la zone (texte de zone du type « VLAN 10 — 192.168.10.0/24 »), VLAN différent de la zone.</small>`;
+    <small style="display:block;color:var(--muted);margin-top:4px;max-width:330px">Contrôles : IP / nom / MAC en double (toutes interfaces), IP réseau ou broadcast, deux équipements reliés (câble direct ou à travers des switchs du même VLAN) pas dans le même sous-réseau, trunk d'un côté et accès de l'autre, passerelle hors des réseaux de l'équipement ou absente du schéma, IP / masque / VLAN différents de la zone (« VLAN 10 — 192.168.10.0/24 »).</small>`;
   m._L=L;
 }
 
-/* ---------------- fiche de propriétés d'une icône (nom, IP, masque…) ---------------- */
-const PF=[['name','Nom (hostname)','ex : SRV-AD01'],['ip','Adresse IP','ex : 192.168.10.10'],['mask','Masque / CIDR','ex : /24 ou 255.255.255.0'],['gw','Passerelle','ex : 192.168.10.254'],
-  ['vlan','VLAN','ex : 10'],['mac','Adresse MAC','ex : 00:1A:2B:3C:4D:5E'],['os','Système / modèle','ex : Windows Server 2022'],['role','Rôle / services','ex : AD DS, DNS, DHCP'],['note','Remarque','']];
+/* ---------------- fiche d'une icône : l'équipement + ses interfaces (cartes réseau, ports…) ----------------
+   Le modèle réseau (interfaces, vérifications, étiquettes, config) est dans src/drawing/net (window.TrameNet). */
+const PF=[['name','Nom (hostname)','ex : SRV-AD01'],['gw','Passerelle par défaut','ex : 192.168.10.254'],['os','Système / modèle','ex : Windows Server 2022'],['role','Rôle / services','ex : AD DS, DNS, DHCP'],['note','Remarque','']];
+const IFV=[['ip','IP'],['mask','masque'],['vlan','VLAN'],['mac','MAC']]; // ce qu'on affiche des interfaces sous l'icône
+const IFK=['name','ip','mask','vlan','trunk','mac','desc'];
 const PDEF=['name','ip'];
-function propsOf(el){
-  if(el.p)return {p:{...el.p},pv:(el.pv||PDEF).slice()};
-  const L=String(el.lb||'').split('\n').map(x=>x.trim()).filter(Boolean),re=/\b((?:\d{1,3}\.){3}\d{1,3})(\/\d{1,2})?\b/,p={},rest=[];
-  L.forEach((l,i)=>{const m=l.match(re);
-    if(m&&!p.ip){p.ip=m[1];if(m[2])p.mask=m[2];const r=l.replace(m[0],'').replace(/\(\s*\)/g,'').replace(/[\s\-–—:|,(]+$/,'').replace(/^[\s\-–—:|,)]+/,'').trim();if(r){if(i===0)p.name=r;else rest.push(r)}}
-    else if(i===0)p.name=l;else rest.push(l)});
-  if(rest.length)p.note=rest.join(' · ');
-  const pv=PF.map(f=>f[0]).filter(k=>p[k]);return {p,pv:pv.length?pv:PDEF.slice()};
+function propsOf(el){ // p = champs de l'équipement + ceux de sa 1re interface (pour les anciens usages)
+  const p={...(el.p||{})},f=(el.ifs||[])[0];if(f)for(const k of ['ip','mask','vlan','mac'])if(f[k])p[k]=f[k];
+  return {p,pv:(el.pv||PDEF).slice()};
 }
-function stampLabel(p,pv){
-  const o=[],cidr=!!p.mask&&/^\/\d{1,2}$/.test(p.mask);
-  for(const [k] of PF){if(!pv.includes(k))continue;const v=(p[k]||'').trim();if(!v)continue;
-    if(k==='ip'){o.push(v+(cidr&&pv.includes('mask')?p.mask:''));continue}
-    if(k==='mask'){if(cidr&&pv.includes('ip')&&p.ip)continue;o.push(cidr?v:'Masque '+v);continue}
-    o.push(k==='gw'?'GW '+v:k==='vlan'?(/^vlan/i.test(v)?v:'VLAN '+v):k==='mac'?'MAC '+v:v)}
-  return o.join('\n');
+function cleanIf(f){const o={id:f.id||window.TrameNet.newIfaceId()};for(const k of IFK){let v=String(f[k]==null?'':f[k]).trim();if(k==='mask'&&/^\d{1,2}$/.test(v))v='/'+v;if(v)o[k]=v}return o}
+/** étiquettes des bouts de liaison rattachés aux interfaces de el (nom de l'interface, sinon son IP) */
+function syncLinks(el,pool){
+  for(const c of pool||doc.els){if(!isConn(c))continue;let ch=false;
+    for(const [a,i,l] of [['a1','i1','l1'],['a2','i2','l2']]){if(c[a]!==el.id||!c[i])continue;const f=(el.ifs||[]).find(x=>x.id===c[i]);
+      if(!f){delete c[i];delete c[l];ch=true;continue}const t=window.TrameNet.endLabel(f);if((c[l]||'')!==t){if(t)c[l]=t;else delete c[l];ch=true}}
+    if(ch){if((c.l1||c.l2||c.lm)&&!c.lfs)c.lfs=(8+S.size.text*3)*U1()*.85;inval(c)}}
 }
-function applyProps(el,p,pv){
-  const q={};for(const [k] of PF){const v=(p[k]||'').trim();if(v)q[k]=v}
+function applyProps(el,p,pv,ifs,pool){
+  const q={};for(const [k] of PF){const v=String(p[k]||'').trim();if(v)q[k]=v}
+  if(ifs!==undefined){const L=ifs.map(cleanIf).filter(f=>Object.keys(f).length>1);if(L.length)el.ifs=L;else delete el.ifs}
   if(Object.keys(q).length)el.p=q;else delete el.p;el.pv=pv.slice();
-  const lb=stampLabel(q,pv);if(lb)el.lb=lb;else delete el.lb;inval(el);
+  const lb=window.TrameNet.stampLabel(q,el.ifs||[],pv);if(lb)el.lb=lb;else delete el.lb;
+  if(el.id)syncLinks(el,pool);inval(el);
 }
 const pnl=document.createElement('div');pnl.className='inkprops';
-pnl.innerHTML=`<div class="iph">🖧 <b></b><span> — propriétés</span></div><table>${PF.map(([k,l,ph])=>`<tr><td><input type="checkbox" data-v="${k}" title="Afficher sous l'icône"></td><td class="ipl">${l}</td><td class="ipc"><input class="ipi" data-k="${k}" placeholder="${ph}" spellcheck="false">${k==='ip'?'<button type="button" class="ipfree" title="Proposer la prochaine IP libre du réseau (zone, masque ou passerelle)">⟳ libre</button>':''}</td></tr>`).join('')}</table>
+pnl.innerHTML=`<div class="iph">🖧 <b></b><span> — propriétés</span></div><table>${PF.map(([k,l,ph])=>`<tr><td><input type="checkbox" data-v="${k}" title="Afficher sous l'icône"></td><td class="ipl">${l}</td><td class="ipc"><input class="ipi" data-k="${k}" placeholder="${ph}" spellcheck="false"></td></tr>`).join('')}</table>
+  <div class="ipih"><b>Interfaces</b><span>afficher : ${IFV.map(([k,l])=>`<label><input type="checkbox" data-v="${k}"> ${l}</label>`).join('')}</span></div>
+  <div class="ipifs"></div>
+  <div class="ipadd"><button type="button" data-pa="addif" title="Ajouter une carte réseau, un port, une sous-interface (Gi0/0.10), une SVI (vlan10)…">＋ Interface</button><button type="button" data-pa="cfg" title="Générer la configuration de cet équipement (Cisco, Debian, Windows)">⚙ Config</button></div>
   <div class="ipn">🔗 Note liée <select id="inkNoteSel"></select><button type="button" data-pa="open" title="Enregistrer le schéma et ouvrir cette note">↗</button></div><div class="ipw"></div><div class="ipf"><small>☑ = affiché sous l'icône · tout va dans le plan d'adressage</small><button type="button" data-pa="no">Annuler</button><button type="button" data-pa="ok" class="pri">OK</button></div>`;
 let pp=null;
-function readPanel(){const p={},pv=[];pnl.querySelectorAll('[data-k]').forEach(i=>p[i.dataset.k]=i.value);pnl.querySelectorAll('[data-v]').forEach(c=>{if(c.checked)pv.push(c.dataset.v)});return {p,pv}}
+const ifPeers=(el,f)=>{if(!el.id)return '';const out=[];
+  for(const c of doc.els){if(!isConn(c))continue;for(const [a,i,b,j] of [['a1','i1','a2','i2'],['a2','i2','a1','i1']]){if(c[a]!==el.id)continue;
+    const g=window.TrameNet.endIface(el,c[i]);if(g!==f)continue;const o=doc.els.find(x=>x.id===c[b]);if(!o)continue;const h=window.TrameNet.endIface(o,c[j]);
+    out.push(((o.p&&o.p.name)||(o.lb||'').split('\n')[0]||(STAMPS[o.k]||['?'])[0])+(h&&h.name?' '+h.name:''))}}
+  return out.join(', ')};
+function ifRow(f,el){const tr=!!f.trunk,v=tr?f.trunk:(f.vlan||''),pe=el?ifPeers(el,f):'';
+  return `<div class="ifr" data-id="${esc(f.id||window.TrameNet.newIfaceId())}"><input data-f="name" value="${esc(f.name||'')}" placeholder="eth0, Gi0/1…" spellcheck="false" title="Nom de l'interface">`+
+    `<input data-f="ip" value="${esc(f.ip||'')}" placeholder="adresse IP" spellcheck="false"><button type="button" class="ipfree" title="Prochaine IP libre du réseau (masque, zone ou passerelle)">⟳</button>`+
+    `<input data-f="mask" value="${esc(f.mask||'')}" placeholder="/24" spellcheck="false" title="Masque : /24 ou 255.255.255.0">`+
+    `<input data-f="vlan" value="${esc(v)}" placeholder="${tr?'10,20 ou tous':'VLAN'}" spellcheck="false" title="${tr?'VLAN transportés par le trunk':'VLAN (port d\'accès, sous-interface ou SVI)'}"><label class="iftr" title="Port trunk (802.1Q) : plusieurs VLAN"><input type="checkbox" data-f="trunk"${tr?' checked':''}>trunk</label>`+
+    `<button type="button" class="ifrm" title="Supprimer cette interface">✕</button>`+
+    `<input data-f="mac" class="ifmac" value="${esc(f.mac||'')}" placeholder="MAC" spellcheck="false"><input data-f="desc" class="ifdesc" value="${esc(f.desc||'')}" placeholder="description" spellcheck="false">`+
+    `<span class="ifpeer" title="Câbles branchés sur cette interface">${pe?'↔ '+esc(pe):''}</span></div>`}
+function readPanel(){const p={},pv=[];pnl.querySelectorAll('[data-k]').forEach(i=>p[i.dataset.k]=i.value);pnl.querySelectorAll('[data-v]').forEach(c=>{if(c.checked)pv.push(c.dataset.v)});
+  const ifs=[...pnl.querySelectorAll('.ifr')].map(r=>{const g=k=>r.querySelector(`[data-f="${k}"]`),tr=g('trunk').checked,v=g('vlan').value.trim();
+    return {id:r.dataset.id,name:g('name').value,ip:g('ip').value,mask:g('mask').value,vlan:tr?'':v,trunk:tr?(v||'tous'):'',mac:g('mac').value,desc:g('desc').value}});
+  return {p,pv,ifs}}
 function placeProps(){if(!pp)return;const el=pp.el,b=bbox(el),w=pnl.offsetWidth,h=pnl.offsetHeight,[sx]=toScr(el.x+el.s/2,0),[,by]=toScr(0,b.Y),[,ty]=toScr(0,el.y);
   let top=by+8;if(top+h>SH-4)top=Math.max(4,ty-h-8);pnl.style.left=clamp(sx-w/2,4,Math.max(4,SW-w-4))+'px';pnl.style.top=clamp(top,4,Math.max(4,SH-h-4))+'px'}
-const UNIQ=['name','ip','mac'];
+const UNIQ=['name'];
 function panelReset(multi){pnl.querySelectorAll('[data-k]').forEach(i=>{const f=PF.find(x=>x[0]===i.dataset.k);i.placeholder=f[2];i.disabled=!!multi&&UNIQ.includes(i.dataset.k);delete i.dataset.dirty;i.title=i.disabled?'Unique pour chaque équipement : à modifier une par une':''});
-  pnl.querySelectorAll('[data-v]').forEach(c=>{c.indeterminate=false;delete c.dataset.dirty})}
+  pnl.querySelectorAll('[data-v]').forEach(c=>{c.indeterminate=false;delete c.dataset.dirty});
+  pnl.classList.toggle('multi',!!multi);pnl.querySelector('.ipifs').innerHTML=''}
 function openPropsMulti(list){
   if(txt)commitText();if(pp)propsClose(true);
   pnl.querySelector('.ipn').style.display='none';const P=list.map(e=>propsOf(e));pp={multi:list,base:P,before:snap(),old:JSON.stringify(list.map(e=>({p:e.p,pv:e.pv,lb:e.lb})))};panelReset(true);
@@ -915,45 +929,65 @@ function openPropsMulti(list){
   pnl.style.left=clamp(sx-w/2,4,Math.max(4,SW-w-4))+'px';pnl.style.top=clamp(sy+8>SH-h-4?toScr(0,b.y)[1]-h-8:sy+8,4,Math.max(4,SH-h-4))+'px';
   setTimeout(()=>{const f=[...pnl.querySelectorAll('[data-k]')].find(i=>!i.disabled);if(f)f.focus()},0);
 }
-function multiLive(){ // applique les champs modifiés à toutes les icônes
+function multiLive(){ // applique les champs modifiés de l'équipement à toutes les icônes (les interfaces ne bougent pas)
   const ch={},vis={};pnl.querySelectorAll('[data-k]').forEach(i=>{if(i.dataset.dirty)ch[i.dataset.k]=i.value});pnl.querySelectorAll('[data-v]').forEach(c=>{if(c.dataset.dirty)vis[c.dataset.v]=c.checked});
   pp.multi.forEach((el,j)=>{const o=pp.base[j],p={...o.p,...ch};let pv=o.pv.slice();for(const k in vis){pv=pv.filter(x=>x!==k);if(vis[k])pv.push(k)}applyProps(el,p,pv)});render();
 }
 function openProps(el){
   if(txt)commitText();if(pp)propsClose(true);panelReset(false);pnl.querySelector('.iph').lastChild.textContent=' — propriétés';
-  const {p,pv}=propsOf(el);pp={el,before:snap(),old:JSON.stringify({p:el.p,pv:el.pv,lb:el.lb,nl:el.nl})};pnl.querySelector('.ipn').style.display='';pnl.querySelector('#inkNoteSel').innerHTML=noteOpts(el.nl||'');
+  nid(el);const {p,pv}=propsOf(el);pp={el,before:snap()};pnl.querySelector('.ipn').style.display='';pnl.querySelector('#inkNoteSel').innerHTML=noteOpts(el.nl||'');
   pnl.querySelector('.iph b').textContent=(STAMPS[el.k]||['Icône'])[0];
-  pnl.querySelectorAll('[data-k]').forEach(i=>i.value=p[i.dataset.k]||'');pnl.querySelectorAll('[data-v]').forEach(c=>c.checked=pv.includes(c.dataset.v));
+  pnl.querySelectorAll('[data-k]').forEach(i=>i.value=(el.p||{})[i.dataset.k]||'');pnl.querySelectorAll('[data-v]').forEach(c=>c.checked=pv.includes(c.dataset.v));
+  const ifs=el.ifs&&el.ifs.length?el.ifs:[{id:window.TrameNet.newIfaceId()}];
+  pnl.querySelector('.ipifs').innerHTML=ifs.map(f=>ifRow(f,el)).join('');void p;
   sel=[];stage.append(pnl);render();placeProps();panelWarn();setTimeout(()=>{const f=pnl.querySelector('[data-k=name]');f.focus();f.select()},0);
 }
+function propsLive(){if(!pp||pp.multi)return;const {p,pv,ifs}=readPanel();applyProps(pp.el,p,pv,ifs);render()}
 function propsClose(ok){
   if(!pp)return;
   if(pp.multi){const {multi,before,old}=pp;if(ok)multiLive();pp=null;pnl.remove();
     if(ok){if(JSON.stringify(multi.map(e=>({p:e.p,pv:e.pv,lb:e.lb})))!==old)commit(before);else render();return}
     const o=JSON.parse(old);multi.forEach((el,j)=>{for(const k of ['p','pv','lb']){if(o[j][k]!==undefined)el[k]=o[j][k];else delete el[k]}inval(el)});render();return}
-  const {el,before,old}=pp;pp=null;pnl.remove();
-  if(ok){const {p,pv}=readPanel();applyProps(el,p,pv);const nl=pnl.querySelector('#inkNoteSel').value;if(nl)el.nl=nl;else delete el.nl;if(JSON.stringify({p:el.p,pv:el.pv,lb:el.lb,nl:el.nl})!==old)commit(before);else render();return}
-  const o=JSON.parse(old);for(const k of ['p','pv','lb','nl']){if(o[k]!==undefined)el[k]=o[k];else delete el[k]}inval(el);render();
+  const {el,before}=pp;pp=null;pnl.remove();
+  if(ok){const {p,pv,ifs}=readPanel();applyProps(el,p,pv,ifs);const nl=pnl.querySelector('#inkNoteSel').value;if(nl)el.nl=nl;else delete el.nl;if(snap()!==before)commit(before);else render();return}
+  restore(before); // annuler : l'icône ET les étiquettes des liaisons reviennent comme avant
 }
-pnl.addEventListener('input',e=>{if(!pp)return;e.target.dataset.dirty=1;if(pp.multi){multiLive();return}const {p,pv}=readPanel();applyProps(pp.el,p,pv);render()});
-pnl.addEventListener('change',e=>{if(!pp||e.target.type!=='checkbox')return;e.target.dataset.dirty=1;if(pp.multi){multiLive();return}const {p,pv}=readPanel();applyProps(pp.el,p,pv);render()});
+pnl.addEventListener('input',e=>{if(!pp)return;e.target.dataset.dirty=1;if(pp.multi){multiLive();return}propsLive()});
+pnl.addEventListener('change',e=>{if(!pp||e.target.type!=='checkbox')return;e.target.dataset.dirty=1;if(pp.multi){multiLive();return}
+  if(e.target.dataset.f==='trunk'){const v=e.target.closest('.ifr').querySelector('[data-f=vlan]');v.placeholder=e.target.checked?'10,20 ou tous':'VLAN'}
+  propsLive()});
 pnl.addEventListener('pointerdown',e=>e.stopPropagation());
 function panelWarn(){const w=pnl.querySelector('.ipw');if(!pp||pp.multi){w.innerHTML='';return}const L=checkNet().get(pp.el)||[];w.innerHTML=L.map(m=>'❗ '+esc(m)).join('<br>')}
 pnl.addEventListener('input',()=>setTimeout(panelWarn,0));
-pnl.addEventListener('click',e=>{const b=e.target.closest('.ipfree');if(!b||!pp||pp.multi)return;const {p}=readPanel(),el=pp.el,used=usedIPs(el);
-  const ip=ipNum(p.ip),mb=maskBits(p.mask),z=zonesOf(el).map(zoneCIDR).find(Boolean);let start=null,bits=null;
+pnl.addEventListener('click',e=>{const b=e.target.closest('.ipfree');if(!b||!pp||pp.multi)return;const row=b.closest('.ifr'),{p}=readPanel(),el=pp.el,used=usedIPs(el);
+  for(const r of pnl.querySelectorAll('.ifr'))if(r!==row){const a=ipNum(r.querySelector('[data-f=ip]').value);if(a!=null)used.add(a)}
+  const ipI=row.querySelector('[data-f=ip]'),mI=row.querySelector('[data-f=mask]');
+  const ip=ipNum(ipI.value),mb=maskBits(mI.value),z=zonesOf(el).map(zoneCIDR).find(Boolean);let start=null,bits=null;
   if(ip!=null){bits=mb!=null?mb:z?z.bits:24;start=ip}
   else if(z){bits=mb!=null?mb:z.bits;start=(z.net&maskOfBits(bits))>>>0}
   else if(ipNum(p.gw)!=null){bits=mb!=null?mb:24;start=(ipNum(p.gw)&maskOfBits(bits))>>>0}
-  else{const cnt=new Map();for(const q of doc.els){if(q.t!=='stamp'||q===el)continue;const a=ipNum(propsOf(q).p.ip);if(a==null)continue;const k=(a&maskOfBits(24))>>>0;cnt.set(k,(cnt.get(k)||0)+1)}
+  else{const cnt=new Map();for(const q of doc.els){if(q.t!=='stamp'||q===el)continue;for(const f of q.ifs||[]){const a=ipNum(f.ip);if(a==null)continue;const k=(a&maskOfBits(24))>>>0;cnt.set(k,(cnt.get(k)||0)+1)}}
     const best=[...cnt].sort((a,b)=>b[1]-a[1])[0];if(best){bits=24;start=best[0]}}
   if(start==null){toast('Indique d\'abord un réseau : une IP, une passerelle, ou une zone nommée « … 192.168.10.0/24 »');return}
   const nx=nextFreeIP(start,bits,used);if(nx==null){toast('Plus d\'adresse libre dans ce réseau');return}
-  const i=pnl.querySelector('[data-k=ip]');i.value=ipStr(nx);i.dispatchEvent(new Event('input',{bubbles:true}));
-  if(!p.mask){const m=pnl.querySelector('[data-k=mask]');m.value='/'+bits;m.dispatchEvent(new Event('input',{bubbles:true}))}
-  i.focus()});
-pnl.addEventListener('click',e=>{const b=e.target.closest('[data-pa]');if(!b)return;if(b.dataset.pa==='open'){const el=pp&&pp.el,v=pnl.querySelector('#inkNoteSel').value;if(!v){toast('Choisis d\'abord une note');return}propsClose(true);if(el){el.nl=v;openLinked(el)}return}propsClose(b.dataset.pa==='ok')});
+  ipI.value=ipStr(nx);if(!mI.value)mI.value='/'+bits;propsLive();panelWarn();ipI.focus()});
+pnl.addEventListener('click',e=>{const b=e.target.closest('.ifrm');if(!b||!pp||pp.multi)return;const row=b.closest('.ifr');
+  const pe=row.querySelector('.ifpeer').textContent;row.remove();propsLive();panelWarn();placeProps();if(pe)toast('Interface supprimée : le câble reste, sans interface rattachée')});
+pnl.addEventListener('click',e=>{const b=e.target.closest('[data-pa]');if(!b)return;const a=b.dataset.pa;
+  if(a==='addif'){if(!pp||pp.multi)return;const box=pnl.querySelector('.ipifs');box.insertAdjacentHTML('beforeend',ifRow({},null));placeProps();box.lastElementChild.querySelector('[data-f=name]').focus();return}
+  if(a==='cfg'){if(!pp||pp.multi)return;propsLive();showConfig(pp.el);return}
+  if(a==='open'){const el=pp&&pp.el,v=pnl.querySelector('#inkNoteSel').value;if(!v){toast('Choisis d\'abord une note');return}propsClose(true);if(el){el.nl=v;openLinked(el)}return}
+  propsClose(a==='ok')});
 pnl.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'){e.preventDefault();propsClose(true)}else if(e.key==='Escape'){e.preventDefault();propsClose(false)}});
+/* génération de configuration (Cisco / Debian / Windows) depuis le schéma */
+const cfgBox=document.createElement('div');cfgBox.className='inkcfg';
+cfgBox.innerHTML=`<div class="cfgh"><b>⚙ Configuration</b><select></select><button type="button" data-c="copy">Copier</button><button type="button" data-c="close">Fermer</button></div><textarea spellcheck="false" readonly></textarea><small>Généré depuis le schéma : point de départ à relire avant de l'appliquer.</small>`;
+cfgBox.addEventListener('pointerdown',e=>e.stopPropagation());cfgBox.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')cfgBox.remove()});
+function showConfig(el){const N=window.TrameNet,s=cfgBox.querySelector('select'),ta=cfgBox.querySelector('textarea');
+  s.innerHTML=N.TARGETS.map(([k,l])=>`<option value="${k}">${l}</option>`).join('');s.value=N.defaultTarget(el);
+  const upd=()=>{ta.value=N.genConfig(doc,el,s.value)};s.onchange=upd;upd();
+  cfgBox.onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;if(b.dataset.c==='close')cfgBox.remove();else{navigator.clipboard.writeText(ta.value).then(()=>toast('📋 Configuration copiée'),()=>{ta.select();document.execCommand('copy');toast('📋 Configuration copiée')})}};
+  stage.append(cfgBox);ta.focus()}
 
 /* ---------------- export de l'image + plan d'adressage ---------------- */
 let wantPlan=false;
@@ -969,33 +1003,18 @@ async function exportPNG(){
   return await new Promise(r=>cv.toBlob(r,'image/png'));
 }
 const expName=ext=>((typeof fileSafe==='function'?fileSafe((current&&current.title)||'schema'):'schema')||'schema')+'-schema.'+ext;
-function planRows(){
-  const tp=n=>n.t==='stamp'?(STAMPS[n.k]||[''])[0]:'';
-  const byId=new Map(doc.els.filter(e=>e.id).map(e=>[e.id,e])),nm=n=>!n?'':(n.p&&n.p.name)||(n.lb?n.lb.split('\n')[0].replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g,'').replace(/\(\s*\)/g,'').replace(/[\s\-–—:|,(]+$/,'').trim():'')||tp(n);
-  const ipRe=/\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g,zones=doc.els.filter(e=>e.t==='rect'&&e.lb&&isZone(e));
-  const zoneOf=n=>{const cx=n.x+n.s/2,cy=n.y+n.s/2;return zones.filter(z=>cx>Math.min(z.x1,z.x2)&&cx<Math.max(z.x1,z.x2)&&cy>Math.min(z.y1,z.y2)&&cy<Math.max(z.y1,z.y2))
-    .sort((a,b)=>Math.abs((b.x2-b.x1)*(b.y2-b.y1))-Math.abs((a.x2-a.x1)*(a.y2-a.y1))).map(z=>z.lb.split('\n')[0]).join(' › ')};
-  const rows=[];
-  for(const n of doc.els.filter(e=>e.t==='stamp').sort((a,b)=>nm(a).localeCompare(nm(b),'fr',{numeric:true}))){
-    const pr=propsOf(n).p,base={eq:nm(n),type:tp(n),ip:pr.ip||'',mask:pr.mask||'',gw:pr.gw||'',vlan:pr.vlan||'',mac:pr.mac||'',os:pr.os||'',role:pr.role||'',note:pr.note||'',zone:zoneOf(n)};
-    const L=doc.els.filter(c=>isConn(c)&&n.id&&(c.a1===n.id||c.a2===n.id));
-    if(!L.length){rows.push({...base,first:1,span:1});continue}
-    L.forEach((c,i)=>{const me=c.a1===n.id?1:2,peer=byId.get(me===1?c.a2:c.a1);
-      rows.push({...base,first:i===0,span:L.length,itf:(me===1?c.l1:c.l2)||'',peer:nm(peer),pitf:(me===1?c.l2:c.l1)||'',cable:c.cb&&CABLES[c.cb]?CABLES[c.cb].n:'',info:c.lm||''})});
-  }
-  return rows;
-}
-const PLAN_COLS=[['eq','Équipement'],['type','Type'],['ip','Adresse IP'],['mask','Masque'],['gw','Passerelle'],['vlan','VLAN'],['mac','Adresse MAC'],['os','Système / modèle'],['role','Rôle / services'],['note','Remarque'],['zone','Zone'],['itf','Interface'],['peer','Relié à'],['pitf','Interface distante'],['cable','Liaison'],['info','Infos liaison']];
+function planRows(){return window.TrameNet.planRows(doc,k=>(STAMPS[k]||[''])[0],cb=>cb&&CABLES[cb]?CABLES[cb].n:'')}
+const planCols=()=>window.TrameNet.PLAN_COLS;
 function planHTML(){
   const rows=planRows();if(!rows.length)return null;
-  const cols=PLAN_COLS.filter(([k])=>k==='eq'||rows.some(r=>r[k]));
-  const EQ=['eq','type','ip','mask','gw','vlan','mac','os','role','note','zone'];
+  const cols=planCols().filter(([k])=>k==='eq'||rows.some(r=>r[k]));
+  const EQ=window.TrameNet.PLAN_EQ;
   return `<h3 class="inkplan-h">📋 Plan d'adressage</h3><table class="inkplan"><thead><tr>${cols.map(([,t])=>`<th>${t}</th>`).join('')}</tr></thead><tbody>`+
     rows.map(r=>`<tr>${cols.map(([k])=>{const v=esc(r[k]||'');
       if(EQ.includes(k)){if(!r.first)return '';return `<td${r.span>1?` rowspan="${r.span}"`:''}>${k==='eq'?'<b>'+v+'</b>':v}</td>`}
       return `<td>${v}</td>`}).join('')}</tr>`).join('')+`</tbody></table>`;
 }
-function planText(){const rows=planRows(),cols=PLAN_COLS.filter(([k])=>k==='eq'||rows.some(r=>r[k]));return [cols.map(c=>c[1]).join('\t')].concat(rows.map(r=>cols.map(([k])=>r[k]||'').join('\t'))).join('\n')}
+function planText(){const rows=planRows(),cols=planCols().filter(([k])=>k==='eq'||rows.some(r=>r[k]));return [cols.map(c=>c[1]).join('\t')].concat(rows.map(r=>cols.map(([k])=>r[k]||'').join('\t'))).join('\n')}
 function insertPlan(img,html){
   let b=img;while(b.parentElement&&b.parentElement!==editor)b=b.parentElement;
   const n1=b.nextElementSibling;if(n1&&n1.classList.contains('inkplan-h')){const n2=n1.nextElementSibling;if(n2&&n2.matches('table.inkplan'))n2.remove();n1.remove()}
@@ -1028,7 +1047,7 @@ function layMenu(){
     <small style="display:block;color:var(--muted);margin-top:6px;max-width:300px">Le calque en surbrillance reçoit ce que tu dessines. Un calque masqué n'apparaît pas dans l'image enregistrée, mais il est gardé : réaffiche-le pour le modifier.</small>`;
 }
 let findI=-1;
-function findText(e){if(e.t==='stamp'){const p=propsOf(e).p;return Object.values(p).join(' ')+' '+(STAMPS[e.k]||[''])[0]}
+function findText(e){if(e.t==='stamp'){return Object.values(e.p||{}).join(' ')+' '+(e.ifs||[]).map(f=>Object.entries(f).filter(([k])=>k!=='id').map(x=>x[1]).join(' ')).join(' ')+' '+(STAMPS[e.k]||[''])[0]}
   if(e.t==='text')return e.s||'';if(isConn(e))return [e.l1,e.l2,e.lm,e.cb&&CABLES[e.cb]?CABLES[e.cb].n:''].join(' ');return e.lb||''}
 function findList(){const q=fold($('#inkFind').value.trim());if(!q)return [];return doc.els.filter(e=>vis(e)&&fold(findText(e)).includes(q))}
 function findGo(step){const L=findList(),n=$('#inkFindN');if(!L.length){n.textContent=$('#inkFind').value.trim()?'0':'';return}
@@ -1082,7 +1101,7 @@ async function libAdd(){
   const els=JSON.parse(JSON.stringify(L,(k,v)=>k[0]==='_'?undefined:v));els.forEach(e=>{moveEl(e,-b.x,-b.y);delete e.lk;delete e.ly});const as={};for(const e of els)if(e.ai&&doc.as[e.ai])as[e.ai]=doc.as[e.ai];
   LIB.push({id:Math.random().toString(36).slice(2,9),name,u:U1(),w:b.X-b.x,h:b.Y-b.y,els,as});saveMine();mineRender();toast('⭐ « '+name+' » ajouté à ta bibliothèque (menu des icônes)');
 }
-function placeLib(id,x,y){const l=LIB.find(q=>q.id===id);if(!l)return;const bf=snap(),k=U1()/(l.u||1),els=JSON.parse(JSON.stringify(l.els));
+function placeLib(id,x,y){const l=LIB.find(q=>q.id===id);if(!l)return;const bf=snap(),k=U1()/(l.u||1),els=JSON.parse(JSON.stringify(l.els));window.TrameNet.migrateDoc({els});
   for(const a in l.as||{}){if(!doc.as)doc.as={};doc.as[a]=l.as[a]}reId(els);const g='g'+Math.random().toString(36).slice(2,8);
   els.forEach(e=>{if(k!==1)scaleEl(e,0,0,k);moveEl(e,x-l.w*k/2,y-l.h*k/2);if(els.length>1)e.g=g});
   smartInc(els);doc.els.push(...els);S.tool='select';sel=els;saveS();updBar();commit(bf);}
@@ -1487,15 +1506,25 @@ async function editEl(el){
   if(el.t==='stamp'){openProps(el);return}
   if(isNode(el)){sel=[];openLabel(el);return}
   if(isConn(el)){
-    const nm=id=>{const n=id&&doc.els.find(e=>e.id===id);return n?(n.lb?n.lb.split('\n')[0]:n.t==='stamp'?(STAMPS[n.k]||[''])[0]:'forme'):null};
-    const a=nm(el.a1),b=nm(el.a2);
-    const r=await uiDialog({title:'🔌 Libellés de la liaison',text:'Laisse vide ce que tu ne veux pas afficher.',fields:[
-      {label:a?`Interface côté « ${a} »`:'Interface au départ',placeholder:'ex : Gi0/1, eth0, port 24',value:el.l1||''},
-      {label:'Texte au milieu',placeholder:'ex : VLAN 10 · 10.0.0.0/30 · 1 Gb/s',value:el.lm||''},
-      {label:b?`Interface côté « ${b} »`:'Interface à l\'arrivée',placeholder:'ex : Fa0/2, ens33, WAN',value:el.l2||''}],
+    const N=window.TrameNet,node=id=>id&&doc.els.find(e=>e.id===id),A=node(el.a1),B=node(el.a2);
+    const nm=n=>n?(n.t==='stamp'?((n.p&&n.p.name)||(n.lb||'').split('\n')[0]||(STAMPS[n.k]||[''])[0]):(n.lb?n.lb.split('\n')[0]:'forme')):null;
+    const opts=n=>n&&n.t==='stamp'?(n.ifs||[]).filter(f=>f.name||f.ip).map(f=>[N.endLabel(f),[f.name&&f.ip?f.ip:'',f.mask||'',f.trunk?'trunk '+f.trunk:f.vlan?'VLAN '+f.vlan:''].filter(Boolean).join(' ')]):null;
+    const hint=n=>n&&n.t==='stamp'?((n.ifs||[]).length?'Choisis une interface de la liste, ou tape un nouveau nom / une IP : elle sera ajoutée à l\'équipement.':'Le nom (ou l\'IP) tapé devient une interface de l\'équipement.'):'';
+    const cur=(n,i,l)=>{const f=n&&n.t==='stamp'&&i?(n.ifs||[]).find(x=>x.id===i):null;return f?N.endLabel(f):(l||'')};
+    const r=await uiDialog({title:'🔌 Liaison : interfaces aux deux bouts',text:'Laisse vide ce que tu ne veux pas afficher.',fields:[
+      {label:A?`Interface côté « ${nm(A)} »`:'Interface au départ',placeholder:'ex : Gi0/1, eth0, port 24',value:cur(A,el.i1,el.l1),list:opts(A),hint:hint(A)},
+      {label:'Texte au milieu',placeholder:'ex : 1 Gb/s · 10.0.0.0/30',value:el.lm||''},
+      {label:B?`Interface côté « ${nm(B)} »`:'Interface à l\'arrivée',placeholder:'ex : Fa0/2, ens33, WAN',value:cur(B,el.i2,el.l2),list:opts(B),hint:hint(B)}],
       buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'OK',primary:true}]});
     if(!r||r.btn!=='ok')return;const bf=snap(),[v1,vm,v2]=r.values.map(v=>v.trim());
-    for(const [k,v] of [['l1',v1],['lm',vm],['l2',v2]])if(v)el[k]=v;else delete el[k];
+    if(vm)el.lm=vm;else delete el.lm;
+    for(const [n,ik,lk,v] of [[A,'i1','l1',v1],[B,'i2','l2',v2]]){
+      if(n&&n.t==='stamp'){ // bout branché sur un équipement : on rattache l'interface
+        if(!v){delete el[ik];delete el[lk];continue}
+        const ifs=(n.ifs||[]).map(f=>({...f})),nb=doc.els.filter(c=>isConn(c)&&(c.a1===n.id||c.a2===n.id)).length;
+        const f=N.ifaceForLabel(ifs,v,nb===1);el[ik]=f.id;n.ifs=ifs;el[lk]=N.endLabel(f);
+        applyProps(n,{...(n.p||{})},(n.pv||PDEF).slice(),ifs)}
+      else if(v)el[lk]=v;else{delete el[lk];delete el[ik]}}
     if((el.l1||el.l2||el.lm)&&!el.lfs)el.lfs=(8+S.size.text*3)*U1()*.85;
     inval(el);sel=[el];commit(bf);return}
   const r=await uiDialog({title:'📋 Titre de la légende',fields:[{label:'Titre',value:el.lb||'Légende des câbles'}],buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'OK',primary:true}]});
@@ -1891,7 +1920,7 @@ function elSVG0(el){
   return '';
 }
 function toSVG(){
-  computeVC();computeJumps();const {W,H}=doc,data={as:usedAssets(),v:1,W,H,u:U1(),bg:doc.bg,ix:doc.ix,iy:doc.iy,iw:doc.iw,ih:doc.ih,vc:doc.vc?1:undefined,lh:doc.lh&&doc.lh.length?doc.lh:undefined,la:doc.la||undefined,jmp:doc.jmp===0?0:undefined,gsz:undefined,els:doc.els};
+  computeVC();computeJumps();const {W,H}=doc,data={as:usedAssets(),v:1,W,H,u:U1(),bg:doc.bg,ix:doc.ix,iy:doc.iy,iw:doc.iw,ih:doc.ih,vc:doc.vc?1:undefined,lh:doc.lh&&doc.lh.length?doc.lh:undefined,la:doc.la||undefined,jmp:doc.jmp===0?0:undefined,gsz:undefined,nv:doc.nv||undefined,els:doc.els};
   const json=JSON.stringify(data,(k,v)=>k[0]==='_'?undefined:v);
   let s=`<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'><metadata id='inkdata'>${xmlEsc(json)}</metadata>`;
   if(doc.bg!=='none')s+=`<rect width='100%' height='100%' fill='#ffffff'/>`;
@@ -1906,7 +1935,7 @@ function readInk(src){ // → données du dessin (ou null si ce n'est pas un des
   try{const i=src.indexOf(','),head=src.slice(0,i);let body=src.slice(i+1);
     body=/;base64/i.test(head)?new TextDecoder().decode(Uint8Array.from(atob(body),c=>c.charCodeAt(0))):decodeURIComponent(body);
     const d=new DOMParser().parseFromString(body,'image/svg+xml'),m=d.getElementById('inkdata');if(!m)return null;
-    const o=JSON.parse(m.textContent);const im=d.getElementById('inkbg');o.img=im?(im.getAttribute('href')||im.getAttribute('xlink:href')):null;return o;
+    const o=JSON.parse(m.textContent);window.TrameNet.migrateDoc(o);const im=d.getElementById('inkbg');o.img=im?(im.getAttribute('href')||im.getAttribute('xlink:href')):null;return o;
   }catch(e){console.warn(e);return null}
 }
 const loadImg=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src});
@@ -1930,7 +1959,7 @@ async function openInk(img){
       d={W:w,H:h,u:Math.max(1,Math.max(w,h)/1400),bg:'white',ix:0,iy:0,iw:w,ih:h,els:[],img:src,as:{}};
     }
   }else d={W:1800,H:1100,u:1,bg:S.bg||'white',ix:0,iy:0,iw:0,ih:0,els:[],img:null,as:{}};
-  doc=d;if(!doc.as)doc.as={};bgImg=d.img?await loadImg(d.img):null;
+  doc=d;if(!doc.as)doc.as={};window.TrameNet.migrateDoc(doc);bgImg=d.img?await loadImg(d.img):null;
   for(const e of doc.els)if(e.t==='stamp'&&e.kn&&!STAMPS[e.k])STAMPS[e.k]=[e.kn,''];loadMine();
   U=[];R=[];dirty=false;sel=[];act=null;txt=null;pointers.clear();warned=false;penEraseWarned=false;barrelWarned=false;pressStats={n:0,real:0};
   isOpen=true;ov.classList.add('open');document.body.style.overflow='hidden';
@@ -2134,9 +2163,12 @@ function aiSpecOf(src){
     const zones=zr.map(z=>{const o={id:z.id,nom:z.lb.replace(/\n/g,' · ')};return o});
     const boxes=d.els.filter(e=>(e.t==='rect'||e.t==='ell')&&e.lb&&!zr.includes(e)).map(e=>({id:e.id,type:e.t==='ell'?'ellipse':'boite',nom:e.lb}));
     const eq=d.els.filter(e=>e.t==='stamp').map(e=>{const p=propsOf(e).p,z=zonesOf(e)[0];const o={id:e.id,type:e.k};
-      if(p.name)o.nom=p.name;if(p.ip)o.ip=p.ip;if(p.mask)o.masque=p.mask;if(p.gw)o.passerelle=p.gw;if(p.vlan)o.vlan=p.vlan;if(p.os)o.os=p.os;if(p.role)o.role=p.role;if(p.note)o.note=p.note;if(z)o.zone=z.id;return o});
+      if(p.name)o.nom=p.name;if(p.ip)o.ip=p.ip;if(p.mask)o.masque=p.mask;if(p.gw)o.passerelle=p.gw;if(p.vlan)o.vlan=p.vlan;if(p.os)o.os=p.os;if(p.role)o.role=p.role;if(p.note)o.note=p.note;if(z)o.zone=z.id;
+      const F=e.ifs||[];if(F.length>1||F.some(f=>f.name||f.trunk))o.interfaces=F.map(f=>{const i={};if(f.name)i.nom=f.name;if(f.ip)i.ip=f.ip;if(f.mask)i.masque=f.mask;if(f.vlan)i.vlan=f.vlan;if(f.trunk)i.trunk=f.trunk;if(f.mac)i.mac=f.mac;return i});return o});
     eq.push(...boxes);const ids=new Set(eq.map(e=>e.id));
-    const liens=d.els.filter(e=>isConn(e)&&ids.has(e.a1)&&ids.has(e.a2)).map(c=>{const o={de:c.a1,vers:c.a2};if(c.t==='arrow')o.fleche=true;if(c.dash)o.pointille=true;if(c.cb)o.type=c.cb;if(c.l1)o.itf_de=c.l1;if(c.l2)o.itf_vers=c.l2;if(c.lm)o.texte=c.lm;return o});
+    const liens=d.els.filter(e=>isConn(e)&&ids.has(e.a1)&&ids.has(e.a2)).map(c=>{const o={de:c.a1,vers:c.a2};if(c.t==='arrow')o.fleche=true;if(c.dash)o.pointille=true;if(c.cb)o.type=c.cb;
+      const itf=(a,i,l)=>{const n=d.els.find(x=>x.id===a),f=n&&i?(n.ifs||[]).find(x=>x.id===i):null;return f?(f.name||f.ip||''):(l||'')};const t1=itf(c.a1,c.i1,c.l1),t2=itf(c.a2,c.i2,c.l2);
+      if(t1)o.itf_de=t1;if(t2)o.itf_vers=t2;if(c.lm)o.texte=c.lm;return o});
     return {equipements:eq,liens,zones};
   }finally{doc=saved}
 }
@@ -2169,8 +2201,15 @@ function aiBuild(spec,baseSrc){
       const p={name:n.nom||n.name||'',ip:n.ip||'',mask:n.masque||n.mask||n.cidr||'',gw:n.passerelle||n.gw||n.gateway||'',vlan:String(n.vlan==null?'':n.vlan),mac:n.mac||'',os:n.os||'',role:n.role||'',note:n.note||''};
       for(const k in p)p[k]=String(p[k]||'').trim();
       if(p.mask&&/^\d{1,2}$/.test(p.mask))p.mask='/'+p.mask;
+      // interfaces : liste « interfaces » de l'IA, sinon l'IP unique devient (ou met à jour) la 1re interface
+      let ifs=(el.ifs||[]).map(f=>({...f}));
+      if(Array.isArray(n.interfaces)){const old=ifs;ifs=n.interfaces.filter(x=>x&&typeof x==='object').map(x=>{const nm=String(x.nom||x.name||'').trim(),ip=String(x.ip||'').trim();
+          const o=old.find(f=>(nm&&(f.name||'').toLowerCase()===nm.toLowerCase())||(ip&&f.ip===ip));let m=String(x.masque||x.mask||x.cidr||'').trim();if(/^\d{1,2}$/.test(m))m='/'+m;
+          return {id:o?o.id:window.TrameNet.newIfaceId(),name:nm,ip,mask:m,vlan:String(x.vlan==null?'':x.vlan),trunk:x.trunk===true?'tous':String(x.trunk||''),mac:String(x.mac||'')}});
+        if(!p.ip&&ifs[0]){p.ip=ifs[0].ip;p.mask=ifs[0].mask}}
+      else if(p.ip||p.mask||p.vlan||p.mac){if(!ifs.length)ifs.push({id:window.TrameNet.newIfaceId()});for(const k of ['ip','mask','vlan','mac'])if(p[k])ifs[0][k]=p[k]}
       const pv=(el.pv&&!isNew?el.pv:['name','ip','mask']).filter(k=>p[k]);if(!pv.length)pv.push('name');
-      applyProps(el,p,pv);
+      applyProps(el,p,pv,ifs);
       const o={el,isNew,zone:String(n.zone||''),tier:TIER[el.k]??6,i,row:n.ligne??n.row,col:n.colonne??n.col};byId.set(id,o);nodes.push(o)});
     {const bw=nodes.filter(o=>o.el._box).map(o=>o.el._w),bh=nodes.filter(o=>o.el._box).map(o=>o.el._h);
       if(bw.length){DX=Math.max(DX,Math.max(...bw)+50*u);DY=Math.max(DY,Math.max(...bh)+(horiz?60:90)*u)}}
@@ -2246,9 +2285,12 @@ function aiBuild(spec,baseSrc){
       const rev=el.a1===b.el.id;el.a1=rev?b.el.id:a.el.id;el.a2=rev?a.el.id:b.el.id;
       const i1=String(l.itf_de||l.from_itf||'').trim(),i2=String(l.itf_vers||l.to_itf||'').trim(),tx=String(l.texte||l.label||'').trim();
       if(cb)el.cb=cb;else delete el.cb;
-      const set=(k,v)=>{if(v)el[k]=v;else delete el[k]};set(rev?'l2':'l1',i1);set(rev?'l1':'l2',i2);set('lm',tx);
+      const set=(k,v)=>{if(v)el[k]=v;else delete el[k]};set('lm',tx);
+      for(const [nd,ik,lk,v] of [[a.el,rev?'i2':'i1',rev?'l2':'l1',i1],[b.el,rev?'i1':'i2',rev?'l1':'l2',i2]]){ // rattache l'interface (créée si besoin)
+        if(!v||nd._box){set(lk,v);if(!v)delete el[ik];continue}const ifs=nd.ifs||(nd.ifs=[]);const f=window.TrameNet.ifaceForLabel(ifs,v,false);el[ik]=f.id;el[lk]=window.TrameNet.endLabel(f)}
       inval(el);doc.els.push(el)}
-    if(nodes.some(o=>o.el.p&&o.el.p.vlan)||Z.some(z=>z.vlan))doc.vc=1;
+    for(const o of nodes)if(!o.el._box&&o.el.ifs)applyProps(o.el,{...(o.el.p||{})},(o.el.pv||PDEF).slice(),o.el.ifs,doc.els);
+    if(nodes.some(o=>(o.el.ifs||[]).some(f=>f.vlan))||Z.some(z=>z.vlan))doc.vc=1;
     updLinks();
     // ---- taille de la feuille ----
     const bb=union(doc.els.filter(vis));
@@ -2260,6 +2302,7 @@ function aiBuild(spec,baseSrc){
   }finally{doc=saved}
 }
 window.InkAI={specOf:aiSpecOf,build:aiBuild};
+window.__inkTest={doc:()=>doc,toScr,editEl,planHTML,checkNet:()=>checkNet()}; // pour les essais automatiques (e2e/)
 })();
 </script>
 <script>
@@ -2314,7 +2357,8 @@ window.TrameInk.importPdf=function(file,theme){
     });
   });
 };
-parent.postMessage({trame:'inkReady'},location.origin);
+/* « prêt » est envoyé par le module réseau (src/drawing/net/frame.ts), chargé juste après */
 
 </script>
+<script type="module" src="../src/drawing/net/frame.ts"></script>
 </body></html>

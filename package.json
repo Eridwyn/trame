@@ -9,8 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "kit": "npm run build && node scripts/kit.mjs",
-    "dessin:extraire": "node scripts/extract-dessin.mjs",
-    "e2e": "node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/pdf.mjs"
+    "e2e": "node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs"
   },
   "author": "",
   "license": "UNLICENSED",
