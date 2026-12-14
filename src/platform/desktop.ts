@@ -1,0 +1,80 @@
+/**
+ * Trame.exe (version bureau, Tauri) : ce que la page lui demande.
+ * Dans un navigateur, rien de tout ça n'est chargé (imports à la demande).
+ */
+import type { RemoteFile, Storage } from '../sync/storage'
+
+export const isDesktop = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown> | Uint8Array, headers?: Record<string, string>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<T>(cmd, args, headers ? { headers } : undefined)
+}
+
+export interface Lieux {
+  /** dossier de Trame.exe (ou dossier de repli si la clé n'est pas modifiable) */
+  racine: string
+  /** coffre par défaut, sous la forme rangée dans les réglages (« @cle/Coffre ») */
+  coffre: string
+  /** true quand tout est rangé à côté de l'exe */
+  portable: boolean
+  version: string
+}
+
+let lieuxCache: Promise<Lieux> | null = null
+export const lieux = (): Promise<Lieux> => (lieuxCache ??= invoke<Lieux>('trame_lieux'))
+
+/** Nom lisible d'un chemin rangé dans les réglages. */
+export function labelOf(chemin: string): string {
+  if (chemin === '@cle/Coffre') return 'Coffre (à côté de Trame.exe)'
+  const parts = chemin.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] || chemin
+}
+
+/** Le coffre dans un dossier, lu et écrit par l'exe (aucune autorisation à redonner au démarrage). */
+export class NativeFolderStorage implements Storage {
+  readonly kind = 'folder'
+  constructor(readonly root: string) {}
+  get label() { return labelOf(this.root) }
+  list(): Promise<RemoteFile[]> { return invoke<RemoteFile[]>('coffre_lister', { racine: this.root }) }
+  async read(name: string): Promise<Uint8Array | null> {
+    try { return new Uint8Array(await invoke<ArrayBuffer>('coffre_lire', { racine: this.root, nom: name })) } catch (e) {
+      if (e === 'absent') return null
+      throw new Error(String(e))
+    }
+  }
+  async write(name: string, data: Uint8Array): Promise<string> {
+    try { return await invoke<string>('coffre_ecrire', data, { 'x-racine': encodeURIComponent(this.root), 'x-nom': encodeURIComponent(name) }) } catch (e) { throw new Error(String(e)) }
+  }
+  async remove(name: string): Promise<void> {
+    try { await invoke('coffre_supprimer', { racine: this.root, nom: name }) } catch (e) { throw new Error(String(e)) }
+  }
+}
+
+export interface DossierInfo { chemin: string; coffre: boolean; vide: boolean }
+export const dossierInfo = (chemin: string) => invoke<DossierInfo>('dossier_info', { chemin })
+
+/** Le coffre par défaut (à côté de l'exe) existe-t-il déjà ? */
+export async function defaultVaultHere(): Promise<boolean> {
+  try { return (await dossierInfo((await lieux()).coffre)).coffre } catch { return false }
+}
+
+/**
+ * Fenêtre « Choisir un dossier » de Windows. Comme dans le navigateur : s'il contient déjà un coffre
+ * ou s'il est vide on l'utilise, sinon on y crée « Trame-coffre ». Rend le chemin à ranger.
+ */
+export async function pickNativeFolder(): Promise<string | null> {
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const p = await open({ directory: true, title: 'Où ranger (ou trouver) le coffre ?' })
+  if (!p || Array.isArray(p)) return null
+  const info = await dossierInfo(p)
+  return info.coffre || info.vide ? info.chemin : info.chemin.replace(/[\\/]*$/, '/Trame-coffre')
+}
+
+/** Fermeture de la fenêtre : on laisse le temps d'enregistrer (et de ranger dans le coffre). */
+export async function onClose(save: () => Promise<void>) {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  await getCurrentWindow().onCloseRequested(async () => {
+    await Promise.race([save().catch((e) => console.error('Trame : enregistrement à la fermeture', e)), new Promise((r) => setTimeout(r, 6000))])
+  })
+}

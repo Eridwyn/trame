@@ -3,6 +3,7 @@ import { App } from './ui/app'
 import { preloadDrawing } from './drawing/bridge'
 import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
+import { isDesktop, onClose } from './platform/desktop'
 
 if (navigator.storage?.persist) void navigator.storage.persist()
 const app = new App()
@@ -16,13 +17,18 @@ else void app.start(clip).then(() => setTimeout(preloadDrawing, 1500)).catch((e)
 })
 ;(window as unknown as { trame: App }).trame = app
 
-const updateSW = registerSW({
-  onNeedRefresh() {
-    const b = app.banner('Une nouvelle version de Trame est prête. ', 'warn')
-    const btn = document.createElement('button')
-    btn.className = 'btn small'
-    btn.textContent = 'Mettre à jour'
-    btn.onclick = async () => { app.commitEditor(); await app.store.flush(); void updateSW(true) }
-    b.append(btn)
-  },
-})
+if (isDesktop()) {
+  // Trame.exe : l'appli est dans l'exe (pas de service worker) ; à la fermeture on enregistre et on range dans le coffre
+  void onClose(async () => { app.commitEditor(); await app.store.flush(); await app.sync.syncNow() })
+} else {
+  const updateSW = registerSW({
+    onNeedRefresh() {
+      const b = app.banner('Une nouvelle version de Trame est prête. ', 'warn')
+      const btn = document.createElement('button')
+      btn.className = 'btn small'
+      btn.textContent = 'Mettre à jour'
+      btn.onclick = async () => { app.commitEditor(); await app.store.flush(); void updateSW(true) }
+      b.append(btn)
+    },
+  })
+}

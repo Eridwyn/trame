@@ -1,0 +1,32 @@
+name: Trame.exe
+# Fabrique la version bureau portable (Windows) : un seul Trame.exe, à poser sur une clé USB.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - name: Essais du côté Rust
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Fabrication
+        run: npx tauri build --no-bundle
+      - name: Rangement
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/Trame | Out-Null
+          Copy-Item src-tauri/target/release/trame.exe out/Trame/Trame.exe
+          Copy-Item scripts/LISEZ-MOI-bureau.txt out/Trame/LISEZ-MOI.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Trame-windows
+          path: out/
+          retention-days: 30
