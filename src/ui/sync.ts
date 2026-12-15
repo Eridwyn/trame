@@ -129,6 +129,20 @@ export class SyncManager {
     b.append(btn)
   }
 
+  private progStart = 0
+  private progShown = 0
+  /** « Synchro : 120 / 1 450 fichiers », seulement si ça dure (première synchro, gros rattrapage). */
+  private progress(done: number, total: number) {
+    let el = document.getElementById('syncProg')
+    if (!total || done >= total) { el?.remove(); this.progStart = 0; return }
+    const now = Date.now()
+    if (!this.progStart) this.progStart = now
+    if (now - this.progStart < 1500 || now - this.progShown < 200) return
+    this.progShown = now
+    if (!el) { el = h('div', { id: 'syncProg', class: 'sync-prog', role: 'status' }); document.body.append(el) }
+    el.textContent = `☁ Synchro : ${done.toLocaleString('fr-FR')} / ${total.toLocaleString('fr-FR')} fichiers`
+  }
+
   private setStatus(s: Status) { this.status = s; this.render() }
 
   render() {
@@ -167,8 +181,12 @@ export class SyncManager {
       rep = await syncOnce(this.app.vault, st, {
         isDirty: (id) => this.app.store.isDirty(id) || this.app.isEditing(id),
         usedAssets: () => usedAssets([...this.app.store.notes.values()]),
+        progress: (done, total) => this.progress(done, total),
+        // les notes arrivent avant l'historique : on les montre sans attendre la fin
+        storeDone: async (store, r) => { if (store === 'notes' && r.changedNotes.length) await this.app.refreshAfterSync(r.changedNotes) },
       })
     } catch (e) {
+      this.progress(0, 0)
       if (e instanceof VaultMismatch) { this.setStatus({ kind: 'error', msg: 'autre coffre à cet endroit' }); void this.offerJoin(e.remote); return }
       const msg = e instanceof Error ? e.message : String(e)
       // Google : jeton expiré → en pause sans bandeau, le prochain clic renouvelle (bandeau si ça a échoué)
@@ -177,6 +195,7 @@ export class SyncManager {
       this.setStatus({ kind: 'error', msg })
       return
     }
+    this.progress(0, 0)
     this.setStatus({ kind: 'ok', at: Date.now() })
     document.getElementById('syncBanner')?.remove()
     if (rep.changedNotes.length || rep.down || rep.deleted) await this.app.refreshAfterSync(rep.changedNotes)

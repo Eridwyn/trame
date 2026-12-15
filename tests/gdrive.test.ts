@@ -85,4 +85,27 @@ describe('Google Drive', () => {
     // la note supprimée est encore dans la corbeille du Drive
     expect([...d.files.values()].some((f) => f.name.startsWith('n_') && f.trashed)).toBe(true)
   })
+
+  it('première synchro : plusieurs envois à la fois, notes avant l\'historique, avancement', async () => {
+    const d = new FakeDrive()
+    let inFlight = 0, peak = 0
+    const slow: typeof fetch = async (...a) => { inFlight++; peak = Math.max(peak, inFlight); await new Promise((r) => setTimeout(r, 5)); try { return await d.fetch(...a) } finally { inFlight-- } }
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    for (let i = 0; i < 30; i++) A.store.create('Général', 'Note ' + i, para('texte ' + i))
+    await A.store.flush()
+    await A.sync(new DriveStorage(auth(d), slow, noWait))
+    expect(peak).toBeGreaterThan(1)
+    expect(peak).toBeLessThanOrEqual(6)
+    const B = await new Device().use(); await B.vault.init()
+    const stB = new DriveStorage(auth(d), d.fetch, noWait)
+    expect(await B.vault.join(JSON.parse(fromUtf8((await stB.read('coffre.json'))!)), 'pw')).toBe(true)
+    await B.store.load(); await B.use(); await B.store.flush()
+    const steps: string[] = []; let last = [0, 0]
+    await syncOnce(B.vault, stB, { isDirty: () => false, usedAssets: () => usedAssets(), progress: (a, b) => { last = [a, b] }, storeDone: (s) => { steps.push(s) } })
+    expect(steps.indexOf('notes')).toBeLessThan(steps.indexOf('versions'))
+    expect(last[0]).toBe(last[1])
+    expect(last[1]).toBeGreaterThanOrEqual(30)
+    await B.store.load()
+    expect(B.store.get([...A.store.notes.keys()][0])).toBeDefined()
+  })
 })
