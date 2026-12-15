@@ -78,3 +78,21 @@ src/
 tests/                  vitest (+ fake-indexeddb)
 e2e/                    essais Chrome (Playwright)
 ```
+
+## Version bureau portable (Trame.exe)
+
+`src-tauri/` : la même appli dans une fenêtre Tauri 2 (Rust), en **un seul `Trame.exe`** à poser sur une clé USB.
+Tout est rangé à côté de l'exe : `Coffre/` (le coffre chiffré, même format que la synchro par dossier) et
+`Trame-donnees/` (copie de travail du navigateur intégré WebView2). Rien n'est écrit sur le PC ; si le dossier
+de l'exe n'est pas modifiable, repli sur `%LOCALAPPDATA%\Trame`. Les chemins de dossiers choisis sont rangés
+relatifs à la clé (`@cle/…`, `@lecteur/…`) pour survivre au changement de lettre de lecteur.
+Le relais (WebDAV vers le NAS, capture de pages web) est dans l'exe (`src-tauri/src/relais.rs`) : les appels
+`__trame/…` de la page y sont détournés (`src/platform/relay.ts`), sans port ouvert ni Node.
+
+```bash
+npm run tauri dev    # fenêtre de développement
+npm run bureau       # Trame.exe (src-tauri/target/release)
+cd src-tauri && cargo test
+```
+
+L'exe Windows est fabriqué par GitHub Actions (`.github/workflows/bureau.yml`, artefact « Trame-windows »).

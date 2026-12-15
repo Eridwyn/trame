@@ -14,6 +14,11 @@ import type { Note } from '../model'
 import { Vault } from '../store/vault'
 import { gate, lockNow, openVaultSettings, startAutoLock } from './lock'
 import { SyncManager } from './sync'
+import { loadModules } from '../modules/modules'
+import { openModules } from '../modules/ui'
+import { openClipper, watchClips, type Pending } from '../clip/ui'
+import { isOn, onModules } from '../modules/modules'
+import { forgetTemplates } from '../modules/commandes'
 
 const ALL = '__all', TRASH = '__trash'
 
@@ -30,7 +35,7 @@ export class App {
   private editTimer: ReturnType<typeof setTimeout> | null = null
   private history: string[] = []
 
-  async start() {
+  async start(clip: Pending | null = null) {
     // rien n'est lu avant l'ouverture du coffre (création au premier lancement)
     document.documentElement.dataset.theme = localStorage.getItem('trame-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     await this.vault.init()
@@ -41,6 +46,7 @@ export class App {
     // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
     if (!this.readOnly) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
     await this.store.load()
+    await loadModules()
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
     buildToolbar($('#toolbar'), this.editor)
@@ -63,6 +69,10 @@ export class App {
       if (this.store.isDirty()) { void this.store.writeJournal(); void this.store.flush(); e.preventDefault() }
     })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { this.commitEditor(); void this.store.flush() } })
+    const clipVis = () => { $('#clipBtn').hidden = !isOn('web') }
+    clipVis(); onModules(clipVis)
+    if (!this.readOnly) watchClips(this, clip)
+    else if (clip) toast('Trame est déjà ouverte dans un autre onglet : la capture se fait là-bas')
     startAutoLock(this, this.vault)
     if (!this.readOnly) void this.sync.start()
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
@@ -113,7 +123,7 @@ export class App {
   <aside class="side">
     <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="syncBtn" class="off" title="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
     <div class="search"><span>⌕</span><input id="q" type="search" placeholder="Rechercher (Ctrl+F)…" autocomplete="off"></div>
-    <button class="newbtn" id="newNote">＋ Nouvelle note</button>
+    <div class="newrow"><button class="newbtn" id="newNote">＋ Nouvelle note</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF">📥</button></div>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
     <div class="section-title" id="listTitle">Notes</div>
@@ -121,6 +131,7 @@ export class App {
     <div class="side-foot">
       <button id="importBtn" title="Importer la sauvegarde de l'ancien carnet (.json), ou restaurer une sauvegarde Trame (.zip ou .json)">⇪ Importer</button>
       <button id="exportBtn" title="Télécharger une sauvegarde complète et chiffrée de Trame (.zip : notes, dessins, images, versions)">💾 Sauvegarder</button>
+      <button id="modulesBtn" title="Modules : choisir les outils affichés (profils)">🧩</button>
       <button id="themeBtn" title="Thème clair / sombre">◐</button>
     </div>
   </aside>
@@ -156,6 +167,8 @@ export class App {
     $('#importBtn').onclick = $('#emptyImport').onclick = () => void openImport(this)
     $('#addFolder').onclick = () => void this.addFolder()
     $('#exportBtn').onclick = () => void exportBackup(this)
+    $('#modulesBtn').onclick = () => openModules()
+    $('#clipBtn').onclick = () => void openClipper(this)
     $('#syncBtn').onclick = () => void this.sync.openPanel()
     $('#vaultBtn').onclick = () => void openVaultSettings(this, this.vault)
     $('#lockBtn').onclick = () => void lockNow(this, this.vault)
@@ -231,6 +244,8 @@ export class App {
   /** Après une synchro : relit les notes ; la note affichée est rechargée si elle a changé ailleurs. */
   async refreshAfterSync(ids: string[]) {
     await this.store.load()
+    forgetTemplates()
+    await loadModules()
     this.renderSide()
     const cur = this.current
     if (!cur) return

@@ -10,12 +10,14 @@ import { ctx } from '../editor/context'
 import { ytId } from '../editor/views'
 import { openTools } from '../tools/panel'
 import { alignCells, cellsAlign } from '../editor/table-align'
+import { isOn, onModules, type ModuleId } from '../modules/modules'
+import { openCommandes } from '../modules/ui'
 
 export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
 export const FG_COLORS = ['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
 export const CELL_COLORS = ['#fef3c7', '#dcfce7', '#dbeafe', '#fce7f3', '#ffedd5', '#f3f4f6']
 
-interface Btn { label: string; title: string; run: (e: Editor) => unknown; active?: (e: Editor) => boolean; enabled?: (e: Editor) => boolean; cls?: string }
+interface Btn { label: string; title: string; run: (e: Editor) => unknown; active?: (e: Editor) => boolean; enabled?: (e: Editor) => boolean; cls?: string; /** module qui fournit ce bouton */ mod?: ModuleId }
 type Item = Btn | '|' | HTMLElement
 
 const c = (e: Editor) => e.chain().focus()
@@ -68,6 +70,15 @@ async function askLink(editor: Editor) {
   else c(editor).extendMarkRange('link').setLink({ href }).run()
 }
 
+async function askComment(editor: Editor) {
+  const prev = editor.getAttributes('comment').text as string | undefined
+  const t = await dialog({ title: prev ? '💬 Modifier le commentaire' : '💬 Commenter ce passage', input: prev ?? '', placeholder: 'Ton commentaire (vide = supprimer)', ok: prev ? 'Enregistrer' : 'Ajouter' })
+  if (t === null) return
+  const ch = c(editor).extendMarkRange('comment')
+  if (!t.trim()) ch.unsetMark('comment').run()
+  else ch.setMark('comment', { text: t.trim() }).run()
+}
+
 async function askVideo(editor: Editor) {
   const url = await dialog({ title: 'Vidéo YouTube', input: '', placeholder: 'https://www.youtube.com/watch?v=…', ok: 'Insérer' })
   if (!url) return
@@ -97,6 +108,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: 'x²', title: 'Exposant', run: (e) => c(e).toggleSuperscript().run(), active: (e) => e.isActive('superscript') },
     { label: 'x₂', title: 'Indice', run: (e) => c(e).toggleSubscript().run(), active: (e) => e.isActive('subscript') },
     palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => (col ? c(editor).setColor(col).run() : c(editor).unsetColor().run()), 'fgpal'),
+    { label: '💬', title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
     palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => (col ? c(editor).setHighlight({ color: col }).run() : c(editor).unsetHighlight().run()), 'hlpal'),
     { label: '⌫<small>A</small>', title: 'Effacer la mise en forme', run: (e) => c(e).unsetAllMarks().run() },
     '|',
@@ -119,14 +131,15 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     '|',
     { label: '▦', title: 'Insérer un tableau (3 × 3 avec en-tête)', run: (e) => c(e).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
     { label: '🖼', title: 'Insérer une image (ou colle / glisse une capture)', run: async (e) => { const f = await pickFiles('image/*'); if (f.length) insertFiles(e, f) } },
-    { label: '✏️', title: 'Dessin / schéma (Alt+D)', run: (e) => ctx.editDrawing(null, (src, plan) => { c(e).insertDrawing(src).run(); if (plan) c(e).insertContent(plan).run() }) },
-    { label: '🎬', title: 'Vidéo YouTube', run: (e) => askVideo(e) },
-    { label: '📄', title: 'Insérer un PDF : pages en images (annotables), texte, ou pièce jointe', run: async (e) => { const [f] = await pickFiles('application/pdf,.pdf', false); if (f) await importPdf(e, f) } },
-    { label: '📎', title: 'Joindre un fichier PDF ou une vidéo (sans conversion)', run: async (e) => { const f = await pickFiles('application/pdf,video/*'); if (f.length) insertFiles(e, f, true) } },
+    { mod: 'dessin', label: '✏️', title: 'Dessin / schéma (Alt+D)', run: (e) => ctx.editDrawing(null, (src, plan) => { c(e).insertDrawing(src).run(); if (plan) c(e).insertContent(plan).run() }) },
+    { mod: 'video', label: '🎬', title: 'Vidéo YouTube', run: (e) => askVideo(e) },
+    { mod: 'pdf', label: '📄', title: 'Insérer un PDF : pages en images (annotables), texte, ou pièce jointe', run: async (e) => { const [f] = await pickFiles('application/pdf,.pdf', false); if (f) await importPdf(e, f) } },
+    { mod: 'pdf', label: '📎', title: 'Joindre un fichier PDF ou une vidéo (sans conversion)', run: async (e) => { const f = await pickFiles('application/pdf,video/*'); if (f.length) insertFiles(e, f, true) } },
     { label: '🔗', title: 'Lien web (Ctrl+K)', run: (e) => askLink(e), active: (e) => e.isActive('link') },
     { label: '📝', title: 'Lien vers une note (ou tape [[ )', run: (e) => c(e).insertContent('[[').run() },
     '|',
-    { label: '🧰', title: 'Outils réseau : calcul IP, VLSM, ports, OSI, masques (Alt+O)', run: (e) => openTools(e) },
+    { mod: 'reseau', label: '🧰', title: 'Outils réseau : calcul IP, VLSM, ports, OSI, masques (Alt+O)', run: (e) => openTools(e) },
+    { mod: 'commandes', label: '🧩', title: 'Commandes à variables : tes modèles de commandes et de configs (Alt+M)', run: (e) => openCommandes(e) },
   ]
 
   const table: Item[] = [
@@ -177,13 +190,13 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: alignIcon('right'), title: 'À droite', run: () => setMedia({ align: 'right' }), active: () => selectedMedia(editor)?.attrs.align === 'right' },
     '|',
     { label: '💬 Légende', title: 'Ajouter / modifier la légende', run: async () => { const n = selectedMedia(editor); if (!n) return; const t = await dialog({ title: 'Légende', input: n.attrs.caption || '', ok: 'OK' }); if (t !== null) setMedia({ caption: t.trim() || null }) } },
-    { label: '✏️ Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
+    { mod: 'dessin', label: '✏️ Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
   ]
 
   const mainBar = h('div', { class: 'tb-row' })
   const tableBar = h('div', { class: 'tb-row' })
   const mediaBar = h('div', { class: 'tb-row' })
-  const hint = h('div', { class: 'tb-hint', innerHTML: 'Astuces : <kbd>[[</kbd> lien vers une note · <kbd>Alt+D</kbd> dessin · <kbd>Ctrl+K</kbd> lien web · colle une capture avec <kbd>Ctrl+V</kbd> · clic dans un tableau pour ses outils' })
+  const hint = h('div', { class: 'tb-hint', innerHTML: 'Astuces : <kbd>[[</kbd> lien vers une note · <span data-mod="dessin"><kbd>Alt+D</kbd> dessin · </span><span data-mod="commandes"><kbd>Alt+M</kbd> commandes · </span> <kbd>Ctrl+K</kbd> lien web · colle une capture avec <kbd>Ctrl+V</kbd> · clic dans un tableau pour ses outils' })
   const ctxRow = h('div', { class: 'tb-ctx' }, tableBar, mediaBar, hint)
   const syncs: (() => void)[] = [bs.sync]
   const fill = (bar: HTMLElement, items: Item[]) => {
@@ -194,6 +207,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
       b.setAttribute('aria-label', it.title)
       b.addEventListener('mousedown', (e) => e.preventDefault()) // garde la sélection dans la note
       b.addEventListener('click', () => { void it.run(editor) })
+      if (it.mod) b.dataset.mod = it.mod
       bar.append(b)
       syncs.push(() => {
         if (it.active) b.classList.toggle('on', it.active(editor))
@@ -205,6 +219,21 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   fill(tableBar, table)
   fill(mediaBar, media)
   root.append(mainBar, ctxRow)
+
+  // modules coupés : leurs boutons disparaissent, et un séparateur qui n'isole plus rien aussi
+  const applyModules = () => {
+    for (const b of root.querySelectorAll<HTMLElement>('[data-mod]')) b.hidden = !isOn(b.dataset.mod as ModuleId)
+    for (const bar of [mainBar, mediaBar]) {
+      let prevSep: HTMLElement | null = null, seen = false
+      for (const el of bar.children as HTMLCollectionOf<HTMLElement>) {
+        if (el.classList.contains('sep')) { el.hidden = !seen; if (seen) prevSep = el; seen = false }
+        else if (!el.hidden) seen = true
+      }
+      if (!seen && prevSep) prevSep.hidden = true
+    }
+  }
+  applyModules()
+  onModules(applyModules)
 
   const sync = () => {
     syncs.forEach((f) => f())
@@ -222,8 +251,10 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); void askLink(editor) }
   })
   document.addEventListener('keydown', (e) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyO' && editor.isEditable) { e.preventDefault(); openTools(editor) }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyD' && editor.isEditable) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => { c(editor).insertDrawing(src).run(); if (plan) c(editor).insertContent(plan).run() }) }
+    if (!e.altKey || e.ctrlKey || e.metaKey || !editor.isEditable || document.querySelector('.overlay')) return
+    if (e.code === 'KeyO' && isOn('reseau')) { e.preventDefault(); openTools(editor) }
+    if (e.code === 'KeyM' && isOn('commandes')) { e.preventDefault(); void openCommandes(editor) }
+    if (e.code === 'KeyD' && isOn('dessin')) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => { c(editor).insertDrawing(src).run(); if (plan) c(editor).insertContent(plan).run() }) }
   })
 }
 

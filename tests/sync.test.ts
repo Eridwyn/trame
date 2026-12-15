@@ -10,6 +10,8 @@ import { usedAssets, cleanOrphans, findOrphans } from '../src/store/cleanup'
 import { dataKey } from '../src/crypto/keys'
 import { fromUtf8 } from '../src/crypto/bytes'
 import type { Asset } from '../src/store/assets'
+import { loadTemplates, saveTemplate, forgetTemplates, visible, newTemplate } from '../src/modules/commandes'
+import { loadModules, saveModules, current } from '../src/modules/modules'
 
 const para = (t: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] }) as never
 const FAST = { m: 256, t: 1, p: 1 }
@@ -222,6 +224,29 @@ describe('synchro coupée', () => {
     const r = await A.sync(st)
     expect(r.up + r.down + r.conflicts.length).toBe(0)
     expect((await A.store.versions(ids[0])).length).toBe(0)
+  })
+})
+
+describe('synchro des modules et des modèles de commandes', () => {
+  it('modules : le dernier choix gagne ; modèles créés des deux côtés : tous gardés', async () => {
+    const { st, A, B } = await twoDevices()
+    await A.use(); forgetTemplates(); await loadTemplates(); await saveModules(['reseau'])
+    await saveTemplate(newTemplate('Sur A', 'ping {ip}'))
+    await A.sync(st)
+    await B.use(); forgetTemplates(); await loadTemplates()
+    await saveTemplate(newTemplate('Sur B', 'ssh {hôte}'))
+    await new Promise((r) => setTimeout(r, 5))
+    await saveModules(['dessin', 'pdf'])
+    await B.sync(st); await B.sync(st)
+    await A.sync(st)
+    for (const D of [A, B]) {
+      await D.use(); forgetTemplates(); await loadModules()
+      expect(current().on).toEqual(['dessin', 'pdf'])
+      const names = visible(await loadTemplates()).map((t) => t.name)
+      expect(names).toContain('Sur A'); expect(names).toContain('Sur B')
+    }
+    // rien en clair dans le stockage
+    for (const f of await st.list()) { const d = await st.read(f.name); expect(fromUtf8(d!)).not.toContain('ping') }
   })
 })
 

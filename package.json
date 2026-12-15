@@ -9,11 +9,16 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "kit": "npm run build && node scripts/kit.mjs",
-    "e2e": "node e2e/coffre.mjs && node e2e/synchro.mjs && node e2e/nas.mjs && node e2e/drive.mjs && node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs"
+    "e2e": "node e2e/coffre.mjs && node e2e/synchro.mjs && node e2e/nas.mjs && node e2e/drive.mjs && node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs && node e2e/modules.mjs && node e2e/clipper.mjs",
+    "tauri": "tauri",
+    "bureau": "tauri build --no-bundle"
   },
   "author": "",
   "license": "UNLICENSED",
   "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tiptap/core": "^3.35.2",
     "@tiptap/extension-bubble-menu": "^3.35.2",
     "@tiptap/extension-highlight": "^3.35.2",
@@ -29,10 +34,12 @@
     "@tiptap/starter-kit": "^3.35.2",
     "@tiptap/suggestion": "^3.35.2",
     "hash-wasm": "^4.13.0",
+    "mammoth": "^1.13.1",
     "minisearch": "^7.2.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^22.20.8",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",

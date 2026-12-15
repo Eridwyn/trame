@@ -6,6 +6,7 @@ import { h, dialog, toast, $ } from './dom'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES } from '../store/vault'
 import { joinExisting } from './sync'
+import { isDesktop, defaultVaultHere } from '../platform/desktop'
 
 const AUTOLOCK_KEY = 'trame-autolock'
 export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUTOLOCK_KEY)); return Number.isFinite(v) && localStorage.getItem(AUTOLOCK_KEY) !== null ? v : 15 }
@@ -67,6 +68,14 @@ async function setupFlow(v: Vault) {
     )
     p1.oninput = () => { const s = strength(p1.value); hint.textContent = s.text; hint.classList.toggle('good', s.ok) }
     p1.focus()
+    // Trame.exe posé à côté d'un coffre existant (autre clé, Trame-donnees effacé…) : on le propose d'abord
+    if (isDesktop()) void defaultVaultHere().then((here) => {
+      if (!here) return
+      const link = document.querySelector<HTMLButtonElement>('#lockScreen .lock-links .link')
+      if (!link) return
+      link.textContent = '🔑 Un coffre est déjà sur cette clé : l’ouvrir'
+      link.className = 'btn primary'
+    })
     const submit = async () => {
       m.textContent = ''
       if (!strength(p1.value).ok) { m.textContent = 'Mot de passe trop court.'; p1.focus(); return }
