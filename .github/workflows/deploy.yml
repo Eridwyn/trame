@@ -1,6 +1,6 @@
 # Met l'appli (seule, sans aucune note) en ligne sur Cloudflare Pages à chaque mise à jour de main.
 # Secret du dépôt : CLOUDFLARE_API_TOKEN (droit « Cloudflare Pages : Modifier »). L'identifiant de compte n'est pas secret.
-# Variables du dépôt (facultatives, pas des secrets) : GOOGLE_CLIENT_ID et GOOGLE_API_KEY pour Google Drive
+# Variables (ou secrets) du dépôt : GOOGLE_CLIENT_ID et GOOGLE_API_KEY pour Google Drive
 # et les liens de partage ; TRAME_URL pour une autre adresse que trame.markcha.fr.
 name: Mise en ligne
 on:
@@ -24,12 +24,17 @@ jobs:
         if: steps.ok.outputs.go == 'true'
       - run: npm test
         if: steps.ok.outputs.go == 'true'
+      - name: Identifiant Google présent ?
+        if: steps.ok.outputs.go == 'true'
+        env: { CID: '${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}' }
+        run: |
+          if [ -z "$CID" ]; then echo "::warning::GOOGLE_CLIENT_ID absent, Google Drive demandera un identifiant aux utilisateurs"; fi
       - run: npx vite build
         if: steps.ok.outputs.go == 'true'
         env:
           VITE_PUBLIC_URL: ${{ vars.TRAME_URL || 'https://trame.markcha.fr/' }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
-          VITE_GOOGLE_API_KEY: ${{ vars.GOOGLE_API_KEY }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID || secrets.GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_API_KEY: ${{ vars.GOOGLE_API_KEY || secrets.GOOGLE_API_KEY }}
       - uses: cloudflare/wrangler-action@v3
         if: steps.ok.outputs.go == 'true'
         with:
