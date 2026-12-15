@@ -15,7 +15,11 @@ export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUT
 function screen(...kids: (Node | string | null | false)[]) {
   document.getElementById('lockScreen')?.remove()
   const card = h('div', { class: 'lock-card' }, h('div', { class: 'lock-brand' }, h('img', { src: 'icon.svg', width: 44, height: 44, alt: '' }), h('span', { textContent: 'Trame' })), ...kids)
-  const s = h('div', { id: 'lockScreen', class: 'lock-screen' }, card)
+  // liens publics (exigés par Google pour la connexion) : sur chaque écran d'accueil / de verrouillage
+  const legal = h('p', { class: 'lock-legal' },
+    h('a', { href: 'confidentialite', target: '_blank', rel: 'noopener', textContent: 'Confidentialité' }), ' · ',
+    h('a', { href: 'conditions', target: '_blank', rel: 'noopener', textContent: 'Conditions d’utilisation' }))
+  const s = h('div', { id: 'lockScreen', class: 'lock-screen' }, card, legal)
   document.body.append(s)
   return card
 }

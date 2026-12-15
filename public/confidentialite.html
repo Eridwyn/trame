@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Règles de confidentialité · Trame</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:light dark;--bg:#f6f7fb;--card:#fff;--text:#1d2033;--muted:#5d6280;--accent:#4343bf;--border:#e2e4ef}
+@media (prefers-color-scheme:dark){:root{--bg:#14161f;--card:#1b1e2a;--text:#e4e6f0;--muted:#9aa0bd;--accent:#8f8fff;--border:#2c3042}}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 20px 60px}
+header{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+header a{display:flex;align-items:center;gap:10px;color:inherit;text-decoration:none;font-weight:700;font-size:20px}
+article{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:8px 28px 24px}
+h1{font-size:26px;margin:18px 0 4px}h2{font-size:18px;margin:26px 0 6px}
+.muted{color:var(--muted);font-size:14px}a{color:var(--accent)}
+ul{padding-left:22px}li{margin:4px 0}
+footer{margin-top:20px;font-size:14px;color:var(--muted);text-align:center}
+</style>
+</head>
+<body><main>
+<header><a href="/"><img src="/icon.svg" width="30" height="30" alt="">Trame</a></header>
+<article>
+<h1>Règles de confidentialité</h1>
+<p class="muted">En vigueur au 15 décembre 2026.</p>
+
+<p>Trame est une application de prise de notes. Elle fonctionne dans ton navigateur (ou en application de bureau) et elle est conçue pour que <strong>personne d’autre que toi ne puisse lire tes notes</strong>, pas même l’éditeur de Trame.</p>
+
+<h2>Ce que nous ne collectons pas</h2>
+<ul>
+<li>Trame n’a <strong>aucun serveur de données</strong> : tes notes, images, dessins et réglages ne sont jamais envoyés à l’éditeur de Trame.</li>
+<li>Pas de compte Trame, pas de publicité, pas de pistage, pas de mesure d’audience, pas de cookies.</li>
+</ul>
+
+<h2>Où sont tes données</h2>
+<ul>
+<li><strong>Sur ton appareil</strong> : dans le stockage de ton navigateur (IndexedDB), chiffrées.</li>
+<li><strong>Là où tu choisis de les synchroniser</strong> : ton Google Drive, ton NAS (WebDAV), ou un dossier (clé USB, dossier synchronisé). Ce stockage t’appartient ; Trame y dépose seulement des fichiers chiffrés.</li>
+</ul>
+
+<h2>Chiffrement</h2>
+<p>Tes notes sont chiffrées dans ton appareil avant tout enregistrement (AES-256-GCM, clé dérivée de ton mot de passe avec Argon2id). Ton mot de passe ne quitte jamais ton appareil. Sans lui, ou sans ta clé de secours, les fichiers sont illisibles, pour tout le monde.</p>
+
+<h2>Google Drive</h2>
+<p>Si tu choisis de synchroniser avec Google Drive, Trame te demande, par la fenêtre de connexion Google, un seul accès : <code>drive.file</code>. Il permet à Trame de voir et de modifier <strong>uniquement les fichiers que Trame a elle-même créés</strong> dans ton Drive, jamais le reste.</p>
+<ul>
+<li><strong>Ce que Trame en fait</strong> : créer, lire, remplacer et mettre à la corbeille les fichiers chiffrés de ton coffre (dossier « Trame-coffre ») et de tes liens de partage (dossier « Trame-partages »).</li>
+<li><strong>Où ça se passe</strong> : directement entre ton navigateur et Google. Aucune donnée Google ne transite par un serveur de Trame.</li>
+<li><strong>Le jeton d’accès</strong> fourni par Google (valable une heure) est gardé chiffré dans ton appareil, pour ne pas te redemander de te connecter à chaque ouverture.</li>
+<li>Les données obtenues de Google ne sont <strong>ni vendues, ni partagées, ni utilisées pour de la publicité</strong>, ni pour entraîner des modèles d’IA.</li>
+<li>L’utilisation et le transfert vers toute autre application des informations reçues des API Google par Trame respectent les <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">règles relatives aux données utilisateur des services API Google</a>, y compris les exigences d’utilisation limitée (« Limited Use »).</li>
+<li>Tu peux retirer l’accès à tout moment : dans Trame (☁ puis « Arrêter la synchro »), ou sur <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a>.</li>
+</ul>
+
+<h2>Liens de partage</h2>
+<p>Quand tu crées un lien de partage, la page partagée est chiffrée avec une clé tirée au hasard, puis déposée dans ton Google Drive, lisible par « toute personne ayant le lien ». La clé de déchiffrement se trouve après le « # » du lien : un navigateur ne l’envoie jamais à un serveur, donc ni Google ni l’hébergeur de Trame ne peuvent lire le partage. Le fichier est supprimé à l’expiration du lien ou quand tu le révoques.</p>
+
+<h2>Capture de pages web</h2>
+<p>La capture d’une page par son adresse passe par le petit serveur de Trame qui tourne <strong>sur ton propre ordinateur</strong> (ou par l’application de bureau). La page va directement du site visité à ton appareil.</p>
+
+<h2>Hébergement du site</h2>
+<p>Le site trame.markcha.fr ne sert que les fichiers de l’application (pas de données). Il est hébergé par Cloudflare, qui peut tenir des journaux techniques (adresse IP, date, page demandée) pour la sécurité et le bon fonctionnement de son réseau, selon <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">ses propres règles</a>.</p>
+
+<h2>Tes droits</h2>
+<p>Comme l’éditeur de Trame ne détient aucune de tes données, tu les gardes entièrement sous ton contrôle : pour les effacer, supprime ton coffre de ton appareil et de ton stockage (Drive, NAS, dossier). Pour toute question : <a href="mailto:markchavatte@gmail.com">markchavatte@gmail.com</a>.</p>
+
+<h2>Modifications</h2>
+<p>Si ces règles changent, la nouvelle version sera publiée sur cette page, avec sa date.</p>
+</article>
+<footer><a href="/">Ouvrir Trame</a> · <a href="/confidentialite">Confidentialité</a> · <a href="/conditions">Conditions d’utilisation</a></footer>
+</main></body></html>
