@@ -4,21 +4,26 @@
  * de Trame vers le fournisseur : aucun serveur intermédiaire.
  */
 import * as db from '../store/db'
+import { isDesktop } from '../platform/desktop'
 
-export type ProviderId = 'claude' | 'openai' | 'ollama'
-export interface AiConfig { provider: ProviderId; key: { claude?: string; openai?: string }; model: { claude?: string; openai?: string; ollama?: string }; ollamaUrl?: string; t: number }
+export type ProviderId = 'claude' | 'claudecode' | 'openai' | 'ollama'
+export interface AiConfig { provider: ProviderId; key: { claude?: string; openai?: string }; model: { claude?: string; claudecode?: string; openai?: string; ollama?: string }; ollamaUrl?: string; t: number }
 
-export const PROVIDERS: { id: ProviderId; name: string; models: string[]; hint: string }[] = [
+export const ALL_PROVIDERS: { id: ProviderId; name: string; models: string[]; hint: string; desktop?: boolean }[] = [
+  { id: 'claudecode', name: 'Claude Code (mon abonnement)', models: ['opus', 'sonnet', 'haiku'], hint: 'Utilise ton abonnement claude.ai, sans clé API : Trame.exe lance Claude Code, déjà installé et connecté sur ce PC (tape « claude » une fois dans un terminal pour te connecter). Modèle vide = celui de Claude Code.', desktop: true },
   { id: 'claude', name: 'Claude (Anthropic)', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], hint: 'Clé API à créer sur console.anthropic.com (« API Keys »). Payée à l’usage, séparée d’un abonnement claude.ai.' },
   { id: 'openai', name: 'OpenAI (ChatGPT)', models: [], hint: 'Clé API à créer sur platform.openai.com (« API keys »). Payée à l’usage, séparée d’un abonnement ChatGPT.' },
   { id: 'ollama', name: 'Ollama (sur ton PC, gratuit)', models: [], hint: 'Ollama doit tourner sur ton PC et accepter Trame : variable d’environnement OLLAMA_ORIGINS=* (puis relancer Ollama). Rien ne sort de ton PC.' },
 ]
 
+/** Claude Code (abonnement) seulement dans Trame.exe : un navigateur ne peut pas lancer de programme. */
+export const providers = () => ALL_PROVIDERS.filter((p) => !p.desktop || isDesktop())
+
 export const KEY = 'ai'
 let cfg: AiConfig | null = null
 
 export async function loadConfig(): Promise<AiConfig> {
-  cfg = (await db.get<AiConfig>('meta', KEY).catch(() => undefined)) ?? { provider: 'claude', key: {}, model: {}, t: 0 }
+  cfg = (await db.get<AiConfig>('meta', KEY).catch(() => undefined)) ?? { provider: isDesktop() ? 'claudecode' : 'claude', key: {}, model: {}, t: 0 }
   return cfg
 }
 export async function saveConfig(c: AiConfig) { cfg = { ...c, t: Date.now() }; await db.put('meta', cfg, KEY) }
@@ -27,6 +32,7 @@ export const config = () => cfg
 export function modelOf(c: AiConfig): string {
   if (c.provider === 'claude') return c.model.claude || 'claude-opus-5-5'
   if (c.provider === 'openai') return c.model.openai || 'gpt-5'
+  if (c.provider === 'claudecode') return c.model.claudecode || ''
   return c.model.ollama || ''
 }
 export const ollamaBase = (c: AiConfig) => (c.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '')
@@ -35,6 +41,7 @@ export const ollamaBase = (c: AiConfig) => (c.ollamaUrl || 'http://localhost:114
 export function missing(c: AiConfig): string | null {
   if (c.provider === 'claude' && !c.key.claude) return 'Ajoute ta clé Claude dans les réglages de l’IA (⚙).'
   if (c.provider === 'openai' && !c.key.openai) return 'Ajoute ta clé OpenAI dans les réglages de l’IA (⚙).'
+  if (c.provider === 'claudecode' && !isDesktop()) return 'Claude Code (abonnement) ne marche que dans Trame.exe : choisis un autre fournisseur ici (⚙).'
   if (c.provider === 'ollama' && !c.model.ollama) return 'Choisis un modèle Ollama dans les réglages de l’IA (⚙).'
   return null
 }
@@ -54,6 +61,7 @@ export async function ask(c: AiConfig, o: AskOpts): Promise<string> {
   try {
     if (c.provider === 'claude') return await askClaude(c, o)
     if (c.provider === 'openai') return await askOpenAI(c, o)
+    if (c.provider === 'claudecode') return await askClaudeCode(c, o)
     return await askOllama(c, o)
   } catch (e) {
     if (o.signal?.aborted) throw new AiError('Demande annulée')
@@ -67,9 +75,23 @@ function explain(c: AiConfig, e: unknown): string {
   if (st === 401 || /401|invalid x-api-key|incorrect api key|authentication/i.test(m)) return 'Clé refusée par le fournisseur : vérifie-la dans les réglages (⚙).'
   if (st === 429 || /429|rate limit|quota/i.test(m)) return 'Le fournisseur limite les demandes (quota ou crédit épuisé) : réessaie plus tard ou vérifie ton compte.'
   if (st === 404 || /not.found|model/i.test(m) && /404|not.found/i.test(m)) return `Modèle « ${modelOf(c)} » introuvable chez ce fournisseur : choisis-en un autre (⚙).`
+  if (c.provider === 'claudecode') return m
   if (c.provider === 'ollama' && /fetch|network|load failed/i.test(m)) return `Ollama ne répond pas sur ${ollamaBase(c)} : est-il lancé, avec OLLAMA_ORIGINS=* ?`
   if (/fetch|network|load failed|connection/i.test(m)) return 'Pas de connexion au fournisseur d’IA (Internet coupé ?).'
   return 'Erreur de l’IA : ' + m
+}
+
+/** Abonnement : Trame.exe lance `claude -p` (lecture seule) ; pas de flux, la réponse arrive d'un bloc. */
+async function askClaudeCode(c: AiConfig, o: AskOpts): Promise<string> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  const last = o.messages[o.messages.length - 1]
+  const before = o.messages.slice(0, -1)
+  const prompt = (before.length ? 'Échange précédent :\n' + before.map((m) => (m.role === 'user' ? 'MOI : ' : 'TOI : ') + m.text).join('\n\n') + '\n\nNOUVELLE DEMANDE :\n' : '') + last.text
+  const images = (last.images ?? []).map((im, i) => ({ name: `img-${i + 1}.${im.mime.includes('png') ? 'png' : 'jpg'}`, b64: im.b64 }))
+  o.onText?.('Claude Code rédige… (la réponse arrive d’un bloc)')
+  const text = await invoke<string>('claude_code', { prompt, system: o.system, images, model: modelOf(c) || null })
+  if (o.signal?.aborted) throw new AiError('Demande annulée')
+  return text
 }
 
 async function askClaude(c: AiConfig, o: AskOpts): Promise<string> {
@@ -156,6 +178,11 @@ async function askOllama(c: AiConfig, o: AskOpts): Promise<string> {
 /** Modèles proposés par le fournisseur (pour la liste des réglages). */
 export async function listModels(c: AiConfig): Promise<string[]> {
   try {
+    if (c.provider === 'claudecode') {
+      const { invoke } = await import('@tauri-apps/api/core')
+      const v = await invoke<string>('claude_code_version')
+      return [...ALL_PROVIDERS.find((p) => p.id === 'claudecode')!.models, '__version:' + v]
+    }
     if (c.provider === 'ollama') {
       const r = await fetch(ollamaBase(c) + '/api/tags')
       if (!r.ok) await failed(r)
@@ -174,5 +201,5 @@ export async function listModels(c: AiConfig): Promise<string[]> {
       return out
     }
   } catch (e) { throw new AiError(explain(c, e)) }
-  return PROVIDERS.find((p) => p.id === c.provider)!.models
+  return ALL_PROVIDERS.find((p) => p.id === c.provider)!.models
 }

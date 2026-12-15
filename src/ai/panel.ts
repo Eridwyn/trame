@@ -8,7 +8,7 @@ import { h, toast, dialog } from '../ui/dom'
 import * as media from '../store/media'
 import { buildSchema } from '../drawing/bridge'
 import { ACTIONS, SYSTEM, SYSTEM_ASK, type Scope } from './prompts'
-import { ask, AiError, config, loadConfig, missing, modelOf, PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
+import { ask, AiError, config, loadConfig, missing, modelOf, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
 import { slimNodes, toHtml, legend, parseAnswer, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
 
 const NOTE_MAX = 120_000
@@ -152,8 +152,8 @@ function build(app: App): HTMLElement {
   let cfg: AiConfig | null = null
   async function refresh() {
     cfg = config() ?? await loadConfig()
-    const p = PROVIDERS.find((x) => x.id === cfg!.provider)!
-    who.textContent = `${p.name.split(' ')[0]} · ${modelOf(cfg) || '?'}`
+    const p = ALL_PROVIDERS.find((x) => x.id === cfg!.provider)!
+    who.textContent = `${p.name.replace(/ \(.*$/, '')} · ${modelOf(cfg) || (cfg.provider === 'claudecode' ? 'abonnement' : '?')}`
     const why = missing(cfg)
     warn.hidden = !why
     warn.innerHTML = ''
@@ -374,7 +374,8 @@ export async function openSettings(): Promise<void> {
   const c = { ...(config() ?? await loadConfig()) }
   c.key = { ...c.key }; c.model = { ...c.model }
   const prov = h('select', { class: 'dlg-in' }) as HTMLSelectElement
-  for (const p of PROVIDERS) prov.append(h('option', { value: p.id, textContent: p.name }))
+  for (const p of providers()) prov.append(h('option', { value: p.id, textContent: p.name }))
+  if (!providers().some((p) => p.id === c.provider)) c.provider = 'claude'
   prov.value = c.provider
   const key = h('input', { class: 'dlg-in', type: 'password', placeholder: 'Clé API', autocomplete: 'off', spellcheck: false })
   const url = h('input', { class: 'dlg-in', placeholder: 'http://localhost:11434', value: c.ollamaUrl ?? '' })
@@ -387,19 +388,20 @@ export async function openSettings(): Promise<void> {
   const keyRow = h('label', { class: 'dlg-field' }, 'Clé API', key)
   const urlRow = h('label', { class: 'dlg-field' }, 'Adresse d’Ollama', url)
   const show = () => {
-    const p = PROVIDERS.find((x) => x.id === prov.value)!
+    const p = ALL_PROVIDERS.find((x) => x.id === prov.value)!
     c.provider = p.id
-    keyRow.hidden = p.id === 'ollama'; urlRow.hidden = p.id !== 'ollama'
-    key.value = p.id === 'ollama' ? '' : c.key[p.id] ?? ''
-    model.value = p.id === 'ollama' ? c.model.ollama ?? '' : c.model[p.id] ?? ''
-    model.placeholder = modelOf({ ...c, model: {} }) || 'nom du modèle'
+    const keyed = p.id === 'claude' || p.id === 'openai'
+    keyRow.hidden = !keyed; urlRow.hidden = p.id !== 'ollama'
+    key.value = p.id === 'claude' || p.id === 'openai' ? c.key[p.id] ?? '' : ''
+    model.value = c.model[p.id] ?? ''
+    model.placeholder = modelOf({ ...c, model: {} }) || (p.id === 'claudecode' ? 'vide = celui de Claude Code (opus, sonnet…)' : 'nom du modèle')
     list.innerHTML = ''
     for (const m of p.models) list.append(h('option', { value: m }))
     hint.textContent = p.hint
     res.textContent = ''
   }
   const grab = () => {
-    if (c.provider !== 'ollama') c.key[c.provider] = key.value.trim() || undefined
+    if (c.provider === 'claude' || c.provider === 'openai') c.key[c.provider] = key.value.trim() || undefined
     c.model[c.provider] = model.value.trim() || undefined
     c.ollamaUrl = url.value.trim() || undefined
   }
@@ -407,10 +409,12 @@ export async function openSettings(): Promise<void> {
   test.onclick = async () => {
     grab(); res.textContent = '…'
     try {
-      const ms = await listModels(c)
+      const all = await listModels(c)
+      const ver = all.find((m) => m.startsWith('__version:'))
+      const ms = all.filter((m) => !m.startsWith('__version:'))
       list.innerHTML = ''
       for (const m of ms) list.append(h('option', { value: m }))
-      res.textContent = `✓ Connexion réussie${ms.length ? ` : ${ms.length} modèle(s) proposés dans la liste` : ''}`
+      res.textContent = ver ? `✓ Claude Code trouvé (${ver.slice(10)})` : `✓ Connexion réussie${ms.length ? ` : ${ms.length} modèle(s) proposés dans la liste` : ''}`
       if (c.provider === 'ollama' && !model.value && ms[0]) model.value = ms[0]
     } catch (e) { res.textContent = '✗ ' + (e instanceof Error ? e.message : e) }
   }

@@ -143,5 +143,30 @@ try {
   await page.click('.ai-go:has-text("Générer")')
   await page.waitForSelector('.ai-prev:has-text("Résumé local")')
   ok(true, 'Ollama : réponse en flux')
+
+  // ---- Claude Code (abonnement) : seulement dans Trame.exe (ici, un faux pont Tauri)
+  await page.click('.ai-head .ai-x[title^="Réglages"]')
+  ok(!(await page.$('.ai-set select option[value="claudecode"]')), 'navigateur : pas d’option « Claude Code (abonnement) »')
+  await page.click('.overlay .dlg-btns .btn:not(.primary)')
+  await page.evaluate(() => {
+    window.__calls = []
+    window.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd, args) => {
+      window.__calls.push({ cmd, args })
+      if (cmd === 'claude_code_version') return '2.1.0 (Claude Code)'
+      if (cmd === 'claude_code') return '<p>Résumé par mon abonnement.</p>'
+      throw new Error('commande inattendue ' + cmd)
+    } }
+  })
+  await page.click('.ai-head .ai-x[title^="Réglages"]')
+  await page.selectOption('.ai-set select', 'claudecode')
+  ok(await page.isHidden('.ai-set input[type=password]'), 'Trame.exe : Claude Code proposé, sans clé')
+  await page.click('.ai-set button:has-text("Tester")')
+  await page.waitForSelector('.ai-set .muted:has-text("Claude Code trouvé (2.1.0")')
+  await page.click('.overlay .btn.primary')
+  await page.click('.ai-chips button[data-a="resume"]')
+  await page.click('.ai-go:has-text("Générer")')
+  await page.waitForSelector('.ai-prev:has-text("Résumé par mon abonnement")')
+  const cc = await page.evaluate(() => window.__calls.find((c) => c.cmd === 'claude_code').args)
+  ok(cc.prompt.includes('Demande :') && cc.system.includes('assistant de Trame') && Array.isArray(cc.images) && cc.model === null, 'demande envoyée à Claude Code (consigne, modèle par défaut)')
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) { console.error(e); console.error(errors); await page.screenshot({ path: 'e2e/out-ia-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }

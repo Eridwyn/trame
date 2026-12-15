@@ -1,6 +1,7 @@
 //! Trame, version bureau : une fenêtre qui affiche l'appli (la même que la version navigateur,
 //! embarquée dans l'exe) et range tout à côté de Trame.exe.
 
+mod claude;
 mod coffre;
 mod lieux;
 mod relais;
@@ -21,6 +22,8 @@ pub fn run() {
             coffre::coffre_ecrire,
             coffre::coffre_supprimer,
             relais::relais,
+            claude::claude_code,
+            claude::claude_code_version,
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
