@@ -65,10 +65,33 @@ export class GoogleAuth implements TokenProvider {
         error_callback: (e) => rej(new Error(e.type === 'popup_closed' ? 'Fenêtre Google fermée' : e.type === 'popup_failed_to_open' ? 'Le navigateur a bloqué la fenêtre Google : autorise les fenêtres pour cette adresse' : e.message || e.type)),
       })
       c.requestAccessToken({ prompt })
-    })
+      // Google ne prévient pas toujours quand sa fenêtre est fermée (sa propre protection COOP) :
+      // on affiche « Annuler » pour ne jamais rester bloqué, et on abandonne au bout de 5 minutes
+      waitBox(() => rej(new Error('Connexion Google annulée. Si la fenêtre Google affichait une erreur, note-la et réessaie.')))
+      setTimeout(() => rej(new Error('Pas de réponse de Google (fenêtre fermée ou bloquée ?). Réessaie.')), 5 * 60_000)
+    }).finally(() => document.getElementById('gWait')?.remove())
     if (r.error || !r.access_token) throw new Error(r.error_description || r.error || 'Connexion Google refusée')
     if (r.scope && !r.scope.includes(SCOPE)) throw new Error('Il faut cocher l’accès « fichiers créés par cette appli » dans la fenêtre Google')
     this.saved = { access_token: r.access_token, exp: Date.now() + (r.expires_in ?? 3600) * 1000 }
     await db.put('meta', this.saved, TOKEN_KEY)
   }
+}
+
+/** Petit bandeau « connexion en cours » avec Annuler, au-dessus de tout. */
+function waitBox(cancel: () => void) {
+  if (typeof document === 'undefined') return
+  document.getElementById('gWait')?.remove()
+  const box = document.createElement('div')
+  box.id = 'gWait'
+  box.className = 'g-wait'
+  box.setAttribute('role', 'status')
+  const t = document.createElement('span')
+  t.textContent = 'Connexion à Google… termine dans la fenêtre Google (si elle n’apparaît pas, vérifie qu’elle n’est pas derrière ou bloquée).'
+  const b = document.createElement('button')
+  b.className = 'btn'
+  b.type = 'button'
+  b.textContent = 'Annuler'
+  b.onclick = () => { box.remove(); cancel() }
+  box.append(t, b)
+  document.body.append(box)
 }
