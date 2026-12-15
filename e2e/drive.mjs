@@ -61,8 +61,7 @@ try {
 
   const B = await device(4196)
   await B.waitForSelector('#lockScreen')
-  await B.click('.lock-links .link')
-  await B.click('.dlg button:has-text("Google Drive")')
+  await B.click('#lockScreen button:has-text("Google Drive")') // accueil : retrouver ses notes d'abord
   await B.waitForSelector('.dlg input[placeholder*="googleusercontent"]')
   await B.fill('.dlg input[placeholder*="googleusercontent"]', CID); await B.click('.dlg .btn.primary')
   await B.waitForSelector('.dlg input[type=password][placeholder*="Mot de passe de ce coffre"]', { timeout: 20000 })

@@ -13,7 +13,7 @@ import { openVersions } from './versions'
 import { openDrawing } from '../drawing/bridge'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
-import { gate, lockNow, openVaultSettings, startAutoLock } from './lock'
+import { gate, lockNow, openVaultSettings, startAutoLock, OFFER_SYNC } from './lock'
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
 import { openModules } from '../modules/ui'
@@ -83,7 +83,13 @@ export class App {
     if (!this.readOnly) watchClips(this, clip)
     else if (clip) toast('Trame est déjà ouverte dans un autre onglet : la capture se fait là-bas')
     startAutoLock(this, this.vault)
-    if (!this.readOnly) { void this.sync.start(); startLinkPurge() }
+    if (!this.readOnly) {
+      void this.sync.start().then(() => {
+        // coffre tout neuf : proposer tout de suite où le ranger (Drive, NAS, dossier)
+        if (localStorage.getItem(OFFER_SYNC)) { localStorage.removeItem(OFFER_SYNC); void this.sync.offerFirstSync() }
+      })
+      startLinkPurge()
+    }
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 
