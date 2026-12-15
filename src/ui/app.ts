@@ -23,6 +23,7 @@ import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
 import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
+import { openAI } from '../ai/panel'
 
 const ALL = '__all', TRASH = '__trash'
 
@@ -129,6 +130,7 @@ export class App {
     }
     ctx.displayUrl = (src) => media.displayUrl(src)
     ctx.toast = toast
+    ctx.openAI = () => openAI(this)
     ctx.editDrawing = (src, done) => {
       if (this.readOnly) { toast('Lecture seule'); return }
       this.commitEditor()

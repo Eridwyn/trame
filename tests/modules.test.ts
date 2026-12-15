@@ -53,7 +53,8 @@ describe('nouveau module après un choix déjà enregistré', () => {
     expect(resolve({ profile: 'simple', on: [], t: 1 })).toEqual([])
   })
   it('choix personnalisé : ce qui était coché + les modules apparus depuis', () => {
-    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1 }).sort()).toEqual(['reseau', 'web'])
-    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web'] })).toEqual(['reseau'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1 }).sort()).toEqual(['ia', 'reseau', 'web'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web'] })).toEqual(['reseau', 'ia'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia'] })).toEqual(['reseau'])
   })
 })

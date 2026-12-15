@@ -1,0 +1,147 @@
+// Essai de bout en bout : assistant IA (faux fournisseur Claude, interception réseau).
+// Réglages + clé, « Améliorer » toute la note (changements à cocher, images intactes), schéma depuis le texte,
+// questions à mes notes (liens), Ollama. node e2e/ia.mjs (après npm run build)
+import { chromium } from '@playwright/test'
+import { preview } from 'vite'
+import { ouvrirCoffre } from './coffre-ui.mjs'
+
+const srv = await preview({ root: process.cwd(), preview: { port: 4180, strictPort: true } })
+const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const page = await (await browser.newContext({ viewport: { width: 1400, height: 860 } })).newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
+
+// ---- faux Claude : réponse en flux (SSE) calculée à partir de la demande
+let reply = () => '<p>ok</p>'
+const seen = []
+const sse = (text) => {
+  const ev = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
+  const msg = { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } }
+  let s = ev('message_start', { message: msg }) + ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
+  for (let i = 0; i < text.length; i += 40) s += ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: text.slice(i, i + 40) } })
+  return s + ev('content_block_stop', { index: 0 }) + ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 20 } }) + ev('message_stop', {})
+}
+await page.route('https://api.anthropic.com/**', async (route) => {
+  const req = route.request()
+  if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } })
+  const body = JSON.parse(req.postData() || '{}')
+  seen.push({ headers: req.headers(), body })
+  const prompt = body.messages.at(-1).content.find((c) => c.type === 'text').text
+  await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'access-control-allow-origin': '*' }, body: sse(reply(prompt, body)) })
+})
+
+try {
+  await page.goto('http://localhost:4180/')
+  await ouvrirCoffre(page)
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
+  await page.evaluate(async (png) => {
+    const s = window.trame.store
+    const p = (t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })
+    s.create('Réseau', 'Plan d’adressage du labo', { type: 'doc', content: [p('Le serveur DHCP du labo est en 192.168.50.10, passerelle 192.168.50.254.')] })
+    const n = s.create('Réseau', 'Installer le serveur', { type: 'doc', content: [
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Installation' }] },
+      p('Premiere etape : brancher le cable.'),
+      { type: 'image', attrs: { src: png, alt: 'capture 1' } },
+      p('Ensuite on configure l’IP.'),
+    ] })
+    await s.flush()
+    window.trame.open(n.id)
+  }, PNG)
+  await page.waitForSelector('.editor img')
+
+  // ---- ouverture + réglages
+  await page.click('.editor p')
+  await page.keyboard.press('Alt+KeyI')
+  await page.waitForSelector('.ai-panel:not([hidden])')
+  ok(await page.isVisible('.ai-warn:has-text("clé Claude")'), 'Alt+I : panneau ouvert, il manque la clé')
+  await page.click('.ai-warn button')
+  await page.waitForSelector('.ai-set')
+  await page.fill('.ai-set input[type=password]', 'sk-ant-test-123')
+  await page.click('.overlay .btn.primary')
+  await page.waitForSelector('.ai-warn', { state: 'hidden' })
+  ok((await page.textContent('.ai-who')).includes('claude-opus-5-5'), 'clé enregistrée, modèle par défaut claude-opus-5-5')
+
+  // ---- Améliorer toute la note : l'IA corrige et OUBLIE l'image
+  reply = (prompt) => {
+    const html = prompt.split('dans le même ordre) :\n')[1].split('\n\nObjets de la note')[0]
+    return html.replace('Premiere etape : brancher le cable.', 'Première étape : brancher le câble.').replace(/<p>\[img:1\]<\/p>/, '')
+  }
+  await page.click('.ai-chips button[data-a="ameliorer"]')
+  ok(await page.inputValue('.ai-scope') === 'note', 'portée : toute la note')
+  await page.click('.ai-go:has-text("Générer")')
+  await page.waitForSelector('.ai-hunk')
+  const sent = seen.at(-1)
+  ok((sent.headers['x-api-key'] === 'sk-ant-test-123' || sent.headers.authorization === 'Bearer sk-ant-test-123') && sent.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'appel direct à Claude avec la clé')
+  const txt = JSON.stringify(sent.body)
+  ok(txt.includes('[img:1]') && !txt.includes('iVBOR'), 'l’image part comme marqueur, jamais en entier')
+  ok(sent.body.model === 'claude-opus-5-5' && sent.body.fallbacks === 'default', 'modèle + repli automatique en cas de refus')
+  ok(await page.locator('.ai-hunk').count() === 1 && await page.isVisible('.ai-check:has-text("Garder les 1")'), '1 changement, image oubliée signalée')
+  await page.screenshot({ path: 'e2e/out-ia-1-changements.png' })
+  await page.click('.ai-out .btn.primary:has-text("Appliquer")')
+  await page.waitForTimeout(200)
+  let t = await page.evaluate(() => window.trame.editor.getText())
+  ok(t.includes('Première étape : brancher le câble.') && await page.locator('.editor img').count() === 1, 'appliqué, image toujours là')
+  await page.click('.editor h2')
+  await page.keyboard.press('Control+KeyZ')
+  t = await page.evaluate(() => window.trame.editor.getText())
+  ok(t.includes('Premiere etape') && await page.locator('.editor img').count() === 1, 'un seul Ctrl+Z annule')
+
+  // ---- tuto depuis les captures : les images partent (réduites) pour que l'IA les voie
+  reply = (prompt) => prompt.split('dans le même ordre) :\n')[1].split('\n\nObjets de la note')[0]
+  await page.click('.ai-chips button[data-a="tuto"]')
+  ok(await page.isChecked('.ai-check input'), 'tuto : « joindre les images » coché')
+  await page.click('.ai-go:has-text("Générer")')
+  await page.waitForSelector('.ai-out .muted:has-text("aucun changement")')
+  const im = seen.at(-1).body.messages[0].content
+  ok(im[0].type === 'image' && im[0].source.media_type === 'image/jpeg' && im.at(-1).text.includes('Images jointes, dans l’ordre : [img:1]'), 'tuto : capture jointe (JPEG) et repérée par son marqueur')
+  await page.uncheck('.ai-check input')
+
+  // ---- schéma depuis le texte
+  reply = () => 'Voici le schéma.\n\n```schema\n{"zones":[{"id":"z50","nom":"Labo","vlan":50,"reseau":"192.168.50.0/24"}],"equipements":[{"id":"r1","type":"router","nom":"R1","ip":"192.168.50.254","zone":"z50"},{"id":"s1","type":"server","nom":"DHCP","ip":"192.168.50.10","zone":"z50"}],"liens":[{"de":"r1","vers":"s1"}]}\n```\n\n<p>Le routeur sert de passerelle.</p>'
+  await page.click('.ai-chips button[data-a="schema"]')
+  ok(await page.inputValue('.ai-scope') === 'new', 'schéma : nouveau contenu')
+  await page.click('.ai-go:has-text("Générer")')
+  await page.waitForSelector('.ai-out .btn.primary:has-text("Insérer au curseur")', { timeout: 30000 })
+  await page.click('.ai-out .btn.primary:has-text("Insérer au curseur")')
+  await page.waitForFunction(() => JSON.stringify(window.trame.editor.getJSON()).includes('"drawing"'))
+  ok(true, 'schéma inséré comme vrai dessin')
+  await page.screenshot({ path: 'e2e/out-ia-2-schema.png' })
+
+  // ---- questions à mes notes
+  reply = (prompt) => {
+    const m = /### \[lien:(\d+)\] « Plan d’adressage du labo »/.exec(prompt)
+    return `<p>Le serveur DHCP est en <b>192.168.50.10</b> (voir [lien:${m ? m[1] : 9}]).</p>`
+  }
+  await page.click('.ai-tab:has-text("Questions")')
+  await page.fill('.ai-pane:not([hidden]) .ai-in', 'quelle adresse pour le serveur dhcp du labo ?')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.ai-a .ai-ref')
+  ok((await page.textContent('.ai-a')).includes('192.168.50.10') && (await page.textContent('.ai-ref')).includes('Plan d’adressage'), 'réponse tirée de mes notes, avec lien vers la note')
+  await page.screenshot({ path: 'e2e/out-ia-3-questions.png' })
+  await page.click('.ai-a .btn:has-text("Insérer")')
+  await page.waitForFunction(() => JSON.stringify(window.trame.editor.getJSON()).includes('"noteLink"'))
+  ok(true, 'réponse insérée avec un vrai lien de note')
+  await page.click('.ai-ref')
+  await page.waitForFunction(() => document.querySelector('#title').value.startsWith('Plan'))
+  ok(true, 'clic sur le lien : la note s’ouvre')
+
+  // ---- Ollama (local)
+  await page.route('http://localhost:11434/**', (route) => {
+    const u = route.request().url()
+    if (u.endsWith('/api/tags')) return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ models: [{ name: 'llama3.2' }] }) })
+    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/x-ndjson', body: [{ message: { content: '<p>Résumé ' } }, { message: { content: 'local.</p>' } }, { done: true }].map((x) => JSON.stringify(x)).join('\n') })
+  })
+  await page.click('.ai-head .ai-x[title^="Réglages"]')
+  await page.selectOption('.ai-set select', 'ollama')
+  await page.click('.ai-set button:has-text("Tester")')
+  await page.waitForSelector('.ai-set .muted:has-text("Connexion réussie")')
+  ok(await page.inputValue('.ai-set input.ai-model') === 'llama3.2', 'Ollama : modèles listés, premier choisi')
+  await page.click('.overlay .btn.primary')
+  await page.click('.ai-tab:has-text("Cette note")')
+  await page.click('.ai-chips button[data-a="resume"]')
+  await page.click('.ai-go:has-text("Générer")')
+  await page.waitForSelector('.ai-prev:has-text("Résumé local")')
+  ok(true, 'Ollama : réponse en flux')
+  ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
+} catch (e) { console.error(e); console.error(errors); await page.screenshot({ path: 'e2e/out-ia-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }

@@ -9,6 +9,7 @@ export const ctx = {
   displayUrl: async (src: string): Promise<string> => src,
   editDrawing: (_src: string | null, _done: (newSrc: string, plan: string | null) => void): void => {},
   toast: (_msg: string): void => {},
+  openAI: (): void => {},
 }
 
 /** Les liens de notes affichés se redessinent quand un titre change. */

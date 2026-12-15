@@ -81,3 +81,20 @@ export async function importPdfLegacy(file: File): Promise<string | null> {
     busy = false
   }
 }
+
+interface InkAIWindow extends Window { InkAI?: { build(spec: unknown, base: string | null): string; specOf(src: string): unknown } }
+
+/** Schéma réseau décrit par l'IA (JSON) → vrai dessin modifiable (data: URL SVG). */
+export async function buildSchema(spec: unknown, base: string | null = null): Promise<string> {
+  await ensureFrame()
+  const w = frame!.contentWindow as InkAIWindow
+  if (!w.InkAI) throw new Error('module de dessin trop ancien')
+  return w.InkAI.build(spec, base ? await media.inlineUrl(base) : null)
+}
+
+/** Dessin existant → description JSON pour l'IA (null si ce n'est pas un schéma réseau). */
+export async function schemaSpecOf(src: string): Promise<unknown> {
+  await ensureFrame()
+  const w = frame!.contentWindow as InkAIWindow
+  try { return w.InkAI?.specOf(await media.inlineUrl(src)) ?? null } catch { return null }
+}
