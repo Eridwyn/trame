@@ -6,7 +6,8 @@ import { migrateInlineFiles } from '../store/migrate-assets'
 import { createEditor, loadDoc } from '../editor/editor'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
-import { Search } from './search'
+import { Search, snippet } from './search'
+import { FindBar } from './findbar'
 import { $, h, toast, dialog, fold, fmtDate } from './dom'
 import { openImport, exportBackup } from './import'
 import { openVersions } from './versions'
@@ -30,6 +31,7 @@ export class App {
   vault = new Vault()
   sync = new SyncManager(this)
   search = new Search()
+  find!: FindBar
   editor!: Editor
   current: Note | null = null
   folder = ALL
@@ -55,6 +57,8 @@ export class App {
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
     buildToolbar($('#toolbar'), this.editor)
+    this.find = new FindBar(() => this.editor, () => this.canEdit())
+    $('#findHost').append(this.find.el)
     this.editor.setEditable(!this.readOnly)
     this.wirePhone()
     if (this.readOnly) this.banner('Trame est déjà ouverte dans un autre onglet : celui-ci est en lecture seule pour éviter d’écraser tes notes.', 'warn')
@@ -139,7 +143,7 @@ export class App {
   <aside class="side">
     <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
     <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
-    <div class="search"><span>⌕</span><input id="q" type="search" placeholder="Rechercher (Ctrl+F)…" autocomplete="off"></div>
+    <div class="search"><span>⌕</span><input id="q" type="search" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot" autocomplete="off"></div>
     <div class="newrow"><button class="newbtn" id="newNote">＋ Nouvelle note</button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Ctrl+Maj+E)">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF">📥</button></div>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
@@ -160,6 +164,7 @@ export class App {
       <button class="iconbtn" id="backBtn" title="Revenir à la note précédente" hidden>← Retour</button>
       <select id="noteFolder" title="Dossier de la note"></select>
       <button class="iconbtn" id="pinBtn" title="Épingler en haut de la liste">📌</button>
+      <button class="iconbtn" id="findBtn" title="Chercher dans la note (Ctrl+F), remplacer (Ctrl+H)">🔎</button>
       <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note">🕘<span class="lbl"> Versions</span></button>
       <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF">📤<span class="lbl"> Partager</span></button>
       <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille">🗑</button>
@@ -167,6 +172,7 @@ export class App {
       <button class="iconbtn phone-only" id="editBtn" title="Modifier la note">✏️</button>
     </div>
     <div class="toolbar" id="toolbar"></div>
+    <div id="findHost"></div>
     <div class="scroll" id="scroll">
       <div class="paper">
         <input class="title" id="title" placeholder="Titre de la note" autocomplete="off">
@@ -196,9 +202,22 @@ export class App {
     $('#vaultBtn').onclick = () => void openVaultSettings(this, this.vault)
     $('#lockBtn').onclick = () => void lockNow(this, this.vault)
     const q = $('#q') as HTMLInputElement
-    q.oninput = () => { this.query = q.value; this.renderSide() }
+    q.oninput = () => { this.query = q.value; this.renderSide(); if (this.find.el.classList.contains('from-search')) this.searchMarksInNote() }
+    q.onkeydown = (e) => {
+      if (e.key === 'Escape' && q.value) { e.preventDefault(); q.value = ''; this.query = ''; this.renderSide(); this.searchMarksInNote() }
+      else if (e.key === 'Enter') { e.preventDefault(); const first = this.visibleNotes()[0]; if (first) this.open(first.id); else this.searchMarksInNote() }
+    }
+    $('#findBtn').onclick = () => { if (this.current) this.find.open() }
     document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !e.shiftKey) { e.preventDefault(); q.focus(); q.select() }
+      const mod = e.ctrlKey || e.metaKey
+      const k = e.key.toLowerCase()
+      if (mod && k === 'f' && !e.altKey) {
+        e.preventDefault()
+        // Ctrl+F : dans la note ; Ctrl+Maj+F, ou Ctrl+F une 2e fois : dans toutes les notes
+        const inFind = this.find.el.contains(document.activeElement)
+        if (e.shiftKey || inFind || !this.current || (isPhone() && view() === 'list')) { q.focus(); q.select() } else this.find.open()
+      }
+      if (mod && k === 'h' && !e.shiftKey && !e.altKey && this.current) { e.preventDefault(); this.find.open(true) }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.commitEditor(); void this.store.flush() }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); void lockNow(this, this.vault) }
       if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); this.newNote() }
@@ -230,7 +249,7 @@ export class App {
   open(id: string, fromLink = false) {
     const n = this.store.get(id)
     if (!n) { toast('Note introuvable'); return }
-    if (this.current?.id === id) { this.showNoteView(); return }
+    if (this.current?.id === id) { this.showNoteView(); if (this.query.trim()) this.searchMarksInNote(); return }
     this.commitEditor()
     if (fromLink && this.current) { this.history.push(this.current.id); $('#backBtn').hidden = false }
     if (n.trashed && !fromLink) { /* consultation depuis la corbeille */ }
@@ -240,6 +259,8 @@ export class App {
     ;($('.paper') as HTMLElement).hidden = false
     ;($('#title') as HTMLInputElement).value = n.title
     loadDoc(this.editor, n.doc)
+    if (this.query.trim()) this.searchMarksInNote()
+    else this.find.refresh()
     this.editing = false
     this.applyEditable()
     this.showNoteView()
@@ -399,14 +420,15 @@ export class App {
 
   // ------------------------------------------------------------------ affichage
   private visibleNotes(): Note[] {
-    this.search.sync(this.store.active)
+    this.search.sync([...this.store.notes.values()])
+    if (this.query.trim()) {
+      // une recherche fouille TOUS les dossiers (dossier:nom pour restreindre) ; la corbeille à part
+      const inTrash = this.folder === TRASH
+      return (this.search.run(this.query)?.hits ?? []).filter((r) => r.trashed === inTrash).map((r) => this.store.get(r.id)!).filter(Boolean)
+    }
     if (this.folder === TRASH) return [...this.store.trash].sort((a, b) => (b.trashed ?? 0) - (a.trashed ?? 0))
     let list = this.store.active
     if (this.folder !== ALL) list = list.filter((n) => n.folder === this.folder)
-    if (this.query.trim()) {
-      const ids = new Set(list.map((n) => n.id))
-      return this.search.query(this.query).filter((r) => ids.has(r.id)).map((r) => this.store.get(r.id)!)
-    }
     return this.sorted(list)
   }
 
@@ -434,17 +456,23 @@ export class App {
     if (this.store.trash.length) item(TRASH, '🗑 Corbeille', this.store.trash.length, false)
 
     const list = this.visibleNotes()
-    $('#listTitle').textContent = this.query.trim() ? `Résultats (${list.length})` : `Notes (${list.length})`
+    const searching = !!this.query.trim()
+    const res = searching ? this.search.run(this.query) : null
+    $('#listTitle').textContent = searching ? `Résultats (${list.length})${this.folder === TRASH ? ' dans la corbeille' : ''}` : `Notes (${list.length})`
     const nBox = $('#notes')
     nBox.innerHTML = ''
-    const terms = this.query.trim() ? this.search.query(this.query).flatMap((r) => r.terms) : []
-    for (const n of list.slice(0, 400)) {
+    if (res?.approx && list.length) nBox.append(h('div', { class: 'none', textContent: 'Aucune note ne contient tous les mots : notes qui en contiennent une partie.' }))
+    const marks = searching ? this.search.marks(this.query) : { terms: [], phrases: [] }
+    const noteItem = (n: Note) => {
       const text = this.search.text(n.id)
-      const snippet = makeSnippet(text, terms)
-      const it = h('div', { class: 'note-item' + (n.id === this.current?.id ? ' active' : '') },
-        h('div', { class: 't', textContent: (n.pinned ? '📌 ' : '') + (n.title || 'Sans titre') }),
-        h('div', { class: 's', textContent: snippet }),
-        h('div', { class: 'd' }, h('span', { textContent: fmtDate(n.updated) }), this.folder === ALL || this.query ? h('span', { class: 'tag', textContent: n.folder }) : null),
+      const s = h('div', { class: 's' + (searching ? ' hit' : '') })
+      for (const [t, on] of snippet(text, marks)) s.append(on ? h('mark', { textContent: t }) : t)
+      const title = h('div', { class: 't' }, n.pinned ? '📌 ' : '')
+      const tparts = searching ? snippet(n.title || 'Sans titre', marks, 200) : [[n.title || 'Sans titre', false] as [string, boolean]]
+      for (const [t, on] of tparts) title.append(on ? h('mark', { textContent: t }) : t.replace(/^…|…$/g, ''))
+      const it = h('div', { class: 'note-item' + (n.id === this.current?.id ? ' active' : '') + (n.trashed && this.folder !== TRASH ? ' trashed' : '') },
+        title, s,
+        h('div', { class: 'd' }, h('span', { textContent: fmtDate(n.updated) }), this.folder === ALL || searching ? h('span', { class: 'tag', textContent: n.trashed ? '🗑 corbeille' : n.folder }) : null),
       )
       if (n.trashed) {
         const r = h('button', { class: 'btn small', textContent: '↺ Restaurer' })
@@ -452,9 +480,28 @@ export class App {
         it.append(r)
       }
       it.onclick = () => this.open(n.id)
-      nBox.append(it)
+      return it
     }
-    if (!list.length) nBox.append(h('div', { class: 'none', textContent: this.query ? 'Aucun résultat' : 'Aucune note' }))
+    for (const n of list.slice(0, 400)) nBox.append(noteItem(n))
+    if (!list.length) nBox.append(h('div', { class: 'none', textContent: searching ? 'Aucun résultat' : 'Aucune note' }))
+    // la corbeille n'est jamais mélangée aux résultats, mais on dit qu'elle contient quelque chose
+    if (res && this.folder !== TRASH) {
+      const tr = res.hits.filter((x) => x.trashed)
+      if (tr.length) {
+        const more = h('details', { class: 'trash-hits' }, h('summary', { textContent: `🗑 Aussi dans la corbeille (${tr.length})` }))
+        for (const x of tr.slice(0, 50)) { const n = this.store.get(x.id); if (n) more.append(noteItem(n)) }
+        nBox.append(more)
+      }
+    }
+    if (searching && list.length > 400) nBox.append(h('div', { class: 'none', textContent: `… et ${list.length - 400} autres : précise ta recherche` }))
+  }
+
+  /** Surligne dans la note ouverte les mots de la recherche (ou retire le surlignage). */
+  searchMarksInNote() {
+    if (!this.current || !this.find) return
+    if (!this.query.trim()) { if (this.find.isOpen && this.find.el.classList.contains('from-search')) this.find.close(); return }
+    if (this.find.isOpen && !this.find.el.classList.contains('from-search')) return // une recherche tapée dans la note garde la main
+    this.find.showSearch(this.query.trim(), this.search.marks(this.query, this.current.id))
   }
 
   renderTop() {
@@ -482,14 +529,4 @@ export class App {
       el.textContent = pending ?? (s.kind === 'saving' ? 'Enregistrement…' : s.kind === 'saved' ? '✓ Enregistré' : '')
     }
   }
-}
-
-function makeSnippet(text: string, terms: string[]) {
-  const flat = text.replace(/\s+/g, ' ').trim()
-  if (terms.length) {
-    const f = fold(flat)
-    const i = Math.min(...terms.map((t) => f.indexOf(fold(t))).filter((i) => i >= 0), Infinity)
-    if (i !== Infinity) return (i > 30 ? '…' : '') + flat.slice(Math.max(0, i - 30), i + 90)
-  }
-  return flat.slice(0, 110)
 }

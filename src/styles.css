@@ -468,3 +468,30 @@ body.xpon .xp{display:flex}
 .xp-empty .xbtn{margin-top:14px}
 @media (hover:none){.xfa{display:inline-flex}}
 @media (max-width:1000px){.xp-body,.xp-body.nopv{grid-template-columns:220px minmax(0,1fr) 0}.xp-prev{display:none}}
+
+/* ---------- recherche : résultats et barre « chercher dans la note » ---------- */
+.note-item mark,.xp-main mark{background:#fde68a;color:#1d2033;border-radius:3px;padding:0 1px}
+[data-theme="dark"] .note-item mark{background:#a16207;color:#fff}
+.note-item .s.hit{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.note-item.trashed{opacity:.75}
+.trash-hits{margin-top:8px;border-top:1px dashed var(--border);padding-top:6px}
+.trash-hits summary{font-size:12.5px;color:var(--muted);cursor:pointer;padding:4px 12px}
+.findbar{display:flex;flex-direction:column;gap:4px;padding:6px 16px;border-bottom:1px solid var(--border);background:var(--panel);position:relative;z-index:4}
+.findbar[hidden]{display:none}
+.fb-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.fb-row[hidden]{display:none}
+.fb-ico{font-size:13px;opacity:.7}
+.fb-in{flex:1;min-width:140px;max-width:380px;padding:5px 9px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:13.5px;outline:none}
+.fb-in:focus{border-color:var(--accent)}
+.findbar.from-search .fb-in:first-of-type{border-style:dashed}
+.fb-count{font-size:12px;color:var(--muted);min-width:54px;text-align:center;white-space:nowrap}
+.fb-count.none{color:var(--danger)}
+.findbar button{border:1px solid transparent;background:none;border-radius:7px;padding:4px 8px;font-size:13px;color:var(--text)}
+.findbar button:hover{background:var(--hover);color:var(--accent)}
+.findbar button.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.fb-rep button{border-color:var(--border)}
+.editor .find-hit{background:#fde68a;color:#1d2033;border-radius:2px;box-shadow:0 0 0 1px #f5c542}
+.editor .find-hit.cur{background:#f97316;color:#fff;box-shadow:0 0 0 2px #f97316}
+[data-theme="dark"] .editor .find-hit{background:#a16207;color:#fff;box-shadow:none}
+[data-theme="dark"] .editor .find-hit.cur{background:#f97316}
+@media (max-width:760px){.findbar{padding:6px 8px}.fb-in{font-size:16px;min-width:0}}
