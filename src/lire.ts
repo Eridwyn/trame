@@ -27,7 +27,8 @@ async function fetchSource(src: Source): Promise<Uint8Array> {
   const url = src.kind === 'drive'
     ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(src.id)}?alt=media${DRIVE_KEY ? '&key=' + DRIVE_KEY : ''}`
     : src.url
-  const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' })
+  // Drive : on donne seulement l'origine (une clé d'API peut être limitée à l'adresse de Trame) ; la clé du partage, après le #, ne part jamais
+  const r = await fetch(url, { credentials: 'omit', referrerPolicy: src.kind === 'drive' ? 'strict-origin' : 'no-referrer' })
   if (r.status === 404 || r.status === 403) throw new Error('introuvable')
   if (!r.ok) throw new Error('HTTP ' + r.status)
   return new Uint8Array(await r.arrayBuffer())
