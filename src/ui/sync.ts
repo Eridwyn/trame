@@ -283,7 +283,7 @@ export class SyncManager {
 export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | null> {
   const relay = await relayAvailable()
   const inp = (v: string, ph: string, type = 'text') => h('input', { value: v, placeholder: ph, type, autocomplete: type === 'password' ? 'current-password' : 'off', spellcheck: false } as Partial<HTMLInputElement>)
-  const url = inp(cur?.url ?? '', 'https://192.168.1.10:5006/home/Trame')
+  const url = inp(cur?.url ?? '', relay ? 'https://192.168.1.10:5006/home/Trame' : 'https://nas.exemple.synology.me:5318/home/Trame')
   const user = inp(cur?.user ?? '', 'identifiant DSM')
   const pass = inp(cur?.pass ?? '', 'mot de passe DSM', 'password')
   const insecure = h('input', { type: 'checkbox', checked: cur?.insecure ?? false })
@@ -293,14 +293,19 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
   const body = h('div', {},
     h('p', { class: 'muted', textContent: 'Sur le NAS Synology : installe le paquet « WebDAV Server » et active HTTPS (port 5006). Choisis un dossier partagé où ton compte peut écrire ; Trame y crée son dossier.' }),
     field('Adresse WebDAV + dossier', url), field('Identifiant', user), field('Mot de passe', pass),
-    h('label', { class: 'lock-check' }, insecure, ' Certificat du NAS « auto-signé » (adresse IP locale) : l’accepter'),
-    h('label', { class: 'lock-check' }, direct, relay ? ' Parler au NAS directement (sinon : via le serveur local de Trame, recommandé)' : ' Parler au NAS directement (le serveur local de Trame n’est pas lancé : il faut que le NAS autorise Trame, CORS)'),
+    ...(relay ? [
+      h('label', { class: 'lock-check' }, insecure, ' Certificat du NAS « auto-signé » (adresse IP locale) : l’accepter'),
+      h('label', { class: 'lock-check' }, direct, ' Parler au NAS directement (sinon : via le serveur local de Trame, recommandé)'),
+    ] : [
+      // Trame en ligne / téléphone : pas de serveur local, on passe par le relais posé sur le NAS
+      h('p', { class: 'muted small', textContent: 'Trame en ligne ou sur téléphone : mets ici l’adresse du « relais Trame » installé sur ton NAS (en HTTPS), suivie du dossier. Voir le guide « Trame sur téléphone avec le NAS ».' }),
+    ]),
     m,
   )
   for (;;) {
     const ok = await dialog({ title: 'NAS (WebDAV)', body, ok: 'Tester et utiliser', wide: true })
     if (!ok) return null
-    const cfg: WebDavConfig = { url: url.value.trim(), user: user.value.trim(), pass: pass.value, via: direct.checked ? 'direct' : 'relais', insecure: insecure.checked }
+    const cfg: WebDavConfig = { url: url.value.trim(), user: user.value.trim(), pass: pass.value, via: direct.checked || !relay ? 'direct' : 'relais', insecure: relay && insecure.checked }
     if (!/^https?:\/\/./.test(cfg.url)) { m.textContent = 'L’adresse doit commencer par https:// (ou http://).'; continue }
     if (cfg.via === 'direct' && cfg.insecure) { m.textContent = 'Un certificat auto-signé ne peut être accepté que via le serveur local de Trame.'; continue }
     m.textContent = 'Connexion…'

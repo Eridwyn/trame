@@ -74,6 +74,7 @@ try {
 
   // mobile : la fenêtre reste utilisable
   await page.setViewportSize({ width: 400, height: 800 })
+  await page.click('#editBtn') // sur téléphone, la note s'ouvre en lecture
   await page.click('.editor'); await page.keyboard.press('Alt+M'); await page.waitForSelector('.dlg.cmds')
   await shot('5-mobile')
   if (errors.length) throw new Error(errors.join('\n'))

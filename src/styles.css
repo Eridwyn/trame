@@ -212,9 +212,34 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .ink-frame[hidden]{display:none}
 .fatal{padding:40px;font-family:system-ui}
 
+.phone-only{display:none}
 @media (max-width:760px){
-  .side{position:fixed;z-index:50;height:100%;transform:translateX(-100%)}
-  .paper{padding:18px 16px 120px}
+  /* une seule colonne : la liste OU la note */
+  .app{height:100dvh}
+  .side{width:100%;min-width:0;border-right:none}
+  body[data-view=list] .main{display:none}
+  body:not([data-view=list]) .side{display:none}
+  body{-webkit-tap-highlight-color:transparent}
+  .phone-only{display:inline-flex;align-items:center;justify-content:center}
+  .side .search input{font-size:16px}
+  .folders{max-height:30vh;overflow:auto}
+  .note-item{padding:12px 14px}
+  .topbar{padding:8px 10px;gap:6px;flex-wrap:nowrap;overflow-x:auto}
+  .topbar .iconbtn{min-width:40px;min-height:38px;font-size:15px}
+  .topbar select{max-width:42vw;font-size:14px}
+  .topbar .lbl,#status{display:none}
+  #editBtn{margin-left:auto}
+  #editBtn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+  /* lecture : pas de barre d'outils ; en modification, barre sur une ligne qui défile */
+  body:not(.editing) .toolbar{display:none}
+  .toolbar{flex-wrap:nowrap!important;overflow-x:auto;padding:6px 8px}
+  .toolbar .tb-hint{display:none}
+  .paper{padding:16px 16px 120px}
+  .title{font-size:24px}
+  .editor{font-size:17px;line-height:1.6}
+  .editor img,.editor video,.editor svg{max-width:100%;height:auto}
+  .editor pre{white-space:pre-wrap;word-break:break-word}
+  .editor .notelink{padding:2px 4px}
 }
 @media print{
   .side,.topbar,.toolbar,#banners{display:none!important}
