@@ -1,0 +1,234 @@
+/** Fenêtre « Partager » et ouverture d'un partage reçu (.trame). */
+import type { App } from '../ui/app'
+import { h, toast, dialog } from '../ui/dom'
+import { downloadBlob, restoreParts } from '../store/backup'
+import type { Note } from '../model'
+import { collect, linksOf, cleanForShare } from './collect'
+import { makePage } from './render'
+import { makePackage, readPackage, withNewIds } from './package'
+import { sealPage, makeLink, linkHosts, publicBase } from './link'
+import { DriveLinkHost } from './drive-host'
+import { loadLinks, addLink, revoke, purgeExpired, isActive, DURATIONS, DEFAULT_DURATION } from './links'
+
+type Mode = 'note' | 'cited' | 'linked' | 'folder'
+const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'partage').slice(0, 80)
+
+export function openShare(app: App) {
+  const cur = app.current
+  if (!cur) { toast('Ouvre d’abord une note'); return }
+  app.commitEditor()
+  const all = app.store.notes as Map<string, Note>
+  const folderIds = app.store.active.filter((n) => n.folder === cur.folder).map((n) => n.id)
+  const sets: Record<Mode, Note[]> = {
+    note: collect(all, [cur.id], 0),
+    cited: collect(all, [cur.id], 1),
+    linked: collect(all, [cur.id], Infinity),
+    folder: collect(all, folderIds, 0),
+  }
+  let mode: Mode = sets.cited.length > 1 ? 'cited' : 'note'
+  const excluded = new Set<string>()
+
+  const modes = h('div', { class: 'sh-modes' })
+  const list = h('div', { class: 'sh-list' })
+  const warn = h('p', { class: 'muted small' })
+  const title = h('input', { class: 'dlg-in', value: cur.title || 'Partage' })
+  const btn = (icon: string, name: string, desc: string) => h('button', { type: 'button', class: 'sh-out' }, h('span', { class: 'sh-ic', textContent: icon }), h('span', {}, h('b', { textContent: name }), h('small', { textContent: desc })))
+  const bHtml = btn('🌐', 'Page web (.html)', 'Un seul fichier, lisible dans n’importe quel navigateur, même sans Trame. Liens [[ ]] cliquables, images et dessins compris.')
+  const bPkg = btn('🔒', 'Paquet chiffré (.trame)', 'Protégé par un mot de passe. S’ouvre dans Trame (⇪ Importer), dessins toujours modifiables.')
+  const bLink = btn('🔗', 'Lien à envoyer', 'Un lien qui ouvre la page directement. Chiffré : la clé n’est que dans le lien, ton stockage ne voit rien.')
+  const bPdf = btn('🖨', 'PDF', 'Ouvre l’impression : choisis « Enregistrer au format PDF ». Les liens renvoient aux bonnes pages.')
+  const close = h('button', { class: 'btn', textContent: 'Fermer' })
+  const mine = h('div', { class: 'sh-links' })
+  const box = h('div', { class: 'dlg wide share', role: 'dialog' },
+    h('h3', { textContent: '📤 Partager' }),
+    h('div', { class: 'section-label', textContent: 'Quoi ?' }), modes, list, warn,
+    h('div', { class: 'section-label', textContent: 'Titre du partage' }), title,
+    h('div', { class: 'section-label', textContent: 'Sous quelle forme ?' }), h('div', { class: 'sh-outs' }, bLink, bHtml, bPkg, bPdf),
+    mine,
+    h('div', { class: 'dlg-btns' }, close))
+  const ov = h('div', { class: 'overlay' }, box)
+  const done = () => ov.remove()
+  close.onclick = done
+  ov.addEventListener('mousedown', (e) => { if (e.target === ov) done() })
+  ov.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelectorAll('.overlay')[document.querySelectorAll('.overlay').length - 1] === ov) done() })
+  document.body.append(ov)
+
+  const chosen = () => sets[mode].filter((n) => !excluded.has(n.id)).map(cleanForShare)
+  function render() {
+    modes.innerHTML = ''
+    const opts: [Mode, string][] = [
+      ['note', `Cette note seule`],
+      ['cited', `Cette note et les notes qu’elle cite (${sets.cited.length})`],
+      ['linked', `Cette note et tout ce qui y est relié, de lien en lien (${sets.linked.length})`],
+      ['folder', `Tout le dossier « ${cur!.folder} » (${sets.folder.length})`],
+    ]
+    for (const [m, label] of opts) {
+      const r = h('input', { type: 'radio', name: 'shm', checked: mode === m })
+      r.onchange = () => { mode = m; excluded.clear(); if (m === 'folder') title.value = cur!.folder; else if (title.value === cur!.folder) title.value = cur!.title || 'Partage'; render() }
+      modes.append(h('label', {}, r, ' ', label))
+    }
+    list.innerHTML = ''
+    for (const n of sets[mode]) {
+      const cb = h('input', { type: 'checkbox', checked: !excluded.has(n.id), disabled: n.id === cur!.id && mode !== 'folder' })
+      cb.onchange = () => { if (cb.checked) excluded.delete(n.id); else excluded.add(n.id); count() }
+      list.append(h('label', {}, cb, ' ', h('span', { textContent: n.title || 'Sans titre' }), h('small', { textContent: ' · ' + n.folder })))
+    }
+    count()
+  }
+  function count() {
+    const c = chosen()
+    const ids = new Set(c.map((n) => n.id))
+    const out = new Set(c.flatMap((n) => linksOf(n.doc)).filter((id) => !ids.has(id) && all.get(id) && !all.get(id)!.trashed))
+    warn.textContent = `${c.length} note${c.length > 1 ? 's' : ''} partagée${c.length > 1 ? 's' : ''}.` + (out.size ? ` ${out.size} lien${out.size > 1 ? 's' : ''} vers des notes non incluses : ils s’afficheront en texte simple.` : ' Tous les liens [[ ]] restent cliquables.')
+    for (const b of [bLink, bHtml, bPkg, bPdf]) b.disabled = !c.length
+  }
+  render()
+
+  async function renderLinks() {
+    const all = (await loadLinks()).list.sort((a, b) => b.created - a.created)
+    mine.innerHTML = ''
+    if (!all.length) return
+    const active = all.filter((l) => isActive(l))
+    mine.append(h('div', { class: 'section-label', textContent: `Mes liens de partage (${active.length} actif${active.length > 1 ? 's' : ''})` }))
+    const ul = h('div', { class: 'sh-linklist' })
+    for (const l of all) {
+      const on = isActive(l)
+      const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré, supprimé le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}`)
+        : !on ? 'expiré, en attente de purge' : l.expires ? `jusqu’au ${fmt(l.expires)}` : 'sans limite'
+      const row = h('div', { class: 'sh-link' + (on ? '' : ' off') }, h('span', {}, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · créé le ${fmt(l.created)} · ${state}` })))
+      if (on) {
+        const cp = h('button', { class: 'btn small', textContent: '📋', title: 'Copier le lien' })
+        cp.onclick = async () => { await navigator.clipboard.writeText(l.url); toast('Lien copié') }
+        const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
+        rv.onclick = async () => {
+          if (!(await dialog({ title: 'Révoquer ce lien ?', body: `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
+          try { await revoke(l.id, linkHosts); toast('Lien révoqué') } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
+          void renderLinks()
+        }
+        row.append(cp, rv)
+      }
+      ul.append(row)
+    }
+    mine.append(ul)
+  }
+  void renderLinks()
+
+  const busy = async (b: HTMLButtonElement, f: () => Promise<void>) => {
+    b.disabled = true; b.classList.add('busy')
+    try { await f() } catch (e) { await dialog({ title: 'Partage impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) } finally { b.disabled = false; b.classList.remove('busy') }
+  }
+  bHtml.onclick = () => busy(bHtml, async () => {
+    const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
+    downloadBlob(fileName(title.value) + '.html', new Blob([html], { type: 'text/html' }))
+    toast(`Page téléchargée (${(html.length / 1048576).toFixed(1)} Mo) : envoie-la par mail, clé USB… Elle s’ouvre dans n’importe quel navigateur.`, 6000)
+  })
+  bLink.onclick = () => busy(bLink, async () => {
+    const host = linkHosts.find((x) => x.ready())
+    const base = publicBase()
+    if (!host || !base) {
+      await dialog({ title: '🔗 Lien à envoyer : bientôt', cancel: false, body: h('div', {},
+        h('p', { textContent: 'Le lien chiffré est prêt côté Trame. Il manque encore :' }),
+        h('ul', {}, h('li', { textContent: (host ? '✅' : '⏳') + ' un stockage qui publie le fichier : Google Drive (identifiant Google à régler)' }), h('li', { textContent: (base ? '✅' : '⏳') + ' Trame en ligne (sans aucune donnée) pour ouvrir les liens' })),
+        h('p', { class: 'muted', textContent: 'En attendant : page web (.html) ou paquet chiffré (.trame).' })) })
+      return
+    }
+    const dur = h('select', { class: 'dlg-in' })
+    DURATIONS.forEach(([label], i) => dur.append(h('option', { value: String(i), textContent: label, selected: i === DEFAULT_DURATION })))
+    if ((await dialog({ title: '🔗 Durée du lien', ok: 'Créer le lien', body: h('div', {}, h('p', { textContent: 'Passé ce délai, le lien ne s’ouvre plus et le fichier est supprimé de ' + host.name + ' (purge automatique). Tu peux aussi le révoquer avant.' }), dur) })) === null) return
+    await host.prepare?.() // tout de suite après le clic : la fenêtre Google n'est pas bloquée
+    const ms = DURATIONS[+dur.value][1]
+    const expires = ms === null ? null : Date.now() + ms
+    const t = title.value.trim() || 'Partage'
+    const html = await makePage(chosen(), { title: t })
+    const { data, key } = await sealPage(html, expires)
+    const src = await host.upload(data, fileName(title.value) + '.trame-lien')
+    const url = makeLink(base, src, key)
+    await addLink({ title: t, notes: chosen().length, host: host.id, src, url, expires })
+    void renderLinks()
+    const input = h('input', { class: 'dlg-in', value: url, readOnly: true })
+    const copy = h('button', { class: 'btn small', textContent: '📋 Copier le lien' })
+    copy.onclick = async () => { await navigator.clipboard.writeText(url); toast('Lien copié') }
+    await dialog({ title: '🔗 Lien prêt', cancel: false, ok: 'Fermer', wide: true, body: h('div', {}, h('p', { textContent: `Déposé sur ${host.name}. Toute personne qui a ce lien peut lire le partage (et seulement elle) : envoie-le comme tu veux.` }), input, copy,
+      h('p', { class: 'muted', textContent: expires ? `Valable jusqu’au ${fmt(expires)}. Tu peux le révoquer avant dans « Mes liens de partage ».` : 'Sans limite de durée : pense à le révoquer quand il ne sert plus (« Mes liens de partage »).' })) })
+  })
+  bPdf.onclick = () => busy(bPdf, async () => {
+    const w = window.open('', '_blank')
+    if (!w) { toast('Fenêtre bloquée par le navigateur : autorise les fenêtres pour Trame'); return }
+    w.document.write('<p style="font-family:sans-serif">Préparation…</p>')
+    const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
+    w.document.open(); w.document.write(html); w.document.close()
+    await Promise.all([...w.document.images].map((i) => i.decode().catch(() => {})))
+    w.focus(); w.print()
+  })
+  bPkg.onclick = () => busy(bPkg, async () => {
+    const pw = await askNewPassword()
+    if (!pw) return
+    const { blob, missing } = await makePackage(chosen(), title.value.trim() || 'Partage', pw)
+    downloadBlob(fileName(title.value) + '.trame', blob)
+    toast(`Partage chiffré téléchargé (${(blob.size / 1048576).toFixed(1)} Mo). Donne le mot de passe par un autre moyen que le fichier (SMS, de vive voix…).` + (missing ? ` ⚠ ${missing} fichier(s) joint(s) introuvable(s).` : ''), 8000)
+  })
+}
+
+const fmt = (t: number) => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** Purge des liens expirés : au démarrage puis toutes les heures. */
+export function startLinkPurge() {
+  if (!linkHosts.some((x) => x.id === 'drive')) linkHosts.push(new DriveLinkHost())
+  const run = () => void purgeExpired(linkHosts).then((r) => { if (r.purged) toast(`${r.purged} lien${r.purged > 1 ? 's' : ''} de partage expiré${r.purged > 1 ? 's' : ''} : fichier${r.purged > 1 ? 's' : ''} supprimé${r.purged > 1 ? 's' : ''} de ton stockage`) }).catch((e) => console.warn('Trame : purge des partages', e))
+  setTimeout(run, 20_000)
+  setInterval(run, 3600_000)
+}
+
+/** Mot de passe du partage, saisi deux fois. */
+function askNewPassword(): Promise<string | null> {
+  return new Promise((res) => {
+    const a = h('input', { class: 'dlg-in', type: 'password', placeholder: 'Mot de passe du partage', autocomplete: 'new-password' })
+    const b = h('input', { class: 'dlg-in', type: 'password', placeholder: 'Le même, encore une fois', autocomplete: 'new-password' })
+    const err = h('p', { class: 'warn small' })
+    const ok = h('button', { class: 'btn primary', textContent: 'Créer le partage' })
+    const no = h('button', { class: 'btn', textContent: 'Annuler' })
+    const box = h('div', { class: 'dlg', role: 'dialog' }, h('h3', { textContent: '🔒 Mot de passe du partage' }),
+      h('p', { class: 'muted', textContent: 'Choisis un mot de passe rien que pour ce partage (pas celui de ton coffre). La personne en aura besoin pour l’ouvrir.' }), a, b, err, h('div', { class: 'dlg-btns' }, no, ok))
+    const ov = h('div', { class: 'overlay' }, box)
+    const end = (v: string | null) => { ov.remove(); res(v) }
+    no.onclick = () => end(null)
+    ok.onclick = () => {
+      if (a.value.length < 8) { err.textContent = 'Au moins 8 caractères.'; a.focus(); return }
+      if (a.value !== b.value) { err.textContent = 'Les deux mots de passe sont différents.'; b.focus(); return }
+      end(a.value)
+    }
+    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); end(null) } if (e.key === 'Enter') ok.click() })
+    document.body.append(ov)
+    a.focus()
+  })
+}
+
+/** Ouvre un partage reçu (.trame) : mot de passe, aperçu, puis import sans rien écraser. */
+export async function importPackage(app: App, file: File) {
+  const bytes = await file.arrayBuffer()
+  let r: Awaited<ReturnType<typeof readPackage>> = 'bad-password'
+  let first = true
+  while (r === 'bad-password') {
+    const pw = await dialog({ title: '🔒 Partage Trame', body: first ? 'Saisis le mot de passe que la personne t’a donné avec ce partage.' : 'Mot de passe incorrect. Réessaie.', input: '', password: true, placeholder: 'Mot de passe du partage', ok: 'Ouvrir' })
+    if (pw === null) return
+    first = false
+    try { r = await readPackage(bytes, pw) } catch (e) { await dialog({ title: 'Partage illisible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
+  }
+  const pkg = r
+  const folder = 'Partage : ' + pkg.title
+  const own = h('input', { type: 'checkbox', checked: true })
+  const body = h('div', {},
+    h('p', { innerHTML: '' }, h('b', { textContent: `« ${pkg.title} »` }), ` : ${pkg.notes.length} note(s), ${pkg.assets.length} fichier(s) joint(s).`),
+    h('ul', { class: 'imp-list' }, ...pkg.notes.slice(0, 30).map((n) => h('li', { textContent: n.title || 'Sans titre' }))),
+    h('label', { class: 'cm-opt' }, own, ` Ranger dans un nouveau dossier « ${folder} » (conseillé si ça vient de quelqu’un d’autre)`),
+    h('p', { class: 'muted small', textContent: 'Décoché : les notes vont dans leurs dossiers d’origine et remplacent une version plus ancienne de la même note (l’ancienne reste dans l’historique). Pratique pour passer des notes d’un de tes coffres à un autre.' }),
+    pkg.rejected ? h('p', { class: 'warn', textContent: `⚠ ${pkg.rejected} fichier(s) abîmé(s) dans le partage : ignorés.` }) : null)
+  if (!(await dialog({ title: 'Ouvrir un partage', body, ok: `Importer ${pkg.notes.length} note(s)`, wide: true }))) return
+  app.commitEditor(); await app.store.flush()
+  const notes = own.checked ? withNewIds(pkg.notes).map((n) => ({ ...n, folder })) : pkg.notes
+  await restoreParts({ notes, versions: [], assets: pkg.assets, folders: own.checked ? [folder] : pkg.folders, meta: {} })
+  await app.store.load()
+  app.renderSide()
+  if (notes[0]) app.open(notes[0].id)
+  toast(`${notes.length} note(s) importée(s) ✅`)
+}

@@ -20,6 +20,7 @@ import { openModules } from '../modules/ui'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
+import { openShare, startLinkPurge } from '../share/ui'
 
 const ALL = '__all', TRASH = '__trash'
 
@@ -82,7 +83,7 @@ export class App {
     if (!this.readOnly) watchClips(this, clip)
     else if (clip) toast('Trame est déjà ouverte dans un autre onglet : la capture se fait là-bas')
     startAutoLock(this, this.vault)
-    if (!this.readOnly) void this.sync.start()
+    if (!this.readOnly) { void this.sync.start(); startLinkPurge() }
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 
@@ -151,6 +152,7 @@ export class App {
       <select id="noteFolder" title="Dossier de la note"></select>
       <button class="iconbtn" id="pinBtn" title="Épingler en haut de la liste">📌</button>
       <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note">🕘<span class="lbl"> Versions</span></button>
+      <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF">📤<span class="lbl"> Partager</span></button>
       <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille">🗑</button>
       <span class="status" id="status"></span>
       <button class="iconbtn phone-only" id="editBtn" title="Modifier la note">✏️</button>
@@ -195,6 +197,7 @@ export class App {
     title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); this.editor.commands.focus('start') } }
     ;($('#noteFolder') as HTMLSelectElement).onchange = (e) => { if (this.current) { this.store.update(this.current.id, { folder: (e.target as HTMLSelectElement).value }); toast('Note déplacée') } }
     $('#pinBtn').onclick = () => { if (this.current) { this.store.update(this.current.id, { pinned: !this.current.pinned }); this.renderTop() } }
+    $('#shareBtn').onclick = () => openShare(this)
     $('#delBtn').onclick = () => void this.trashCurrent()
     $('#versionsBtn').onclick = () => { if (this.current) { this.commitEditor(); void openVersions(this, this.current) } }
     $('#backBtn').onclick = () => { const id = this.history.pop(); if (id) this.open(id); $('#backBtn').hidden = !this.history.length }
@@ -449,6 +452,7 @@ export class App {
     for (const f of [...new Set([...this.store.folders, ...(n ? [n.folder] : [])])]) sel.append(h('option', { value: f, textContent: '📁 ' + f }))
     if (n) sel.value = n.folder
     for (const id of ['#noteFolder', '#pinBtn', '#versionsBtn', '#delBtn']) ($(id) as HTMLButtonElement).disabled = !n || this.readOnly
+    ;($('#shareBtn') as HTMLButtonElement).disabled = !n || !!n.trashed
     $('#pinBtn').classList.toggle('on', !!n?.pinned)
     $('#delBtn').title = n?.trashed ? 'Supprimer définitivement' : 'Mettre à la corbeille'
     $('#meta').textContent = n ? `Créée le ${new Date(n.created).toLocaleDateString('fr-FR')} · modifiée ${fmtDate(n.updated)}${n.trashed ? ' · dans la corbeille' : ''}` : ''

@@ -1,0 +1,91 @@
+/**
+ * Mes liens de partage : la liste est rangée dans le coffre (meta « partages », chiffrée, synchronisée).
+ * Chaque lien a une durée ; une fois expiré (ou révoqué), le fichier est supprimé de mon stockage.
+ */
+import * as db from '../store/db'
+import { uid } from '../model'
+import type { LinkHost, Source } from './link'
+
+export interface ShareLink {
+  id: string
+  title: string
+  notes: number
+  host: string
+  src: Source
+  url: string
+  created: number
+  /** null = sans limite */
+  expires: number | null
+  /** date de retrait (révoqué à la main ou purgé à l'expiration) */
+  removed?: number
+  updated: number
+}
+export interface LinkStore { list: ShareLink[] }
+
+export const KEY = 'partages'
+export const DURATIONS: [string, number | null][] = [['24 heures', 864e5], ['7 jours', 7 * 864e5], ['30 jours', 30 * 864e5], ['Sans limite', null]]
+export const DEFAULT_DURATION = 1 // 7 jours
+const KEEP_REMOVED = 30 * 864e5 // les liens retirés restent visibles 30 jours dans la liste, puis disparaissent
+
+export async function loadLinks(): Promise<LinkStore> {
+  return (await db.get<LinkStore>('meta', KEY)) ?? { list: [] }
+}
+async function save(s: LinkStore) { await db.put('meta', s, KEY) }
+
+export async function addLink(l: Omit<ShareLink, 'id' | 'updated' | 'created'> & { created?: number }): Promise<ShareLink> {
+  const s = await loadLinks()
+  const now = Date.now()
+  const link: ShareLink = { ...l, id: uid(), created: l.created ?? now, updated: now }
+  await save({ list: [...s.list, link] })
+  return link
+}
+
+export const isActive = (l: ShareLink, now = Date.now()) => !l.removed && (l.expires === null || l.expires > now)
+
+/** Révoque un lien : le fichier est supprimé du stockage, le lien ne s'ouvre plus. */
+export async function revoke(id: string, hosts: LinkHost[]): Promise<void> {
+  const s = await loadLinks()
+  const l = s.list.find((x) => x.id === id)
+  if (!l || l.removed) return
+  const host = hosts.find((h) => h.id === l.host)
+  if (!host?.ready()) throw new Error(`Connecte d’abord ${host?.name ?? 'le stockage'} pour pouvoir retirer le fichier`)
+  await host.remove(l.src)
+  await mark(id, Date.now())
+}
+
+async function mark(id: string, removed: number) {
+  const s = await loadLinks()
+  await save({ list: s.list.map((x) => (x.id === id ? { ...x, removed, updated: Date.now() } : x)) })
+}
+
+/**
+ * Purge : supprime du stockage les fichiers des liens expirés, et oublie les vieux liens retirés.
+ * Un stockage non connecté est réessayé à la purge suivante.
+ */
+export async function purgeExpired(hosts: LinkHost[], now = Date.now()): Promise<{ purged: number; waiting: number }> {
+  const s = await loadLinks()
+  let purged = 0, waiting = 0
+  for (const l of s.list) {
+    if (l.removed || l.expires === null || l.expires > now) continue
+    const host = hosts.find((h) => h.id === l.host)
+    if (!host?.ready()) { waiting++; continue }
+    try { await host.remove(l.src); await mark(l.id, now); purged++ } catch { waiting++ }
+  }
+  const after = await loadLinks()
+  const kept = after.list.filter((l) => !l.removed || now - l.removed < KEEP_REMOVED)
+  if (kept.length !== after.list.length) await save({ list: kept })
+  return { purged, waiting }
+}
+
+/** Synchro : fusion lien par lien ; un lien retiré d'un côté est retiré partout. */
+export function mergeLinks(mine: LinkStore | undefined, theirs: LinkStore): LinkStore {
+  const m = new Map<string, ShareLink>()
+  for (const l of [...(mine?.list ?? []), ...(theirs?.list ?? [])]) {
+    const o = m.get(l.id)
+    if (!o) { m.set(l.id, l); continue }
+    const removed = o.removed && l.removed ? Math.min(o.removed, l.removed) : o.removed ?? l.removed
+    const newer = l.updated > o.updated ? l : o
+    m.set(l.id, removed ? { ...newer, removed } : newer)
+  }
+  return { list: [...m.values()] }
+}
