@@ -325,31 +325,59 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
 
 /** Écran de premier lancement : ouvrir un coffre qui existe déjà (dossier ou NAS). Rend true si c'est fait. */
 export type Where = 'folder' | 'nas' | 'drive'
-export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>, preset?: Where): Promise<boolean> {
+/**
+ * Rejoindre un coffre existant. Rend true (coffre ouvert), false (abandon), ou 'new' quand l'endroit choisi
+ * est vide et que la personne veut y créer son coffre : l'endroit est alors déjà retenu pour la synchro.
+ */
+export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>, preset?: Where): Promise<boolean | 'new'> {
   if (isDesktop()) return joinExistingDesktop(v, ask)
   const where = preset ?? await choice('Où est ton coffre ?', [['folder', '📁 Dans un dossier (clé USB, SynologyDrive…)'], ['nas', '🖧 Sur mon NAS (WebDAV)'], ['drive', '☁ Sur Google Drive']])
   if (where === 'nas') {
     const cfg = await webdavForm()
     if (!cfg) return false
-    if (!(await joinFrom(v, new WebDavStorage(cfg), ask))) return false
-    await db.put('meta', cfg, WEBDAV_KEY)
-    return true
+    const r = await joinOrCreate(v, new WebDavStorage(cfg), ask, 'sur ce NAS')
+    if (r) await db.put('meta', cfg, WEBDAV_KEY)
+    return r
   }
   if (where === 'drive') {
-    const r = await driveForm()
-    if (!r) return false
-    if (!(await joinFrom(v, r.storage, ask))) return false
-    await db.put('meta', { clientId: r.auth.clientId } satisfies DriveConfig, GDRIVE_KEY)
-    await r.auth.persist()
-    return true
+    const g = await driveForm()
+    if (!g) return false
+    const r = await joinOrCreate(v, g.storage, ask, 'sur ce Google Drive')
+    if (r) {
+      await db.put('meta', { clientId: g.auth.clientId } satisfies DriveConfig, GDRIVE_KEY)
+      await g.auth.persist()
+    }
+    return r
   }
   if (where !== 'folder') return false
   if (!folderSupported()) { toast('Ce navigateur ne sait pas ouvrir un dossier : utilise Chrome ou Edge.'); return false }
   let dir: FileSystemDirectoryHandle
   try { dir = await pickFolder() } catch { return false }
-  if (!(await joinFrom(v, new FolderStorage(dir), ask))) return false
-  await db.put('meta', dir, FOLDER_KEY)
-  return true
+  const r = await joinOrCreate(v, new FolderStorage(dir), ask, 'dans ce dossier')
+  if (r) await db.put('meta', dir, FOLDER_KEY)
+  return r
+}
+
+/** Oublie l'endroit retenu pour la synchro (retour à l'accueil sans avoir créé le coffre). */
+export async function forgetSyncPlace() { await db.del('meta', [FOLDER_KEY, WEBDAV_KEY, GDRIVE_KEY, NATIVE_KEY]).catch(() => {}) }
+
+/** Ouvre le coffre trouvé à cet endroit ; s'il n'y en a pas, propose d'en créer un qui y sera rangé. */
+async function joinOrCreate(v: Vault, st: Storage, ask: (title: string) => Promise<string | null>, here: string): Promise<boolean | 'new'> {
+  let r: boolean | 'empty'
+  try { r = await joinFrom(v, st, ask, false) } catch (e) {
+    const t = e instanceof Error ? e.message : String(e)
+    await dialog({ title: 'Impossible de lire ce stockage', body: h('p', { textContent: `Trame n’a pas pu regarder ${here} : ${t}` }), cancel: false })
+    return false
+  }
+  if (r !== 'empty') return r
+  const ok = await dialog({
+    title: 'Aucun coffre Trame ici',
+    body: h('div', {},
+      h('p', { textContent: `Il n’y a pas encore de coffre Trame ${here}. C’est ta première fois ?` }),
+      h('p', { class: 'muted', textContent: 'Crée ton coffre : il y sera rangé tout seul (chiffré), et tu le retrouveras depuis tes autres appareils.' })),
+    ok: '＋ Créer mon coffre ici', cancel: 'Retour',
+  })
+  return ok ? 'new' : false
 }
 
 /** Petite fenêtre à plusieurs boutons. */
@@ -401,11 +429,14 @@ export async function driveForm(cur?: string): Promise<{ auth: GoogleAuth; stora
   }
 }
 
-async function joinFrom(v: Vault, st: Storage, ask: (title: string) => Promise<string | null>): Promise<boolean> {
+async function joinFrom(v: Vault, st: Storage, ask: (title: string) => Promise<string | null>, warn = true): Promise<boolean | 'empty'> {
   const raw = await st.read('coffre.json')
   let hdr: VaultHeader | null = null
   try { hdr = raw ? JSON.parse(new TextDecoder().decode(raw)) : null } catch { /* illisible */ }
-  if (!hdr || hdr.format !== 'trame-vault') { toast('Pas de coffre Trame à cet endroit (fichier coffre.json absent).', 6000); return false }
+  if (!hdr || hdr.format !== 'trame-vault') {
+    if (!warn) return 'empty'
+    toast('Pas de coffre Trame à cet endroit (fichier coffre.json absent).', 6000); return false
+  }
   let title = 'Mot de passe de ce coffre (ou sa clé de secours)'
   for (;;) {
     const pw = await ask(title)
