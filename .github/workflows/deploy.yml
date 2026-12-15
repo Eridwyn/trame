@@ -1,5 +1,5 @@
 # Met l'appli (seule, sans aucune note) en ligne sur Cloudflare Pages à chaque mise à jour de main.
-# Secrets du dépôt : CLOUDFLARE_API_TOKEN (droit « Cloudflare Pages : Modifier ») et CLOUDFLARE_ACCOUNT_ID.
+# Secret du dépôt : CLOUDFLARE_API_TOKEN (droit « Cloudflare Pages : Modifier »). L'identifiant de compte n'est pas secret.
 # Variables du dépôt (facultatives, pas des secrets) : GOOGLE_CLIENT_ID et GOOGLE_API_KEY pour Google Drive
 # et les liens de partage ; TRAME_URL pour une autre adresse que trame.markcha.fr.
 name: Mise en ligne
@@ -34,5 +34,5 @@ jobs:
         if: steps.ok.outputs.go == 'true'
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '99186053064e55c2e6857da27045fd71' }}
           command: pages deploy dist --project-name=trame --branch=main --commit-dirty=true
