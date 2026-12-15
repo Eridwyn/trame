@@ -1,0 +1,88 @@
+// Essai de bout en bout : recherche dans les notes (syntaxe, classement, corbeille, surlignage)
+// et barre « chercher / remplacer dans la note ». node e2e/recherche.mjs (après npm run build)
+import { chromium } from '@playwright/test'
+import { preview } from 'vite'
+import { ouvrirCoffre } from './coffre-ui.mjs'
+
+const srv = await preview({ root: process.cwd(), preview: { port: 4179, strictPort: true } })
+const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const page = await (await browser.newContext({ viewport: { width: 1400, height: 860 } })).newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
+const titles = () => page.$$eval('#notes > .note-item .t', (l) => l.map((e) => e.textContent.trim()))
+try {
+  await page.goto('http://localhost:4179/')
+  await ouvrirCoffre(page)
+  await page.evaluate(async () => {
+    const s = window.trame.store
+    await s.setFolders(['Général', 'Réseau', 'Système'])
+    const d = (...ps) => ({ type: 'doc', content: ps.map((t) => (t.startsWith('## ') ? { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: t.slice(3) }] } : { type: 'paragraph', content: [{ type: 'text', text: t }] })) })
+    s.create('Réseau', 'VLAN et trunk', d('switchport mode trunk sur le port 24, vlan 10 et vlan 20', '#cisco'))
+    s.create('Réseau', 'OSPF', d('router ospf 1 area 0', 'le vlan natif ne compte pas ici'))
+    s.create('Système', 'Active Directory', d('## Comptes', 'création des comptes utilisateurs dans le réseau'))
+    const old = s.create('Général', 'Vieux VLAN', d('à jeter'))
+    s.update(old.id, { trashed: Date.now() })
+    await s.flush()
+  })
+  await page.waitForSelector('.note-item:has-text("OSPF")')
+  await page.click('.folder:has-text("Système")')
+
+  // ---- recherche dans toutes les notes
+  await page.keyboard.press('Control+Shift+KeyF')
+  ok(await page.evaluate(() => document.activeElement?.id === 'q'), 'Ctrl+Maj+F : champ de recherche des notes')
+  await page.fill('#q', 'vlan')
+  await page.waitForTimeout(100)
+  let t = await titles()
+  ok(t[0] === 'VLAN et trunk' && t.includes('OSPF'), 'tous les dossiers fouillés, titre en premier : ' + t.join(', '))
+  ok(await page.isVisible('.trash-hits summary:has-text("corbeille (1)")'), 'corbeille signalée à part')
+  ok(await page.locator('#notes > .note-item mark').count() >= 2, 'mots surlignés dans la liste')
+  await page.fill('#q', 'vlan -trunk'); await page.waitForTimeout(100)
+  ok((await titles()).join() === 'OSPF', '-mot exclut')
+  await page.fill('#q', '"vlan natif"'); await page.waitForTimeout(100)
+  ok((await titles()).join() === 'OSPF', '"phrase exacte"')
+  await page.fill('#q', 'tag:cisco'); await page.waitForTimeout(100)
+  ok((await titles()).join() === 'VLAN et trunk', 'tag:')
+  await page.fill('#q', 'comptse'); await page.waitForTimeout(100)
+  t = await titles(); ok(t[0] === 'Active Directory', 'faute de frappe tolérée, intitulé avant texte : ' + t.join(', '))
+  await page.fill('#q', 'reseaux dossier:systeme'); await page.waitForTimeout(100)
+  ok((await titles()).join() === 'Active Directory', 'dossier: + pluriel/accents')
+
+  // ---- ouvrir un résultat : mots surlignés dans la note
+  await page.fill('#q', 'vlan'); await page.waitForTimeout(100)
+  await page.click('#notes > .note-item:has-text("OSPF")')
+  await page.waitForSelector('.editor .find-hit')
+  ok(await page.isVisible('.findbar.from-search'), 'barre de recherche affichée sur la note')
+  ok(await page.locator('.editor .find-hit').count() === 1, 'mot surligné dans la note')
+  await page.screenshot({ path: 'e2e/out-recherche-1-resultats.png' })
+  await page.click('#notes > .note-item:has-text("VLAN et trunk")')
+  await page.waitForFunction(() => document.querySelectorAll('.editor .find-hit').length === 2)
+  ok(true, 'autre résultat : ses mots surlignés')
+  await page.focus('#q'); await page.keyboard.press('Escape')
+  ok(!(await page.isVisible('.findbar')) && await page.locator('.editor .find-hit').count() === 0, 'Échap vide la recherche et retire le surlignage')
+
+  // ---- chercher / remplacer dans la note
+  await page.click('.editor')
+  await page.keyboard.press('Control+KeyF')
+  ok(await page.isVisible('.findbar') && await page.evaluate(() => document.activeElement?.classList.contains('fb-in')), 'Ctrl+F : chercher dans la note')
+  await page.keyboard.type('VLAN')
+  ok((await page.textContent('.fb-count')).trim() === '1 / 2', 'compteur 1 / 2')
+  await page.keyboard.press('Enter')
+  ok((await page.textContent('.fb-count')).trim() === '2 / 2', 'Entrée : suivant')
+  await page.keyboard.press('Control+KeyH')
+  await page.waitForSelector('.fb-rep:not([hidden])')
+  await page.fill('.fb-rep .fb-in', 'VLAN')
+  await page.click('.fb-rep button:has-text("Tout remplacer")')
+  await page.waitForTimeout(400)
+  const txt = await page.evaluate(() => window.trame.editor.getText())
+  ok(txt.includes('VLAN 10 et VLAN 20'), 'tout remplacer')
+  await page.screenshot({ path: 'e2e/out-recherche-2-remplacer.png' })
+  await page.keyboard.press('Control+KeyZ')
+  ok((await page.evaluate(() => window.trame.editor.getText())).includes('vlan 10 et vlan 20'), 'Ctrl+Z annule tout le remplacement')
+  await page.focus('.findbar .fb-in')
+  await page.keyboard.press('Control+KeyF')
+  ok(await page.evaluate(() => document.activeElement?.id === 'q'), 'Ctrl+F une 2e fois : recherche dans toutes les notes')
+  await page.focus('.findbar .fb-in'); await page.keyboard.press('Escape')
+  ok(!(await page.isVisible('.findbar')), 'Échap ferme la barre')
+  ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
+} catch (e) { console.error(e); console.error(errors); await page.screenshot({ path: 'e2e/out-recherche-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }

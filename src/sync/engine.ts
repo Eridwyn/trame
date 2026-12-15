@@ -27,9 +27,13 @@ import type { Storage } from './storage'
 import type { Note, Version } from '../model'
 import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modules'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
+import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 
 const STATE_KEY = 'sync:state'
-const ORDER: db.StoreName[] = ['assets', 'versions', 'meta', 'notes']
+// images d'abord (une note les affiche), puis réglages et notes ; l'historique (le plus gros) en dernier
+const ORDER: db.StoreName[] = ['assets', 'meta', 'notes', 'versions']
+/** transferts menés en même temps (Drive et NAS répondent bien plus vite à plusieurs) */
+const PARALLEL = 6
 const NAME_RE = /^[nvam]\/[0-9a-f]{32}$/
 const CONFLICT_RE = /^n\/([0-9a-f]{32}).+$/
 
@@ -61,6 +65,10 @@ export interface SyncHooks {
   isDirty(id: string): boolean
   /** fichiers joints encore utilisés ici (on ne les supprime pas) */
   usedAssets(): Promise<Set<string>>
+  /** avancement : fichiers examinés / total */
+  progress?(done: number, total: number): void
+  /** une famille de fichiers est à jour (les notes : on peut déjà les montrer) */
+  storeDone?(store: db.StoreName, rep: SyncReport): Promise<void> | void
 }
 
 const sha = async (b: Uint8Array) => toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', buf(b)))).slice(0, 22)
@@ -170,17 +178,17 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     const all = new Set([...local.keys(), ...[...remote.keys()].filter((n) => n !== HEADER_FILE), ...Object.keys(state.files).filter((n) => n !== HEADER_FILE)])
     const sorted = [...all].sort((a, b) => ORDER.indexOf(STORE[a[0]]) - ORDER.indexOf(STORE[b[0]]))
     let ops = 0
-    for (const name of sorted) {
+    const step = async (name: string): Promise<void> => {
       const L = local.get(name), R = remote.get(name), B = state.files[name]
-      if (!L && !R) { delete state.files[name]; continue }
+      if (!L && !R) { delete state.files[name]; return }
       if (L && !R) {
         if (B && L.hash === B.l) {
           // supprimé là-bas, inchangé ici → on supprime ici… sauf un fichier joint encore utilisé
           if (L.store === 'assets') {
             used ??= await hooks.usedAssets()
-            if (used.has(String(L.key))) { await upload(name, L); continue }
+            if (used.has(String(L.key))) { await upload(name, L); return }
           }
-          if (L.store === 'notes' && hooks.isDirty(String(L.key))) { rep.postponed++; continue }
+          if (L.store === 'notes' && hooks.isDirty(String(L.key))) { rep.postponed++; return }
           await db.del(L.store, [L.key])
           delete state.files[name]
           if (L.store === 'notes') rep.changedNotes.push(String(L.key))
@@ -191,7 +199,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         else await download(name)
       } else if (L && R) {
         const lc = !B || L.hash !== B.l, rc = !B || R !== B.r
-        if (!lc && !rc) continue
+        if (!lc && !rc) return
         if (lc && !rc) await upload(name, L)
         else if (!lc && rc) {
           // un outil de synchro peut remplacer un fichier par une version PLUS ANCIENNE (dernier envoyé
@@ -200,7 +208,21 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           else await download(name)
         } else if (await resolveConflict(name, L)) again = true
       }
-      if (++ops % 100 === 0) await db.put('meta', state, STATE_KEY) // reprise possible si coupé
+    }
+    // famille par famille (images avant notes), plusieurs transferts à la fois dans chaque famille
+    let done = 0
+    hooks.progress?.(0, sorted.length)
+    for (const store of ORDER) {
+      const queue = sorted.filter((n) => STORE[n[0]] === store)
+      const worker = async () => {
+        for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+          try { await step(name) } catch (e) { queue.length = 0; throw e } // une erreur arrête les autres
+          hooks.progress?.(++done, sorted.length)
+          if (++ops % 100 === 0) await db.put('meta', state, STATE_KEY) // reprise possible si coupé
+        }
+      }
+      await Promise.all(Array.from({ length: PARALLEL }, worker))
+      await hooks.storeDone?.(store, rep)
     }
 
     // ---------- copies « en conflit » laissées par un outil de synchro
@@ -242,10 +264,10 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           rep.changedNotes.push('') // force un rafraîchissement des dossiers
           return true
         }
-        if (rec.k === MOD_KEY || rec.k === TPL_KEY) {
+        if (rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === LINKS_KEY) {
           // réglages modifiés des deux côtés : fusion (le plus récent gagne, modèle par modèle)
           const mine = await db.get<never>('meta', rec.k)
-          const merged = rec.k === MOD_KEY ? mergeModules(mine, rec.v as ModuleState) : mergeTemplates(mine, rec.v as TemplateStore)
+          const merged = rec.k === MOD_KEY ? mergeModules(mine, rec.v as ModuleState) : rec.k === TPL_KEY ? mergeTemplates(mine, rec.v as TemplateStore) : mergeLinks(mine, rec.v as LinkStore)
           if (JSON.stringify(merged) === JSON.stringify(rec.v)) { await storeRaw('meta', rec.k, data, rec.v); state.files[name] = { l: await sha(data), r: remote.get(name)! }; rep.changedNotes.push(''); return false }
           if (JSON.stringify(merged) === JSON.stringify(mine)) { await upload(name, L); return false }
           await db.put('meta', merged, rec.k) // mélange des deux : écrit ici, envoyé au tour suivant

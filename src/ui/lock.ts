@@ -5,7 +5,8 @@
 import { h, dialog, toast, $ } from './dom'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES } from '../store/vault'
-import { joinExisting } from './sync'
+import { joinExisting, forgetSyncPlace, type Where } from './sync'
+import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
 import { manualUpdateCheck } from './update'
 
@@ -15,7 +16,11 @@ export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUT
 function screen(...kids: (Node | string | null | false)[]) {
   document.getElementById('lockScreen')?.remove()
   const card = h('div', { class: 'lock-card' }, h('div', { class: 'lock-brand' }, h('img', { src: 'icon.svg', width: 44, height: 44, alt: '' }), h('span', { textContent: 'Trame' })), ...kids)
-  const s = h('div', { id: 'lockScreen', class: 'lock-screen' }, card)
+  // liens publics (exigés par Google pour la connexion) : sur chaque écran d'accueil / de verrouillage
+  const legal = h('p', { class: 'lock-legal' },
+    h('a', { href: 'confidentialite', target: '_blank', rel: 'noopener', textContent: 'Confidentialité' }), ' · ',
+    h('a', { href: 'conditions', target: '_blank', rel: 'noopener', textContent: 'Conditions d’utilisation' }))
+  const s = h('div', { id: 'lockScreen', class: 'lock-screen' }, card, legal)
   document.body.append(s)
   return card
 }
@@ -40,14 +45,46 @@ function strength(pw: string): { ok: boolean; text: string } {
 
 /** Montre l'écran qu'il faut (création ou ouverture) et rend la main quand le coffre est ouvert. */
 export async function gate(v: Vault): Promise<void> {
-  if (!v.exists) await setupFlow(v)
+  if (!v.exists) { if (isDesktop()) await setupFlow(v); else await welcomeFlow(v) }
   else await unlockFlow(v)
   document.getElementById('lockScreen')?.remove()
 }
 
+/** Clé posée à la création d'un coffre : l'appli proposera tout de suite la synchro. */
+export const OFFER_SYNC = 'trame-offer-sync'
+
+// ------------------------------------------------------------------ accueil (premier lancement)
+/**
+ * Premier lancement dans un navigateur : d'abord « où sont tes notes ? » (Drive, NAS, dossier),
+ * pour retrouver un coffre existant ; créer un coffre neuf vient ensuite.
+ */
+async function welcomeFlow(v: Vault): Promise<void> {
+  for (;;) {
+    const pick = await new Promise<Where | 'new'>((res) => {
+      const b = (label: string, w: Where | 'new', cls = 'btn') => h('button', { class: cls, type: 'button', textContent: label, onclick: () => res(w) })
+      screen(
+        h('h2', { textContent: 'Bienvenue dans Trame' }),
+        h('p', { textContent: 'Tu as déjà un coffre Trame ? Retrouve tes notes là où il est rangé. Elles restent chiffrées : il faudra ton mot de passe.' }),
+        h('div', { class: 'lock-btns left lock-where' },
+          b('☁ Google Drive', 'drive'), b('🖧 Mon NAS', 'nas'), folderSupported() ? b('📁 Un dossier (clé USB, SynologyDrive…)', 'folder') : null),
+        h('p', { class: 'lock-sep', textContent: 'Première fois ?' }),
+        h('div', { class: 'lock-btns' }, b('＋ Créer mon coffre', 'new', 'btn primary')),
+      )
+    })
+    if (pick === 'new') { if (await setupFlow(v)) return; continue }
+    const ok = await joinExisting(v, (title) => dialog({ title: 'Ouvrir mon coffre', input: '', placeholder: title, password: true, ok: 'Ouvrir' }), pick)
+    // endroit vide : on crée le coffre, déjà rangé là (la synchro est réglée, rien d'autre à proposer)
+    if (ok === 'new') { if (await setupFlow(v, true)) return; await forgetSyncPlace(); continue }
+    if (ok) { await pinOffer(v); return }
+  }
+}
+
 // ------------------------------------------------------------------ création
-async function setupFlow(v: Vault) {
-  await new Promise<void>((done) => {
+/** Rend false si l'utilisateur revient à l'accueil. */
+async function setupFlow(v: Vault, placed = false): Promise<boolean> {
+  const web = !isDesktop()
+  return new Promise<boolean>((resolve) => {
+    const done = () => resolve(true)
     const p1 = pwInput('', 'new-password'), p2 = pwInput('', 'new-password')
     const hint = h('p', { class: 'lock-hint', textContent: 'Au moins 8 caractères.' })
     const m = msg()
@@ -58,10 +95,11 @@ async function setupFlow(v: Vault) {
       h('p', { textContent: 'Tes notes vont être chiffrées avec un mot de passe. Sans lui (ou sans la clé de secours qu’on va créer juste après), personne ne peut les lire : ni quelqu’un qui récupère ton PC ou ta clé USB, ni un service de stockage.' }),
       field('Mot de passe', p1), hint, field('Encore une fois', p2), m, bar, h('div', { class: 'lock-btns' }, go),
       h('div', { class: 'lock-links' }, h('button', {
-        class: 'link', type: 'button', textContent: 'J’ai déjà un coffre (dossier, clé USB, SynologyDrive ou NAS)',
+        class: 'link', type: 'button', textContent: web ? '← J’ai déjà un coffre (Google Drive, NAS, dossier)' : 'J’ai déjà un coffre (dossier, clé USB, SynologyDrive ou NAS)',
         onclick: async () => {
+          if (web) { resolve(false); return }
           const ok = await joinExisting(v, (title) => dialog({ title: 'Ouvrir mon coffre', input: '', placeholder: title, password: true, ok: 'Ouvrir' }))
-          if (!ok) return
+          if (ok !== true) return
           await pinOffer(v)
           done()
         },
@@ -94,6 +132,7 @@ async function setupFlow(v: Vault) {
       }
       await recoveryScreen(code)
       await pinOffer(v)
+      if (web && !placed) localStorage.setItem(OFFER_SYNC, '1')
       done()
     }
     go.onclick = () => void submit()

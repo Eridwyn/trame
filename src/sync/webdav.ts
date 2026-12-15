@@ -59,7 +59,8 @@ export class WebDavStorage implements Storage {
       } else r = await this.doFetch(target, { method, headers, body, cache: 'no-store', credentials: 'omit' })
     } catch (e) {
       throw new WebDavError(this.cfg.via === 'direct'
-        ? 'NAS injoignable, ou il refuse les appels de Trame (CORS). Essaie « via le serveur local ».'
+        ? (location.protocol === 'https:' && /^http:/i.test(target) ? 'Adresse du NAS en http:// : une page en https ne peut pas l’appeler. Mets l’adresse HTTPS du relais Trame du NAS.'
+          : 'NAS injoignable, ou il refuse les appels de Trame (CORS). Sur téléphone ou en ligne : vérifie que le relais Trame tourne sur le NAS et autorise cette adresse (TRAME_ORIGINS).')
         : 'Le serveur local de Trame ne répond pas : relance Lancer-Trame.cmd. (' + (e instanceof Error ? e.message : e) + ')')
     }
     if (r.status === 401) throw new WebDavError('Identifiant ou mot de passe du NAS refusé', 401)
