@@ -62,7 +62,7 @@ try {
   const B = await page(4196, { ...devices['Pixel 7'] })
   await B.waitForSelector('#lockScreen')
   await B.click('.lock-links .link')
-  await B.click('.dlg .btn.primary') // « Sur le NAS »
+  await B.click('.dlg button:has-text("NAS")')
   await B.waitForSelector('.dlg input[placeholder^="https://"]')
   await remplir(B)
   await B.waitForSelector('.dlg input[type=password][placeholder*="Mot de passe de ce coffre"]')
