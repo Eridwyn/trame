@@ -178,6 +178,16 @@ export class SyncManager {
     if (this.status.kind === 'ok') toast('Synchro faite ✅')
   }
 
+  /** Juste après la création d'un coffre : proposer tout de suite où le ranger pour le retrouver partout. */
+  async offerFirstSync() {
+    const opts: [string, string][] = [['drive', '☁ Google Drive'], ['nas', '🖧 Mon NAS (WebDAV)']]
+    if (folderSupported()) opts.push(['folder', '📁 Un dossier (clé USB, SynologyDrive…)'])
+    const where = await choice('Où ranger ton coffre ?', opts, 'Plus tard', 'Pour retrouver tes notes sur tes autres appareils (et en ligne), Trame range une copie chiffrée de ton coffre là où tu veux. Tu pourras changer plus tard avec ☁.')
+    if (where === 'drive') await this.chooseDrive()
+    else if (where === 'nas') await this.chooseWebDav()
+    else if (where === 'folder') await this.choose()
+  }
+
   async chooseWebDav() {
     const cur = await db.get<WebDavConfig>('meta', WEBDAV_KEY).catch(() => undefined)
     const cfg = await webdavForm(cur)
@@ -314,9 +324,10 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
 }
 
 /** Écran de premier lancement : ouvrir un coffre qui existe déjà (dossier ou NAS). Rend true si c'est fait. */
-export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>): Promise<boolean> {
+export type Where = 'folder' | 'nas' | 'drive'
+export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>, preset?: Where): Promise<boolean> {
   if (isDesktop()) return joinExistingDesktop(v, ask)
-  const where = await choice('Où est ton coffre ?', [['folder', '📁 Dans un dossier (clé USB, SynologyDrive…)'], ['nas', '🖧 Sur mon NAS (WebDAV)'], ['drive', '☁ Sur Google Drive']])
+  const where = preset ?? await choice('Où est ton coffre ?', [['folder', '📁 Dans un dossier (clé USB, SynologyDrive…)'], ['nas', '🖧 Sur mon NAS (WebDAV)'], ['drive', '☁ Sur Google Drive']])
   if (where === 'nas') {
     const cfg = await webdavForm()
     if (!cfg) return false
@@ -342,11 +353,12 @@ export async function joinExisting(v: Vault, ask: (title: string) => Promise<str
 }
 
 /** Petite fenêtre à plusieurs boutons. */
-function choice(title: string, options: [string, string][]): Promise<string | null> {
+function choice(title: string, options: [string, string][], close = 'Annuler', intro?: string): Promise<string | null> {
   return new Promise((res) => {
     let picked: string | null = null
-    const body = h('div', { class: 'lock-btns left choice' }, ...options.map(([k, label]) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { picked = k; (document.querySelector('.overlay .dlg-btns .btn') as HTMLButtonElement)?.click() } })))
-    void dialog({ title, body, ok: 'Annuler', cancel: false }).then(() => res(picked))
+    const btns = h('div', { class: 'lock-btns left choice' }, ...options.map(([k, label]) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { picked = k; (document.querySelector('.overlay .dlg-btns .btn') as HTMLButtonElement)?.click() } })))
+    const body = intro ? h('div', {}, h('p', { class: 'muted', textContent: intro }), btns) : btns
+    void dialog({ title, body, ok: close, cancel: false }).then(() => res(picked))
   })
 }
 

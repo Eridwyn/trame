@@ -61,8 +61,7 @@ try {
   // téléphone : rejoint le coffre du NAS
   const B = await page(4196, { ...devices['Pixel 7'] })
   await B.waitForSelector('#lockScreen')
-  await B.click('.lock-links .link')
-  await B.click('.dlg button:has-text("NAS")')
+  await B.click('#lockScreen button:has-text("Mon NAS")') // accueil : retrouver ses notes d'abord
   await B.waitForSelector('.dlg input[placeholder^="https://"]')
   await remplir(B)
   await B.waitForSelector('.dlg input[type=password][placeholder*="Mot de passe de ce coffre"]')

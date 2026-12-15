@@ -66,7 +66,9 @@ try {
   p2.on('pageerror', (e) => errors.push('p2: ' + e.message))
   await p2.goto('http://localhost:4174/')
   await p2.waitForSelector('#lockScreen')
-  // coffre différent dans ce navigateur
+  // coffre différent dans ce navigateur (accueil → « Créer mon coffre »)
+  await p2.click('#lockScreen button:has-text("Créer mon coffre")')
+  await p2.waitForSelector('#lockScreen h2:has-text("Protège")')
   const [a, b] = await p2.$$('#lockScreen input[type=password]')
   await a.fill('autre mot de passe'); await b.fill('autre mot de passe')
   await p2.click('#lockScreen .btn.primary')
@@ -75,6 +77,10 @@ try {
   await p2.check('#lockScreen input[type=checkbox]'); await p2.click('#lockScreen .btn.primary')
   await p2.click('#lockScreen .btn:not(.primary)')
   await p2.waitForSelector('#importBtn')
+  // coffre neuf : Trame propose tout de suite la synchro
+  await p2.waitForSelector('.dlg:has-text("Où ranger ton coffre")')
+  ok((await p2.textContent('.dlg')).includes('Google Drive'), 'coffre neuf : synchro proposée tout de suite (Drive, NAS, dossier)')
+  await p2.click('.dlg:has-text("Où ranger ton coffre") .dlg-btns .btn')
   const [fc] = await Promise.all([p2.waitForEvent('filechooser'), p2.click('#importBtn')])
   await fc.setFiles(zipPath)
   await p2.waitForSelector('.dlg input[type=password]')
