@@ -64,7 +64,7 @@ try {
   await load(B, files)
   await B.waitForSelector('#lockScreen')
   await B.click('.lock-links .link')
-  await B.click('.dlg .btn:not(.primary)') // « Dans un dossier »
+  await B.click('.dlg button:has-text("Dans un dossier")')
   await B.waitForSelector('.dlg input[type=password]')
   await B.fill('.dlg input[type=password]', 'faux'); await B.click('.dlg .btn.primary')
   await B.waitForSelector('.dlg input[placeholder*="Incorrect"]')
