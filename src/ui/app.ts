@@ -21,6 +21,7 @@ import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
 import { openShare, startLinkPurge } from '../share/ui'
+import { openExplorer, wireSide } from './explorer'
 
 const ALL = '__all', TRASH = '__trash'
 
@@ -136,9 +137,10 @@ export class App {
     document.body.innerHTML = `
 <div class="app">
   <aside class="side">
-    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="syncBtn" class="off" title="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
+    <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
+    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
     <div class="search"><span>⌕</span><input id="q" type="search" placeholder="Rechercher (Ctrl+F)…" autocomplete="off"></div>
-    <div class="newrow"><button class="newbtn" id="newNote">＋ Nouvelle note</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF">📥</button></div>
+    <div class="newrow"><button class="newbtn" id="newNote">＋ Nouvelle note</button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Ctrl+Maj+E)">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF">📥</button></div>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
     <div class="section-title" id="listTitle">Notes</div>
@@ -150,6 +152,7 @@ export class App {
       <button id="themeBtn" title="Thème clair / sombre">◐</button>
     </div>
   </aside>
+  <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)">⟩⟩</button>
   <main class="main">
     <div id="banners"></div>
     <div class="topbar">
@@ -187,6 +190,8 @@ export class App {
     $('#exportBtn').onclick = () => void exportBackup(this)
     $('#modulesBtn').onclick = () => openModules()
     $('#clipBtn').onclick = () => void openClipper(this)
+    $('#xpBtn').onclick = () => openExplorer(this)
+    wireSide(this)
     $('#syncBtn').onclick = () => void this.sync.openPanel()
     $('#vaultBtn').onclick = () => void openVaultSettings(this, this.vault)
     $('#lockBtn').onclick = () => void lockNow(this, this.vault)
@@ -286,7 +291,7 @@ export class App {
     phoneQuery?.addEventListener('change', () => { if (!isPhone()) setView('note'); this.applyEditable() })
   }
 
-  private showEmpty() {
+  showEmpty() {
     this.current = null
     ;($('.paper') as HTMLElement).hidden = true
     $('#empty').hidden = false
@@ -365,15 +370,16 @@ export class App {
   }
 
   // ------------------------------------------------------------------ dossiers
-  private async addFolder() {
+  async addFolder(): Promise<string | null> {
     const name = await dialog({ title: 'Nouveau dossier', input: '', placeholder: 'Nom du dossier', ok: 'Créer' })
-    if (!name?.trim()) return
-    if (this.store.folders.includes(name.trim())) { toast('Ce dossier existe déjà'); return }
+    if (!name?.trim()) return null
+    if (this.store.folders.includes(name.trim())) { toast('Ce dossier existe déjà'); return null }
     await this.store.setFolders([...this.store.folders, name.trim()])
     this.folder = name.trim(); this.renderSide()
+    return name.trim()
   }
 
-  private async renameFolder(f: string) {
+  async renameFolder(f: string) {
     const name = (await dialog({ title: 'Renommer le dossier', input: f, ok: 'Renommer' }))?.trim()
     if (!name || name === f) return
     if (this.store.folders.includes(name)) { toast('Ce dossier existe déjà'); return }
@@ -383,7 +389,7 @@ export class App {
     await this.store.flush(); this.renderSide(); this.renderTop()
   }
 
-  private async deleteFolder(f: string) {
+  async deleteFolder(f: string) {
     const count = this.store.active.filter((n) => n.folder === f).length
     if (count) { toast(`Le dossier contient ${count} note(s) : déplace-les d'abord`); return }
     await this.store.setFolders(this.store.folders.filter((x) => x !== f))
