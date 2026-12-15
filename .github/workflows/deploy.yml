@@ -1,0 +1,38 @@
+# Met l'appli (seule, sans aucune note) en ligne sur Cloudflare Pages à chaque mise à jour de main.
+# Secrets du dépôt : CLOUDFLARE_API_TOKEN (droit « Cloudflare Pages : Modifier ») et CLOUDFLARE_ACCOUNT_ID.
+# Variables du dépôt (facultatives, pas des secrets) : GOOGLE_CLIENT_ID et GOOGLE_API_KEY pour Google Drive
+# et les liens de partage ; TRAME_URL pour une autre adresse que trame.markcha.fr.
+name: Mise en ligne
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+concurrency: { group: deploy, cancel-in-progress: true }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, deployments: write }
+    steps:
+      - name: Jeton Cloudflare présent ?
+        id: ok
+        run: echo "go=${{ secrets.CLOUDFLARE_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.ok.outputs.go == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.ok.outputs.go == 'true'
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+        if: steps.ok.outputs.go == 'true'
+      - run: npm test
+        if: steps.ok.outputs.go == 'true'
+      - run: npx vite build
+        if: steps.ok.outputs.go == 'true'
+        env:
+          VITE_PUBLIC_URL: ${{ vars.TRAME_URL || 'https://trame.markcha.fr/' }}
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          VITE_GOOGLE_API_KEY: ${{ vars.GOOGLE_API_KEY }}
+      - uses: cloudflare/wrangler-action@v3
+        if: steps.ok.outputs.go == 'true'
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=trame --branch=main --commit-dirty=true
