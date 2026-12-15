@@ -12,6 +12,9 @@ export const SCOPE = 'https://www.googleapis.com/auth/drive.file'
 const TOKEN_KEY = 'sync:gtoken'
 const GIS = 'https://accounts.google.com/gsi/client'
 
+/** Identifiant client OAuth fourni à la construction (VITE_GOOGLE_CLIENT_ID) : rien à saisir pour l'utilisateur. */
+export const builtInClientId = (): string => ((import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || '').trim()
+
 export class NeedsLogin extends Error {
   constructor() { super('Connexion Google à refaire'); this.name = 'NeedsLogin' }
 }

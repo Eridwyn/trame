@@ -10,7 +10,7 @@ import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
 import type { Storage } from '../sync/storage'
 import { DriveStorage } from '../sync/gdrive'
-import { GoogleAuth, NeedsLogin } from '../sync/google-auth'
+import { GoogleAuth, NeedsLogin, builtInClientId } from '../sync/google-auth'
 import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
@@ -346,9 +346,6 @@ function choice(title: string, options: [string, string][]): Promise<string | nu
 }
 
 /** Connexion à Google Drive : identifiant OAuth (créé une fois dans la console Google), puis fenêtre Google. */
-/** Identifiant client OAuth fourni à la construction (VITE_GOOGLE_CLIENT_ID) : rien à saisir pour l'utilisateur. */
-export const builtInClientId = (): string => ((import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || '').trim()
-
 export async function driveForm(cur?: string): Promise<{ auth: GoogleAuth; storage: DriveStorage } | null> {
   const builtIn = builtInClientId()
   const id = h('input', { value: cur ?? (builtIn || localStorage.getItem('trame-gclient') || ''), placeholder: '1234567890-abc….apps.googleusercontent.com', spellcheck: false, autocomplete: 'off' } as Partial<HTMLInputElement>)
