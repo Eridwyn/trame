@@ -5,7 +5,7 @@
  */
 import { parseLink, openPage, type Source } from './share/link'
 
-const DRIVE_KEY = import.meta.env.VITE_DRIVE_API_KEY as string | undefined
+const DRIVE_KEY = (import.meta.env.VITE_GOOGLE_API_KEY || import.meta.env.VITE_DRIVE_API_KEY) as string | undefined
 
 document.head.insertAdjacentHTML('beforeend', `<style>
 html,body{margin:0;height:100%;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:#f6f7fb;color:#1d2033}

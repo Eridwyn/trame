@@ -7,6 +7,7 @@ import { collect, linksOf, cleanForShare } from './collect'
 import { makePage } from './render'
 import { makePackage, readPackage, withNewIds } from './package'
 import { sealPage, makeLink, linkHosts, publicBase } from './link'
+import { DriveLinkHost } from './drive-host'
 import { loadLinks, addLink, revoke, purgeExpired, isActive, DURATIONS, DEFAULT_DURATION } from './links'
 
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
@@ -127,13 +128,14 @@ export function openShare(app: App) {
     if (!host || !base) {
       await dialog({ title: '🔗 Lien à envoyer : bientôt', cancel: false, body: h('div', {},
         h('p', { textContent: 'Le lien chiffré est prêt côté Trame. Il manque encore :' }),
-        h('ul', {}, h('li', { textContent: (host ? '✅' : '⏳') + ' un stockage qui publie le fichier : Google Drive (ton identifiant OAuth, PR 6)' }), h('li', { textContent: (base ? '✅' : '⏳') + ' Trame en ligne (sans aucune donnée) pour ouvrir les liens' })),
+        h('ul', {}, h('li', { textContent: (host ? '✅' : '⏳') + ' un stockage qui publie le fichier : Google Drive (identifiant Google à régler)' }), h('li', { textContent: (base ? '✅' : '⏳') + ' Trame en ligne (sans aucune donnée) pour ouvrir les liens' })),
         h('p', { class: 'muted', textContent: 'En attendant : page web (.html) ou paquet chiffré (.trame).' })) })
       return
     }
     const dur = h('select', { class: 'dlg-in' })
     DURATIONS.forEach(([label], i) => dur.append(h('option', { value: String(i), textContent: label, selected: i === DEFAULT_DURATION })))
     if ((await dialog({ title: '🔗 Durée du lien', ok: 'Créer le lien', body: h('div', {}, h('p', { textContent: 'Passé ce délai, le lien ne s’ouvre plus et le fichier est supprimé de ' + host.name + ' (purge automatique). Tu peux aussi le révoquer avant.' }), dur) })) === null) return
+    await host.prepare?.() // tout de suite après le clic : la fenêtre Google n'est pas bloquée
     const ms = DURATIONS[+dur.value][1]
     const expires = ms === null ? null : Date.now() + ms
     const t = title.value.trim() || 'Partage'
@@ -171,6 +173,7 @@ const fmt = (t: number) => new Date(t).toLocaleString('fr-FR', { day: 'numeric',
 
 /** Purge des liens expirés : au démarrage puis toutes les heures. */
 export function startLinkPurge() {
+  if (!linkHosts.some((x) => x.id === 'drive')) linkHosts.push(new DriveLinkHost())
   const run = () => void purgeExpired(linkHosts).then((r) => { if (r.purged) toast(`${r.purged} lien${r.purged > 1 ? 's' : ''} de partage expiré${r.purged > 1 ? 's' : ''} : fichier${r.purged > 1 ? 's' : ''} supprimé${r.purged > 1 ? 's' : ''} de ton stockage`) }).catch((e) => console.warn('Trame : purge des partages', e))
   setTimeout(run, 20_000)
   setInterval(run, 3600_000)

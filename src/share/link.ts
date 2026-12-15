@@ -54,6 +54,8 @@ export interface LinkHost {
   id: string
   name: string
   ready(): boolean
+  /** Appelé juste après le clic de l'utilisateur (connexion qui ouvre une fenêtre, par exemple). */
+  prepare?(): Promise<void>
   upload(data: Uint8Array, name: string): Promise<Source>
   /** Supprime le fichier publié (sans erreur s'il n'existe déjà plus). */
   remove(src: Source): Promise<void>
