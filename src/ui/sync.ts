@@ -373,16 +373,16 @@ export async function driveForm(cur?: string): Promise<{ auth: GoogleAuth; stora
   ]
   const body = h('div', {},
     h('p', { class: 'muted', textContent: builtIn
-      ? 'Trame ne verra QUE les fichiers qu’elle crée dans ton Drive (dossier « Trame-coffre »), jamais le reste. Une fenêtre Google va s’ouvrir pour te connecter.'
+      ? 'Connecte-toi avec ton compte Google. Trame ne verra QUE les fichiers qu’elle crée dans ton Drive (dossier « Trame-coffre »), jamais le reste, et tout y est chiffré.'
       : 'Trame ne verra QUE les fichiers qu’elle crée dans ton Drive (dossier « Trame-coffre »), jamais le reste. Il faut un « identifiant client OAuth » Google, à créer une seule fois (gratuit, 5 min) : voir le guide envoyé dans la conversation.' }),
-    // identifiant intégré : le champ reste accessible pour qui veut utiliser le sien
-    ...(builtIn ? [h('details', { class: 'muted' }, h('summary', { textContent: 'Utiliser mon propre identifiant Google' }), ...own)] : own),
+    // identifiant intégré : juste « Se connecter avec Google », aucun réglage à voir
+    ...(builtIn ? [] : own),
     m,
   )
   // le script Google est chargé tout de suite : au clic, la fenêtre Google peut s'ouvrir sans être bloquée
   const warm = new GoogleAuth('x').warm().catch(() => {})
   for (;;) {
-    const ok = await dialog({ title: 'Google Drive', body, ok: 'Se connecter à Google', wide: true })
+    const ok = await dialog({ title: 'Google Drive', body, ok: 'Se connecter avec Google', wide: true })
     if (!ok) return null
     const cid = id.value.trim()
     if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(cid)) { m.textContent = 'Ça ne ressemble pas à un identifiant client Google (il finit par .apps.googleusercontent.com).'; continue }
