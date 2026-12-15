@@ -1,0 +1,15 @@
+TRAME, version bureau (aperçu)
+
+1. Copie le dossier « Trame » où tu veux : sur ta clé USB, par exemple.
+2. Double-clique « Trame.exe ». Rien à installer (Windows 10 et 11 ont déjà ce qu'il faut).
+   La première fois, Windows peut afficher « Windows a protégé votre ordinateur » :
+   clique « Informations complémentaires » puis « Exécuter quand même » (l'exe n'est pas encore signé).
+
+Tout reste à côté de Trame.exe, rien n'est laissé sur le PC :
+  - « Coffre »        : ton coffre chiffré (un fichier par note, image, version). C'est lui qu'il faut sauvegarder.
+  - « Trame-donnees » : la copie de travail de Trame (chiffrée aussi).
+
+Sur un autre PC, branche la clé et lance Trame.exe : tu retrouves tout.
+Si « Trame-donnees » a disparu, Trame te propose d'ouvrir le coffre de la clé avec ton mot de passe.
+
+Retire la clé seulement après avoir fermé Trame (il range tes dernières modifications en fermant).

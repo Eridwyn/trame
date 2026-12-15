@@ -21,10 +21,12 @@ Refonte de `notesTSSR.html` (le « Carnet TSSR ») en TypeScript modulaire, inst
 - **Coffre chiffré** : au premier lancement, un mot de passe chiffre tout le carnet, y compris la copie dans le navigateur (AES-256-GCM, clé maître enveloppée par le mot de passe étiré avec Argon2id, 64 Mio). Clé de secours à imprimer, PIN à 6 chiffres propre à l'appareil (effacé après 5 erreurs), verrouillage automatique (15 min par défaut, Ctrl+L pour verrouiller tout de suite), changement de mot de passe sans rien rechiffrer.
 - **Synchro par dossier** (clé USB, SynologyDrive, OneDrive…) : le coffre y est rangé fichier par fichier, chiffré, noms opaques ; seuls les fichiers changés sont écrits. Synchro à l'ouverture, après chaque enregistrement, toutes les minutes. Conflits : la note la plus récente gagne, l'autre va dans l'historique ; une suppression ne l'emporte jamais sur une modification ; les copies « en conflit » des outils de synchro sont reversées dans l'historique. Un 2e PC ouvre le coffre du dossier dès le premier lancement (« J'ai déjà un coffre »). Ménage quotidien des fichiers joints inutilisés depuis plus de 7 jours.
 - **Synchro avec le NAS en direct (WebDAV)** : Synology (paquet « WebDAV Server », HTTPS 5006), Nextcloud ou tout serveur WebDAV. Par défaut la page passe par le petit serveur local (`/__trame/dav`, relais sans réglage CORS côté NAS, certificat auto-signé accepté sur demande) ; sinon en direct si le NAS autorise Trame (CORS). Écriture par fichier temporaire puis renommage. Identifiants du NAS rangés chiffrés dans le coffre.
+- **Synchro avec Google Drive**, accès limité aux fichiers créés par Trame (`drive.file`) : dossier « Trame-coffre », remplacement atomique, suppression vers la corbeille du Drive. Connexion Google dans le navigateur (identifiant client OAuth à créer une fois) ; jeton d'une heure gardé chiffré, puis un clic « Reconnecter Google Drive ».
 - **Sauvegarde complète chiffrée** en un .zip (le coffre tel quel : un fichier par note, version, image ou réglage, noms opaques) et restauration, y compris dans un autre navigateur avec le mot de passe d'origine. Les anciennes sauvegardes .json se restaurent toujours.
 
 ## Garanties anti-perte (testées)
 
+- Google Drive (tests/gdrive.test.ts) : contrat du stockage sur un faux Drive (pagination, remplacement, corbeille), jeton expiré redemandé, limite de débit, synchro entre deux appareils.
 - WebDAV (tests/webdav.test.ts, tests/relais.test.ts) : contrat du stockage sur un faux NAS, réponses PROPFIND de vrais serveurs, synchro entre deux appareils à travers le NAS, relais local (transmission complète, refus des autres pages web).
 - Synchro (tests/sync.test.ts, deux appareils simulés) : propagation dans les deux sens, conflits, suppression contre modification, note en cours de frappe jamais écrasée, fichier abîmé refusé, version plus ancienne remise par le NAS refusée, copie en conflit récupérée, image encore utilisée gardée, synchro coupée reprise, changement de mot de passe propagé, rejoindre un autre coffre ; ménage des orphelins.
 - Coffre (tests/vault.test.ts) : rien de lisible dans la base ni dans le .zip ; enregistrement abîmé ou échangé refusé ; chiffrement d'un carnet existant reprenable s'il est coupé ; journal de secours chiffré ; PIN bloqué après 5 erreurs même en rechargeant.
@@ -66,7 +68,7 @@ Fichiers hors du texte : `E2E=1 REAL=… npx vitest run e2e/assets-real.test.ts`
 src/
   model.ts              Note, Version
   store/                IndexedDB (db), notes + enregistrement sûr (notes), fichiers (assets), sortie des fichiers du texte (externalize, migrate-assets), affichage à la demande (media), sauvegarde .zip (backup, zip, vault-files), coffre (vault)
-  sync/                 stockages (storage : interface + mémoire, folder : dossier, webdav : NAS), synchro à trois points (engine)
+  sync/                 stockages (storage : interface + mémoire, folder : dossier, webdav : NAS, gdrive + google-auth : Google Drive), synchro à trois points (engine)
   crypto/               enveloppe chiffrée + compression (envelope), clés et Argon2id (keys), mise en octets (codec)
   editor/               schéma des notes (schema), affichage des objets (views), éditeur, [[ ]], plan d'adressage
   migration/legacy.ts   ancien carnet → Trame, avec contrôle
@@ -76,3 +78,21 @@ src/
 tests/                  vitest (+ fake-indexeddb)
 e2e/                    essais Chrome (Playwright)
 ```
+
+## Version bureau portable (Trame.exe)
+
+`src-tauri/` : la même appli dans une fenêtre Tauri 2 (Rust), en **un seul `Trame.exe`** à poser sur une clé USB.
+Tout est rangé à côté de l'exe : `Coffre/` (le coffre chiffré, même format que la synchro par dossier) et
+`Trame-donnees/` (copie de travail du navigateur intégré WebView2). Rien n'est écrit sur le PC ; si le dossier
+de l'exe n'est pas modifiable, repli sur `%LOCALAPPDATA%\Trame`. Les chemins de dossiers choisis sont rangés
+relatifs à la clé (`@cle/…`, `@lecteur/…`) pour survivre au changement de lettre de lecteur.
+Le relais (WebDAV vers le NAS, capture de pages web) est dans l'exe (`src-tauri/src/relais.rs`) : les appels
+`__trame/…` de la page y sont détournés (`src/platform/relay.ts`), sans port ouvert ni Node.
+
+```bash
+npm run tauri dev    # fenêtre de développement
+npm run bureau       # Trame.exe (src-tauri/target/release)
+cd src-tauri && cargo test
+```
+
+L'exe Windows est fabriqué par GitHub Actions (`.github/workflows/bureau.yml`, artefact « Trame-windows »).
