@@ -95,7 +95,7 @@ async function setupFlow(v: Vault, placed = false): Promise<boolean> {
       h('p', { textContent: 'Tes notes vont être chiffrées avec un mot de passe. Sans lui (ou sans la clé de secours qu’on va créer juste après), personne ne peut les lire : ni quelqu’un qui récupère ton PC ou ta clé USB, ni un service de stockage.' }),
       field('Mot de passe', p1), hint, field('Encore une fois', p2), m, bar, h('div', { class: 'lock-btns' }, go),
       h('div', { class: 'lock-links' }, h('button', {
-        class: 'link', type: 'button', textContent: web ? '← J’ai déjà un coffre (Google Drive, NAS, dossier)' : 'J’ai déjà un coffre (dossier, clé USB, SynologyDrive ou NAS)',
+        class: 'link', type: 'button', textContent: web ? '← J’ai déjà un coffre (Google Drive, NAS, dossier)' : 'J’ai déjà un coffre (clé USB, Google Drive, NAS, dossier)',
         onclick: async () => {
           if (web) { resolve(false); return }
           const ok = await joinExisting(v, (title) => dialog({ title: 'Ouvrir mon coffre', input: '', placeholder: title, password: true, ok: 'Ouvrir' }))

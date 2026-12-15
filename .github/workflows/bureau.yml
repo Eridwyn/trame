@@ -23,6 +23,10 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Fabrication
         run: npx tauri build --no-bundle
+        env:
+          # client OAuth Google « Application de bureau » (Google Drive permanent dans l'exe)
+          TRAME_GOOGLE_DESKTOP_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+          TRAME_GOOGLE_DESKTOP_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
       - name: Rangement
         shell: pwsh
         run: |

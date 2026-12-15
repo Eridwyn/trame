@@ -2,6 +2,7 @@
 //! embarquée dans l'exe) et range tout à côté de Trame.exe.
 
 mod coffre;
+mod google;
 mod lieux;
 mod maj;
 mod relais;
@@ -38,6 +39,9 @@ pub fn run() {
             relais::relais,
             maj::maj_verifier,
             maj::maj_installer,
+            google::google_bureau_dispo,
+            google::google_connexion,
+            google::google_rafraichir,
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())

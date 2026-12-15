@@ -11,6 +11,7 @@ import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav
 import type { Storage } from '../sync/storage'
 import { DriveStorage } from '../sync/gdrive'
 import { GoogleAuth, NeedsLogin, builtInClientId } from '../sync/google-auth'
+import { DesktopGoogleAuth, desktopGoogleAvailable } from '../platform/desktop-google'
 import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
@@ -65,6 +66,8 @@ export class SyncManager {
    */
   private renewOnClick(e: Event) {
     const a = this.auth
+    // Trame.exe : le jeton se renouvelle tout seul, jamais de fenêtre ouverte sur un simple clic
+    if (isDesktop()) return
     if (!a || !(this.storage instanceof DriveStorage) || this.renewing || this.renewFailed || !this.app.vault.unlocked) return
     if ((e.target as Element | null)?.closest?.('#syncBanner, #gWait')) return
     if (a.expiresAt() - Date.now() > RENEW_BEFORE) return
@@ -83,7 +86,7 @@ export class SyncManager {
     const dir = await db.get<FileSystemDirectoryHandle>('meta', FOLDER_KEY).catch(() => undefined)
     const gd = await db.get<DriveConfig>('meta', GDRIVE_KEY).catch(() => undefined)
     if (gd) {
-      this.auth = new GoogleAuth(gd.clientId)
+      this.auth = isDesktop() ? new DesktopGoogleAuth() : new GoogleAuth(gd.clientId)
       this.storage = new DriveStorage(this.auth)
       void this.syncNow()
     } else if (dav) {
@@ -229,7 +232,7 @@ export class SyncManager {
   /** Juste après la création d'un coffre : proposer tout de suite où le ranger pour le retrouver partout. */
   async offerFirstSync() {
     const opts: [string, string][] = [['drive', '☁ Google Drive'], ['nas', '🖧 Mon NAS (WebDAV)']]
-    if (folderSupported()) opts.push(['folder', '📁 Un dossier (clé USB, SynologyDrive…)'])
+    if (folderSupported() || isDesktop()) opts.push(['folder', '📁 Un dossier (clé USB, SynologyDrive…)'])
     const where = await choice('Où ranger ton coffre ?', opts, 'Plus tard', 'Pour retrouver tes notes sur tes autres appareils (et en ligne), Trame range une copie chiffrée de ton coffre là où tu veux. Tu pourras changer plus tard avec ☁.')
     if (where === 'drive') await this.chooseDrive()
     else if (where === 'nas') await this.chooseWebDav()
@@ -378,8 +381,8 @@ export type Where = 'folder' | 'nas' | 'drive'
  * Rejoindre un coffre existant. Rend true (coffre ouvert), false (abandon), ou 'new' quand l'endroit choisi
  * est vide et que la personne veut y créer son coffre : l'endroit est alors déjà retenu pour la synchro.
  */
-export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>, preset?: Where): Promise<boolean | 'new'> {
-  if (isDesktop()) return joinExistingDesktop(v, ask)
+export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>, preset?: Where, fromDesktop = false): Promise<boolean | 'new'> {
+  if (isDesktop() && !fromDesktop) return joinExistingDesktop(v, ask, preset)
   const where = preset ?? await choice('Où est ton coffre ?', [['folder', '📁 Dans un dossier (clé USB, SynologyDrive…)'], ['nas', '🖧 Sur mon NAS (WebDAV)'], ['drive', '☁ Sur Google Drive']])
   if (where === 'nas') {
     const cfg = await webdavForm()
@@ -441,6 +444,7 @@ function choice(title: string, options: [string, string][], close = 'Annuler', i
 
 /** Connexion à Google Drive : identifiant OAuth (créé une fois dans la console Google), puis fenêtre Google. */
 export async function driveForm(cur?: string): Promise<{ auth: GoogleAuth; storage: DriveStorage } | null> {
+  if (isDesktop()) return driveFormDesktop()
   const builtIn = builtInClientId()
   const id = h('input', { value: cur ?? (builtIn || localStorage.getItem('trame-gclient') || ''), placeholder: '1234567890-abc….apps.googleusercontent.com', spellcheck: false, autocomplete: 'off' } as Partial<HTMLInputElement>)
   const m = h('p', { class: 'lock-msg', role: 'alert' })
@@ -496,27 +500,53 @@ async function joinFrom(v: Vault, st: Storage, ask: (title: string) => Promise<s
   return true
 }
 
-/** Trame.exe : ouvrir le coffre de la clé, d'un autre dossier ou du NAS. */
-async function joinExistingDesktop(v: Vault, ask: (title: string) => Promise<string | null>): Promise<boolean> {
-  const here = await defaultVaultHere()
-  let root: string | null = null
-  if (here) {
+/** Trame.exe : ouvrir le coffre de la clé, de Google Drive, du NAS ou d'un autre dossier. */
+async function joinExistingDesktop(v: Vault, ask: (title: string) => Promise<string | null>, preset?: Where): Promise<boolean | 'new'> {
+  if (!preset && await defaultVaultHere()) {
     const ok = await dialog({ title: 'Où est ton coffre ?', body: h('p', { textContent: 'Un coffre est déjà rangé à côté de Trame.exe. L’ouvrir ?' }), ok: 'Ouvrir le coffre de la clé', cancel: 'Ailleurs…' })
-    if (ok) root = (await lieux()).coffre
-  }
-  if (!root) {
-    const nas = await dialog({ title: 'Où est ton coffre ?', body: h('p', { textContent: 'Dans un dossier (clé USB, dossier SynologyDrive…) ou directement sur ton NAS (WebDAV) ?' }), ok: '🖧 Sur le NAS', cancel: '📁 Dans un dossier' })
-    if (nas) {
-      const cfg = await webdavForm()
-      if (!cfg) return false
-      if (!(await joinFrom(v, new WebDavStorage(cfg), ask))) return false
-      await db.put('meta', cfg, WEBDAV_KEY)
+    if (ok) {
+      const root = (await lieux()).coffre
+      if (!(await joinFrom(v, new NativeFolderStorage(root), ask))) return false
+      await db.put('meta', root, NATIVE_KEY)
       return true
     }
-    root = await pickNativeFolder().catch(() => null)
-    if (!root) return false
   }
-  if (!(await joinFrom(v, new NativeFolderStorage(root), ask))) return false
-  await db.put('meta', root, NATIVE_KEY)
-  return true
+  const where = preset ?? await choice('Où est ton coffre ?', [['drive', '☁ Sur Google Drive'], ['nas', '🖧 Sur mon NAS (WebDAV)'], ['folder', '📁 Dans un dossier (autre clé, SynologyDrive…)']])
+  if (where === 'nas' || where === 'drive') return joinExisting(v, ask, where, true)
+  if (where !== 'folder') return false
+  const root = await pickNativeFolder().catch(() => null)
+  if (!root) return false
+  const r = await joinOrCreate(v, new NativeFolderStorage(root), ask, 'dans ce dossier')
+  if (r) await db.put('meta', root, NATIVE_KEY)
+  return r
+}
+
+/** Trame.exe : connexion Google par le navigateur de Windows, permanente (jeton de renouvellement). */
+async function driveFormDesktop(): Promise<{ auth: GoogleAuth; storage: DriveStorage } | null> {
+  if (!(await desktopGoogleAvailable())) {
+    await dialog({ title: 'Google Drive', body: 'Cette version de Trame.exe ne contient pas encore la connexion Google. Prends la dernière version de Trame.exe.', cancel: false })
+    return null
+  }
+  const m = h('p', { class: 'lock-msg', role: 'alert' })
+  const body = h('div', {},
+    h('p', { class: 'muted', textContent: 'La page de connexion Google s’ouvre dans ton navigateur. Une fois connecté, reviens dans Trame : c’est fait, et ça le reste (plus besoin de te reconnecter toutes les heures).' }),
+    h('p', { class: 'muted', textContent: 'Trame ne verra QUE les fichiers qu’elle crée dans ton Drive (dossier « Trame-coffre »), jamais le reste, et tout y est chiffré.' }),
+    m,
+  )
+  for (;;) {
+    const ok = await dialog({ title: 'Google Drive', body, ok: 'Se connecter avec Google', wide: true })
+    if (!ok) return null
+    const auth = new DesktopGoogleAuth()
+    toast('Termine la connexion dans la page Google ouverte dans ton navigateur…', 300_000)
+    try {
+      await auth.login()
+      toast('Connecté à Google ✅ Vérification du Drive…')
+      const storage = new DriveStorage(auth)
+      await storage.check()
+      return { auth, storage }
+    } catch (e) {
+      toast('Connexion Google interrompue', 2000)
+      m.textContent = e instanceof Error ? e.message : String(e)
+    }
+  }
 }
