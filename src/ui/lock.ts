@@ -5,7 +5,7 @@
 import { h, dialog, toast, $ } from './dom'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES } from '../store/vault'
-import { joinExisting, type Where } from './sync'
+import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere } from '../platform/desktop'
 
@@ -72,13 +72,15 @@ async function welcomeFlow(v: Vault): Promise<void> {
     })
     if (pick === 'new') { if (await setupFlow(v)) return; continue }
     const ok = await joinExisting(v, (title) => dialog({ title: 'Ouvrir mon coffre', input: '', placeholder: title, password: true, ok: 'Ouvrir' }), pick)
+    // endroit vide : on crée le coffre, déjà rangé là (la synchro est réglée, rien d'autre à proposer)
+    if (ok === 'new') { if (await setupFlow(v, true)) return; await forgetSyncPlace(); continue }
     if (ok) { await pinOffer(v); return }
   }
 }
 
 // ------------------------------------------------------------------ création
 /** Rend false si l'utilisateur revient à l'accueil. */
-async function setupFlow(v: Vault): Promise<boolean> {
+async function setupFlow(v: Vault, placed = false): Promise<boolean> {
   const web = !isDesktop()
   return new Promise<boolean>((resolve) => {
     const done = () => resolve(true)
@@ -96,7 +98,7 @@ async function setupFlow(v: Vault): Promise<boolean> {
         onclick: async () => {
           if (web) { resolve(false); return }
           const ok = await joinExisting(v, (title) => dialog({ title: 'Ouvrir mon coffre', input: '', placeholder: title, password: true, ok: 'Ouvrir' }))
-          if (!ok) return
+          if (ok !== true) return
           await pinOffer(v)
           done()
         },
@@ -129,7 +131,7 @@ async function setupFlow(v: Vault): Promise<boolean> {
       }
       await recoveryScreen(code)
       await pinOffer(v)
-      if (web) localStorage.setItem(OFFER_SYNC, '1')
+      if (web && !placed) localStorage.setItem(OFFER_SYNC, '1')
       done()
     }
     go.onclick = () => void submit()

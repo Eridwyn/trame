@@ -16,16 +16,17 @@ const GIS = `window.google = { accounts: { oauth2: { initTokenClient(o) { return
 
 const s1 = await preview({ root: process.cwd(), preview: { port: 4195, strictPort: true } })
 const s2 = await preview({ root: process.cwd(), preview: { port: 4196, strictPort: true } })
+const s3 = await preview({ root: process.cwd(), preview: { port: 4197, strictPort: true } })
 const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
 const errors = []
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
-async function device(port) {
+async function device(port, drv = drive) {
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } })
   await ctx.route('https://accounts.google.com/gsi/client', (r) => { logins++; r.fulfill({ contentType: 'text/javascript', body: GIS }) })
   await ctx.route('https://www.googleapis.com/**', async (route) => {
     const q = route.request()
     const body = q.postDataBuffer()
-    const res = await drive.fetch(q.url(), { method: q.method(), headers: { ...(await q.allHeaders()), Authorization: (await q.allHeaders()).authorization, 'Content-Type': (await q.allHeaders())['content-type'] }, body: body ? new Uint8Array(body).buffer : undefined })
+    const res = await drv.fetch(q.url(), { method: q.method(), headers: { ...(await q.allHeaders()), Authorization: (await q.allHeaders()).authorization, 'Content-Type': (await q.allHeaders())['content-type'] }, body: body ? new Uint8Array(body).buffer : undefined })
     route.fulfill({ status: res.status, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: Buffer.from(await res.arrayBuffer()) })
   })
   const p = await ctx.newPage()
@@ -73,5 +74,21 @@ try {
   await B.reload(); await ouvrirCoffre(B)
   await B.waitForFunction(() => window.trame.sync.status.kind === 'ok', null, { timeout: 20000 })
   ok(true, 'après rechargement : synchro Drive reprise sans reconnexion (jeton gardé, chiffré)')
+
+  // Drive VIDE à l'accueil : « Aucun coffre Trame ici » → créer le coffre, rangé directement sur ce Drive
+  const vide = new FakeDrive(); vide.token = 'jeton-google'
+  const C = await device(4197, vide)
+  await C.waitForSelector('#lockScreen')
+  await C.click('#lockScreen button:has-text("Google Drive")')
+  await C.waitForSelector('.dlg input[placeholder*="googleusercontent"]')
+  await C.fill('.dlg input[placeholder*="googleusercontent"]', CID); await C.click('.dlg .btn.primary')
+  await C.waitForSelector('.dlg:has-text("Aucun coffre Trame ici")', { timeout: 20000 })
+  await C.screenshot({ path: 'e2e/out-drive-3-vide.png' })
+  await C.click('.dlg .btn.primary')
+  await C.waitForSelector('#lockScreen h2:has-text("Protège")')
+  await ouvrirCoffre(C)
+  ok(!(await C.$('.dlg:has-text("Où ranger ton coffre")')), 'pas de question « Où ranger » : déjà rangé sur le Drive')
+  await C.waitForFunction(() => window.trame.sync.status.kind === 'ok', null, { timeout: 20000 })
+  ok([...vide.files.values()].some((f) => f.name === 'coffre.json'), 'Drive vide : coffre créé et envoyé sur ce Drive')
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
-} catch (e) { console.error(e); console.error(errors); process.exitCode = 1 } finally { await browser.close(); s1.httpServer.close(); s2.httpServer.close() }
+} catch (e) { console.error(e); console.error(errors); process.exitCode = 1 } finally { await browser.close(); s1.httpServer.close(); s2.httpServer.close(); s3.httpServer.close() }
