@@ -1,0 +1,41 @@
+name: Trame.exe
+# Fabrique la version bureau portable (Windows) : un seul Trame.exe, à poser sur une clé USB.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      - run: npm ci
+      - name: Essais du côté Rust
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Fabrication
+        run: npx tauri build --no-bundle
+      - name: Rangement
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/Trame | Out-Null
+          Copy-Item src-tauri/target/release/trame.exe out/Trame/Trame.exe
+          Copy-Item scripts/LISEZ-MOI-bureau.txt out/Trame/LISEZ-MOI.txt
+      # Le quota d'artefacts du compte est plein : l'exe est déposé dans une « pré-version » GitHub (privée comme le dépôt).
+      - name: Dépôt de l'aperçu
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path out/Trame -DestinationPath Trame-windows.zip -Force
+          $tag = if ('${{ github.event_name }}' -eq 'pull_request') { 'apercu-pr${{ github.event.number }}' } else { 'apercu-main' }
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --prerelease --target '${{ github.event.pull_request.head.sha || github.sha }}' --title "Trame.exe ($tag)" --notes "Aperçu de Trame.exe, fabriqué automatiquement. Remplacé à chaque modification." }
+          gh release upload $tag Trame-windows.zip --clobber

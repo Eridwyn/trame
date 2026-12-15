@@ -1,0 +1,243 @@
+//! Le coffre dans un dossier, lu et écrit par l'exe (pas besoin de l'autorisation « accès au
+//! dossier » du navigateur, qui se perd à chaque redémarrage).
+//!
+//! Même rangement que la synchro par dossier de la version navigateur (src/sync/folder.ts) :
+//! `coffre.json` à la racine, puis `n/`, `v/`, `a/`, `m/`. Les fichiers sont déjà chiffrés par la
+//! page : ici on ne fait que les ranger. Écriture tout ou rien (fichier temporaire puis renommage).
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use tauri::ipc::{InvokeBody, Request, Response};
+use tauri::State;
+
+use crate::lieux::{Lieux, COFFRE_DEFAUT};
+
+const SOUS_DOSSIERS: [&str; 4] = ["n", "v", "a", "m"];
+
+#[derive(Serialize)]
+pub struct Fichier {
+    name: String,
+    fp: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InfoLieux {
+    racine: String,
+    coffre: String,
+    portable: bool,
+    version: String,
+}
+
+#[derive(Serialize)]
+pub struct InfoDossier {
+    /// chemin à ranger dans les réglages (relatif à la clé si possible)
+    chemin: String,
+    /// le dossier contient déjà un coffre (coffre.json)
+    coffre: bool,
+    vide: bool,
+}
+
+/// Nom de fichier du coffre : `coffre.json` ou `n/<nom>` ; jamais de `..`, de `\` ni de nom caché.
+pub fn nom_valable(nom: &str) -> bool {
+    let ok = |m: &str| !m.is_empty() && !m.starts_with('.') && m.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    match nom.split_once('/') {
+        None => ok(nom),
+        Some((d, f)) => SOUS_DOSSIERS.contains(&d) && ok(f),
+    }
+}
+
+fn empreinte(p: &Path) -> std::io::Result<String> {
+    let m = std::fs::metadata(p)?;
+    let t = m.modified()?.duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    Ok(format!("{}:{}", t, m.len()))
+}
+
+pub fn lister(racine: &Path) -> std::io::Result<Vec<Fichier>> {
+    let mut out = Vec::new();
+    let mut ajouter = |prefixe: &str, d: &Path| -> std::io::Result<()> {
+        let it = match std::fs::read_dir(d) {
+            Ok(it) => it,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        for e in it {
+            let e = e?;
+            if !e.file_type()?.is_file() {
+                continue;
+            }
+            let nom = e.file_name().to_string_lossy().into_owned();
+            if nom.starts_with('.') || !nom_valable(&nom) {
+                continue;
+            }
+            out.push(Fichier { name: format!("{prefixe}{nom}"), fp: empreinte(&e.path())? });
+        }
+        Ok(())
+    };
+    ajouter("", racine)?;
+    for s in SOUS_DOSSIERS {
+        ajouter(&format!("{s}/"), &racine.join(s))?;
+    }
+    Ok(out)
+}
+
+pub fn ecrire(racine: &Path, nom: &str, data: &[u8]) -> std::io::Result<String> {
+    use std::io::Write;
+    let cible = racine.join(nom);
+    let dossier = cible.parent().unwrap_or(racine).to_path_buf();
+    std::fs::create_dir_all(&dossier)?;
+    let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = dossier.join(format!(".{}.{}-{}.tmp", cible.file_name().unwrap().to_string_lossy(), std::process::id(), n));
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        f.sync_all()?;
+    }
+    // sous Windows, un antivirus ou SynologyDrive peut tenir le fichier une fraction de seconde
+    let mut essais = 0;
+    loop {
+        match std::fs::rename(&tmp, &cible) {
+            Ok(()) => break,
+            Err(e) if essais < 8 => {
+                essais += 1;
+                let _ = e;
+                std::thread::sleep(std::time::Duration::from_millis(60 * essais));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
+        }
+    }
+    empreinte(&cible)
+}
+
+/// Décode un en-tête passé avec encodeURIComponent (les chemins peuvent avoir des accents).
+pub fn decoder(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn cible(lieux: &Lieux, racine: &str, nom: &str) -> Result<PathBuf, String> {
+    if !nom_valable(nom) {
+        return Err(format!("Nom de fichier refusé : {nom}"));
+    }
+    Ok(lieux.resoudre(racine)?.join(nom))
+}
+
+fn err(e: std::io::Error) -> String {
+    e.to_string()
+}
+
+// ------------------------------------------------------------------ commandes appelées par la page
+
+#[tauri::command]
+pub fn trame_lieux(lieux: State<'_, Lieux>, app: tauri::AppHandle) -> InfoLieux {
+    InfoLieux {
+        racine: lieux.racine.to_string_lossy().into_owned(),
+        coffre: COFFRE_DEFAUT.into(),
+        portable: lieux.portable,
+        version: app.package_info().version.to_string(),
+    }
+}
+
+/// Un dossier choisi dans la fenêtre « Choisir un dossier » : forme à ranger + ce qu'il contient.
+#[tauri::command]
+pub async fn dossier_info(lieux: State<'_, Lieux>, chemin: String) -> Result<InfoDossier, String> {
+    let p = lieux.resoudre(&chemin)?;
+    let mut vide = true;
+    if let Ok(it) = std::fs::read_dir(&p) {
+        vide = it.flatten().next().is_none();
+    }
+    Ok(InfoDossier { chemin: lieux.portable(&p), coffre: p.join("coffre.json").is_file(), vide })
+}
+
+#[tauri::command]
+pub async fn coffre_lister(lieux: State<'_, Lieux>, racine: String) -> Result<Vec<Fichier>, String> {
+    lister(&lieux.resoudre(&racine)?).map_err(err)
+}
+
+/// Rend le contenu brut, ou l'erreur « absent » si le fichier n'existe pas.
+#[tauri::command]
+pub async fn coffre_lire(lieux: State<'_, Lieux>, racine: String, nom: String) -> Result<Response, String> {
+    match std::fs::read(cible(&lieux, &racine, &nom)?) {
+        Ok(b) => Ok(Response::new(b)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err("absent".into()),
+        Err(e) => Err(err(e)),
+    }
+}
+
+/// Le contenu arrive brut (pas en JSON) ; la racine et le nom dans les en-têtes.
+#[tauri::command]
+pub async fn coffre_ecrire(lieux: State<'_, Lieux>, request: Request<'_>) -> Result<String, String> {
+    let InvokeBody::Raw(data) = request.body() else { return Err("contenu attendu en binaire".into()) };
+    let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(decoder).ok_or(format!("en-tête {k} manquant"));
+    let racine = lieux.resoudre(&h("x-racine")?)?;
+    let nom = h("x-nom")?;
+    if !nom_valable(&nom) {
+        return Err(format!("Nom de fichier refusé : {nom}"));
+    }
+    ecrire(&racine, &nom, data).map_err(err)
+}
+
+#[tauri::command]
+pub async fn coffre_supprimer(lieux: State<'_, Lieux>, racine: String, nom: String) -> Result<(), String> {
+    match std::fs::remove_file(cible(&lieux, &racine, &nom)?) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(err(e)),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noms() {
+        assert!(nom_valable("coffre.json"));
+        assert!(nom_valable("n/abc-123_x.bin"));
+        assert!(!nom_valable("../x"));
+        assert!(!nom_valable("n/../x"));
+        assert!(!nom_valable("z/x"));
+        assert!(!nom_valable("n/a/b"));
+        assert!(!nom_valable(".cache"));
+        assert!(!nom_valable("n\\x"));
+    }
+
+    #[test]
+    fn ecrire_lister_relire() {
+        let d = tempfile::tempdir().unwrap();
+        ecrire(d.path(), "coffre.json", b"{}").unwrap();
+        let fp1 = ecrire(d.path(), "n/abc", b"un").unwrap();
+        let fp2 = ecrire(d.path(), "n/abc", b"deux!").unwrap();
+        assert_ne!(fp1, fp2);
+        assert_eq!(std::fs::read(d.path().join("n/abc")).unwrap(), b"deux!");
+        // un temporaire oublié n'apparaît pas
+        std::fs::write(d.path().join("n/.abc.1-2.tmp"), b"x").unwrap();
+        let mut l: Vec<_> = lister(d.path()).unwrap().into_iter().map(|f| f.name).collect();
+        l.sort();
+        assert_eq!(l, vec!["coffre.json", "n/abc"]);
+        assert!(lister(&d.path().join("absent")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn decodage() {
+        assert_eq!(decoder("%40cle%2FFormation%20TSSR%C3%A9"), "@cle/Formation TSSRé");
+        assert_eq!(decoder("abc%"), "abc%");
+    }
+}
