@@ -11,6 +11,7 @@ let logins = 0
 const GIS = `window.google = { accounts: { oauth2: { initTokenClient(o) { return { requestAccessToken(r) {
   if (o.client_id !== '${CID}') { o.error_callback && o.error_callback({ type: 'unknown', message: 'invalid_client' }); return }
   window.__logins = (window.__logins || 0) + 1
+  if (window.__refuse) { setTimeout(() => o.error_callback && o.error_callback({ type: 'popup_closed' }), 50); return }
   setTimeout(() => o.callback({ access_token: 'jeton-google', expires_in: 3599, scope: o.scope }), 50)
 } } } } } }`
 
@@ -51,14 +52,31 @@ try {
   ok(names.includes('Trame-coffre') && names.includes('coffre.json') && names.some((n) => n.startsWith('n_')), `Drive rempli (${names.length} fichiers dans Trame-coffre)`)
   ok(![...drive.files.values()].some((f) => Buffer.from(f.data).toString('latin1').includes('ospf')), 'rien de lisible sur le Drive')
 
-  // jeton expiré → bandeau « Reconnecter Google Drive » → un clic → reprise
+  // jeton bientôt expiré → le prochain clic le renouvelle tout seul (fenêtre Google qui se referme), sans bandeau
+  const avant = await A.evaluate(() => window.__logins)
+  await A.evaluate(() => { window.trame.sync.auth.saved = { access_token: 'jeton-google', exp: Date.now() + 60_000 } })
+  await A.click('.note-item:has-text("Routage OSPF")')
+  await A.waitForFunction((n) => window.__logins > n && window.trame.sync.auth.expiresAt() > Date.now() + 30 * 60_000, avant, { timeout: 10000 })
+  ok(!(await A.$('#syncBanner')) && !(await A.$('#gWait')), 'jeton bientôt expiré : renouvelé au clic suivant, sans bandeau')
+
+  // jeton expiré pendant une absence : synchro en pause SANS bandeau, puis un clic n'importe où et ça reprend
   await A.evaluate(() => { window.trame.sync.auth.saved = { access_token: 'vieux', exp: 0 } })
   await A.evaluate(() => window.trame.sync.syncNow())
+  ok((await A.evaluate(() => window.trame.sync.status.kind)) === 'reconnect' && !(await A.$('#syncBanner')), 'jeton expiré : pause discrète, pas de bandeau')
+  await A.click('#title')
+  await A.waitForFunction(() => window.trame.sync.status.kind === 'ok', null, { timeout: 20000 })
+  ok(!(await A.$('#syncBanner')), 'un clic dans Trame : jeton renouvelé et synchro reprise')
+
+  // si Google refuse le renouvellement discret → bandeau « Reconnecter Google Drive » → un clic → reprise
+  await A.evaluate(() => { window.__refuse = true; window.trame.sync.auth.saved = { access_token: 'vieux', exp: 0 } })
+  await A.evaluate(() => window.trame.sync.syncNow())
+  await A.click('#title')
   await A.waitForSelector('#syncBanner button:has-text("Reconnecter Google Drive")')
   await A.screenshot({ path: 'e2e/out-drive-2-reconnecter.png' })
+  await A.evaluate(() => { window.__refuse = false })
   await A.click('#syncBanner button')
   await A.waitForFunction(() => window.trame.sync.status.kind === 'ok' && !document.getElementById('syncBanner'), null, { timeout: 20000 })
-  ok(true, 'jeton expiré : un clic sur « Reconnecter Google Drive » et la synchro reprend')
+  ok(true, 'renouvellement refusé : bandeau « Reconnecter Google Drive », un clic et la synchro reprend')
 
   const B = await device(4196)
   await B.waitForSelector('#lockScreen')
