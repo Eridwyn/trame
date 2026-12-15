@@ -166,7 +166,7 @@ class Explorer {
   private words(n: Note) { return (this.app.search.text(n.id).match(/\S+/g) ?? []).length }
 
   private list(): { l: Note[]; q: string } {
-    this.app.search.sync(this.app.store.active)
+    this.app.search.sync([...this.app.store.notes.values()])
     const qRaw = this.q.value.trim()
     if (!(this.xf.startsWith('__') || this.folders().includes(this.xf))) this.xf = ALL
     let l = this.notes().filter((n) => this.xf === ALL || (this.xf === PIN ? n.pinned : this.xf === RECENT ? recent(n) : n.folder === this.xf))
