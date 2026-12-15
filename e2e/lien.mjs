@@ -1,0 +1,117 @@
+// Essai : lecture d'un partage par lien chiffré (lire.html). node e2e/lien.mjs
+import { chromium } from '@playwright/test'
+import { createServer } from 'vite'
+import { ouvrirCoffre } from './coffre-ui.mjs'
+
+process.env.VITE_PUBLIC_URL = 'http://localhost:5199/'
+const srv = await createServer({ root: '/home/user/trame', server: { port: 5199, strictPort: true }, logLevel: 'error' })
+await srv.listen()
+const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const bctx = await browser.newContext({ viewport: { width: 1200, height: 800 } })
+const page = await bctx.newPage()
+const errors = []
+page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
+const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
+const shot = (n) => page.screenshot({ path: `e2e/out-lien-${n}.png` })
+try {
+  await page.goto('http://localhost:5199/lire.html')
+  // fabrique une page partagée (2 notes liées) et la scelle, dans le navigateur
+  const { link, data, bad } = await page.evaluate(async () => {
+    const L = await import('/src/share/link.ts')
+    const R = await import('/src/share/render.ts')
+    const n = (id, title, content) => ({ id, title, folder: 'Réseau', doc: { type: 'doc', content }, created: 1, updated: 2, pinned: false })
+    const html = R.buildPage([
+      n('a', 'VLAN', [{ type: 'paragraph', content: [{ type: 'text', text: 'voir ' }, { type: 'noteLink', attrs: { id: 'b', title: 'Trunk' } }, { type: 'text', text: ' · ' }, { type: 'text', text: 'site', marks: [{ type: 'link', attrs: { href: 'https://example.org' } }] }] }]),
+      n('b', 'Trunk', [{ type: 'paragraph', content: [{ type: 'text', text: 'Tag 802.1Q' }] }]),
+    ], { title: 'Cours réseau' })
+    const s = await L.sealPage(html)
+    const link = L.makeLink(location.href, { kind: 'url', url: 'https://stockage.exemple/partage.bin' }, s.key)
+    const bad = L.makeLink(location.href, { kind: 'url', url: 'https://stockage.exemple/partage.bin' }, s.key.slice(0, -2) + (s.key.endsWith('AA') ? 'BB' : 'AA'))
+    return { link, bad, data: Array.from(s.data) }
+  })
+  ok(!new TextDecoder().decode(new Uint8Array(data)).includes('Trunk'), 'fichier déposé : chiffré')
+  const u = new URL(link)
+  ok(u.pathname.endsWith('/lire.html') && u.hash.length > 50, 'lien : ' + link.slice(0, 60) + '…')
+  await page.route('https://stockage.exemple/**', (r) => r.fulfill({ status: 200, body: Buffer.from(data), headers: { 'access-control-allow-origin': '*' } }))
+  await page.goto(link)
+  const fr = page.frameLocator('iframe')
+  await fr.locator('section h1').first().waitFor()
+  ok((await fr.locator('section:first-of-type h1').textContent()) === 'VLAN', 'la page s’affiche, déchiffrée')
+  ok((await page.title()) === 'Cours réseau', 'titre de l’onglet')
+  await shot('1-page')
+  await fr.locator('a.notelink').click()
+  await page.waitForTimeout(200)
+  ok((await fr.locator('section:target h1').textContent()) === 'Trunk', 'lien [[ ]] cliquable dans le lien partagé')
+  const sandbox = await page.getAttribute('iframe', 'sandbox')
+  ok(!sandbox.includes('allow-scripts'), 'contenu isolé : aucun script')
+  await page.goto('http://localhost:5199/lire.html#1.xx'); await page.reload()
+  ok((await page.textContent('h1')) === 'Lien incomplet', 'lien abîmé : message clair')
+  await page.goto('about:blank'); await page.goto(bad)
+  await page.waitForSelector('h1:has-text("Lien incorrect")')
+  ok(true, 'mauvaise clé : refusé')
+  await page.unroute('https://stockage.exemple/**')
+  await page.route('https://stockage.exemple/**', (r) => r.fulfill({ status: 404, body: '' }))
+  await page.goto('about:blank'); await page.goto(link)
+  await page.waitForSelector('h1:has-text("introuvable")')
+  ok(true, 'partage retiré : message clair')
+  await shot('2-retire')
+
+  // ---------- depuis l'appli : faux stockage, durée, liste, révocation, expiration
+  await page.unroute('https://stockage.exemple/**')
+  const store = new Map()
+  const handler = async (r) => {
+    const u = new URL(r.request().url()), m = r.request().method()
+    if (m === 'PUT') { store.set(u.pathname, r.request().postDataBuffer()); return r.fulfill({ status: 200, body: '', headers: { 'access-control-allow-origin': '*' } }) }
+    if (m === 'DELETE') { store.delete(u.pathname); return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } }) }
+    if (m === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'PUT,DELETE' } })
+    const b = store.get(u.pathname)
+    return b ? r.fulfill({ status: 200, body: b, headers: { 'access-control-allow-origin': '*' } }) : r.fulfill({ status: 404, body: '' })
+  }
+  await page.context().route('https://stockage.exemple/**', handler)
+  await page.goto('http://localhost:5199/')
+  await ouvrirCoffre(page)
+  await page.waitForSelector('#shareBtn')
+  await page.evaluate(async () => {
+    const L = await import('/src/share/link.ts')
+    let n = 0
+    L.linkHosts.push({ id: 'faux', name: 'Faux Drive', ready: () => true,
+      upload: async (data) => { const url = 'https://stockage.exemple/f' + (++n); await fetch(url, { method: 'PUT', body: data }); return { kind: 'url', url } },
+      remove: async (src) => { await fetch(src.url, { method: 'DELETE' }) } })
+  })
+  await page.click('#newNote'); await page.fill('#title', 'Note partagée'); await page.click('.editor'); await page.keyboard.type('Contenu secret du lien')
+  await page.waitForTimeout(500)
+  await page.click('#shareBtn')
+  await page.click('.sh-out:has-text("Lien à envoyer")')
+  await page.waitForSelector('.dlg:has-text("Durée du lien")')
+  ok((await page.$eval('.dlg:has-text("Durée du lien") select', (s) => s.selectedOptions[0].textContent)) === '7 jours', 'durée par défaut : 7 jours')
+  await page.selectOption('.dlg:has-text("Durée du lien") select', { label: '24 heures' })
+  await page.click('.dlg:has-text("Durée du lien") .btn.primary')
+  await page.waitForSelector('.dlg:has-text("Lien prêt")')
+  const url2 = await page.inputValue('.dlg:has-text("Lien prêt") input')
+  ok(url2.startsWith('http://localhost:5199/lire.html#1.u'), 'lien créé depuis l’appli')
+  ok(![...store.values()].some((b) => b.toString('latin1').includes('secret')), 'fichier déposé : chiffré')
+  await page.click('.dlg:has-text("Lien prêt") .btn.primary')
+  await page.waitForTimeout(300)
+  ok((await page.textContent('.sh-links')).includes('1 actif'), 'liste « Mes liens de partage » : 1 actif')
+  await shot('3-mes-liens')
+  const rctx = await browser.newContext() // horloge à part (l'horloge simulée vaut pour tout un contexte)
+  await rctx.route('https://stockage.exemple/**', handler)
+  const reader = await rctx.newPage()
+  await reader.goto(url2)
+  await reader.frameLocator('iframe').locator('section h1').first().waitFor()
+  ok((await reader.textContent('.bar')).includes('valable jusqu’au'), 'la page de lecture affiche la date limite')
+  await reader.clock.install({ time: new Date(Date.now() + 2 * 864e5) })
+  await reader.reload()
+  await reader.waitForSelector('h1:has-text("expiré")')
+  ok(true, 'après la date limite : « Partage expiré », même si le fichier existe encore')
+  await rctx.close()
+  await page.click('.sh-link button:has-text("Révoquer")')
+  await page.click('.dlg:has-text("Révoquer ce lien") .btn.primary')
+  await page.waitForTimeout(400)
+  ok(store.size === 0, 'révoquer : fichier supprimé du stockage')
+  ok((await page.textContent('.sh-links')).includes('0 actif') && (await page.textContent('.sh-links')).includes('révoqué'), 'liste : lien marqué révoqué')
+  const r2 = await page.context().newPage(); await r2.goto(url2)
+  await r2.waitForSelector('h1:has-text("introuvable")'); ok(true, 'lien révoqué : ne s’ouvre plus'); await r2.close()
+  if (errors.length) throw new Error(errors.join('\n'))
+  console.log('TOUT EST OK')
+} catch (e) { console.error(e); process.exitCode = 1 } finally { await browser.close(); await srv.close() }

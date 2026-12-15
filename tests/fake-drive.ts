@@ -6,6 +6,8 @@ export class FakeDrive {
   token = 'jeton-ok'
   calls: string[] = []
   failNext: number[] = []
+  /** fichiers lisibles par « toute personne ayant le lien » */
+  anyone = new Set<string>()
   private n = 0
   private clock = 0
   private stamp() { return new Date(Date.UTC(2026, 11, 14) + ++this.clock * 1000).toISOString() }
@@ -19,6 +21,10 @@ export class FakeDrive {
     this.calls.push(`${method} ${url.pathname}`)
     const fail = this.failNext.shift()
     if (fail) return this.resp(fail, { error: { message: fail === 403 ? 'userRateLimitExceeded' : 'x' } })
+    const pub = /\/files\/([^/]+)$/.exec(url.pathname)
+    if (method === 'GET' && pub && url.searchParams.get('alt') === 'media' && url.searchParams.get('key') && !(init.headers as Record<string, string>)?.Authorization) {
+      const f = this.files.get(pub[1]); return f && !f.trashed && this.anyone.has(f.id) ? this.resp(200, f.data) : this.resp(404)
+    }
     if ((init.headers as Record<string, string>)?.Authorization !== `Bearer ${this.token}`) return this.resp(401, { error: 'invalid' })
     const body = init.body ? new Uint8Array(typeof init.body === 'string' ? new TextEncoder().encode(init.body) : (init.body as ArrayBuffer)) : new Uint8Array()
     const idm = /\/files\/([^/]+)$/.exec(url.pathname)
@@ -47,9 +53,17 @@ export class FakeDrive {
       const f = this.files.get(idm[1]); if (!f) return this.resp(404)
       Object.assign(f, JSON.parse(new TextDecoder().decode(body))); return this.resp(200, this.meta(f))
     }
+    const perm = /\/files\/([^/]+)\/permissions$/.exec(url.pathname)
+    if (method === 'POST' && perm) {
+      const j = JSON.parse(new TextDecoder().decode(body))
+      if (!this.files.has(perm[1])) return this.resp(404)
+      if (j.type === 'anyone' && j.role === 'reader') this.anyone.add(perm[1])
+      return this.resp(200, { id: 'p' + ++this.n })
+    }
+    if (method === 'DELETE' && idm) { const ok = this.files.delete(idm[1]); this.anyone.delete(idm[1]); return this.resp(ok ? 204 : 404) }
     if (method === 'POST') {
       const j = JSON.parse(new TextDecoder().decode(body)); const id = 'd' + ++this.n; const t = this.stamp()
-      this.files.set(id, { id, name: j.name, parents: j.parents.map((p: string) => (p === 'root' ? 'root' : p)), mime: 'folder', data: new Uint8Array(), trashed: false, modifiedTime: t, createdTime: t })
+      this.files.set(id, { id, name: j.name, parents: (j.parents ?? ['root']).map((p: string) => (p === 'root' ? 'root' : p)), mime: 'folder', data: new Uint8Array(), trashed: false, modifiedTime: t, createdTime: t })
       return this.resp(200, { id })
     }
     if (method === 'GET') {

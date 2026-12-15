@@ -12,8 +12,8 @@ const relais = {
 
 export default defineConfig({
   base: './',
-  // deux pages : l'appli, et le module de dessin (ouvert dans un cadre)
-  build: { rollupOptions: { input: { main: 'index.html', dessin: 'legacy/dessin.html' } } },
+  // trois pages : l'appli, le module de dessin (ouvert dans un cadre), et la lecture d'un partage par lien
+  build: { rollupOptions: { input: { main: 'index.html', dessin: 'legacy/dessin.html', lire: 'lire.html' } } },
   plugins: [
     relais,
     VitePWA({
