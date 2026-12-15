@@ -28,6 +28,8 @@ const GUIDE_GOOGLE = 'https://console.cloud.google.com/auth/clients'
 export const NATIVE_KEY = 'sync:native'
 const EVERY = 60_000
 const AFTER_SAVE = 4_000
+/** renouvellement du jeton Google au prochain clic, 5 min avant l'échéance */
+const RENEW_BEFORE = 5 * 60_000
 
 export interface SyncHost {
   store: NoteStore
@@ -47,9 +49,34 @@ export class SyncManager {
   private again = false
   private timer: ReturnType<typeof setTimeout> | null = null
 
-  constructor(private app: SyncHost) {}
+  constructor(private app: SyncHost) {
+    if (typeof document !== 'undefined') document.addEventListener('click', (e) => this.renewOnClick(e), true)
+  }
 
   private auth: GoogleAuth | null = null
+  private renewing = false
+  /** le dernier renouvellement discret a échoué : on montre le bandeau « Reconnecter » */
+  private renewFailed = false
+
+  /**
+   * Google ne donne qu'un jeton d'une heure et n'ouvre sa fenêtre que dans un clic. Alors, peu avant
+   * l'échéance (ou après), le prochain clic n'importe où dans Trame redemande le jeton : la fenêtre
+   * Google s'ouvre et se referme seule. Le bandeau « Reconnecter » ne vient que si ça échoue.
+   */
+  private renewOnClick(e: Event) {
+    const a = this.auth
+    if (!a || !(this.storage instanceof DriveStorage) || this.renewing || this.renewFailed || !this.app.vault.unlocked) return
+    if ((e.target as Element | null)?.closest?.('#syncBanner, #gWait')) return
+    if (a.expiresAt() - Date.now() > RENEW_BEFORE) return
+    this.renewing = true
+    a.login('', true).then(() => {
+      document.getElementById('syncBanner')?.remove()
+      if (this.status.kind === 'reconnect') void this.syncNow()
+    }, () => {
+      this.renewFailed = true
+      if (this.status.kind === 'reconnect') this.askReconnect()
+    }).finally(() => { this.renewing = false })
+  }
 
   async start() {
     const dav = await db.get<WebDavConfig>('meta', WEBDAV_KEY).catch(() => undefined)
@@ -86,7 +113,7 @@ export class SyncManager {
   private reconnect(): (() => Promise<boolean>) | null {
     const st = this.storage
     if (st instanceof FolderStorage) return () => permission(st.dir, true)
-    if (st instanceof DriveStorage && this.auth) { const a = this.auth; return () => a.login().then(() => true, (e) => { toast(String(e instanceof Error ? e.message : e), 6000); return false }) }
+    if (st instanceof DriveStorage && this.auth) { const a = this.auth; return () => a.login().then(() => { this.renewFailed = false; return true }, (e) => { toast(String(e instanceof Error ? e.message : e), 6000); return false }) }
     return null
   }
 
@@ -114,7 +141,7 @@ export class SyncManager {
     b.title = s.kind === 'off' ? 'Synchro : pas de dossier choisi (clic pour régler)'
       : s.kind === 'busy' ? 'Synchro en cours…'
       : s.kind === 'ok' ? `Synchronisé avec « ${this.storage?.label} » à ${new Date(s.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
-      : s.kind === 'reconnect' ? 'Synchro en pause : accès au dossier à réautoriser'
+      : s.kind === 'reconnect' ? (this.storage instanceof DriveStorage ? 'Synchro en pause : connexion Google à renouveler (le prochain clic s’en charge)' : 'Synchro en pause : accès au dossier à réautoriser')
       : s.kind === 'error' ? 'Synchro impossible : ' + s.msg : 'Synchro'
   }
 
@@ -144,6 +171,8 @@ export class SyncManager {
     } catch (e) {
       if (e instanceof VaultMismatch) { this.setStatus({ kind: 'error', msg: 'autre coffre à cet endroit' }); void this.offerJoin(e.remote); return }
       const msg = e instanceof Error ? e.message : String(e)
+      // Google : jeton expiré → en pause sans bandeau, le prochain clic renouvelle (bandeau si ça a échoué)
+      if (e instanceof NeedsLogin && st instanceof DriveStorage && !this.renewFailed) { this.setStatus({ kind: 'reconnect' }); return }
       if ((e as DOMException)?.name === 'NotAllowedError' || e instanceof NeedsLogin) { this.askReconnect(); return }
       this.setStatus({ kind: 'error', msg })
       return
@@ -204,6 +233,7 @@ export class SyncManager {
     await db.put('meta', { clientId: r.auth.clientId } satisfies DriveConfig, GDRIVE_KEY)
     await db.del('meta', [FOLDER_KEY, WEBDAV_KEY, NATIVE_KEY])
     this.auth = r.auth
+    this.renewFailed = false
     await this.use(r.storage, 'Google Drive')
   }
 

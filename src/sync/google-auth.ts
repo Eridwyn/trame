@@ -47,6 +47,9 @@ export class GoogleAuth implements TokenProvider {
     throw new NeedsLogin()
   }
 
+  /** Échéance du jeton en mémoire (0 si aucun) : lu sans attendre, pour agir dans un clic. */
+  expiresAt(): number { return this.saved?.exp ?? 0 }
+
   /** Charge le script Google à l'avance (pour que la fenêtre s'ouvre au clic sans être bloquée). */
   async warm() { await loadGis() }
 
@@ -56,7 +59,7 @@ export class GoogleAuth implements TokenProvider {
   invalidate() { this.saved = null; void db.del('meta', [TOKEN_KEY]).catch(() => {}) }
 
   /** À appeler depuis un CLIC (sinon le navigateur bloque la fenêtre Google). */
-  async login(prompt: '' | 'consent' = ''): Promise<void> {
+  async login(prompt: '' | 'consent' = '', quiet = false): Promise<void> {
     const g = await loadGis()
     const r = await new Promise<TokenResponse>((res, rej) => {
       const c = g.accounts.oauth2.initTokenClient({
@@ -67,8 +70,9 @@ export class GoogleAuth implements TokenProvider {
       c.requestAccessToken({ prompt })
       // Google ne prévient pas toujours quand sa fenêtre est fermée (sa propre protection COOP) :
       // on affiche « Annuler » pour ne jamais rester bloqué, et on abandonne au bout de 5 minutes
-      waitBox(() => rej(new Error('Connexion Google annulée. Si la fenêtre Google affichait une erreur, note-la et réessaie.')))
-      setTimeout(() => rej(new Error('Pas de réponse de Google (fenêtre fermée ou bloquée ?). Réessaie.')), 5 * 60_000)
+      // renouvellement discret (fenêtre qui se referme seule) : pas de bandeau, abandon plus rapide
+      if (!quiet) waitBox(() => rej(new Error('Connexion Google annulée. Si la fenêtre Google affichait une erreur, note-la et réessaie.')))
+      setTimeout(() => rej(new Error('Pas de réponse de Google (fenêtre fermée ou bloquée ?). Réessaie.')), quiet ? 45_000 : 5 * 60_000)
     }).finally(() => document.getElementById('gWait')?.remove())
     if (r.error || !r.access_token) throw new Error(r.error_description || r.error || 'Connexion Google refusée')
     if (r.scope && !r.scope.includes(SCOPE)) throw new Error('Il faut cocher l’accès « fichiers créés par cette appli » dans la fenêtre Google')
