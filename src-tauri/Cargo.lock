@@ -3994,12 +3994,13 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "trame"
-version = "0.2.3"
+version = "0.2.15"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
  "getrandom 0.2.17",
  "reqwest 0.12.28",
+ "ring",
  "serde",
  "serde_json",
  "sha2 0.10.9",

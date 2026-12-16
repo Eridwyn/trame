@@ -1,5 +1,25 @@
 name: Trame.exe
 # Fabrique la version bureau portable (Windows) : un seul Trame.exe, à poser sur une clé USB.
+#
+# Sécurité de la chaîne de publication :
+# - jeton en LECTURE SEULE par défaut. Les jobs qui exécutent du code du dépôt ou de ses dépendances
+#   (npm ci, cargo, vite, tauri) n'ont jamais de droit d'écriture ;
+# - seuls « publier » et « apercu » ont « contents: write ». Ils ne font ni npm ci ni cargo : ils
+#   récupèrent les binaires du job « windows » (voir « Transport des binaires ») et les déposent ;
+# - une version n'est publiée que si typecheck, tests JS, clippy, tests Rust et fabrication ont réussi ;
+# - les PR venant d'un fork ou de Dependabot n'ont jamais d'aperçu (et pas de pull_request_target).
+#
+# Transport des binaires entre jobs : le quota d'artefacts du compte est plein, donc pas
+# d'actions/upload-artifact. On passe par le cache d'Actions (quota séparé, 10 Go par dépôt,
+# portée limitée à la branche : le cache d'une PR n'est jamais visible depuis main ou un tag).
+# La clé contient le numéro du run ET les empreintes SHA-256 calculées par le job « windows »,
+# transmises comme sorties de job ; le job de publication revérifie ces empreintes après lecture :
+# un cache altéré ou périmé est refusé.
+#
+# Intégrité des mises à jour : chaque version publiée contient SHA256SUMS (empreintes des fichiers),
+# signé en SHA256SUMS.sig (ed25519) si le secret TRAME_UPDATE_KEY existe. La clé publique
+# (variable TRAME_UPDATE_PUBKEY) est compilée dans Trame.exe, qui refuse alors toute mise à jour non
+# signée. Clés : node scripts/cle-maj.mjs generer.
 on:
   push:
     branches: [main]
@@ -7,20 +27,148 @@ on:
   pull_request:
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
+# une PR : le nouveau commit annule la fabrication précédente ; main et les tags : jamais annulés
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('bureau-pr-{0}', github.event.number) || format('bureau-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # même version que rust-toolchain.toml
+  RUST_VERSION: 1.100.1
 jobs:
-  windows:
-    runs-on: windows-latest
+  # Décidé AU DÉBUT du run (et revérifié juste avant de publier) : que fera-t-on des binaires ?
+  # mode = release (version vX.Y.Z), apercu (pré-version apercu-main / apercu-prN) ou aucune.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.v.outputs.mode }}
+      tag: ${{ steps.v.outputs.tag }}
+      apercu: ${{ steps.v.outputs.apercu }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Versions concordantes (package.json, Cargo.toml, Cargo.lock, tauri.conf.json)
+        run: node scripts/version.mjs
+      - name: Version à publier ?
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PR_DEPOT: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTEUR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          v=$(node -p "require('./package.json').version")
+          tag="v$v"
+          releases=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[].tag_name')
+          tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          release_existe() { grep -Fxq "$tag" <<< "$releases"; }
+          tag_existe() { grep -Fxq "refs/tags/$tag" <<< "$tags"; }
+          mode=aucune
+          apercu=
+          if [[ "$REF" == refs/tags/v* ]]; then
+            if [ "$REF_NAME" != "$tag" ]; then
+              echo "::error::Le tag $REF_NAME ne correspond pas à la version de package.json ($v)."
+              exit 1
+            fi
+            if release_existe; then
+              echo "::notice::La version $tag est déjà publiée : rien à publier."
+            else
+              mode=release
+            fi
+          elif [ "$EVENT" != pull_request ] && [ "$REF" = refs/heads/main ]; then
+            if release_existe || tag_existe; then
+              mode=apercu; apercu='apercu-main'
+            else
+              mode=release
+            fi
+          elif [ "$EVENT" = pull_request ]; then
+            base=$(gh api "repos/$GH_REPO/contents/package.json?ref=$PR_BASE_SHA" --jq .content | base64 -d | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')
+            if [ "$v" = "$base" ]; then
+              echo "::notice::Version inchangée ($v) : une fois fusionnée, cette PR ne publiera pas de nouvelle version de Trame.exe."
+            else
+              if release_existe || tag_existe; then
+                echo "::error::La version $v de package.json est déjà prise (release ou tag $tag existant). Choisis une version libre, plus haute que la dernière publiée : node scripts/version.mjs X.Y.Z"
+                exit 1
+              fi
+              if [ "$(printf '%s\n%s\n' "$base" "$v" | sort -V | tail -n1)" != "$v" ]; then
+                echo "::error::La version $v de package.json est plus basse que celle de $PR_BASE_REF ($base)."
+                exit 1
+              fi
+              echo "::notice::Une fois fusionnée, cette PR publiera la version $tag."
+            fi
+            # aperçu seulement pour les branches du dépôt lui-même (jamais un fork ni Dependabot,
+            # dont le jeton est de toute façon en lecture seule)
+            if [ "$PR_DEPOT" = "$GH_REPO" ] && [ "$PR_AUTEUR" != 'dependabot[bot]' ]; then
+              mode=apercu; apercu="apercu-pr$PR"
+            fi
+          fi
+          echo "mode=$mode tag=$tag apercu=$apercu"
+          {
+            echo "mode=$mode"
+            echo "tag=$tag"
+            echo "apercu=$apercu"
+          } >> "$GITHUB_OUTPUT"
+
+  verifs:
+    name: Typecheck et tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: npm }
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  clippy:
+    name: Rust (clippy, rustfmt de maj.rs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Bibliothèques nécessaires pour compiler Tauri sous Linux
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12), toolchain explicite
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: src-tauri }
+      # Aucun « -A » nécessaire aujourd'hui : tout le code passe clippy sans avertissement.
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+      # le reste du code Rust n'est pas (encore) formaté par rustfmt : seul maj.rs est vérifié
+      - run: rustfmt --edition 2021 --check src-tauri/src/maj.rs
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    outputs:
+      sha_zip: ${{ steps.empreintes.outputs.zip }}
+      sha_setup: ${{ steps.empreintes.outputs.setup }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12), toolchain explicite
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { workspaces: src-tauri }
       - run: npm ci
       - name: Essais du côté Rust
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
       - name: Fabrication
         run: npx tauri build
         env:
@@ -29,52 +177,160 @@ jobs:
           # client OAuth Google « Application de bureau » (Google Drive permanent dans l'exe)
           TRAME_GOOGLE_DESKTOP_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
           TRAME_GOOGLE_DESKTOP_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
+          # clé publique de signature des mises à jour (publique : une variable, pas un secret)
+          TRAME_UPDATE_PUBKEY: ${{ vars.TRAME_UPDATE_PUBKEY }}
       - name: Rangement
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force out/Trame | Out-Null
+          New-Item -ItemType Directory -Force out/Trame, livraison | Out-Null
           Copy-Item src-tauri/target/release/trame.exe out/Trame/Trame.exe
           Copy-Item scripts/LISEZ-MOI-bureau.txt out/Trame/LISEZ-MOI.txt
+          Compress-Archive -Path out/Trame -DestinationPath livraison/Trame-windows.zip -Force
           # installeur (sans droits administrateur), à côté de la version portable
-          Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName out/Trame-setup.exe
-      # Version publiée : sur main, quand la version de package.json n'a pas encore de version GitHub
-      # (ou sur un tag vX.Y.Z). C'est elle que Trame.exe propose en mise à jour.
-      - name: Version à publier ?
-        id: version
+          Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName livraison/Trame-setup.exe
+      - name: Empreintes
+        id: empreintes
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          $v = (Get-Content package.json | ConvertFrom-Json).version
-          $publier = 'non'
-          if ('${{ github.ref }}' -like 'refs/tags/v*') {
-            if ('${{ github.ref_name }}' -ne "v$v") { throw "Le tag ${{ github.ref_name }} ne correspond pas à la version de package.json ($v)" }
-            $publier = 'oui'
-          } elseif ('${{ github.event_name }}' -eq 'push' -and '${{ github.ref }}' -eq 'refs/heads/main') {
-            gh release view "v$v" 2>$null | Out-Null
-            if ($LASTEXITCODE -ne 0) { $publier = 'oui' }
-          }
-          "publier=$publier" >> $env:GITHUB_OUTPUT
-          "tag=v$v" >> $env:GITHUB_OUTPUT
-          exit 0
+          $zip = (Get-FileHash -Algorithm SHA256 livraison/Trame-windows.zip).Hash.ToLower()
+          $setup = (Get-FileHash -Algorithm SHA256 livraison/Trame-setup.exe).Hash.ToLower()
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          "setup=$setup" >> $env:GITHUB_OUTPUT
+          "Trame-windows.zip : $zip"
+          "Trame-setup.exe   : $setup"
+      - name: Binaires pour le job de publication (cache, voir en tête)
+        if: needs.version.outputs.mode != 'aucune'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: livraison
+          key: trame-livraison-${{ github.run_id }}-${{ steps.empreintes.outputs.zip }}-${{ steps.empreintes.outputs.setup }}
+          enableCrossOsArchive: true
+
+  # Version publiée : sur main quand la version de package.json n'a ni version GitHub ni tag, ou sur
+  # un tag vX.Y.Z. C'est elle que Trame.exe propose en mise à jour.
+  publier:
+    needs: [version, verifs, clippy, windows]
+    if: needs.version.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # une publication à la fois, jamais annulée en cours
+    concurrency:
+      group: trame-release
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.version.outputs.tag }}
+      SHA_ZIP: ${{ needs.windows.outputs.sha_zip }}
+      SHA_SETUP: ${{ needs.windows.outputs.sha_setup }}
+    steps:
+      # code de main ou du tag (pas d'une PR) ; seul scripts/cle-maj.mjs (node:crypto, sans
+      # dépendance) est exécuté : ni npm ci, ni cargo ici
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: livraison
+          key: trame-livraison-${{ github.run_id }}-${{ needs.windows.outputs.sha_zip }}-${{ needs.windows.outputs.sha_setup }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Binaires intacts ?
+        run: |
+          set -euo pipefail
+          [[ "$SHA_ZIP" =~ ^[0-9a-f]{64}$ && "$SHA_SETUP" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::empreintes du job windows absentes"; exit 1; }
+          printf '%s  %s\n' "$SHA_ZIP" Trame-windows.zip "$SHA_SETUP" Trame-setup.exe > attendu
+          (cd livraison && sha256sum --check --strict ../attendu)
+      - name: SHA256SUMS (et sa signature)
+        env:
+          TRAME_UPDATE_KEY: ${{ secrets.TRAME_UPDATE_KEY }}
+          TRAME_UPDATE_PUBKEY: ${{ vars.TRAME_UPDATE_PUBKEY }}
+        run: |
+          set -euo pipefail
+          (cd livraison && sha256sum Trame-windows.zip Trame-setup.exe > SHA256SUMS)
+          cat livraison/SHA256SUMS
+          if [ -n "$TRAME_UPDATE_KEY" ]; then
+            node scripts/cle-maj.mjs signer livraison/SHA256SUMS
+            if [ -n "$TRAME_UPDATE_PUBKEY" ]; then
+              node scripts/cle-maj.mjs verifier livraison/SHA256SUMS
+            else
+              echo "::warning::Variable TRAME_UPDATE_PUBKEY absente : la version est signée, mais Trame.exe ne vérifie pas la signature (seulement SHA-256)."
+            fi
+          elif [ -n "$TRAME_UPDATE_PUBKEY" ]; then
+            echo "::error::TRAME_UPDATE_PUBKEY est définie mais le secret TRAME_UPDATE_KEY manque : les Trame.exe déjà distribués refuseraient cette version non signée."
+            exit 1
+          else
+            echo "::warning::Secret TRAME_UPDATE_KEY absent : version publiée sans signature (Trame.exe vérifie seulement SHA-256). Voir scripts/cle-maj.mjs."
+          fi
       - name: Publication de la version
-        if: steps.version.outputs.publier == 'oui'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          Compress-Archive -Path out/Trame -DestinationPath Trame-windows.zip -Force
-          gh release create '${{ steps.version.outputs.tag }}' Trame-windows.zip out/Trame-setup.exe --target '${{ github.sha }}' --title "Trame ${{ steps.version.outputs.tag }}" --generate-notes
-      # Aperçus (PR, main déjà publiée) : déposés dans une « pré-version » GitHub, jamais proposés en mise à jour.
-      # (Le quota d'artefacts du compte est plein, d'où les pré-versions.)
+          set -euo pipefail
+          # revérifié ici : un autre run a pu publier pendant la fabrication
+          releases=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[].tag_name')
+          if grep -Fxq "$TAG" <<< "$releases"; then
+            echo "::notice::$TAG a été publiée entre-temps par un autre run : rien à faire."
+            exit 0
+          fi
+          existe=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq "[.[] | select(.ref == \"refs/tags/$TAG\")] | length")
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            cible=(--verify-tag)
+          elif [ "$existe" != 0 ]; then
+            echo "::error::Le tag $TAG existe déjà (créé pendant la fabrication ?) : publication annulée."
+            exit 1
+          else
+            cible=(--target "$GITHUB_SHA")
+          fi
+          fichiers=(livraison/Trame-windows.zip livraison/Trame-setup.exe livraison/SHA256SUMS)
+          [ -f livraison/SHA256SUMS.sig ] && fichiers+=(livraison/SHA256SUMS.sig)
+          # jamais « latest » d'office : voir l'étape suivante
+          gh release create "$TAG" "${fichiers[@]}" "${cible[@]}" --title "Trame $TAG" --generate-notes --latest=false
+      - name: « Latest » seulement si c'est la plus haute version
+        run: |
+          set -euo pipefail
+          publiees=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
+          plus_haute=$( (grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$publiees" || true) | sort -V | tail -n1)
+          if [ "$plus_haute" = "$TAG" ]; then
+            id=$(gh api "repos/$GH_REPO/releases/tags/$TAG" --jq .id)
+            gh api -X PATCH "repos/$GH_REPO/releases/$id" -f make_latest=true --silent
+            echo "$TAG marquée « latest »."
+          else
+            echo "::notice::$TAG publiée, mais la plus haute version reste $plus_haute : « latest » inchangé."
+          fi
+
+  # Aperçus (PR du dépôt, main déjà publiée) : déposés dans une « pré-version » GitHub, jamais
+  # proposés en mise à jour (Trame.exe refuse tout tag qui n'est pas vX.Y.Z).
+  apercu:
+    needs: [version, windows]
+    if: needs.version.outputs.mode == 'apercu'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: ${{ needs.version.outputs.apercu }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      APERCU: ${{ needs.version.outputs.apercu }}
+      CIBLE: ${{ github.event.pull_request.head.sha || github.sha }}
+      SHA_ZIP: ${{ needs.windows.outputs.sha_zip }}
+      SHA_SETUP: ${{ needs.windows.outputs.sha_setup }}
+    steps:
+      # pas de checkout : aucun code de la branche n'est exécuté avec ce jeton
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: livraison
+          key: trame-livraison-${{ github.run_id }}-${{ needs.windows.outputs.sha_zip }}-${{ needs.windows.outputs.sha_setup }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - name: Dépôt de l'aperçu
-        if: steps.version.outputs.publier != 'oui'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          Compress-Archive -Path out/Trame -DestinationPath Trame-windows.zip -Force
-          $tag = if ('${{ github.event_name }}' -eq 'pull_request') { 'apercu-pr${{ github.event.number }}' } else { 'apercu-main' }
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -ne 0) { gh release create $tag --prerelease --target '${{ github.event.pull_request.head.sha || github.sha }}' --title "Trame.exe ($tag)" --notes "Aperçu de Trame.exe, fabriqué automatiquement. Remplacé à chaque modification." }
-          gh release upload $tag Trame-windows.zip out/Trame-setup.exe --clobber
+          set -euo pipefail
+          [[ "$APERCU" =~ ^apercu-(main|pr[0-9]+)$ ]] || { echo "::error::nom d'aperçu inattendu : $APERCU"; exit 1; }
+          printf '%s  %s\n' "$SHA_ZIP" Trame-windows.zip "$SHA_SETUP" Trame-setup.exe > attendu
+          (cd livraison && sha256sum --check --strict ../attendu)
+          if ! gh release view "$APERCU" > /dev/null 2>&1; then
+            gh release create "$APERCU" --prerelease --latest=false --target "$CIBLE" --title "Trame.exe ($APERCU)" \
+              --notes "Aperçu de Trame.exe, fabriqué automatiquement. Remplacé à chaque modification. Jamais proposé en mise à jour."
+          fi
+          gh release upload "$APERCU" livraison/Trame-windows.zip livraison/Trame-setup.exe --clobber
