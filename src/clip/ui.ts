@@ -1,7 +1,7 @@
 /** Fenêtre « Capturer » (page web, Word, PDF) et réception du favori « Envoyer à Trame ». */
 import type { App } from '../ui/app'
 import type { JSONContent } from '@tiptap/core'
-import { h, toast, dialog } from '../ui/dom'
+import { h, toast, dialog, modal } from '../ui/dom'
 import { pickFiles, importPdf } from '../editor/editor'
 import { clipUrl, clipHtml, hasRelay, relayImage, type Clip } from './web'
 import { docxToDoc } from './docs'
@@ -27,7 +27,10 @@ export async function openClipper(app: App) {
   const url = h('input', { class: 'dlg-in', type: 'url', placeholder: 'https://… colle l’adresse d’une page', spellcheck: false })
   const go = h('button', { class: 'btn primary', textContent: '📥 Capturer', disabled: !relay })
   const status = h('p', { class: 'muted small', textContent: relay ? 'La page devient une note normale (modifiable, annotable), rangée dans le dossier « Web ». Images comprises, lisible hors ligne.' : '⚠ La capture par adresse passe par le petit serveur de Trame (Lancer-Trame.cmd) : il n’est pas joignable ici.' })
-  const paste = h('div', { class: 'clip-paste', contentEditable: 'true', role: 'textbox', 'aria-label': 'Coller une page' } as Partial<HTMLDivElement>)
+  url.setAttribute('aria-label', 'Adresse de la page à capturer')
+  const paste = h('div', { class: 'clip-paste', contentEditable: 'true' })
+  // attributs ARIA : h() pose des propriétés JS, il faut setAttribute pour qu'ils existent
+  paste.setAttribute('role', 'textbox'); paste.setAttribute('aria-multiline', 'true'); paste.setAttribute('aria-label', 'Coller une page')
   paste.dataset.ph = 'Clique ici puis Ctrl+V : colle une page ou un passage copié dans ton navigateur (Ctrl+A puis Ctrl+C sur la page).'
   paste.onpaste = (e) => {
     e.preventDefault()
@@ -56,7 +59,7 @@ export async function openClipper(app: App) {
   const pdf = h('button', { class: 'btn', textContent: '📄 PDF' })
   const dir = h('button', { class: 'btn', textContent: '📁 Un dossier entier' })
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
-  const box = h('div', { class: 'dlg wide clipper', role: 'dialog' },
+  const box = h('div', { class: 'dlg wide clipper' },
     h('h3', { textContent: '📥 Capturer' }),
     h('div', { class: 'section-label', textContent: 'Une page web' }), h('div', { class: 'clip-row' }, url, go), status,
     h('div', { class: 'section-label', textContent: 'Ou coller une page' }), paste,
@@ -65,11 +68,11 @@ export async function openClipper(app: App) {
     h('p', { class: 'muted small', textContent: 'Word : texte, titres, listes, tableaux et images deviennent modifiables. PDF : texte modifiable, ou pages en images à annoter. Dossier : tout son contenu, sous-dossiers compris, avec un résumé avant l’import.' }),
     h('div', { class: 'dlg-btns' }, close))
   const ov = h('div', { class: 'overlay' }, box)
-  const done = () => ov.remove()
+  // fenêtre modale : Échap ferme, Tab reste dedans, focus rendu à l'origine à la fermeture
+  const done = modal(ov, box, () => done())
   close.onclick = done
-  ov.addEventListener('mousedown', (e) => { if (e.target === ov) done() })
-  ov.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelectorAll('.overlay')[document.querySelectorAll('.overlay').length - 1] === ov) done(); if (e.key === 'Enter' && document.activeElement === url) go.click() })
-  document.body.append(ov)
+  // Entrée dans le champ adresse = « Capturer » (et seulement là)
+  url.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!go.disabled) go.click() } })
   url.focus()
 
   go.onclick = async () => {

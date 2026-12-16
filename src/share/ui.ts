@@ -1,6 +1,6 @@
 /** Fenêtre « Partager » et ouverture d'un partage reçu (.trame). */
 import type { App } from '../ui/app'
-import { h, toast, dialog } from '../ui/dom'
+import { h, toast, dialog, modal } from '../ui/dom'
 import { downloadBlob, restoreParts } from '../store/backup'
 import type { Note } from '../model'
 import { collect, linksOf, cleanForShare } from './collect'
@@ -34,7 +34,7 @@ export function openShare(app: App) {
   const modes = h('div', { class: 'sh-modes' })
   const list = h('div', { class: 'sh-list' })
   const warn = h('p', { class: 'muted small' })
-  const title = h('input', { class: 'dlg-in', value: cur.title || 'Partage' })
+  const title = h('input', { class: 'dlg-in', value: cur.title || 'Partage', id: 'sh-title' })
   const btn = (icon: string, name: string, desc: string) => h('button', { type: 'button', class: 'sh-out' }, h('span', { class: 'sh-ic', textContent: icon }), h('span', {}, h('b', { textContent: name }), h('small', { textContent: desc })))
   const bHtml = btn('🌐', 'Page web (.html)', 'Un seul fichier, lisible dans n’importe quel navigateur, même sans Trame. Liens [[ ]] cliquables, images et dessins compris.')
   const bPkg = btn('🔒', 'Paquet chiffré (.trame)', 'Protégé par un mot de passe. S’ouvre dans Trame (⇪ Importer), dessins toujours modifiables.')
@@ -42,19 +42,18 @@ export function openShare(app: App) {
   const bPdf = btn('🖨', 'PDF', 'Ouvre l’impression : choisis « Enregistrer au format PDF ». Les liens renvoient aux bonnes pages.')
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const mine = h('div', { class: 'sh-links' })
-  const box = h('div', { class: 'dlg wide share', role: 'dialog' },
+  const box = h('div', { class: 'dlg wide share' },
     h('h3', { textContent: '📤 Partager' }),
     h('div', { class: 'section-label', textContent: 'Quoi ?' }), modes, list, warn,
-    h('div', { class: 'section-label', textContent: 'Titre du partage' }), title,
+    h('label', { class: 'section-label', textContent: 'Titre du partage', htmlFor: 'sh-title' }), title,
     h('div', { class: 'section-label', textContent: 'Sous quelle forme ?' }), h('div', { class: 'sh-outs' }, bLink, bHtml, bPkg, bPdf),
     mine,
     h('div', { class: 'dlg-btns' }, close))
+  modes.setAttribute('role', 'radiogroup'); modes.setAttribute('aria-label', 'Quoi partager')
   const ov = h('div', { class: 'overlay' }, box)
-  const done = () => ov.remove()
+  // fenêtre modale : Échap ferme, Tab reste dedans, focus rendu au bouton 📤 à la fermeture
+  const done = modal(ov, box, () => done())
   close.onclick = done
-  ov.addEventListener('mousedown', (e) => { if (e.target === ov) done() })
-  ov.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.querySelectorAll('.overlay')[document.querySelectorAll('.overlay').length - 1] === ov) done() })
-  document.body.append(ov)
 
   const chosen = () => sets[mode].filter((n) => !excluded.has(n.id)).map(cleanForShare)
   function render() {
@@ -86,6 +85,7 @@ export function openShare(app: App) {
     for (const b of [bLink, bHtml, bPkg, bPdf]) b.disabled = !c.length
   }
   render()
+  ;(modes.querySelector<HTMLInputElement>('input:checked') ?? title).focus()
 
   async function renderLinks() {
     const all = (await loadLinks()).list.sort((a, b) => b.created - a.created)
@@ -118,7 +118,11 @@ export function openShare(app: App) {
 
   const busy = async (b: HTMLButtonElement, f: () => Promise<void>) => {
     b.disabled = true; b.classList.add('busy')
-    try { await f() } catch (e) { await dialog({ title: 'Partage impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) } finally { b.disabled = false; b.classList.remove('busy') }
+    try { await f() } catch (e) { await dialog({ title: 'Partage impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) } finally {
+      b.disabled = false; b.classList.remove('busy')
+      // bouton désactivé pendant l'action : le focus rendu par la fenêtre fille s'est perdu, on le reprend
+      if ((document.activeElement === document.body || !document.activeElement) && b.isConnected) b.focus()
+    }
   }
   bHtml.onclick = () => busy(bHtml, async () => {
     const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
@@ -190,25 +194,28 @@ export function startLinkPurge() {
 }
 
 /** Mot de passe du partage, saisi deux fois. */
-function askNewPassword(): Promise<string | null> {
+export function askNewPassword(): Promise<string | null> {
   return new Promise((res) => {
     const a = h('input', { class: 'dlg-in', type: 'password', placeholder: 'Mot de passe du partage', autocomplete: 'new-password' })
     const b = h('input', { class: 'dlg-in', type: 'password', placeholder: 'Le même, encore une fois', autocomplete: 'new-password' })
-    const err = h('p', { class: 'warn small' })
-    const ok = h('button', { class: 'btn primary', textContent: 'Créer le partage' })
-    const no = h('button', { class: 'btn', textContent: 'Annuler' })
-    const box = h('div', { class: 'dlg', role: 'dialog' }, h('h3', { textContent: '🔒 Mot de passe du partage' }),
+    a.setAttribute('aria-label', 'Mot de passe du partage'); b.setAttribute('aria-label', 'Mot de passe du partage, encore une fois')
+    const err = h('p', { class: 'warn small', role: 'alert' })
+    const ok = h('button', { class: 'btn primary', type: 'button', textContent: 'Créer le partage' })
+    const no = h('button', { class: 'btn', type: 'button', textContent: 'Annuler' })
+    const box = h('div', { class: 'dlg' }, h('h3', { textContent: '🔒 Mot de passe du partage' }),
       h('p', { class: 'muted', textContent: 'Choisis un mot de passe rien que pour ce partage (pas celui de ton coffre). La personne en aura besoin pour l’ouvrir.' }), a, b, err, h('div', { class: 'dlg-btns' }, no, ok))
     const ov = h('div', { class: 'overlay' }, box)
-    const end = (v: string | null) => { ov.remove(); res(v) }
+    let ended = false
+    const end = (v: string | null) => { if (ended) return; ended = true; release(); res(v) }
+    const release = modal(ov, box, () => end(null))
     no.onclick = () => end(null)
     ok.onclick = () => {
       if (a.value.length < 8) { err.textContent = 'Au moins 8 caractères.'; a.focus(); return }
       if (a.value !== b.value) { err.textContent = 'Les deux mots de passe sont différents.'; b.focus(); return }
       end(a.value)
     }
-    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); end(null) } if (e.key === 'Enter') ok.click() })
-    document.body.append(ov)
+    // Entrée ne valide que depuis les champs : sur « Annuler », c'est le bouton lui-même qui agit (annule)
+    for (const x of [a, b]) x.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); ok.click() } })
     a.focus()
   })
 }

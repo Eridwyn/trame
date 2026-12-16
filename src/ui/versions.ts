@@ -17,7 +17,7 @@ export async function openVersions(app: App, note: Note) {
     h('div', { class: 'ver-body' }, items, preview), h('div', { class: 'dlg-btns' }, closeBtn, restoreBtn))
   const ov = h('div', { class: 'overlay' }, box)
   const release = modal(ov, box, () => close())
-  const ed = new Editor({ element: preview, extensions: schemaExtensions(), editable: false, editorProps: { attributes: { class: 'editor' } }, content: { type: 'doc', content: [{ type: 'paragraph' }] } })
+  const ed = new Editor({ element: preview, extensions: schemaExtensions(), editable: false, editorProps: { attributes: { class: 'editor', 'aria-label': 'Aperçu de la version', 'aria-readonly': 'true' } }, content: { type: 'doc', content: [{ type: 'paragraph' }] } })
   let closed = false
   const close = () => { if (closed) return; closed = true; ed.destroy(); release() }
   closeBtn.onclick = close

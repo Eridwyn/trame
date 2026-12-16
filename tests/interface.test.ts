@@ -1,0 +1,173 @@
+/** Lot « Interface et accessibilité » : fenêtres, palettes, toast « Annuler », focus des dossiers, vignettes. */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { askNewPassword } from '../src/share/ui'
+import { palette } from '../src/ui/toolbar'
+import { toast, h } from '../src/ui/dom'
+import { wireSideKeys, rekeyFocus } from '../src/ui/sidekeys'
+import { keep, _cache } from '../src/ui/thumbs'
+
+const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
+  const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
+  el.dispatchEvent(e)
+  return e
+}
+
+beforeEach(() => { document.body.innerHTML = '' })
+afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
+
+describe('« Mot de passe du partage » : fenêtre modale', () => {
+  it('nom accessible, champs étiquetés, focus sur le 1er champ', async () => {
+    const p = askNewPassword()
+    const box = document.querySelector('.dlg')!
+    expect(box.getAttribute('role')).toBe('dialog')
+    expect(box.getAttribute('aria-modal')).toBe('true')
+    expect(document.getElementById(box.getAttribute('aria-labelledby')!)?.textContent).toContain('Mot de passe du partage')
+    const [a, b] = box.querySelectorAll('input')
+    expect(a.getAttribute('aria-label')).toBeTruthy(); expect(b.getAttribute('aria-label')).toBeTruthy()
+    expect(document.activeElement).toBe(a)
+    key(a, 'Escape')
+    expect(await p).toBeNull()
+    expect(document.querySelector('.overlay')).toBeNull()
+  })
+
+  it('Entrée sur « Annuler » ne crée JAMAIS le partage', async () => {
+    const p = askNewPassword()
+    const [a, b] = document.querySelectorAll<HTMLInputElement>('.dlg input')
+    a.value = b.value = 'motdepasse-solide'
+    const no = [...document.querySelectorAll<HTMLButtonElement>('.dlg button')].find((x) => x.textContent === 'Annuler')!
+    no.focus()
+    // le navigateur : keydown Entrée sur un bouton, puis click
+    const e = key(no, 'Enter')
+    if (!e.defaultPrevented) no.click()
+    expect(await p).toBeNull()
+  })
+
+  it('Entrée dans le 2e champ = « Créer le partage » ; mots de passe différents : refusé', async () => {
+    const p = askNewPassword()
+    const [a, b] = document.querySelectorAll<HTMLInputElement>('.dlg input')
+    a.value = 'motdepasse-solide'; b.value = 'autre-chose-123'
+    key(b, 'Enter')
+    expect(document.querySelector('.dlg [role=alert]')?.textContent).toMatch(/différents/)
+    b.value = a.value
+    key(b, 'Enter')
+    expect(await p).toBe('motdepasse-solide')
+  })
+})
+
+describe('palettes de couleur', () => {
+  const make = () => {
+    const apply = vi.fn()
+    const w = palette('A', 'Couleur du texte', ['#dc2626', '#2563eb'], apply, 'fgpal')
+    document.body.append(w)
+    return { w, apply, main: w.querySelector<HTMLButtonElement>('button')!, pal: w.querySelector<HTMLElement>('.pal')! }
+  }
+
+  it('pastilles nommées en français (pas le code hexadécimal)', () => {
+    const { pal } = make()
+    const names = [...pal.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))
+    expect(names).toEqual(['Rouge', 'Bleu', 'Aucune couleur'])
+  })
+
+  it('au clavier : Entrée sur une pastille applique la couleur (click sans souris)', () => {
+    const { main, pal, apply } = make()
+    main.click()
+    expect(pal.classList.contains('open')).toBe(true)
+    expect(main.getAttribute('aria-expanded')).toBe('true')
+    const blue = pal.querySelectorAll('button')[1]
+    blue.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    expect(apply).toHaveBeenCalledWith('#2563eb')
+    expect(pal.classList.contains('open')).toBe(false)
+  })
+
+  it('à la souris : appliquée une seule fois (mousedown), le click qui suit ne rejoue pas', () => {
+    const { main, pal, apply } = make()
+    main.click()
+    const red = pal.querySelectorAll('button')[0]
+    red.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    red.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(apply).toHaveBeenCalledTimes(1)
+  })
+
+  it('Échap referme et rend le focus au bouton', () => {
+    const { main, pal } = make()
+    main.click()
+    const b = pal.querySelector('button')!
+    b.focus()
+    key(b, 'Escape')
+    expect(pal.classList.contains('open')).toBe(false)
+    expect(document.activeElement).toBe(main)
+  })
+
+  it('placée en position fixe sous son bouton (hors de la rangée qui défile)', () => {
+    const { main, pal } = make()
+    vi.spyOn(main, 'getBoundingClientRect').mockReturnValue({ left: 50, right: 94, top: 100, bottom: 144, width: 44, height: 44, x: 50, y: 100, toJSON() {} } as DOMRect)
+    main.click()
+    expect(pal.style.left).toBe('50px')
+    expect(pal.style.top).toBe('148px')
+  })
+})
+
+describe('toast « Annuler » au clavier', () => {
+  it('Ctrl+Z (hors zone de saisie) lance l’action, une seule fois', () => {
+    const run = vi.fn()
+    toast('Note mise à la corbeille', 8000, { label: 'Annuler', run })
+    expect(document.querySelector('#toast button')?.textContent).toContain('Ctrl+Z')
+    key(document.body, 'z', { ctrlKey: true })
+    key(document.body, 'z', { ctrlKey: true })
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('dans un champ ou l’éditeur, Ctrl+Z garde son sens', () => {
+    const run = vi.fn()
+    const input = h('input')
+    document.body.append(input)
+    toast('Note mise à la corbeille', 8000, { label: 'Annuler', run })
+    input.focus()
+    key(input, 'z', { ctrlKey: true })
+    expect(run).not.toHaveBeenCalled()
+  })
+})
+
+describe('dossier renommé au clavier : le focus suit le nouveau nom', () => {
+  it('rekeyFocus', async () => {
+    document.body.innerHTML = '<div id="folders"></div><div id="notes"></div>'
+    const fBox = document.getElementById('folders')!
+    const render = (names: string[]) => {
+      fBox.innerHTML = ''
+      for (const n of names) fBox.append(h('div', { class: 'folder' + (n === 'all' ? ' active' : ''), title: n, textContent: n }))
+    }
+    wireSideKeys()
+    render(['all', 'Général'])
+    await new Promise((r) => setTimeout(r, 0))
+    const g = fBox.querySelector<HTMLElement>('[title="Général"]')!
+    g.focus()
+    rekeyFocus((k) => (k === 'Général' ? 'Divers' : k))
+    render(['all', 'Divers'])
+    await new Promise((r) => setTimeout(r, 0))
+    expect((document.activeElement as HTMLElement).title).toBe('Divers')
+  })
+})
+
+describe('vignettes (cache plein, toutes affichées)', () => {
+  it('la nouvelle vignette n’est pas rendue avant affichage, et pas de querySelector par vignette', () => {
+    _cache.clear()
+    const revoked: string[] = []
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((u) => { revoked.push(u) })
+    for (let i = 0; i < 300; i++) {
+      keep('asset:' + i, 'blob:t/' + i)
+      document.body.append(h('img', { src: 'blob:t/' + i }))
+    }
+    const qs = vi.spyOn(document, 'querySelector')
+    keep('asset:new', 'blob:t/new')
+    expect(revoked).toEqual([])
+    expect(_cache.get('asset:new')).toBe('blob:t/new')
+    expect(qs).not.toHaveBeenCalled()
+    // une carte disparaît : la plus ancienne non affichée est rendue, le cache revient à 300
+    // la carte affiche « new » ; une autre carte disparaît : seule son image (la plus ancienne) est rendue
+    document.body.append(h('img', { src: 'blob:t/new' }))
+    document.querySelector('img')!.remove()
+    keep('asset:new2', 'blob:t/new2')
+    expect(revoked).toEqual(['blob:t/0'])
+    expect(_cache.size).toBe(301) // le reste est affiché (et new2 pas encore posée)
+  })
+})

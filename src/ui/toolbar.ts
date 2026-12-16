@@ -42,25 +42,86 @@ function blockSelect(editor: Editor) {
   return { el: s, sync }
 }
 
-function palette(label: string, title: string, colors: string[], apply: (col: string | null) => void, cls: string) {
+/** Nom français des couleurs proposées (lecteur d'écran, info-bulle) à la place du code hexadécimal. */
+export const COLOR_NAMES: Record<string, string> = {
+  '#fde68a': 'Jaune', '#bbf7d0': 'Vert', '#bfdbfe': 'Bleu', '#fbcfe8': 'Rose', '#fed7aa': 'Orange',
+  '#dc2626': 'Rouge', '#ea580c': 'Orange', '#16a34a': 'Vert', '#2563eb': 'Bleu', '#9333ea': 'Violet',
+  '#fef3c7': 'Jaune pâle', '#dcfce7': 'Vert pâle', '#dbeafe': 'Bleu pâle', '#fce7f3': 'Rose pâle', '#ffedd5': 'Orange pâle', '#f3f4f6': 'Gris pâle',
+}
+
+/**
+ * Bouton + palette de couleurs. La palette est en `position:fixed`, placée sous le bouton à l'ouverture :
+ * sur téléphone la rangée d'outils défile (overflow), une palette en `absolute` y serait coupée.
+ * Souris : `mousedown` + preventDefault garde la sélection du texte ; clavier : `click` (Entrée, Espace).
+ * Échap referme et rend le focus au bouton.
+ */
+export function palette(label: string, title: string, colors: string[], apply: (col: string | null) => void, cls: string) {
   const wrap = h('span', { class: 'tb-pal ' + cls })
   const main = h('button', { type: 'button', innerHTML: label, title })
+  main.setAttribute('aria-label', title)
+  main.setAttribute('aria-haspopup', 'true')
+  main.setAttribute('aria-expanded', 'false')
   const pal = h('div', { class: 'pal' })
-  main.onclick = () => pal.classList.toggle('open')
+  pal.setAttribute('role', 'group')
+  pal.setAttribute('aria-label', title)
+  const isOpen = () => pal.classList.contains('open')
+  const close = (focus = false) => {
+    if (!isOpen()) return
+    pal.classList.remove('open')
+    main.setAttribute('aria-expanded', 'false')
+    removeEventListener('resize', onMove); removeEventListener('scroll', onMove, true)
+    if (focus) main.focus()
+  }
+  const place = () => {
+    const r = main.getBoundingClientRect()
+    const w = pal.offsetWidth, hh = pal.offsetHeight
+    pal.style.left = Math.max(4, Math.min(r.left, innerWidth - w - 4)) + 'px'
+    // sous le bouton, ou au-dessus s'il n'y a pas la place
+    pal.style.top = (r.bottom + hh + 4 > innerHeight && r.top - hh - 4 > 0 ? r.top - hh - 4 : r.bottom + 4) + 'px'
+  }
+  // défilement de la page ou de la rangée, fenêtre redimensionnée : la palette suit son bouton
+  const onMove = () => { if (isOpen()) place() }
+  const open = () => {
+    pal.classList.add('open')
+    main.setAttribute('aria-expanded', 'true')
+    place()
+    addEventListener('resize', onMove); addEventListener('scroll', onMove, true)
+  }
+  main.onclick = () => { if (isOpen()) close(); else open() }
+  main.onkeydown = (e) => { if (e.key === 'ArrowDown' && !isOpen()) { e.preventDefault(); open(); pal.querySelector('button')?.focus() } }
+  const pick = (b: HTMLElement, col: string | null) => {
+    // souris : avant que le bouton ne prenne le focus (sélection gardée) ; clavier : au clic
+    b.onmousedown = (e) => { e.preventDefault(); apply(col); close() }
+    b.onclick = (e) => { if (e.detail === 0) { apply(col); close() } } // detail 0 : Entrée / Espace, pas un clic souris
+  }
   for (const col of colors) {
-    const b = h('button', { type: 'button', title: col })
+    const name = COLOR_NAMES[col.toLowerCase()] ?? col
+    const b = h('button', { type: 'button', title: name })
+    b.setAttribute('aria-label', name)
     b.style.background = col
-    b.onmousedown = (e) => { e.preventDefault(); apply(col); pal.classList.remove('open') }
+    pick(b, col)
     pal.append(b)
   }
-  const none = h('button', { type: 'button', textContent: '∅', title: 'Aucune' })
-  none.onmousedown = (e) => { e.preventDefault(); apply(null); pal.classList.remove('open') }
+  const none = h('button', { type: 'button', textContent: '∅', title: 'Aucune couleur' })
+  none.setAttribute('aria-label', 'Aucune couleur')
+  pick(none, null)
   pal.append(none)
   const custom = h('input', { type: 'color', title: 'Autre couleur' })
-  custom.onchange = () => { apply(custom.value); pal.classList.remove('open') }
+  custom.setAttribute('aria-label', 'Autre couleur')
+  custom.onchange = () => { apply(custom.value); close() }
   pal.append(custom)
+  pal.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return }
+    const items = [...pal.querySelectorAll<HTMLElement>('button,input')]
+    const i = items.indexOf(document.activeElement as HTMLElement)
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (d && i >= 0) { e.preventDefault(); items[(i + d + items.length) % items.length].focus() }
+  })
+  main.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) { e.preventDefault(); e.stopPropagation(); close() } })
+  // focus parti ailleurs (Tab au-delà de la palette) : on referme
+  wrap.addEventListener('focusout', (e) => { if (!wrap.contains(e.relatedTarget as Node | null) && e.relatedTarget) close() })
   wrap.append(main, pal)
-  document.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target as Node)) pal.classList.remove('open') })
+  document.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target as Node)) close() })
   return wrap
 }
 

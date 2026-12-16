@@ -30,7 +30,7 @@ import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
 import { wireShortcuts } from './shortcuts'
-import { wireSideKeys } from './sidekeys'
+import { wireSideKeys, rekeyFocus } from './sidekeys'
 import { letter, ctrlKey } from './keys'
 import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
 
@@ -38,6 +38,8 @@ const ALL = '__all', TRASH = '__trash'
 const OPEN_KEY = 'trame-folders-open'
 function openFolders(): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')) } catch { return new Set() } }
 const LIST_PAGE = 400
+/** Message dans la liste des notes (listbox) : une option désactivée, pas un élément sans rôle. */
+function noneMsg(text: string) { const d = h('div', { class: 'none', textContent: text }); d.setAttribute('role', 'option'); d.setAttribute('aria-disabled', 'true'); return d }
 function toggleFolder(f: string) { const s = openFolders(); if (s.has(f)) s.delete(f); else s.add(f); localStorage.setItem(OPEN_KEY, JSON.stringify([...s])) }
 
 export class App {
@@ -180,7 +182,7 @@ export class App {
     document.body.innerHTML = `
 <div class="app">
   <header class="sr-only"><h1>Trame</h1></header>
-  <aside class="side" aria-label="Dossiers et notes">
+  <div class="side" role="complementary" aria-label="Dossiers et notes">
     <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
     <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique" aria-label="Coffre et sécurité">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">🔒</button></span></div>
     <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="Rechercher dans toutes les notes" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot" autocomplete="off"></div>
@@ -196,7 +198,7 @@ export class App {
       <button id="themeBtn" title="Thème clair / sombre" aria-label="Thème clair / sombre">◐</button>
       <button id="desktopBtn" title="Télécharger la version bureau (Windows)" aria-label="Version bureau (Windows)">🖥</button>
     </div>
-  </aside>
+  </div>
   <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)" aria-label="Afficher la barre latérale">⟩⟩</button>
   <main class="main">
     <div id="banners"></div>
@@ -210,7 +212,7 @@ export class App {
       <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note" aria-label="Versions">🕘<span class="lbl"> Versions</span></button>
       <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF" aria-label="Partager">📤<span class="lbl"> Partager</span></button>
       <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille" aria-label="Mettre à la corbeille">🗑</button>
-      <span class="status" id="status" role="status"></span>
+      <span class="status" id="status" aria-live="off"></span>
       <button class="iconbtn phone-only" id="moreBtn" title="Plus d’actions sur la note" aria-label="Plus d’actions sur la note" aria-haspopup="menu">⋯</button>
       <button class="iconbtn phone-only" id="editBtn" title="Modifier la note" aria-label="Modifier la note">✏️</button>
     </div>
@@ -309,6 +311,7 @@ export class App {
   banner(msg: string, kind: 'warn' | 'error', id?: string) {
     if (id) document.getElementById(id)?.remove()
     const b = h('div', { class: 'banner ' + kind, textContent: msg })
+    if (kind === 'error') b.setAttribute('role', 'alert') // arrêt de synchro, échec d'enregistrement : annoncés tout de suite
     if (id) b.id = id
     $('#banners').append(b)
     return b
@@ -575,6 +578,7 @@ export class App {
     localStorage.setItem(OPEN_KEY, JSON.stringify([...open].map((x) => renamedIn(x, f, to))))
     const p = parentName(to); if (p && !open.has(p)) toggleFolder(p)
     this.folder = renamedIn(this.folder, f, to)
+    rekeyFocus((k) => renamedIn(k, f, to)) // au clavier : le focus suit le dossier sous son nouveau nom
     await this.store.flush(); this.renderSide(); this.renderTop()
     return true
   }
@@ -733,7 +737,7 @@ export class App {
     $('#listTitle').textContent = searching ? `Résultats (${list.length})${this.folder === TRASH ? ' dans la corbeille' : ''}` : `Notes (${list.length})`
     const nBox = $('#notes')
     nBox.innerHTML = ''
-    if (res?.approx && list.length) nBox.append(h('div', { class: 'none', textContent: 'Aucune note ne contient tous les mots : notes qui en contiennent une partie.' }))
+    if (res?.approx && list.length) nBox.append(noneMsg('Aucune note ne contient tous les mots : notes qui en contiennent une partie.'))
     const marks = searching ? this.search.marks(this.query) : { terms: [], phrases: [] }
     const noteItem = (n: Note) => {
       const text = this.search.text(n.id)
@@ -763,7 +767,7 @@ export class App {
       }
       return it
     }
-    if (!list.length) nBox.append(h('div', { class: 'none', textContent: searching ? 'Aucun résultat' : 'Aucune note' }))
+    if (!list.length) nBox.append(noneMsg(searching ? 'Aucun résultat' : 'Aucune note'))
     // les premières notes tout de suite, la suite par morceaux (la saisie n'attend jamais la liste entière)
     this.stopList?.()
     // hors recherche, la liste s'allonge par paquets (bouton en bas) ; le nombre montré survit aux rendus
@@ -800,7 +804,7 @@ export class App {
             nBox.append(more)
           }
         }
-        if (searching && list.length > LIST_PAGE) nBox.append(h('div', { class: 'none', textContent: `… et ${list.length - LIST_PAGE} autres : précise ta recherche` }))
+        if (searching && list.length > LIST_PAGE) nBox.append(noneMsg(`… et ${list.length - LIST_PAGE} autres : précise ta recherche`))
       },
     })
   }
@@ -822,6 +826,7 @@ export class App {
     for (const id of ['#noteFolder', '#pinBtn', '#versionsBtn', '#delBtn']) ($(id) as HTMLButtonElement).disabled = !n || this.readOnly
     ;($('#shareBtn') as HTMLButtonElement).disabled = !n || !!n.trashed
     $('#pinBtn').classList.toggle('on', !!n?.pinned)
+    $('#pinBtn').setAttribute('aria-pressed', String(!!n?.pinned))
     $('#delBtn').title = n?.trashed ? 'Supprimer définitivement' : 'Mettre à la corbeille'
     $('#delBtn').setAttribute('aria-label', $('#delBtn').title)
     ;($('#moreBtn') as HTMLButtonElement).disabled = !n
