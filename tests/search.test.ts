@@ -70,6 +70,16 @@ describe('recherche dans les notes', () => {
     const parts = snippet('Sur le switch : vlan 10, interface fa0/1.', s.marks('VLAN'))
     expect(parts.filter(([, on]) => on).map(([t]) => t)).toEqual(['vlan'])
   })
+  it('extrait dans une longue note : bon passage, accents gardés, sans plier tout le texte', () => {
+    const long = 'Préambule général sur l’équipe. '.repeat(300) + 'Le Réseau du siège passe par le pare-feu. ' + 'Suite œuvre très longue. '.repeat(300)
+    const parts = snippet(long, { terms: ['reseau'], phrases: [] })
+    expect(parts.filter(([, on]) => on).map(([t]) => t)).toEqual(['Réseau'])
+    expect(parts[0][0]).toBe('…')
+    expect(parts[parts.length - 1][0].endsWith('…')).toBe(true)
+    // pas de faux départ au milieu d'un mot (« préséance » ne compte pas pour « seance »)
+    const p2 = snippet('préséance '.repeat(200) + 'une séance de test', { terms: ['seance'], phrases: [] })
+    expect(p2.filter(([, on]) => on).map(([t]) => t)).toEqual(['séance'])
+  })
 })
 
 // ------------------------------------------------------------------ dans la note

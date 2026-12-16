@@ -11,6 +11,7 @@ import { isPhone } from './phone'
 import { folderTree, inFolder, leafName, parentName, renamedIn, ancestors } from '../clip/folder'
 import * as media from '../store/media'
 import { noteBody } from '../share/render'
+import { AfterPaint, appendInChunks } from './later'
 
 const ls = (k: string, d: string) => localStorage.getItem(k) ?? d
 const save = (k: string, v: string) => localStorage.setItem(k, v)
@@ -89,6 +90,9 @@ class Explorer {
   private sel = new Set<string>()
   private anchor: string | null = null
   private shown: Note[] = []
+  /** filtre tapé : la lettre s'affiche d'abord, les cartes juste après (la dernière frappe gagne) */
+  private typed = new AfterPaint(() => this.renderMain())
+  private stopMain: (() => void) | null = null
   private isOpen = false
   private dragIds: string[] | null = null
   private dragFolder: string | null = null
@@ -127,7 +131,7 @@ class Explorer {
     list.onclick = () => { this.view = 'list'; save('trame-xpv', 'list'); this.renderMain() }
     pvB.onclick = () => { this.pv = !this.pv; save('trame-xppv', this.pv ? '1' : '0'); this.renderMain() }
     this.sortSel.onchange = () => { this.sort = this.sortSel.value as Sort; save('trame-xps', this.sort); this.renderMain() }
-    this.q.oninput = () => this.renderMain()
+    this.q.oninput = () => this.typed.schedule()
     this.msel.onchange = () => this.go(this.msel.value)
     newF.onclick = async () => { const f = await this.app.addFolder(); if (f) this.go(f) }
     newN.onclick = () => this.newHere()
@@ -167,7 +171,7 @@ class Explorer {
 
   private notes() { return this.app.store.active }
   private folders() { return folderTree(this.app.allFolders()).map((r) => r.key) }
-  private words(n: Note) { return (this.app.search.text(n.id).match(/\S+/g) ?? []).length }
+  private words(n: Note) { return this.app.search.words(n.id) }
 
   private list(): { l: Note[]; q: string } {
     this.app.search.sync([...this.app.store.notes.values()])
@@ -250,11 +254,12 @@ class Explorer {
       out.push(h('div', { class: 'xp-h', textContent: 'Notes' }))
     }
     const showFolder = this.xf.startsWith('__')
+    let fill: [HTMLElement, (n: Note) => Node] | null = null
     if (!l.length) {
       out.push(h('div', { class: 'xp-empty' }, q ? `Aucune note ne correspond à « ${q} »` : kids.length ? 'Aucune note directement dans ce dossier.' : 'Ce dossier est vide.',
         q ? null : h('div', {}, h('button', { class: 'xbtn pri', type: 'button', textContent: '＋ Créer une note ici', data: { act: 'new' } }))))
     } else if (this.view === 'grid') {
-      out.push(h('div', { class: 'xp-grid' }, ...l.map((n) => {
+      fill = [h('div', { class: 'xp-grid' }), (n: Note) => {
         const th = h('div', { class: 'th', textContent: icon(n.doc) })
         const src = firstImage(n.doc)
         if (src) void media.displayUrl(src).then((u) => { if (u) th.replaceChildren(h('img', { src: u, alt: '', loading: 'lazy' })) }).catch(() => {})
@@ -264,21 +269,27 @@ class Explorer {
             h('div', { class: 'd' }, showFolder ? h('span', { class: 'tag', textContent: n.folder }) : null, h('span', { textContent: short(n.updated) }), h('span', { textContent: `· ${this.words(n)} mots` }))))
         card.dataset.id = n.id
         return card
-      })))
+      }]
+      out.push(fill[0])
     } else {
       const ar = (k: Sort) => (this.sort === k ? ' ▾' : '')
       const th = (k: Sort, text: string, cls = '') => { const e = h('th', { class: cls, textContent: text }); e.dataset.sort = k; return e }
       const head = h('tr', {}, th('az', 'Titre' + (this.sort === 'az' ? ' ▴' : this.sort === 'za' ? ' ▾' : ''), 'tt'), th('fold', 'Dossier' + ar('fold'), 'hm'), th('upd', 'Modifiée' + ar('upd')), th('cre', 'Créée' + ar('cre'), 'hm'), th('len', 'Mots' + ar('len'), 'num hm'))
-      const rows = l.map((n) => {
+      const body = h('tbody')
+      fill = [body, (n: Note) => {
         const r = h('tr', { class: 'xr' + (this.sel.has(n.id) ? ' sel' : ''), draggable: true },
           h('td', { class: 'tt', textContent: `${n.pinned ? '📌 ' : ''}${icon(n.doc)} ${n.title || 'Sans titre'}` }), h('td', { class: 'hm', textContent: n.folder }),
           h('td', { textContent: short(n.updated) }), h('td', { class: 'hm', textContent: short(n.created || n.updated) }), h('td', { class: 'num hm', textContent: String(this.words(n)) }))
         r.dataset.id = n.id
         return r
-      })
-      out.push(h('table', { class: 'xp-list' }, h('thead', {}, head), h('tbody', {}, ...rows)))
+      }]
+      out.push(h('table', { class: 'xp-list' }, h('thead', {}, head), body))
     }
+    this.stopMain?.()
+    this.stopMain = null
     this.main.replaceChildren(...out)
+    // les premières cartes tout de suite, la suite par morceaux : la saisie n'attend jamais la liste entière
+    if (fill) this.stopMain = appendInChunks(fill[0], l, fill[1], { done: () => { this.stopMain = null } })
     this.renderSelBar(); this.renderPrev()
     this.root.querySelector('#xpGrid')!.classList.toggle('on', this.view === 'grid')
     this.root.querySelector('#xpList')!.classList.toggle('on', this.view === 'list')
@@ -509,9 +520,10 @@ class Explorer {
     if (!this.isOpen || document.querySelector('.overlay')) return
     const t = e.target as HTMLElement
     const inField = t.matches?.('input,select,textarea')
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (t === this.q && this.q.value) { this.q.value = ''; this.renderMain() } else this.hide(); return }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (t === this.q && this.q.value) { this.typed.cancel(); this.q.value = ''; this.renderMain() } else this.hide(); return }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyF') { e.preventDefault(); e.stopPropagation(); this.q.focus(); this.q.select(); return }
     if (inField) {
+      if (t === this.q && (e.key === 'ArrowDown' || e.key === 'Enter')) this.typed.flush()
       if (t === this.q && e.key === 'ArrowDown') { e.preventDefault(); this.main.focus(); if (!this.sel.size && this.shown[0]) this.pick(this.shown[0].id) }
       if (t === this.q && e.key === 'Enter' && this.shown[0]) { e.preventDefault(); this.openNote(this.sel.size === 1 ? [...this.sel][0] : this.shown[0].id) }
       return
