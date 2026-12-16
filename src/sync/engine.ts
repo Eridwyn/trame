@@ -478,11 +478,12 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       }
       const base = state.files[name]
       const dh = await sha(data)
-      if (base && L.hash === base.l) {
-        // rien n'a changé ici : c'est une mise à jour venue d'ailleurs, quelle que soit l'heure des appareils
-        // (une horloge en avance ailleurs ne doit pas faire revenir une note en arrière)… sauf si ce contenu
-        // est un ANCIEN déjà vu ici : un outil de synchro a remis en place une vieille copie → on renvoie la nôtre
-        if (base.p?.includes(dh)) { await upload(name, L); return false }
+      // un ANCIEN contenu déjà vu ici remis en place (outil de synchro, vieille sauvegarde) → on renvoie la nôtre
+      if (base && L.hash === base.l && base.p?.includes(dh)) { await upload(name, L); return false }
+      if (base && L.hash === base.l && theirs.updated >= mine.updated) {
+        // rien n'a changé ici : simple mise à jour venue d'ailleurs. (Les heures ne reculent jamais pour une
+        // note : NoteStore.update prend au moins l'heure précédente + 1, même si l'horloge de l'appareil retarde.)
+        // Sinon (copie plus ancienne apparue là-bas) : traitée comme un conflit, la perdante va dans l'historique.
         await storeRaw('notes', id, data, theirs)
         setBase(name, dh, remote.get(name)!)
         rep.changedNotes.push(id)

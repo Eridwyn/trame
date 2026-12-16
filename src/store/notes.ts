@@ -95,7 +95,9 @@ export class NoteStore {
       this.lastSnap.set(id, Date.now())
       this.pendingSnaps.set(id, { noteId: id, t: Date.now(), title: n.title, doc: n.doc, why: 'Avant modification' })
     }
-    Object.assign(n, patch, { updated: Date.now() })
+    // l'heure d'une note ne recule jamais (horloge en retard ici, version venue d'un appareil en avance) :
+    // une modification faite après avoir vu une version est toujours « plus récente » qu'elle
+    Object.assign(n, patch, { updated: Math.max(Date.now(), n.updated + 1) })
     this.rev.set(id, (this.rev.get(id) ?? 0) + 1)
     this.dirty.add(id)
     this.schedule()
