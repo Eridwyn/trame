@@ -140,6 +140,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     '|',
     { mod: 'reseau', label: '🧰', title: 'Outils réseau : calcul IP, VLSM, ports, OSI, masques (Alt+O)', run: (e) => openTools(e) },
     { mod: 'commandes', label: '🧩', title: 'Commandes à variables : tes modèles de commandes et de configs (Alt+M)', run: (e) => openCommandes(e) },
+    { mod: 'ia', label: '✨', title: 'Assistant IA : rédiger, résumer, schéma, tuto depuis les captures, questions à tes notes (Alt+I)', run: () => ctx.openAI() },
   ]
 
   const table: Item[] = [
@@ -253,6 +254,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   document.addEventListener('keydown', (e) => {
     if (!e.altKey || e.ctrlKey || e.metaKey || !editor.isEditable || document.querySelector('.overlay')) return
     if (e.code === 'KeyO' && isOn('reseau')) { e.preventDefault(); openTools(editor) }
+    if (e.code === 'KeyI' && isOn('ia')) { e.preventDefault(); ctx.openAI() }
     if (e.code === 'KeyM' && isOn('commandes')) { e.preventDefault(); void openCommandes(editor) }
     if (e.code === 'KeyD' && isOn('dessin')) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => { c(editor).insertDrawing(src).run(); if (plan) c(editor).insertContent(plan).run() }) }
   })

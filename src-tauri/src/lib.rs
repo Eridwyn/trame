@@ -1,6 +1,7 @@
 //! Trame, version bureau : une fenêtre qui affiche l'appli (la même que la version navigateur,
 //! embarquée dans l'exe) et range tout à côté de Trame.exe.
 
+mod claude;
 mod coffre;
 mod google;
 mod lieux;
@@ -42,6 +43,8 @@ pub fn run() {
             google::google_bureau_dispo,
             google::google_connexion,
             google::google_rafraichir,
+            claude::claude_code,
+            claude::claude_code_version,
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
