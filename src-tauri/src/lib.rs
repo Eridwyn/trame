@@ -53,6 +53,9 @@ pub fn run() {
                 .min_inner_size(640.0, 480.0)
                 // la copie de travail du navigateur intégré reste sur la clé, pas dans le profil Windows
                 .data_directory(donnees.clone())
+                // sous Windows, le glisser-déposer natif de Tauri avale les événements HTML5 :
+                // sans ça, glisser un dossier ou une note dans l'appli affiche 🚫 et rien ne se passe
+                .disable_drag_drop_handler()
                 .build()?;
             Ok(())
         })

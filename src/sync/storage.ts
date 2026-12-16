@@ -17,6 +17,15 @@ export interface Storage {
   /** Écriture complète ou rien (jamais un fichier à moitié écrit). Rend la nouvelle empreinte. */
   write(name: string, data: Uint8Array): Promise<string>
   remove(name: string): Promise<void>
+  /**
+   * Facultatif (Google Drive) : suivi des changements, pour ne pas relister tout le coffre quand rien
+   * n'a bougé. `watchStart` avant le listage d'une synchro, `watchEnd` à la fin (les écritures faites
+   * entre les deux sont les nôtres) ; ensuite `unchanged` dit, en une requête, si quelqu'un d'autre a
+   * changé quelque chose depuis. Dans le doute, `unchanged` rend false (et la synchro complète se fait).
+   */
+  watchStart?(): Promise<void>
+  watchEnd?(ok: boolean): Promise<void>
+  unchanged?(): Promise<boolean>
 }
 
 /** Stockage en mémoire, pour les tests (simule un dossier partagé par plusieurs appareils). */

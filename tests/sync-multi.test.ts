@@ -22,7 +22,9 @@ class FakeExe {
   /** empreinte de chaque fichier (le vrai exe : date + taille), changée seulement quand il est réécrit */
   fps = new Map<string, string>()
   n = 0
+  calls: string[] = []
   invoke = async (cmd: string, args: Record<string, unknown> | Uint8Array, opts?: { headers?: Record<string, string> }) => {
+    this.calls.push(cmd)
     const racine = cmd === 'coffre_ecrire' ? decodeURIComponent(opts!.headers!['x-racine']) : (args as { racine?: string }).racine
     if (racine?.startsWith('@panne')) throw 'Le périphérique n’est pas prêt. (os error 21)'
     const key = (r: unknown, n: unknown) => `${r}|${n}`
@@ -108,6 +110,31 @@ describe('Trame.exe : coffre local toujours actif + un endroit en plus', () => {
     expect(text(A.store.get(n.id))).toContain('VOIX')
     await A.run()
     expect(fromUtf8(exe.files.get(`@cle/CoffreA|${noteFiles('@cle/CoffreA')[0]}`)!)).not.toContain('VOIX') // chiffré
+  })
+
+  it('fermeture pendant une synchro : on attend aussi celle qui suit, la dernière modif part ; sans changement, rien n\'est relu', async () => {
+    const { A } = await twoPcs()
+    await A.use(); const n = A.store.create('Général', 'Fermeture', para('v1')); await A.run()
+    await A.run() // passage complet après ses propres écritures
+    // rien de changé : passage éclair (aucune lecture de fichier)
+    const reads = () => exe.calls.filter((c) => c === 'coffre_lire').length
+    exe.calls = []
+    await A.sync.syncNow()
+    expect(reads()).toBe(0)
+    // une synchro démarre, la note change, puis on ferme
+    exe.calls = []
+    const first = A.sync.syncNow()
+    while (!exe.calls.includes('coffre_lister')) await new Promise((r) => setTimeout(r, 0)) // elle a commencé
+    A.store.update(n.id, { doc: para('v2 DERNIERE') }); await A.store.flush()
+    await A.sync.syncNow() // ce qu'attend la fermeture
+    expect((A.sync as unknown as { running: unknown }).running).toBeNull() // plus rien en route : tout est parti
+    await first
+    const f = exe.names(DRIVE).find((x) => x.startsWith('n/'))!
+    const B = (await new Pc().use()).places('@cle/CoffreC', DRIVE)
+    await B.vault.init(); expect(await B.vault.join(JSON.parse(fromUtf8((await new NativeFolderStorage(DRIVE).read('coffre.json'))!)), 'pw')).toBe(true)
+    await B.store.load(); await B.run()
+    expect(f).toBeTruthy()
+    expect(text(B.store.get(n.id))).toContain('DERNIERE')
   })
 
   it('suppression propagée par l’endroit en plus jusque dans le coffre local de l’autre PC', async () => {
