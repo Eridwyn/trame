@@ -1,6 +1,6 @@
 {
   "name": "trame",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Trame : carnet de notes local-first",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "kit": "npm run build && node scripts/kit.mjs",
-    "e2e": "node e2e/coffre.mjs && node e2e/synchro.mjs && node e2e/nas.mjs && node e2e/drive.mjs && node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs && node e2e/modules.mjs && node e2e/partage.mjs && node e2e/lien.mjs && node e2e/clipper.mjs && node e2e/mobile.mjs && node e2e/telephone-nas.mjs && node e2e/explorateur.mjs && node e2e/recherche.mjs && node e2e/recherche-vitesse.mjs && node e2e/ia.mjs && node e2e/youtube.mjs && node e2e/dossier.mjs && node e2e/sous-dossiers.mjs && node e2e/barre-etroite.mjs",
+    "e2e": "node e2e/coffre.mjs && node e2e/synchro.mjs && node e2e/nas.mjs && node e2e/drive.mjs && node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs && node e2e/modules.mjs && node e2e/partage.mjs && node e2e/lien.mjs && node e2e/clipper.mjs && node e2e/mobile.mjs && node e2e/telephone-nas.mjs && node e2e/explorateur.mjs && node e2e/recherche.mjs && node e2e/recherche-vitesse.mjs && node e2e/ia.mjs && node e2e/youtube.mjs && node e2e/dossier.mjs && node e2e/sous-dossiers.mjs && node e2e/barre-etroite.mjs && node e2e/sommaire.mjs",
     "tauri": "tauri",
     "bureau": "tauri build --no-bundle"
   },

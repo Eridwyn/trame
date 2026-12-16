@@ -24,6 +24,8 @@ jobs:
       - name: Fabrication
         run: npx tauri build
         env:
+          # adresse de Trame en ligne : c'est elle qui ouvre les liens de partage créés dans l'exe
+          VITE_PUBLIC_URL: ${{ vars.TRAME_URL || 'https://trame.markcha.fr/' }}app/
           # client OAuth Google « Application de bureau » (Google Drive permanent dans l'exe)
           TRAME_GOOGLE_DESKTOP_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
           TRAME_GOOGLE_DESKTOP_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
