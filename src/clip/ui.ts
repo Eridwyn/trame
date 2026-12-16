@@ -5,6 +5,7 @@ import { h, toast, dialog } from '../ui/dom'
 import { pickFiles, importPdf } from '../editor/editor'
 import { clipUrl, clipHtml, hasRelay, relayImage, type Clip } from './web'
 import { docxToDoc } from './docs'
+import { openFolderImport } from './folder-ui'
 
 export const CLIP_FOLDER = 'Web'
 
@@ -53,14 +54,15 @@ export async function openClipper(app: App) {
   }
   const word = h('button', { class: 'btn', textContent: '📝 Document Word (.docx)' })
   const pdf = h('button', { class: 'btn', textContent: '📄 PDF' })
+  const dir = h('button', { class: 'btn', textContent: '📁 Un dossier entier' })
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const box = h('div', { class: 'dlg wide clipper', role: 'dialog' },
     h('h3', { textContent: '📥 Capturer' }),
     h('div', { class: 'section-label', textContent: 'Une page web' }), h('div', { class: 'clip-row' }, url, go), status,
     h('div', { class: 'section-label', textContent: 'Ou coller une page' }), paste,
     h('p', { class: 'muted small', textContent: 'Pour les sites qui bloquent la capture : la mise en forme et les images sont gardées. Si tu as mis l’adresse au-dessus, elle est notée comme source.' }),
-    h('div', { class: 'section-label', textContent: 'Un document' }), h('div', { class: 'clip-row' }, word, pdf),
-    h('p', { class: 'muted small', textContent: 'Word : texte, titres, listes, tableaux et images deviennent modifiables. PDF : texte modifiable, ou pages en images à annoter.' }),
+    h('div', { class: 'section-label', textContent: 'Un document' }), h('div', { class: 'clip-row' }, word, pdf, dir),
+    h('p', { class: 'muted small', textContent: 'Word : texte, titres, listes, tableaux et images deviennent modifiables. PDF : texte modifiable, ou pages en images à annoter. Dossier : tout son contenu, sous-dossiers compris, avec un résumé avant l’import.' }),
     h('div', { class: 'dlg-btns' }, close))
   const ov = h('div', { class: 'overlay' }, box)
   const done = () => ov.remove()
@@ -94,6 +96,7 @@ export async function openClipper(app: App) {
       toast('Document Word importé ✅' + (r.warnings ? ` (${r.warnings} mise(s) en forme simplifiée(s))` : ''))
     } catch (e) { await dialog({ title: 'Import Word impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) }
   }
+  dir.onclick = () => { done(); void openFolderImport(app) }
   pdf.onclick = async () => {
     const [f] = await pickFiles('application/pdf,.pdf', false)
     if (!f) return

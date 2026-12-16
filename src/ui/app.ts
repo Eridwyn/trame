@@ -26,8 +26,12 @@ import { forgetTemplates } from '../modules/commandes'
 import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
+import { folderTree, inFolder } from '../clip/folder'
 
 const ALL = '__all', TRASH = '__trash'
+const OPEN_KEY = 'trame-folders-open'
+function openFolders(): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')) } catch { return new Set() } }
+function toggleFolder(f: string) { const s = openFolders(); if (s.has(f)) s.delete(f); else s.add(f); localStorage.setItem(OPEN_KEY, JSON.stringify([...s])) }
 
 export class App {
   store = new NoteStore()
@@ -411,15 +415,18 @@ export class App {
     const name = (await dialog({ title: 'Renommer le dossier', input: f, ok: 'Renommer' }))?.trim()
     if (!name || name === f) return
     if (this.store.folders.includes(name)) { toast('Ce dossier existe déjà'); return }
-    for (const n of this.store.notes.values()) if (n.folder === f) this.store.update(n.id, { folder: name })
-    await this.store.setFolders(this.store.folders.map((x) => (x === f ? name : x)))
-    if (this.folder === f) this.folder = name
+    // les sous-dossiers (« ancien / … ») suivent
+    const moved = (x: string) => (inFolder(x, f) ? name + x.slice(f.length) : x)
+    for (const n of this.store.notes.values()) if (inFolder(n.folder, f)) this.store.update(n.id, { folder: moved(n.folder) })
+    await this.store.setFolders(this.store.folders.map(moved))
+    this.folder = moved(this.folder)
     await this.store.flush(); this.renderSide(); this.renderTop()
   }
 
   async deleteFolder(f: string) {
     const count = this.store.active.filter((n) => n.folder === f).length
     if (count) { toast(`Le dossier contient ${count} note(s) : déplace-les d'abord`); return }
+    if (this.store.folders.some((x) => x !== f && inFolder(x, f))) { toast('Le dossier contient des sous-dossiers : supprime-les d\'abord'); return }
     await this.store.setFolders(this.store.folders.filter((x) => x !== f))
     if (this.folder === f) this.folder = ALL
     this.renderSide()
@@ -459,7 +466,21 @@ export class App {
       fBox.append(d)
     }
     item(ALL, '📚 Toutes les notes', this.store.active.length, false)
-    for (const f of folders) item(f, '📁 ' + f, counts.get(f) ?? 0, true)
+    // sous-dossiers (« A / B ») rangés sous leur parent, repliables
+    const rows = folderTree(folders)
+    const open = openFolders()
+    for (let p: string | null = this.folder; p; p = rows.find((r) => r.key === p)?.parent ?? null) if (p !== this.folder) open.add(p)
+    const hidden = new Set<string>()
+    for (const r of rows) {
+      if (r.parent && (hidden.has(r.parent) || !open.has(r.parent))) { hidden.add(r.key); continue }
+      item(r.key, '📁 ' + r.label, counts.get(r.key) ?? 0, true)
+      const d = fBox.lastElementChild as HTMLElement
+      d.style.paddingLeft = 10 + r.depth * 14 + 'px'
+      d.title = r.key
+      const tw = h('button', { class: 'ftwist' + (r.hasChildren ? '' : ' none'), textContent: open.has(r.key) ? '▾' : '▸', title: r.hasChildren ? (open.has(r.key) ? 'Replier' : 'Déplier') : '' })
+      if (r.hasChildren) tw.onclick = (e) => { e.stopPropagation(); toggleFolder(r.key); this.renderSide() }
+      d.prepend(tw)
+    }
     if (this.store.trash.length) item(TRASH, '🗑 Corbeille', this.store.trash.length, false)
 
     const list = this.visibleNotes()

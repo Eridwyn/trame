@@ -241,12 +241,18 @@ export const pdfView: NodeViewRenderer = (p) => {
   let node = p.node as PMNode
   const dom = el('a', 'pdfatt')
   dom.contentEditable = 'false'
-  const paint = () => { dom.textContent = `📎 ${node.attrs.name}${node.attrs.size ? ` (${node.attrs.size})` : ''}`; dom.title = 'Ouvrir le PDF' }
+  // PDF, image, vidéo, texte : ouverts dans un onglet ; le reste (.zip, .xlsx…) : téléchargé sous son nom
+  const opens = () => /\.(pdf|png|jpe?g|gif|webp|svg|mp4|webm|txt)$/i.test(String(node.attrs.name || '')) || !/\.[a-z0-9]{1,6}$/i.test(String(node.attrs.name || ''))
+  const paint = () => { dom.textContent = `📎 ${node.attrs.name}${node.attrs.size ? ` (${node.attrs.size})` : ''}`; dom.title = opens() ? 'Ouvrir le fichier' : 'Télécharger le fichier' }
   paint()
   dom.addEventListener('click', async (e) => {
     e.preventDefault()
     const u = await ctx.displayUrl(node.attrs.href || '')
-    if (u) window.open(u, '_blank', 'noopener')
+    if (!u) return
+    if (opens()) { window.open(u, '_blank', 'noopener'); return }
+    const a = document.createElement('a')
+    a.href = u; a.download = String(node.attrs.name || 'fichier')
+    document.body.append(a); a.click(); a.remove()
   })
   return {
     dom,
