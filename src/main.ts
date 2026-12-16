@@ -6,6 +6,7 @@ import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
 import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './platform/desktop'
 import { watchUpdates } from './ui/update'
 import { askPersist } from './store/persist'
+import { wireFileOpening } from './share/open-file'
 import { installErrorNet } from './ui/errors'
 
 // filet global : erreurs et promesses rejetées sans catch → journal + bandeau discret
@@ -19,10 +20,15 @@ const app = new App()
 const clip = await takeEarlyClip()
 const handed = clip ? await handToOpenTab(clip) : false
 if (handed) showHandedOff()
-else void app.start(clip).then(() => setTimeout(preloadDrawing, 1500)).catch((e) => {
-  document.body.innerHTML = `<div class="fatal"><h2>Trame n'a pas pu démarrer</h2><p>${String(e?.message || e)}</p></div>`
-  console.error(e)
-})
+else {
+  const started = app.start(clip)
+  // .trame ouvert d'un double-clic (Trame.exe) ou glissé sur la fenêtre : mot de passe du partage une fois le coffre ouvert
+  wireFileOpening(app, started)
+  void started.then(() => setTimeout(preloadDrawing, 1500)).catch((e) => {
+    document.body.innerHTML = `<div class="fatal"><h2>Trame n'a pas pu démarrer</h2><p>${String(e?.message || e)}</p></div>`
+    console.error(e)
+  })
+}
 ;(window as unknown as { trame: App }).trame = app
 
 if (isDesktop()) {

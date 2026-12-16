@@ -18,3 +18,7 @@ Mises à jour : Trame vérifie l'empreinte (et la signature) de chaque nouvelle 
 Après une mise à jour, l'ancienne version est gardée à côté (« Trame.exe.old ») jusqu'à ce que la nouvelle
 ait tourné une minute. Si la nouvelle ne démarre pas, renomme « Trame.exe.old » en « Trame.exe »
 pour revenir à l'ancienne.
+
+Ouvrir un partage reçu (fichier .trame) : clic droit dessus › Ouvrir avec › Trame.exe,
+ou glisse-le sur la fenêtre de Trame. Trame demande alors le mot de passe du partage.
+(Avec Trame-setup.exe, un simple double-clic sur un .trame suffit.)

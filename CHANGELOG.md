@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
-## 0.2.16
+## 0.2.17
 
 Lots de l'audit :
 
