@@ -210,7 +210,8 @@ export class SyncManager {
    */
   syncNow(auto = false): Promise<void> {
     if (!this.active(auto)) return Promise.resolve()
-    if (this.running) { this.again = true; this.againAuto &&= auto; return this.running }
+    // une synchro tourne déjà : on attend aussi celle qui la suit (à la fermeture, la dernière modif doit partir)
+    if (this.running) { this.again = true; this.againAuto &&= auto; return this.running.then(() => this.running ?? undefined) }
     this.running = this.run(auto).finally(() => {
       this.running = null
       if (this.again) { const a = this.againAuto; this.again = false; this.againAuto = true; void this.syncNow(a) }
