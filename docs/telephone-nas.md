@@ -51,7 +51,7 @@ Ton téléphone ouvre Trame en `https://`, donc le NAS doit aussi répondre en `
 
 ## 6. Dans Trame, sur le téléphone
 
-1. Ouvre `https://trame.markcha.fr`.
+1. Ouvre `https://trame.markcha.fr/app/`.
 2. À l'écran du coffre, choisis **J'ai déjà un coffre → Sur le NAS**.
 3. Adresse : `https://eridwyn.synology.me:5318/home/Trame`. C'est le même dossier que sur le PC, précédé de l'adresse du relais.
 4. Saisis ton identifiant DSM et son mot de passe, puis le mot de passe du coffre.

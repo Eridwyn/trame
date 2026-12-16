@@ -18,6 +18,8 @@ import { gate, lockNow, openVaultSettings, startAutoLock, OFFER_SYNC } from './l
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
 import { openModules } from '../modules/ui'
+import { openDesktopDownload } from './desktop-download'
+import { isDesktop } from '../platform/desktop'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
@@ -156,6 +158,7 @@ export class App {
       <button id="exportBtn" title="Télécharger une sauvegarde complète et chiffrée de Trame (.zip : notes, dessins, images, versions)">💾 Sauvegarder</button>
       <button id="modulesBtn" title="Modules : choisir les outils affichés (profils)">🧩</button>
       <button id="themeBtn" title="Thème clair / sombre">◐</button>
+      <button id="desktopBtn" title="Télécharger la version bureau (Windows)">🖥</button>
     </div>
   </aside>
   <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)">⟩⟩</button>
@@ -197,6 +200,8 @@ export class App {
     $('#addFolder').onclick = () => void this.addFolder()
     $('#exportBtn').onclick = () => void exportBackup(this)
     $('#modulesBtn').onclick = () => openModules()
+    if (isDesktop()) $('#desktopBtn').remove()
+    else $('#desktopBtn').onclick = () => openDesktopDownload()
     $('#clipBtn').onclick = () => void openClipper(this)
     $('#xpBtn').onclick = () => openExplorer(this)
     wireSide(this)

@@ -52,7 +52,7 @@ button:disabled{opacity:.4;cursor:default}
 .tag{background:var(--accent-soft);color:var(--accent);padding:0 6px;border-radius:5px}
 .side-foot{padding:10px 14px;border-top:1px solid var(--border);display:flex;gap:6px}
 .side-foot button{border:1px solid var(--border);background:var(--panel);border-radius:8px;padding:6px 8px;font-size:12.5px}
-.side-foot button:not(#themeBtn):not(#modulesBtn){flex:1}
+.side-foot button:not(#themeBtn):not(#modulesBtn):not(#desktopBtn){flex:1}
 .side-foot button:hover{border-color:var(--accent);color:var(--accent)}
 
 /* ---------- zone principale ---------- */
@@ -548,3 +548,8 @@ body.ai-open .main{margin-right:440px}
 .ai-set .dlg-field{display:flex;flex-direction:column;gap:4px;font-size:13px;margin-bottom:10px}
 .ai-set .dlg-field[hidden]{display:none}
 @media (max-width:760px){.ai-panel{width:100vw}body.ai-open .main{margin-right:0}}
+/* « Version bureau » (appli web) */
+.dl-desk-btns{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.dl-desk-btns a.btn{text-decoration:none;display:inline-flex;align-items:center}
+.dl-desk-btns a.btn:not(.primary){color:inherit}
+.dl-desk .muted{font-size:13px}
