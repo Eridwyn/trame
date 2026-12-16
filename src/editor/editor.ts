@@ -57,11 +57,15 @@ function insertFiles(editor: Editor, files: File[], attachOnly = false): boolean
   return true
 }
 
+/** Appelés après le chargement d'une note dans un éditeur (le chargement ne déclenche pas « update »). */
+export const onDocLoaded = new Set<(editor: Editor) => void>()
+
 export function loadDoc(editor: Editor, doc: JSONContent) {
   editor.chain().setMeta('trame-load', true).setMeta('addToHistory', false).setContent(doc, { emitUpdate: false }).run()
   // historique d'annulation neuf pour chaque note : Ctrl+Z ne doit jamais ramener le contenu d'une autre note
   const { state } = editor.view
   editor.view.updateState(EditorState.create({ doc: state.doc, plugins: state.plugins, selection: Selection.atStart(state.doc) }))
+  for (const f of onDocLoaded) f(editor)
 }
 
 export async function pickFiles(accept: string, multiple = true): Promise<File[]> {

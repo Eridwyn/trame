@@ -3,7 +3,8 @@ import { isPhone, phoneQuery, setView, view } from './phone'
 import { NoteStore } from '../store/notes'
 import * as media from '../store/media'
 import { migrateInlineFiles } from '../store/migrate-assets'
-import { createEditor, loadDoc } from '../editor/editor'
+import { createEditor, loadDoc, onDocLoaded } from '../editor/editor'
+import { Toc } from './toc'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
 import { Search, snippet } from './search'
@@ -40,6 +41,7 @@ export class App {
   sync = new SyncManager(this)
   search = new Search()
   find!: FindBar
+  toc!: Toc
   editor!: Editor
   current: Note | null = null
   folder = ALL
@@ -64,6 +66,10 @@ export class App {
     await loadModules()
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
+    this.toc = new Toc(() => this.editor)
+    // le sommaire suit tout changement du texte (frappe, collage, IA, synchro…)
+    this.editor.on('update', () => this.toc.schedule())
+    onDocLoaded.add((ed) => { if (ed === this.editor) this.toc.refresh(true) })
     buildToolbar($('#toolbar'), this.editor)
     this.find = new FindBar(() => this.editor, () => this.canEdit())
     $('#findHost').append(this.find.el)
@@ -178,6 +184,7 @@ export class App {
       <select id="noteFolder" title="Dossier de la note"></select>
       <button class="iconbtn" id="pinBtn" title="Épingler en haut de la liste">📌</button>
       <button class="iconbtn" id="findBtn" title="Chercher dans la note (Ctrl+F), remplacer (Ctrl+H)">🔎</button>
+      <button class="iconbtn" id="tocBtn" title="Sommaire" hidden>📑<span class="lbl"> Sommaire</span></button>
       <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note">🕘<span class="lbl"> Versions</span></button>
       <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF">📤<span class="lbl"> Partager</span></button>
       <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille">🗑</button>
@@ -186,11 +193,15 @@ export class App {
     </div>
     <div class="toolbar" id="toolbar"></div>
     <div id="findHost"></div>
+    <div class="toc-pop" id="tocPop" hidden></div>
     <div class="scroll" id="scroll">
+      <div class="docrow">
       <div class="paper">
         <input class="title" id="title" placeholder="Titre de la note" autocomplete="off">
         <div class="meta" id="meta"></div>
         <div id="editorHost"></div>
+      </div>
+      <nav class="toc" id="toc" aria-label="Sommaire de la note"></nav>
       </div>
       <div class="empty" id="empty" hidden><p>Aucune note ici.</p><button class="btn primary" id="emptyNew">＋ Nouvelle note</button><button class="btn" id="emptyImport">⇪ Importer l'ancien carnet</button></div>
     </div>
@@ -331,6 +342,7 @@ export class App {
     this.current = null
     ;($('.paper') as HTMLElement).hidden = true
     $('#empty').hidden = false
+    this.toc?.refresh(true)
     this.applyEditable()
     this.renderTop()
   }
