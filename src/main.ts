@@ -4,7 +4,7 @@ import { preloadDrawing } from './drawing/bridge'
 import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
 import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './platform/desktop'
-import { dailyUpdateCheck } from './ui/update'
+import { watchUpdates } from './ui/update'
 import { askPersist } from './store/persist'
 
 // demande au navigateur de ne pas effacer le coffre tout seul (état visible dans ☁ Synchronisation)
@@ -24,7 +24,7 @@ else void app.start(clip).then(() => setTimeout(preloadDrawing, 1500)).catch((e)
 if (isDesktop()) {
   // Trame.exe : l'appli est dans l'exe (pas de service worker) ; à la fermeture on enregistre et on range dans le coffre
   void onClose(async () => { app.commitEditor(); await app.store.flush(); await app.sync.syncNow() })
-  setTimeout(() => void dailyUpdateCheck(app), 20_000)
+  watchUpdates(app)
 } else {
   const updateSW = registerSW({
     onNeedRefresh() {
