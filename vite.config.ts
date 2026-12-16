@@ -12,12 +12,48 @@ const relais = {
   configurePreviewServer(s: { middlewares: { use(f: unknown): void } }) { s.middlewares.use((req: unknown, res: unknown, next: () => void) => (handleProxy(req, res) ? undefined : next())) },
 }
 
+/**
+ * Politique de sécurité du contenu (audit du 16/12) : seul le code de Trame s'exécute. Un lien piégé
+ * (javascript:), un script injecté ou un gestionnaire onclick dans une note sont bloqués par le navigateur,
+ * même si un nettoyage en laissait passer un. Mise dans l'appli et la page de lecture à la fabrication
+ * (pas en développement : Vite y injecte ses propres scripts). Même politique dans Trame.exe (tauri.conf.json).
+ */
+export const CSP = [
+  "default-src 'self'",
+  // hash-wasm (Argon2) : WebAssembly ; connexion Google : son script officiel
+  "script-src 'self' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  // Drive, NAS, fournisseurs d'IA (dont Ollama en local) : l'adresse est choisie par la personne
+  'connect-src \'self\' https: http: ws://localhost:* ws://127.0.0.1:*',
+  "frame-src 'self' blob: https://www.youtube-nocookie.com https://accounts.google.com",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+].join('; ')
+
+const csp = {
+  name: 'trame-csp',
+  apply: 'build' as const,
+  transformIndexHtml: {
+    order: 'post' as const,
+    handler(html: string, ctx: { path: string }) {
+      if (/dessin\.html$/.test(ctx.path)) return html // module de dessin repris de l'ancien carnet : scripts dans la page
+      return html.replace('<head>', `<head>\n  <meta http-equiv="Content-Security-Policy" content="${CSP}">`)
+    },
+  },
+}
+
 export default defineConfig({
   base: './',
   // trois pages : l'appli, le module de dessin (ouvert dans un cadre), et la lecture d'un partage par lien
   build: { rollupOptions: { input: { main: 'index.html', dessin: 'legacy/dessin.html', lire: 'lire.html' } } },
   plugins: [
     relais,
+    csp,
     pdfjs,
     VitePWA({
       registerType: 'prompt',

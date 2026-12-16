@@ -24,12 +24,25 @@ export interface VaultHeader {
   kdf: Kdf
   pw: Wrapped
   rec: Wrapped
+  /**
+   * Sceau de l'en-tête (HMAC, clé dérivée de la clé maître) : un en-tête posé dans le stockage par
+   * quelqu'un qui n'a pas la clé maître est refusé (il rendrait le coffre impossible à ouvrir).
+   */
+  mac?: string
+}
+
+/** Bornes des réglages Argon2 lus dans un fichier : au-delà, refus (un `m` énorme ferait planter l'appli). */
+export const KDF_MAX = { m: 1024 * 1024, t: 16, p: 8 }
+export function kdfOk(k: Kdf): boolean {
+  const n = (x: unknown, min: number, max: number) => Number.isInteger(x) && (x as number) >= min && (x as number) <= max
+  return k?.alg === 'argon2id' && typeof k.salt === 'string' && n(k.m, 8, KDF_MAX.m) && n(k.t, 1, KDF_MAX.t) && n(k.p, 1, KDF_MAX.p)
 }
 
 /** Réglages Argon2id : 64 Mio, 3 passes (recommandation OWASP). Les tests les baissent. */
 export const KDF_DEFAULT = { m: 64 * 1024, t: 3, p: 1 }
 
 export async function passwordKey(password: string, kdf: Kdf): Promise<CryptoKey> {
+  if (!kdfOk(kdf)) throw new Error('Réglages de chiffrement du coffre invalides')
   const raw = await argon2id({
     password: password.normalize('NFC'), salt: fromB64(kdf.salt),
     memorySize: kdf.m, iterations: kdf.t, parallelism: kdf.p, hashLength: 32, outputType: 'binary',
@@ -57,6 +70,26 @@ export async function dataKey(master: Uint8Array): Promise<CryptoKey> {
 /** Clé qui fabrique les noms de fichiers opaques du coffre (HMAC). */
 export async function nameKey(master: Uint8Array): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', await hkdf(master, 'trame names v1'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+}
+
+/** JSON stable (clés triées) d'un en-tête, sans son sceau. */
+function canonical(h: VaultHeader): string {
+  const sort = (v: unknown): unknown => Array.isArray(v) ? v.map(sort) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v as object).sort().map((k) => [k, sort((v as Record<string, unknown>)[k])])) : v
+  const { mac: _mac, ...rest } = h
+  return JSON.stringify(sort(rest))
+}
+async function headerMacKey(master: Uint8Array): Promise<CryptoKey> {
+  return crypto.subtle.importKey('raw', await hkdf(master, 'trame header v1'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify'])
+}
+/** L'en-tête avec son sceau. */
+export async function sealHeader(h: VaultHeader, master: Uint8Array): Promise<VaultHeader> {
+  const sig = await crypto.subtle.sign('HMAC', await headerMacKey(master), buf(utf8.encode(canonical(h))))
+  return { ...h, mac: toB64(new Uint8Array(sig)) }
+}
+/** Le sceau est-il celui de CE coffre ? (false s'il manque) */
+export async function headerSealed(h: VaultHeader, master: Uint8Array): Promise<boolean> {
+  if (!h.mac) return false
+  try { return await crypto.subtle.verify('HMAC', await headerMacKey(master), buf(fromB64(h.mac)), buf(utf8.encode(canonical(h)))) } catch { return false }
 }
 
 export async function wrap(kek: CryptoKey, master: Uint8Array, aad: string): Promise<Wrapped> {

@@ -211,7 +211,8 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     const remote = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f.fp]))
     let again = false
 
-    // ---------- en-tête du coffre
+    // ---------- en-tête du coffre (scellé avec la clé maître ; un ancien coffre l'est ici, une fois)
+    await vault.ensureSealed()
     const localHeader = utf8.encode(JSON.stringify(vault.header, null, 1))
     const lh = await sha(localHeader)
     const hb = state.files[HEADER_FILE]
@@ -231,7 +232,10 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       const rfp = remote.get(HEADER_FILE)!
       const when = (x: K.VaultHeader) => x.changed ?? x.created
       if (JSON.stringify(rh) === JSON.stringify(vault.header)) state.files[HEADER_FILE] = { l: lh, r: rfp }
-      else if (when(rh) > when(vault.header)) {
+      else if (when(rh) > when(vault.header) && !(await vault.isAuthentic(rh))) {
+        // plus récent mais pas scellé par ce coffre (posé par quelqu'un d'autre, ou appareil pas à jour) : ignoré
+        rep.rejected.push(HEADER_FILE)
+      } else if (when(rh) > when(vault.header)) {
         // mot de passe changé (ou nouvelle clé de secours) sur un autre appareil : la clé maître est la même
         await vault.adoptHeader(rh)
         rep.headerAdopted = true

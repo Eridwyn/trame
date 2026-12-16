@@ -137,14 +137,15 @@ export function openShare(app: App) {
     }
     const dur = h('select', { class: 'dlg-in' })
     DURATIONS.forEach(([label], i) => dur.append(h('option', { value: String(i), textContent: label, selected: i === DEFAULT_DURATION })))
-    if ((await dialog({ title: '🔗 Durée du lien', ok: 'Créer le lien', body: h('div', {}, h('p', { textContent: 'Passé ce délai, le lien ne s’ouvre plus et le fichier est supprimé de ' + host.name + ' (purge automatique). Tu peux aussi le révoquer avant.' }), dur) })) === null) return
+    if ((await dialog({ title: '🔗 Durée du lien', ok: 'Créer le lien', body: h('div', {}, h('p', { textContent: 'Passé ce délai, le lien ne s’ouvre plus, et Trame supprime le fichier de ' + host.name + ' à sa prochaine ouverture. Tu peux aussi le révoquer avant.' }), dur) })) === null) return
     await host.prepare?.() // tout de suite après le clic : la fenêtre Google n'est pas bloquée
     const ms = DURATIONS[+dur.value][1]
     const expires = ms === null ? null : Date.now() + ms
     const t = title.value.trim() || 'Partage'
     const html = await makePage(chosen(), { title: t })
     const { data, key } = await sealPage(html, expires)
-    const src = await host.upload(data, fileName(title.value) + '.trame-lien')
+    // nom neutre : le titre de la note ne doit pas se lire dans le Drive (ni chez Google)
+    const src = await host.upload(data, `Trame-partage-${crypto.getRandomValues(new Uint32Array(2)).reduce((s, x) => s + x.toString(16).padStart(8, '0'), '')}.trame-lien`)
     const url = makeLink(base, src, key)
     await addLink({ title: t, notes: chosen().length, host: host.id, src, url, expires })
     void renderLinks()

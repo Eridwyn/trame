@@ -50,6 +50,18 @@ pub fn nom_valable(nom: &str) -> bool {
     }
 }
 
+/// Nom qu'on peut ÉCRIRE : seulement ceux que fabrique la synchro (`coffre.json`, `n/<32 hex>`…),
+/// jamais un nom avec extension (audit : un « x.bat » écrit dans le dossier Démarrage s'exécuterait).
+pub fn nom_ecrivable(nom: &str) -> bool {
+    if nom == "coffre.json" {
+        return true;
+    }
+    match nom.split_once('/') {
+        Some((d, f)) => SOUS_DOSSIERS.contains(&d) && f.len() == 32 && f.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)),
+        None => false,
+    }
+}
+
 fn empreinte(p: &Path) -> std::io::Result<String> {
     let m = std::fs::metadata(p)?;
     let t = m.modified()?.duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
@@ -191,7 +203,7 @@ pub async fn coffre_ecrire(lieux: State<'_, Lieux>, request: Request<'_>) -> Res
     let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(decoder).ok_or(format!("en-tête {k} manquant"));
     let racine = lieux.resoudre(&h("x-racine")?)?;
     let nom = h("x-nom")?;
-    if !nom_valable(&nom) {
+    if !nom_ecrivable(&nom) {
         return Err(format!("Nom de fichier refusé : {nom}"));
     }
     ecrire(&racine, &nom, data).map_err(err)
@@ -211,6 +223,12 @@ mod tests {
 
     #[test]
     fn noms() {
+        assert!(nom_ecrivable("coffre.json"));
+        assert!(nom_ecrivable("n/0123456789abcdef0123456789abcdef"));
+        assert!(!nom_ecrivable("x.bat"));
+        assert!(!nom_ecrivable("n/abc.bat"));
+        assert!(!nom_ecrivable("n/0123456789abcdef0123456789abcdeF"));
+        assert!(!nom_ecrivable("z/0123456789abcdef0123456789abcdef"));
         assert!(nom_valable("coffre.json"));
         assert!(nom_valable("n/abc-123_x.bin"));
         assert!(!nom_valable("../x"));

@@ -80,7 +80,7 @@ fn commande(l: &Lanceur) -> Command {
 
 /// Arguments de `claude -p`.
 pub fn arguments(system: &str, model: Option<&str>) -> Vec<String> {
-    let mut a: Vec<String> = vec!["-p".into(), "--output-format".into(), "text".into(), "--allowedTools".into(), "Read".into()];
+    let mut a: Vec<String> = vec!["-p".into(), "--output-format".into(), "text".into(), "--allowedTools".into(), "Read(./**)".into()];
     if !system.trim().is_empty() {
         a.push("--append-system-prompt".into());
         a.push(system.to_string());
@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn arguments_lecture_seule() {
         let a = arguments("consigne", Some("sonnet"));
-        assert_eq!(&a[..5], &["-p", "--output-format", "text", "--allowedTools", "Read"]);
+        assert_eq!(&a[..5], &["-p", "--output-format", "text", "--allowedTools", "Read(./**)"]);
         assert!(a.windows(2).any(|w| w[0] == "--append-system-prompt" && w[1] == "consigne"));
         assert!(a.windows(2).any(|w| w[0] == "--model" && w[1] == "sonnet"));
         assert!(!arguments("", None).iter().any(|x| x == "--model" || x == "--append-system-prompt"));

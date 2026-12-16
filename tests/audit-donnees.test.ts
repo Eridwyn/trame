@@ -148,3 +148,26 @@ describe('frappe pendant une synchro', () => {
     expect(vs.some((v) => JSON.stringify(v.doc).includes('écrit sur le téléphone'))).toBe(true)
   })
 })
+
+describe('en-tête du coffre authentifié', () => {
+  it('un coffre.json forgé (plus récent, sans la clé maître) est ignoré : le mot de passe ouvre toujours', async () => {
+    const { st, A } = await twoDevices()
+    await A.use(); await A.sync(st)
+    const h = JSON.parse(fromUtf8((await st.read('coffre.json'))!))
+    expect(h.mac).toBeTruthy() // scellé
+    // quelqu'un qui peut écrire sur le NAS pose un en-tête « plus récent » avec SON mot de passe
+    const forged = { ...h, changed: Date.now() + 60_000, pw: { iv: 'AAAAAAAAAAAAAAAA', ct: 'QUJDREVGR0hJSktMTU5PUA==' }, mac: 'faux' }
+    await st.write('coffre.json', new TextEncoder().encode(JSON.stringify(forged)))
+    const r = await A.sync(st)
+    expect(r.headerAdopted).toBe(false)
+    expect(r.rejected).toContain('coffre.json')
+    expect(A.vault.header!.pw).toEqual(h.pw)
+  })
+
+  it('réglages Argon2 démesurés : refusés sans rien calculer', async () => {
+    const { passwordKey, kdfOk } = await import('../src/crypto/keys')
+    const k = { alg: 'argon2id' as const, salt: 'AAAAAAAAAAAAAAAAAAAAAA==', m: 1 << 30, t: 3, p: 1 }
+    expect(kdfOk(k)).toBe(false)
+    await expect(passwordKey('x', k)).rejects.toThrow()
+  })
+})

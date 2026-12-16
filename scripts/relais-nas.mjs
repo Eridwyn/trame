@@ -72,5 +72,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!origins.some((o) => o.trim())) { console.error('Indique l’adresse de Trame : TRAME_ORIGINS=https://trame.exemple.fr'); process.exit(1) }
   const port = Number(process.env.PORT || 5317)
   createRelay({ origins, dav: process.env.TRAME_DAV || 'http://127.0.0.1:5005', insecure: process.env.TRAME_INSECURE === '1' })
-    .listen(port, () => console.log(`Relais Trame prêt sur le port ${port} → ${process.env.TRAME_DAV || 'http://127.0.0.1:5005'} (autorisé : ${origins.join(', ')})`))
+    // 127.0.0.1 : seulement le proxy inverse HTTPS du NAS (docs/telephone-nas.md) peut l'appeler ; jamais en
+    // clair sur le réseau (l'identifiant WebDAV y passerait lisible). HOST=0.0.0.0 pour l'ouvrir exprès.
+    .listen(port, process.env.HOST || '127.0.0.1', () => console.log(`Relais Trame prêt sur ${process.env.HOST || '127.0.0.1'}:${port} → ${process.env.TRAME_DAV || 'http://127.0.0.1:5005'} (autorisé : ${origins.join(', ')})`))
 }
