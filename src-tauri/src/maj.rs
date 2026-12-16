@@ -9,10 +9,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, State};
+
+use crate::lieux::Lieux;
 
 const DEPOT: &str = "Eridwyn/trame";
 const ZIP: &str = "Trame-windows.zip";
+const SETUP: &str = "Trame-setup.exe";
 const MAX: usize = 200 * 1024 * 1024;
 /// argument donné à l'exe relancé : il attend que l'ancien soit bien fermé
 pub const APRES_MAJ: &str = "--apres-maj";
@@ -58,7 +61,7 @@ fn client() -> reqwest::Client {
 }
 
 #[tauri::command]
-pub async fn maj_verifier(app: AppHandle) -> Result<InfoMaj, String> {
+pub async fn maj_verifier(app: AppHandle, lieux: State<'_, Lieux>) -> Result<InfoMaj, String> {
     let actuelle = app.package_info().version.to_string();
     let r = client()
         .get(format!("https://api.github.com/repos/{DEPOT}/releases/latest"))
@@ -73,7 +76,9 @@ pub async fn maj_verifier(app: AppHandle) -> Result<InfoMaj, String> {
         return Err(format!("GitHub a répondu {}", r.status()));
     }
     let rel: Release = serde_json::from_slice(&r.bytes().await.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    let url = rel.assets.iter().find(|a| a.name == ZIP).map(|a| a.browser_download_url.clone());
+    // installé : on passe par l'installeur ; portable (clé USB) : on remplace l'exe
+    let voulu = if lieux.installe { SETUP } else { ZIP };
+    let url = rel.assets.iter().find(|a| a.name == voulu).map(|a| a.browser_download_url.clone());
     Ok(InfoMaj {
         plus_recente: version(&rel.tag_name) > version(&actuelle) && url.is_some(),
         derniere: rel.tag_name.trim_start_matches('v').to_string(),
@@ -144,7 +149,7 @@ pub fn menage_au_lancement() {
 }
 
 #[tauri::command]
-pub async fn maj_installer(app: AppHandle, url: String) -> Result<(), String> {
+pub async fn maj_installer(app: AppHandle, lieux: State<'_, Lieux>, url: String) -> Result<(), String> {
     if !url.starts_with(&format!("https://github.com/{DEPOT}/releases/download/")) {
         return Err("adresse de mise à jour refusée".into());
     }
@@ -155,6 +160,18 @@ pub async fn maj_installer(app: AppHandle, url: String) -> Result<(), String> {
     let zip = r.bytes().await.map_err(|e| e.to_string())?;
     if zip.len() > MAX {
         return Err("fichier trop gros".into());
+    }
+    if lieux.installe {
+        // l'installeur, en mode « passif » (barre de progression, aucune question), remplace le
+        // programme puis relance Trame (/R) ; les notes sont ailleurs, il n'y touche pas
+        if !zip.starts_with(b"MZ") {
+            return Err("le fichier téléchargé n’est pas un installeur Windows".into());
+        }
+        let setup = std::env::temp_dir().join(format!("Trame-setup-{}.exe", std::process::id()));
+        std::fs::write(&setup, &zip).map_err(|e| e.to_string())?;
+        std::process::Command::new(&setup).args(["/P", "/R", "/ARGS", APRES_MAJ]).spawn().map_err(|e| format!("installeur impossible à lancer : {e}"))?;
+        app.exit(0);
+        return Ok(());
     }
     let neuf = extraire_exe(&zip)?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;

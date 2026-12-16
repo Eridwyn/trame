@@ -6,7 +6,11 @@
 //!
 //! Rien n'est écrit sur le PC. Si le dossier de l'exe n'est pas modifiable (exe posé dans
 //! « Program Files », clé verrouillée en écriture…), Trame se rabat sur le dossier de l'utilisateur
-//! (`%LOCALAPPDATA%\Trame`) et le dit.
+//! (`%LOCALAPPDATA%\io.github.eridwyn.trame`) et le dit.
+//!
+//! Mode **installé** (Trame-setup.exe, qui pose `uninstall.exe` à côté de l'exe) : même rangement,
+//! dans `%LOCALAPPDATA%\io.github.eridwyn.trame` ; l'installeur peut remplacer le programme sans
+//! jamais toucher aux notes.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -18,10 +22,15 @@ pub struct Lieux {
     pub donnees: PathBuf,
     /// true quand tout est à côté de l'exe
     pub portable: bool,
+    /// true quand Trame a été installée par Trame-setup.exe (mise à jour par l'installeur)
+    pub installe: bool,
 }
 
 /// Le coffre par défaut, écrit comme Trame le range dans ses réglages : relatif à l'exe.
 pub const COFFRE_DEFAUT: &str = "@cle/Coffre";
+
+/// Dossier des données hors clé : %LOCALAPPDATA%\\<identifiant> (celui que la désinstallation propose d'effacer).
+const IDENTIFIANT: &str = "io.github.eridwyn.trame";
 
 impl Lieux {
     pub fn detecter() -> Lieux {
@@ -33,7 +42,10 @@ impl Lieux {
             .ok()
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| PathBuf::from("."));
-        if modifiable(&exe_dir) {
+        // installé par Trame-setup.exe (qui pose uninstall.exe à côté) : les données vont dans le
+        // profil Windows, jamais dans le dossier du programme (que l'installeur remplace)
+        let installe = exe_dir.join("uninstall.exe").is_file();
+        if !installe && modifiable(&exe_dir) {
             return Lieux::a(exe_dir, true);
         }
         let repli = std::env::var_os("LOCALAPPDATA")
@@ -41,14 +53,16 @@ impl Lieux {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
             .unwrap_or_else(std::env::temp_dir)
-            .join("Trame");
+            .join(IDENTIFIANT);
         let _ = std::fs::create_dir_all(&repli);
-        Lieux::a(repli, false)
+        let mut l = Lieux::a(repli, false);
+        l.installe = installe;
+        l
     }
 
     fn a(racine: PathBuf, portable: bool) -> Lieux {
         let donnees = racine.join("Trame-donnees");
-        Lieux { racine, donnees, portable }
+        Lieux { racine, donnees, portable, installe: false }
     }
 
     /// Racine du lecteur de l'exe (« E:\ » pour une clé USB).

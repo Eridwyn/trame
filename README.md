@@ -1,9 +1,20 @@
 # Trame
 
-Carnet de notes **local-first** : tes notes restent chez toi (navigateur aujourd'hui, coffre chiffré et stockage au choix demain).
-Refonte de `notesTSSR.html` (le « Carnet TSSR ») en TypeScript modulaire, installable (PWA).
+Carnet de notes **local-first** et **chiffré** : tes notes restent chez toi (ton PC, ta clé USB, ton NAS ou ton Google Drive), toujours chiffrées avec ton mot de passe. Pensé pour les techniciens et administrateurs réseau (schémas par interfaces, génération de config, commandes à variables), utile à tous.
 
-> Statut : **aperçu** (étape 4 du plan). L'ancien carnet reste l'outil du quotidien tant que Trame n'a pas fait ses preuves.
+## Installer
+
+Sur la page des [versions](https://github.com/Eridwyn/trame/releases/latest) :
+
+- **Trame-setup.exe** : installation classique sous Windows 10/11, sans droits administrateur. Les notes sont rangées dans ton profil Windows. Trame se met à jour toute seule (elle te le propose).
+- **Trame-windows.zip** : version **portable**, pour une clé USB. Dézippe, lance `Trame.exe` : tout (appli + coffre) reste à côté de l'exe, rien n'est écrit sur le PC. Elle se met à jour aussi, sur la clé.
+- **En ligne** : la même appli dans le navigateur (installable en PWA), synchronisée par Google Drive, ton NAS (WebDAV) ou un dossier.
+
+Windows peut afficher « éditeur inconnu » au premier lancement (l'exe n'est pas signé) : « Informations complémentaires » puis « Exécuter quand même ».
+
+## Licence
+
+[AGPL-3.0](LICENSE) : tu peux utiliser, étudier, modifier et redistribuer Trame ; une version modifiée que tu diffuses (y compris en ligne) doit rester sous la même licence, code source compris.
 
 ## Ce qui est là
 

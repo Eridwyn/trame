@@ -328,7 +328,7 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
   if (isDesktop()) {
     const l = await lieux()
     body.append(
-      h('p', { class: 'muted', textContent: `Trame.exe ${l.version}${l.portable ? ' · portable : tout est rangé à côté de l’exe' : ' · données dans ' + l.racine}.` }),
+      h('p', { class: 'muted', textContent: `Trame.exe ${l.version}${l.portable ? ' · portable : tout est rangé à côté de l’exe' : (l.installe ? ' · installée, données dans ' : ' · données dans ') + l.racine}.` }),
       h('div', { class: 'lock-btns left' }, act('Rechercher une mise à jour', () => manualUpdateCheck(app as unknown as Parameters<typeof manualUpdateCheck>[0]))),
     )
   }

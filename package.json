@@ -1,6 +1,6 @@
 {
   "name": "trame",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Trame : carnet de notes local-first",
   "scripts": {
     "dev": "vite",
@@ -14,7 +14,7 @@
     "bureau": "tauri build --no-bundle"
   },
   "author": "",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
     "@mozilla/readability": "^0.6.0",

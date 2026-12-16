@@ -75,7 +75,7 @@ afterEach(() => { delete (window as unknown as { __TAURI_INTERNALS__?: unknown }
 describe('Trame.exe : coffre à côté de l’exe', () => {
   it('reconnaît l’exe et nomme les dossiers lisiblement', () => {
     expect(isDesktop()).toBe(true)
-    expect(labelOf('@cle/Coffre')).toBe('Coffre (à côté de Trame.exe)')
+    expect(labelOf('@cle/Coffre')).toBe('Coffre de Trame (sur cette clé ou ce PC)')
     expect(labelOf('@lecteur/Formation TSSR/Trame-coffre')).toBe('Trame-coffre')
     expect(labelOf('C:\\Users\\moi\\SynologyDrive\\Coffre')).toBe('Coffre')
   })

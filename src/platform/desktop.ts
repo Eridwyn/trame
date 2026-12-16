@@ -18,6 +18,8 @@ export interface Lieux {
   coffre: string
   /** true quand tout est rangé à côté de l'exe */
   portable: boolean
+  /** installé par Trame-setup.exe (données dans le profil Windows, mise à jour par l'installeur) */
+  installe: boolean
   version: string
 }
 
@@ -26,7 +28,7 @@ export const lieux = (): Promise<Lieux> => (lieuxCache ??= invoke<Lieux>('trame_
 
 /** Nom lisible d'un chemin rangé dans les réglages. */
 export function labelOf(chemin: string): string {
-  if (chemin === '@cle/Coffre') return 'Coffre (à côté de Trame.exe)'
+  if (chemin === '@cle/Coffre') return 'Coffre de Trame (sur cette clé ou ce PC)'
   const parts = chemin.split(/[\\/]/).filter(Boolean)
   return parts[parts.length - 1] || chemin
 }

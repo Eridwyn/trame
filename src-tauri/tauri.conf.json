@@ -16,12 +16,30 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "Eridwyn",
+    "shortDescription": "Trame : carnet de notes chiffré, local-first",
+    "longDescription": "Trame : carnet de notes chiffré, local-first. Tes notes restent chez toi (PC, clé USB, NAS ou ton Google Drive).",
+    "copyright": "AGPL-3.0",
+    "license": "AGPL-3.0-only",
+    "category": "Productivity",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "French"
+        ],
+        "displayLanguageSelector": false
+      }
+    }
   }
 }
