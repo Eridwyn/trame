@@ -3,6 +3,7 @@ name: Trame.exe
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -21,15 +22,34 @@ jobs:
       - name: Essais du côté Rust
         run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Fabrication
-        run: npx tauri build --no-bundle
+        run: npx tauri build
+        env:
+          # client OAuth Google « Application de bureau » (Google Drive permanent dans l'exe)
+          TRAME_GOOGLE_DESKTOP_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
+          TRAME_GOOGLE_DESKTOP_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
       - name: Rangement
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out/Trame | Out-Null
           Copy-Item src-tauri/target/release/trame.exe out/Trame/Trame.exe
           Copy-Item scripts/LISEZ-MOI-bureau.txt out/Trame/LISEZ-MOI.txt
-      # Le quota d'artefacts du compte est plein : l'exe est déposé dans une « pré-version » GitHub (privée comme le dépôt).
+          # installeur (sans droits administrateur), à côté de la version portable
+          Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName out/Trame-setup.exe
+      # Version publiée (tag vX.Y.Z) : c'est elle que Trame.exe propose en mise à jour.
+      - name: Publication de la version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          if ('${{ github.ref_name }}' -ne "v$v") { throw "Le tag ${{ github.ref_name }} ne correspond pas à la version de package.json ($v)" }
+          Compress-Archive -Path out/Trame -DestinationPath Trame-windows.zip -Force
+          gh release create '${{ github.ref_name }}' Trame-windows.zip out/Trame-setup.exe --title "Trame ${{ github.ref_name }}" --generate-notes
+      # Aperçus (PR, main) : déposés dans une « pré-version » GitHub, jamais proposés en mise à jour.
+      # (Le quota d'artefacts du compte est plein, d'où les pré-versions.)
       - name: Dépôt de l'aperçu
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -38,4 +58,4 @@ jobs:
           $tag = if ('${{ github.event_name }}' -eq 'pull_request') { 'apercu-pr${{ github.event.number }}' } else { 'apercu-main' }
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) { gh release create $tag --prerelease --target '${{ github.event.pull_request.head.sha || github.sha }}' --title "Trame.exe ($tag)" --notes "Aperçu de Trame.exe, fabriqué automatiquement. Remplacé à chaque modification." }
-          gh release upload $tag Trame-windows.zip --clobber
+          gh release upload $tag Trame-windows.zip out/Trame-setup.exe --clobber

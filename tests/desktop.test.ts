@@ -11,7 +11,7 @@ import { syncOnce } from '../src/sync/engine'
 import { usedAssets } from '../src/store/cleanup'
 import { dataKey } from '../src/crypto/keys'
 import { fromUtf8 } from '../src/crypto/bytes'
-import { NativeFolderStorage, isDesktop, labelOf } from '../src/platform/desktop'
+import { NativeFolderStorage, isDesktop, labelOf, routeExternalLinks } from '../src/platform/desktop'
 
 const para = (t: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] }) as never
 
@@ -75,7 +75,7 @@ afterEach(() => { delete (window as unknown as { __TAURI_INTERNALS__?: unknown }
 describe('Trame.exe : coffre à côté de l’exe', () => {
   it('reconnaît l’exe et nomme les dossiers lisiblement', () => {
     expect(isDesktop()).toBe(true)
-    expect(labelOf('@cle/Coffre')).toBe('Coffre (à côté de Trame.exe)')
+    expect(labelOf('@cle/Coffre')).toBe('Coffre de Trame (sur cette clé ou ce PC)')
     expect(labelOf('@lecteur/Formation TSSR/Trame-coffre')).toBe('Trame-coffre')
     expect(labelOf('C:\\Users\\moi\\SynologyDrive\\Coffre')).toBe('Coffre')
   })
@@ -110,5 +110,22 @@ describe('Trame.exe : coffre à côté de l’exe', () => {
     const st = new NativeFolderStorage('@cle/Coffre')
     await expect(st.read('coffre.json')).rejects.toThrow('périphérique')
     await expect(st.write('n/x', new Uint8Array(1))).rejects.toThrow('périphérique')
+  })
+
+  it('les liens web partent dans le navigateur de Windows, pas dans la fenêtre de Trame', async () => {
+    const opened: string[] = []
+    ;(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke: async (cmd: string, a: { url: string }) => { if (cmd === 'plugin:opener|open_url') opened.push(a.url) }, transformCallback: () => 0 }
+    const before = window.open
+    routeExternalLinks(window)
+    expect(window.open('https://exemple.fr/doc')).toBeNull()
+    document.body.innerHTML = '<a id="dehors" href="https://site.fr/">x</a><div contenteditable="true"><a id="dedans" href="https://edit.fr/">y</a></div><a id="note" href="#n1">z</a>'
+    const click = (id: string) => { const e = new MouseEvent('click', { bubbles: true, cancelable: true }); document.getElementById(id)!.dispatchEvent(e); return e.defaultPrevented }
+    expect(click('dehors')).toBe(true)
+    expect(click('dedans')).toBe(false)
+    expect(click('note')).toBe(false)
+    await new Promise((r) => setTimeout(r, 50))
+    // (happy-dom simule ensuite la navigation des liens non interceptés par window.open : pas un vrai navigateur)
+    expect(opened.slice(0, 2)).toEqual(['https://exemple.fr/doc', 'https://site.fr/'])
+    window.open = before
   })
 })

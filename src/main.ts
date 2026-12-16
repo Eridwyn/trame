@@ -3,10 +3,11 @@ import { App } from './ui/app'
 import { preloadDrawing } from './drawing/bridge'
 import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
-import { isDesktop, onClose, setupDesktopRelay } from './platform/desktop'
+import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './platform/desktop'
+import { dailyUpdateCheck } from './ui/update'
 
 if (navigator.storage?.persist) void navigator.storage.persist()
-if (isDesktop()) await setupDesktopRelay()
+if (isDesktop()) { await setupDesktopRelay(); routeExternalLinks() }
 const app = new App()
 // favori « Envoyer à Trame » : si Trame est déjà ouverte ailleurs, la page lui est passée et cet onglet se ferme
 const clip = await takeEarlyClip()
@@ -21,6 +22,7 @@ else void app.start(clip).then(() => setTimeout(preloadDrawing, 1500)).catch((e)
 if (isDesktop()) {
   // Trame.exe : l'appli est dans l'exe (pas de service worker) ; à la fermeture on enregistre et on range dans le coffre
   void onClose(async () => { app.commitEditor(); await app.store.flush(); await app.sync.syncNow() })
+  setTimeout(() => void dailyUpdateCheck(app), 20_000)
 } else {
   const updateSW = registerSW({
     onNeedRefresh() {

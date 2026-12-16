@@ -9,7 +9,7 @@ import * as db from '../store/db'
 import type { TokenProvider } from './gdrive'
 
 export const SCOPE = 'https://www.googleapis.com/auth/drive.file'
-const TOKEN_KEY = 'sync:gtoken'
+export const TOKEN_KEY = 'sync:gtoken'
 const GIS = 'https://accounts.google.com/gsi/client'
 
 /** Identifiant client OAuth fourni à la construction (VITE_GOOGLE_CLIENT_ID) : rien à saisir pour l'utilisateur. */
@@ -19,7 +19,7 @@ export class NeedsLogin extends Error {
   constructor() { super('Connexion Google à refaire'); this.name = 'NeedsLogin' }
 }
 
-interface Saved { access_token: string; exp: number }
+export interface Saved { access_token: string; exp: number; /** Trame.exe : jeton de renouvellement (connexion permanente) */ refresh?: string }
 interface TokenResponse { access_token?: string; expires_in?: number; error?: string; error_description?: string; scope?: string }
 interface Gis { accounts: { oauth2: { initTokenClient(o: { client_id: string; scope: string; callback: (r: TokenResponse) => void; error_callback?: (e: { type: string; message?: string }) => void }): { requestAccessToken(o?: { prompt?: string; login_hint?: string }): void } } } }
 
@@ -38,7 +38,7 @@ function loadGis(): Promise<Gis> {
 }
 
 export class GoogleAuth implements TokenProvider {
-  private saved: Saved | null = null
+  protected saved: Saved | null = null
   constructor(readonly clientId: string) {}
 
   async token(): Promise<string> {

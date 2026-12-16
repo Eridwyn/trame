@@ -7,7 +7,8 @@ import type { Vault } from '../store/vault'
 import { PIN_TRIES } from '../store/vault'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
-import { isDesktop, defaultVaultHere } from '../platform/desktop'
+import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
+import { manualUpdateCheck } from './update'
 
 const AUTOLOCK_KEY = 'trame-autolock'
 export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUTOLOCK_KEY)); return Number.isFinite(v) && localStorage.getItem(AUTOLOCK_KEY) !== null ? v : 15 }
@@ -94,7 +95,7 @@ async function setupFlow(v: Vault, placed = false): Promise<boolean> {
       h('p', { textContent: 'Tes notes vont être chiffrées avec un mot de passe. Sans lui (ou sans la clé de secours qu’on va créer juste après), personne ne peut les lire : ni quelqu’un qui récupère ton PC ou ta clé USB, ni un service de stockage.' }),
       field('Mot de passe', p1), hint, field('Encore une fois', p2), m, bar, h('div', { class: 'lock-btns' }, go),
       h('div', { class: 'lock-links' }, h('button', {
-        class: 'link', type: 'button', textContent: web ? '← J’ai déjà un coffre (Google Drive, NAS, dossier)' : 'J’ai déjà un coffre (dossier, clé USB, SynologyDrive ou NAS)',
+        class: 'link', type: 'button', textContent: web ? '← J’ai déjà un coffre (Google Drive, NAS, dossier)' : 'J’ai déjà un coffre (clé USB, Google Drive, NAS, dossier)',
         onclick: async () => {
           if (web) { resolve(false); return }
           const ok = await joinExisting(v, (title) => dialog({ title: 'Ouvrir mon coffre', input: '', placeholder: title, password: true, ok: 'Ouvrir' }))
@@ -324,6 +325,13 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
       }),
     ),
   )
+  if (isDesktop()) {
+    const l = await lieux()
+    body.append(
+      h('p', { class: 'muted', textContent: `Trame.exe ${l.version}${l.portable ? ' · portable : tout est rangé à côté de l’exe' : (l.installe ? ' · installée, données dans ' : ' · données dans ') + l.racine}.` }),
+      h('div', { class: 'lock-btns left' }, act('Rechercher une mise à jour', () => manualUpdateCheck(app as unknown as Parameters<typeof manualUpdateCheck>[0]))),
+    )
+  }
   await dialog({ title: 'Coffre et sécurité', body, ok: 'Fermer', cancel: false, wide: true })
 }
 

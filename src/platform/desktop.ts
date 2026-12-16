@@ -18,6 +18,8 @@ export interface Lieux {
   coffre: string
   /** true quand tout est rangé à côté de l'exe */
   portable: boolean
+  /** installé par Trame-setup.exe (données dans le profil Windows, mise à jour par l'installeur) */
+  installe: boolean
   version: string
 }
 
@@ -26,7 +28,7 @@ export const lieux = (): Promise<Lieux> => (lieuxCache ??= invoke<Lieux>('trame_
 
 /** Nom lisible d'un chemin rangé dans les réglages. */
 export function labelOf(chemin: string): string {
-  if (chemin === '@cle/Coffre') return 'Coffre (à côté de Trame.exe)'
+  if (chemin === '@cle/Coffre') return 'Coffre de Trame (sur cette clé ou ce PC)'
   const parts = chemin.split(/[\\/]/).filter(Boolean)
   return parts[parts.length - 1] || chemin
 }
@@ -84,3 +86,40 @@ export async function setupDesktopRelay() {
   const [{ invoke }, { installDesktopRelay }] = await Promise.all([import('@tauri-apps/api/core'), import('./relay')])
   installDesktopRelay((cmd, args, opts) => invoke<ArrayBuffer>(cmd, args, opts))
 }
+
+// ------------------------------------------------------------------ liens web
+const EXTERNAL = /^(https?:|mailto:|tel:)/i
+
+async function openExternal(url: string) {
+  const { openUrl } = await import('@tauri-apps/plugin-opener')
+  await openUrl(url)
+}
+
+/**
+ * Les liens web s'ouvrent dans le navigateur de Windows (Vivaldi…), jamais dans la fenêtre de Trame
+ * (qui quitterait l'appli). Dans le texte en cours d'édition, l'éditeur garde son comportement
+ * (il passe par window.open, détourné lui aussi).
+ */
+export function routeExternalLinks(win: Window & typeof globalThis = window) {
+  const orig = win.open.bind(win)
+  win.open = ((url?: string | URL, target?: string, features?: string) => {
+    const u = url ? String(url) : ''
+    if (EXTERNAL.test(u)) { void openExternal(u); return null }
+    return orig(url, target, features)
+  }) as typeof win.open
+  win.document.addEventListener('click', (e) => {
+    const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+    if (!a || e.defaultPrevented) return
+    const href = a.getAttribute('href') || ''
+    if (!EXTERNAL.test(href)) return
+    if (a.closest('[contenteditable="true"]')) return
+    e.preventDefault()
+    void openExternal(href)
+  }, true)
+}
+
+// ------------------------------------------------------------------ mise à jour de l'exe
+export interface UpdateInfo { actuelle: string; derniere: string; plusRecente: boolean; notes: string; url: string | null }
+export const checkUpdate = () => invoke<UpdateInfo>('maj_verifier')
+/** Télécharge, remplace Trame.exe sur la clé et relance (ne revient pas si tout va bien). */
+export const installUpdate = (url: string) => invoke<void>('maj_installer', { url })

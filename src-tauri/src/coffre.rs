@@ -28,6 +28,7 @@ pub struct InfoLieux {
     racine: String,
     coffre: String,
     portable: bool,
+    installe: bool,
     version: String,
 }
 
@@ -152,6 +153,7 @@ pub fn trame_lieux(lieux: State<'_, Lieux>, app: tauri::AppHandle) -> InfoLieux 
         racine: lieux.racine.to_string_lossy().into_owned(),
         coffre: COFFRE_DEFAUT.into(),
         portable: lieux.portable,
+        installe: lieux.installe,
         version: app.package_info().version.to_string(),
     }
 }
