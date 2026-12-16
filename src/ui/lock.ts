@@ -3,6 +3,7 @@
  * automatique, réglages.
  */
 import { h, dialog, toast, $ } from './dom'
+import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES } from '../store/vault'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
@@ -163,12 +164,7 @@ function recoveryScreen(code: string, title = 'Ta clé de secours'): Promise<voi
       const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: 'trame-cle-de-secours.txt' })
       a.click()
     }
-    pr.onclick = () => {
-      const w = open('', '_blank', 'width=600,height=400')
-      if (!w) return
-      w.document.write(`<pre style="font:16px/1.6 monospace;white-space:pre-wrap;padding:24px">${text.replace(/</g, '&lt;')}</pre>`)
-      w.document.close(); w.print()
-    }
+    pr.onclick = () => void printHtml(`<title>Trame - clé de secours</title><pre style="font:16px/1.6 monospace;white-space:pre-wrap;padding:24px">${text.replace(/</g, '&lt;')}</pre>`, printTarget())
     ok.onchange = () => { go.disabled = !ok.checked }
     go.onclick = () => done()
   })

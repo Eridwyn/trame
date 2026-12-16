@@ -8,6 +8,7 @@ import { makePage } from './render'
 import { makePackage, readPackage, withNewIds } from './package'
 import { sealPage, makeLink, linkHosts, publicBase } from './link'
 import { DriveLinkHost } from './drive-host'
+import { printTarget, printHtml } from '../ui/print'
 import { isDesktop } from '../platform/desktop'
 import { DesktopGoogleAuth, DESKTOP_CLIENT, desktopGoogleAvailable } from '../platform/desktop-google'
 import { loadLinks, addLink, revoke, purgeExpired, isActive, DURATIONS, DEFAULT_DURATION } from './links'
@@ -154,13 +155,9 @@ export function openShare(app: App) {
       h('p', { class: 'muted', textContent: expires ? `Valable jusqu’au ${fmt(expires)}. Tu peux le révoquer avant dans « Mes liens de partage ».` : 'Sans limite de durée : pense à le révoquer quand il ne sert plus (« Mes liens de partage »).' })) })
   })
   bPdf.onclick = () => busy(bPdf, async () => {
-    const w = window.open('', '_blank')
-    if (!w) { toast('Fenêtre bloquée par le navigateur : autorise les fenêtres pour Trame'); return }
-    w.document.write('<p style="font-family:sans-serif">Préparation…</p>')
+    const w = printTarget() // tout de suite au clic : sinon le navigateur bloque l'onglet
     const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
-    w.document.open(); w.document.write(html); w.document.close()
-    await Promise.all([...w.document.images].map((i) => i.decode().catch(() => {})))
-    w.focus(); w.print()
+    await printHtml(html, w)
   })
   bPkg.onclick = () => busy(bPkg, async () => {
     const pw = await askNewPassword()
