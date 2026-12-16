@@ -5,6 +5,7 @@
  * bloc « HTML brut » (rawHtml) plutôt que d'être perdu.
  */
 import { Extension, Mark, Node, mergeAttributes, type AnyExtension } from '@tiptap/core'
+import { safeUrl } from '../sanitize'
 import StarterKit from '@tiptap/starter-kit'
 import TextAlign from '@tiptap/extension-text-align'
 import { TextStyleKit } from '@tiptap/extension-text-style'
@@ -14,7 +15,7 @@ import Superscript from '@tiptap/extension-superscript'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
 import { CodeBlock } from '@tiptap/extension-code-block'
-import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView } from './views'
+import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView, ytUrl } from './views'
 
 // ---------------------------------------------------------------- utilitaires
 const styleWidth = (el: HTMLElement) => {
@@ -198,9 +199,9 @@ export const Youtube = Node.create({
   draggable: true,
   addAttributes: () => ({ href: { default: null }, width: { default: null } }),
   parseHTML: () => [
-    { tag: 'a.yt', priority: 70, getAttrs: (el) => ({ href: (el as HTMLElement).getAttribute('href'), width: styleWidth(el as HTMLElement) ?? styleWidth((el as HTMLElement).querySelector('img') as HTMLElement ?? (el as HTMLElement)) }) },
+    { tag: 'a.yt', priority: 70, getAttrs: (el) => ({ href: ytUrl((el as HTMLElement).getAttribute('href')), width: styleWidth(el as HTMLElement) ?? styleWidth((el as HTMLElement).querySelector('img') as HTMLElement ?? (el as HTMLElement)) }) },
   ],
-  renderHTML: ({ node }) => ['a', { class: 'yt', href: node.attrs.href, style: node.attrs.width ? `width:${node.attrs.width}` : null }, '▶ Vidéo YouTube'],
+  renderHTML: ({ node }) => ['a', { class: 'yt', href: ytUrl(node.attrs.href), style: node.attrs.width ? `width:${node.attrs.width}` : null }, '▶ Vidéo YouTube'],
   addNodeView: () => youtubeView,
 })
 
@@ -217,11 +218,11 @@ export const PdfAttachment = Node.create({
       priority: 70,
       getAttrs: (el) => {
         const a = el as HTMLElement
-        return { href: a.getAttribute('href'), name: a.getAttribute('data-name') || a.textContent?.replace(/^📎\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').trim(), size: a.querySelector('small')?.textContent?.replace(/[()]/g, '').trim() ?? null }
+        return { href: safeAttachment(a.getAttribute('href')), name: a.getAttribute('data-name') || a.textContent?.replace(/^📎\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').trim(), size: a.querySelector('small')?.textContent?.replace(/[()]/g, '').trim() ?? null }
       },
     },
   ],
-  renderHTML: ({ node }) => ['a', { class: 'pdfatt', href: node.attrs.href, 'data-name': node.attrs.name }, `📎 ${node.attrs.name}${node.attrs.size ? ` (${node.attrs.size})` : ''}`],
+  renderHTML: ({ node }) => ['a', { class: 'pdfatt', href: safeAttachment(node.attrs.href), 'data-name': node.attrs.name }, `📎 ${node.attrs.name}${node.attrs.size ? ` (${node.attrs.size})` : ''}`],
   renderText: ({ node }) => `📎 ${node.attrs.name}`,
   addNodeView: () => pdfView,
 })
@@ -386,3 +387,9 @@ export function schemaExtensions(): AnyExtension[] {
 }
 
 export { Extension, mergeAttributes }
+
+/** Pièce jointe : un fichier du coffre (asset:), ou une adresse sûre ; sinon rien (jamais javascript:). */
+function safeAttachment(href: unknown): string | null {
+  if (typeof href !== 'string') return null
+  return href.startsWith('asset:') ? href : safeUrl(href)
+}

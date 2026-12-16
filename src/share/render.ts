@@ -3,6 +3,7 @@
  * images et dessins compris, avec les liens [[ ]] cliquables entre les notes partagées.
  * Imprimée (« Enregistrer en PDF »), elle donne un PDF dont les liens renvoient aux bonnes pages.
  */
+import { cleanElement } from '../sanitize'
 import { generateHTML, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
 import * as media from '../store/media'
@@ -32,13 +33,11 @@ export async function inlineDoc(doc: JSONContent, inline: (src: string) => Promi
 
 /** Retire tout ce qui pourrait s'exécuter dans la page partagée (scripts, gestionnaires, liens javascript:). */
 export function sanitize(root: ParentNode) {
-  root.querySelectorAll('script,iframe,object,embed,link,meta,base,form,style').forEach((e) => e.remove())
-  for (const el of root.querySelectorAll('*')) {
-    for (const a of [...el.attributes]) {
-      const v = a.value.trim().toLowerCase()
-      if (a.name.startsWith('on') || ((a.name === 'href' || a.name === 'src' || a.name === 'xlink:href') && (v.startsWith('javascript:') || v.startsWith('vbscript:') || (v.startsWith('data:') && !/^data:(image\/(png|jpe?g|gif|webp|bmp|svg\+xml)|video\/|application\/pdf)/.test(v))))) el.removeAttribute(a.name)
-    }
-  }
+  if (root instanceof Element) { cleanElement(root); return }
+  const box = document.createElement('div')
+  box.append(...root.childNodes)
+  cleanElement(box)
+  ;(root as Element | DocumentFragment).append(...box.childNodes)
 }
 
 /** HTML du contenu d'une note, liens [[ ]] réécrits vers les ancres de la page. */
