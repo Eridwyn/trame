@@ -1,5 +1,8 @@
 // Configuration ESLint de Trame (chargée par eslint.config.js à la racine).
-// Tout est en avertissement pour l'instant : le lint ne bloque pas, il montre la dette.
+// Lint en cliquet : les règles partagées sont en avertissement (la dette est montrée), et la CI refuse
+// tout avertissement de plus que le compte actuel (--max-warnings dans package.json, à baisser au fil des
+// corrections). Les règles qui protègent le plus (no-empty, no-floating-promises, no-unused-vars) sont
+// en erreur : elles ne sont plus violées nulle part et doivent le rester.
 // Les paquets viennent de tools/lint/node_modules (voir package.json ici : TypeScript 6 pour typescript-eslint).
 import js from '@eslint/js'
 import tseslint from 'typescript-eslint'
@@ -35,8 +38,9 @@ export default tseslint.config(
   {
     rules: {
       'max-lines-per-function': ['warn', { max: 150, skipBlankLines: true, skipComments: true }],
-      'no-empty': ['warn', { allowEmptyCatch: false }],
-      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
+      'no-empty': ['error', { allowEmptyCatch: false }],
+      // « const { a: _a, ...reste } = x » : les propriétés retirées par la décomposition ne comptent pas
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true }],
     },
   },
   // code de l'appli et tests unitaires : analyse typée (tsconfig.json)
@@ -48,7 +52,7 @@ export default tseslint.config(
     },
     rules: {
       // 95 « void fn() » existants sont voulus (tâche lancée sans attendre) : ils ne comptent pas
-      '@typescript-eslint/no-floating-promises': ['warn', { ignoreVoid: true }],
+      '@typescript-eslint/no-floating-promises': ['error', { ignoreVoid: true }],
     },
   },
   // scripts Node, essais e2e, configuration : sans analyse typée

@@ -53,10 +53,12 @@ Windows peut afficher « éditeur inconnu » au premier lancement (l'exe n'est p
 ## Développer
 
 ```bash
-npm install
+npm ci               # dépendances, exactement celles de package-lock.json
 npm run dev          # http://localhost:5173
-npm test             # tests unitaires (stockage, migration, sauvegarde)
-npm run e2e          # essais de bout en bout dans Chrome (après npm run build)
+npm run typecheck    # TypeScript
+npm test             # tests unitaires (vitest, tests/) : stockage, coffre, synchro, sauvegarde, migration, partage…
+npm run lint         # ESLint (bloquant en CI : aucune erreur, pas plus d'avertissements qu'aujourd'hui)
+npm run e2e          # essais de bout en bout dans Chromium (fabrication e2e comprise), avec un résumé des échecs
 npm run kit          # kit à essayer : kit/Trame (appli + mini-serveur + Lancer-Trame.cmd)
 ```
 
@@ -71,7 +73,7 @@ Essais : `node e2e/interfaces.mjs` (fiche, liaisons, vérifications, config dans
 `E2E=1 REAL=chemin/sauvegarde.json npx vitest run e2e/net-real.test.ts` (migration sans perte des schémas d'une vraie sauvegarde).
 
 Fichiers hors du texte : `E2E=1 REAL=… npx vitest run e2e/assets-real.test.ts` (chaque dessin ré-assemblé = l'original, migration d'une base existante) ;
-`npm run build && REAL=… node e2e/images-ui.mjs` (dans Chrome : toutes les images et tous les dessins s'affichent, fond présent dans l'éditeur de dessin).
+`VITE_E2E=1 npx vite build && REAL=… node e2e/images-ui.mjs` (dans Chrome : toutes les images et tous les dessins s'affichent, fond présent dans l'éditeur de dessin).
 
 ## Organisation
 
@@ -106,4 +108,4 @@ npm run bureau       # Trame.exe (src-tauri/target/release)
 cd src-tauri && cargo test
 ```
 
-L'exe Windows est fabriqué par GitHub Actions (`.github/workflows/bureau.yml`). **Publier une version** : changer `version` dans `package.json`, puis fusionner dans `main` : la version `vX.Y.Z` est créée avec `Trame-setup.exe` et `Trame-windows.zip`, et les Trame.exe déjà installés la proposent.
+L'exe Windows est fabriqué par GitHub Actions (`.github/workflows/bureau.yml`). **Publier une version** : dans une PR, `node scripts/version.mjs X.Y.Z` (écrit la version dans `package.json`, `package-lock.json`, `src-tauri/Cargo.toml` et `Cargo.lock` : la CI refuse des versions qui ne concordent pas), compléter `CHANGELOG.md`, puis fusionner dans `main` : la version `vX.Y.Z` est créée avec `Trame-setup.exe` et `Trame-windows.zip`, et les Trame.exe déjà installés la proposent. Pousser un tag ne publie rien : seule la fusion dans `main` publie.

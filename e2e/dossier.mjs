@@ -44,10 +44,6 @@ try {
   const folders = await p.$$eval('#folders .folder .fname', (a) => a.map((x) => x.textContent))
   console.log('DOSSIERS:', folders)
   ok(folders.includes('📁 Formation TSSR'), 'dossier racine créé')
-  const all = await p.evaluate(async () => {
-    const req = indexedDB.open('trame'); await new Promise((r) => (req.onsuccess = r))
-    return null
-  }).catch(() => null)
   // déplie et vérifie les sous-dossiers
   await p.click('#folders .folder:has-text("Formation TSSR") .ftwist')
   const sub = await p.$$eval('#folders .folder .fname', (a) => a.map((x) => x.textContent))

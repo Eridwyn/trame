@@ -2,6 +2,15 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## Non publié
+
+- **CI et outillage** : outils NSIS de Tauri en cache et 2ᵉ essai de fabrication de Trame.exe ; publication
+  seulement depuis `main` (plus de déclencheur sur les tags) ; un brouillon de version laissé par un envoi
+  interrompu ne bloque plus la publication ; lint bloquant en cliquet (`--max-warnings`) ; essais e2e du coffre
+  et de la synchro bloquants, `e2e/run.mjs` qui résume les échecs, essai « fermeture brutale » (non bloquant
+  pour l'instant) ; concordance des versions vérifiée dès la PR ; `window.trame` réservé au développement et
+  aux essais ; dépendances inutilisées retirées (`@tiptap/extension-bubble-menu`, `@tiptap/extension-image`).
+
 ## 0.2.17
 
 Lots de l'audit :

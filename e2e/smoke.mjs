@@ -1,5 +1,6 @@
-// Essai de bout en bout dans Chrome : node e2e/smoke.mjs (après npm run build ; lance « vite preview »)
-import { preview, createServer } from 'vite'
+// Essai de bout en bout dans Chrome : node e2e/smoke.mjs (après une fabrication e2e, voir e2e/run.mjs ; lance « vite preview »)
+// Parcours rapide de l'appli (import, édition, rechargement, lien, dessin, recherche, versions) : code de sortie 1 au premier échec.
+import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
@@ -10,6 +11,7 @@ const errors = []
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()) })
 const shot = (n) => page.screenshot({ path: `e2e/out-${n}.png` })
+const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 try {
   await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
@@ -18,7 +20,9 @@ try {
   const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#importBtn')])
   await fc.setFiles('e2e/sample-backup.json')
   await page.waitForSelector('.dlg.wide')
-  console.log('RAPPORT:', (await page.textContent('.dlg.wide')).slice(0, 600))
+  const rapport = await page.textContent('.dlg.wide')
+  console.log('RAPPORT:', rapport.slice(0, 600))
+  ok(/3 note\(s\) prêtes à importer/.test(rapport), 'rapport d’import : 3 notes')
   await shot('2-rapport')
   await page.click('.dlg.wide .btn.primary')
   await page.waitForTimeout(800)
@@ -37,11 +41,15 @@ try {
   await page.keyboard.press('End')
   await page.keyboard.type(' (modifié)')
   await page.waitForTimeout(1500)
-  console.log('STATUT:', await page.textContent('#status'))
+  const statut = await page.textContent('#status')
+  console.log('STATUT:', statut)
+  ok(statut.includes('Enregistré'), 'modification enregistrée')
   await page.reload()
   await ouvrirCoffre(page)
-  await page.waitForTimeout(1200)
-  console.log('APRES RECHARGEMENT H1:', await page.textContent('.editor h1'))
+  await page.waitForSelector('.editor h1')
+  const h1 = await page.textContent('.editor h1')
+  console.log('APRES RECHARGEMENT H1:', h1)
+  ok(h1.includes('(modifié)'), 'modification retrouvée après rechargement')
   // [[ suggestion
   await page.click('.editor h1')
   await page.keyboard.press('End')
@@ -51,13 +59,15 @@ try {
   await shot('6-suggest')
   await page.keyboard.press('Enter')
   await page.waitForTimeout(300)
-  console.log('LIENS:', await page.$$eval('a.notelink', (a) => a.map((x) => x.textContent)))
+  const liens = await page.$$eval('a.notelink', (a) => a.map((x) => x.textContent))
+  console.log('LIENS:', liens)
+  ok(liens.includes('Routage statique'), 'lien [[ vers « Routage statique » inséré')
   // drawing
   await page.dblclick('.tr-drawing img')
   await page.waitForTimeout(1500)
   await shot('7-dessin')
   const frameVisible = await page.isVisible('iframe.ink-frame')
-  console.log('DESSIN OUVERT:', frameVisible)
+  ok(frameVisible, 'dessin existant ouvert')
   const fr = page.frameLocator('iframe.ink-frame')
   await fr.locator('#inkOv button:has-text("Annuler")').click()
   await page.waitForTimeout(400)
@@ -73,12 +83,14 @@ try {
   await page.waitForTimeout(300)
   await fr.locator('#inkOv button:has-text("Terminer")').click()
   await page.waitForTimeout(800)
-  console.log('DESSINS DANS LA NOTE:', await page.$$eval('.tr-drawing img', (a) => a.length))
+  ok((await page.$$eval('.tr-drawing img', (a) => a.length)) === 1, 'nouveau dessin inséré dans la note')
   await shot('8-dessin-insere')
   // recherche
   await page.fill('#q', 'trunk')
   await page.waitForTimeout(300)
-  console.log('RECHERCHE trunk:', await page.$$eval('.note-item .t', (a) => a.map((x) => x.textContent)))
+  const trunk = await page.$$eval('.note-item .t', (a) => a.map((x) => x.textContent))
+  console.log('RECHERCHE trunk:', trunk)
+  ok(trunk.includes('Cours VLAN'), 'recherche « trunk » : Cours VLAN')
   await page.fill('#q', 'vlna')
   await page.waitForTimeout(300)
   console.log('RECHERCHE vlna (faute):', await page.$$eval('.note-item .t', (a) => a.map((x) => x.textContent)))
@@ -87,11 +99,16 @@ try {
   await page.click('.note-item:has-text("Cours VLAN")')
   await page.click('#versionsBtn')
   await page.waitForTimeout(600)
-  console.log('VERSIONS:', await page.$$eval('.ver-item', (a) => a.map((x) => x.textContent)))
+  const versions = await page.$$eval('.ver-item', (a) => a.map((x) => x.textContent))
+  console.log('VERSIONS:', versions)
+  ok(versions.length >= 1, 'historique des versions non vide')
   await shot('9-versions')
+  // erreurs JS de la page (les ressources externes bloquées, ex. vignettes YouTube hors ligne, ne comptent pas)
+  ok(!errors.some((e) => e.startsWith('pageerror')), 'aucune erreur JavaScript dans la page')
 } catch (e) {
   console.log('ECHEC:', e.message)
-  await shot('erreur')
+  await shot('erreur').catch(() => {})
+  process.exitCode = 1
 } finally {
   console.log('ERREURS:', errors.length ? errors.join('\n') : 'aucune')
   await browser.close()

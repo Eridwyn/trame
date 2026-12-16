@@ -25,11 +25,21 @@ else {
   // .trame ouvert d'un double-clic (Trame.exe) ou glissé sur la fenêtre : mot de passe du partage une fois le coffre ouvert
   wireFileOpening(app, started)
   void started.then(() => setTimeout(preloadDrawing, 1500)).catch((e) => {
-    document.body.innerHTML = `<div class="fatal"><h2>Trame n'a pas pu démarrer</h2><p>${String(e?.message || e)}</p></div>`
+    // message d'erreur en texte brut (jamais interprété comme du HTML)
+    const fatal = document.createElement('div')
+    fatal.className = 'fatal'
+    const h2 = document.createElement('h2')
+    h2.textContent = "Trame n'a pas pu démarrer"
+    const p = document.createElement('p')
+    p.textContent = String(e?.message || e)
+    fatal.append(h2, p)
+    document.body.replaceChildren(fatal)
     console.error(e)
   })
 }
-;(window as unknown as { trame: App }).trame = app
+// l'appli entière (coffre compris) n'est exposée sur window que pour le développement et les essais e2e
+// (fabrication avec VITE_E2E=1, voir e2e/run.mjs) : jamais dans la version publiée
+if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') (window as unknown as { trame: App }).trame = app
 
 if (isDesktop()) {
   // Trame.exe : l'appli est dans l'exe (pas de service worker) ; à la fermeture on enregistre et on range dans le coffre
