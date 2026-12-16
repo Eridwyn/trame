@@ -243,12 +243,34 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     const local = new Map<string, Local>()
     const cacheKey = `${await dbId()}\u0000${vault.header.id}`
     let cache = scanCache.get(cacheKey)
-    if (!cache) { if (scanCache.size >= 4) scanCache.clear(); cache = new Map(); scanCache.set(cacheKey, cache) }
+    // au plus 4 bases mémorisées : la plus ancienne est oubliée (pas toutes : un autre appareil de test ou un
+    // second endroit de synchro ne doit pas faire relire toutes les images de celle-ci)
+    if (!cache) { if (scanCache.size >= 4) scanCache.delete(scanCache.keys().next().value!); cache = new Map(); scanCache.set(cacheKey, cache) }
     for (const store of ORDER) {
       const smark = db.changeMark(store) // relevée AVANT de lire le magasin
       const known = cache.get(store)
       if (known && known.mark === smark) { for (const [n, L] of known.entries) local.set(n, L); continue }
       const entries: [string, Local][] = []
+      if (store === 'assets') {
+        // Fichiers joints : adressés par leur contenu (l'identifiant EST son empreinte), donc jamais modifiés.
+        // On ne liste que les clés ; seuls les nouveaux (ou ceux dont l'empreinte connue ne correspond pas
+        // à la base de la synchro : réécrits par une synchro, un autre onglet, un changement de coffre)
+        // sont relus — un par un, sans garder l'enveloppe (envOf la relira à l'envoi).
+        const prev = new Map((known?.entries ?? []).map(([n, L]) => [n, L]))
+        for (const key of await db.rawKeys(store)) {
+          const n = await memoName(vault.header.id, names, store, keyString(key))
+          let L = prev.get(n)
+          if (!L || state.files[n]?.l !== L.hash) {
+            const rec = await db.rawGet(store, key)
+            if (rec === undefined) continue // effacé entre-temps
+            L = { store, key, hash: await envSha(await sealedEnv(store, key, rec)) }
+          }
+          local.set(n, L)
+          entries.push([n, L])
+        }
+        cache.set(store, { mark: smark, entries })
+        continue
+      }
       for (const { key, rec } of await db.rawEntries(store)) {
         if (store === 'meta' && isLocalOnly(String(key))) continue
         const env = await sealedEnv(store, key, rec)

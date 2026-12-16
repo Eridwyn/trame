@@ -13,6 +13,7 @@ import { folderTree, inFolder, leafName, parentName, renamedIn, ancestors } from
 import * as media from '../store/media'
 import { noteBody } from '../share/render'
 import { AfterPaint, appendInChunks } from './later'
+import { nearLoader, thumbUrl } from './thumbs'
 
 const ls = (k: string, d: string) => localStorage.getItem(k) ?? d
 const save = (k: string, v: string) => localStorage.setItem(k, v)
@@ -94,6 +95,7 @@ class Explorer {
   /** filtre tapé : la lettre s'affiche d'abord, les cartes juste après (la dernière frappe gagne) */
   private typed = new AfterPaint(() => this.renderMain())
   private stopMain: (() => void) | null = null
+  private near: ReturnType<typeof nearLoader> | null = null
   private isOpen = false
   private dragIds: string[] | null = null
   private dragFolder: string | null = null
@@ -167,7 +169,7 @@ class Explorer {
     this.render()
     setTimeout(() => { this.main.focus({ preventScroll: true }); this.main.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }) }, 30)
   }
-  hide() { this.isOpen = false; document.body.classList.remove('xpon') }
+  hide() { this.isOpen = false; document.body.classList.remove('xpon'); this.near?.stop(); this.near = null }
   get opened() { return this.isOpen }
 
   private notes() { return this.app.store.active }
@@ -260,10 +262,14 @@ class Explorer {
       out.push(h('div', { class: 'xp-empty' }, q ? `Aucune note ne correspond à « ${q} »` : kids.length ? 'Aucune note directement dans ce dossier.' : 'Ce dossier est vide.',
         q ? null : h('div', {}, h('button', { class: 'xbtn pri', type: 'button', textContent: '＋ Créer une note ici', data: { act: 'new' } }))))
     } else if (this.view === 'grid') {
+      // l'ancienne grille est remplacée : ses vignettes pas encore chargées ne le seront jamais
+      this.near?.stop()
+      const near = this.near = nearLoader()
       fill = [h('div', { class: 'xp-grid' }), (n: Note) => {
         const th = h('div', { class: 'th', textContent: icon(n.doc) })
         const src = firstImage(n.doc)
-        if (src) void media.displayUrl(src).then((u) => { if (u) th.replaceChildren(h('img', { src: u, alt: '', loading: 'lazy' })) }).catch(() => {})
+        // vignette chargée seulement à l'approche de l'écran
+        if (src) near.watch(th, () => void thumbUrl(src).then((u) => { if (u) th.replaceChildren(h('img', { src: u, alt: '', decoding: 'async' })) }).catch(() => {}))
         const card = h('div', { class: 'xcard' + (this.sel.has(n.id) ? ' sel' : ''), draggable: true, title: 'Double-clic pour ouvrir' },
           n.pinned ? h('span', { class: 'pin', textContent: '📌' }) : null, th,
           h('div', { class: 'bd' }, h('div', { class: 't', textContent: n.title || 'Sans titre' }), h('div', { class: 's', textContent: this.snippet(n, q) }),

@@ -259,6 +259,48 @@ describe('examen de la base mémorisé', () => {
     } finally { spy.mockRestore() }
     expect([...st.files.get(aName)!.data]).toEqual([...before])
   })
+
+  it('images : seules les NOUVELLES sont relues ; une ajoutée puis une supprimée sont bien vues des deux côtés', async () => {
+    const { st, A, B } = await twoDevices()
+    await A.use()
+    const img = (r: string) => ({ type: 'doc', content: [{ type: 'image', attrs: { src: r } }] }) as never
+    const r1 = (await fromDataUrl('data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'D')))!
+    A.store.create('Général', 'Img1', img(r1)); await A.store.flush()
+    await A.sync(st); await B.sync(st)
+    const aFiles = () => [...st.files.keys()].filter((k) => k.startsWith('a/')).length
+    expect(aFiles()).toBe(1)
+    // une image ajoutée : magasin relu par ses clés, seule la nouvelle est lue
+    await A.use()
+    const r2 = (await fromDataUrl('data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'E')))!
+    const n2 = A.store.create('Général', 'Img2', img(r2)); await A.store.flush()
+    const entries = vi.spyOn(db, 'rawEntries'), one = vi.spyOn(db, 'rawGet')
+    try {
+      const r = await A.sync(st)
+      expect(entries.mock.calls.filter((c) => c[0] === 'assets').length).toBe(0)
+      const readAssets = one.mock.calls.filter((c) => c[0] === 'assets').map((c) => c[1])
+      expect(readAssets).toContain(r2.slice(6))
+      expect(readAssets.filter((k) => k === r1.slice(6)).length).toBe(0) // l'ancienne n'est pas relue
+      expect(r.up).toBeGreaterThanOrEqual(2)
+    } finally { entries.mockRestore(); one.mockRestore() }
+    expect(aFiles()).toBe(2)
+    await B.sync(st)
+    await B.use(); expect((await load(r2))?.size).toBeGreaterThan(100)
+    // une image supprimée ici (ménage) : effacée du stockage, puis de l'autre appareil
+    await A.use(); A.store.update(n2.id, { doc: para('plus d’image') }); await A.store.flush()
+    await db.del('versions', (await A.store.versions(n2.id)).map((v) => [v.noteId, v.t]))
+    await db.del('assets', [r2.slice(6)])
+    const r = await A.sync(st)
+    expect(r.deleted).toBeGreaterThanOrEqual(1)
+    expect(aFiles()).toBe(1)
+    await B.use(); B.store.update(n2.id, { doc: para('plus d’image') }); await B.store.flush()
+    await db.del('versions', (await B.store.versions(n2.id)).map((v) => [v.noteId, v.t]))
+    await B.sync(st)
+    await B.use(); expect(await db.get('assets', r2.slice(6))).toBeUndefined()
+    // A reçoit la modification de B, puis plus rien à faire
+    await A.sync(st)
+    const again = await A.sync(st)
+    expect(again.up + again.down + again.deleted).toBe(0)
+  })
 })
 
 describe('dossiers supprimés', () => {

@@ -37,6 +37,7 @@ import { folderTree, inFolder, normFolder, leafName, parentName, withParents, mo
 const ALL = '__all', TRASH = '__trash'
 const OPEN_KEY = 'trame-folders-open'
 function openFolders(): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')) } catch { return new Set() } }
+const LIST_PAGE = 400
 function toggleFolder(f: string) { const s = openFolders(); if (s.has(f)) s.delete(f); else s.add(f); localStorage.setItem(OPEN_KEY, JSON.stringify([...s])) }
 
 export class App {
@@ -47,6 +48,12 @@ export class App {
   /** rendu de la liste après une frappe dans la recherche (différé d'une image) */
   private typed = new AfterPaint(() => { this.renderSide(); if (this.find.el.classList.contains('from-search')) this.searchMarksInNote() })
   private stopList: (() => void) | null = null
+  /** notes montrées dans la liste (par paquets de LIST_PAGE), et la vue (dossier, recherche) à laquelle ça s'applique */
+  private listShown = LIST_PAGE
+  private listView = ''
+  /** rendu de la liste différé pendant la frappe d'un titre */
+  private sideTimer: ReturnType<typeof setTimeout> | null = null
+  private typingTitle = false
   find!: FindBar
   toc!: Toc
   editor!: Editor
@@ -87,7 +94,11 @@ export class App {
     this.wirePhone()
     if (this.readOnly) this.banner('Trame est déjà ouverte dans un autre onglet : celui-ci est en lecture seule pour éviter d’écraser tes notes.', 'warn')
 
-    this.store.onChange(() => { this.renderSide(); repaintNoteLinks() })
+    this.store.onChange(() => {
+      // frappe dans le titre : seul l'élément de la liste change tout de suite, la liste entière un peu après
+      if (this.typingTitle) { this.renderSideSoon(); return }
+      this.renderSide(); repaintNoteLinks()
+    })
     this.store.onState(() => this.renderStatus())
     this.renderSide()
     this.renderStatus()
@@ -268,7 +279,13 @@ export class App {
       if (mod && e.altKey && !e.shiftKey && k === 'n') { e.preventDefault(); this.newNote() }
     })
     const title = $('#title') as HTMLInputElement
-    title.oninput = () => { if (this.current && !this.readOnly) { this.store.update(this.current.id, { title: title.value }); repaintNoteLinks() } }
+    title.oninput = () => {
+      if (!this.current || this.readOnly) return
+      this.typingTitle = true
+      try { this.store.update(this.current.id, { title: title.value }) } finally { this.typingTitle = false }
+      this.patchListTitle(this.current)
+      repaintNoteLinks()
+    }
     title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); this.editor.commands.focus('start') } }
     ;($('#noteFolder') as HTMLSelectElement).onchange = (e) => { if (this.current) { this.store.update(this.current.id, { folder: (e.target as HTMLSelectElement).value }); toast('Note déplacée') } }
     $('#pinBtn').onclick = () => { if (this.current) { this.store.update(this.current.id, { pinned: !this.current.pinned }); this.renderTop() } }
@@ -414,11 +431,17 @@ export class App {
   /** La note est-elle en train d'être tapée (pas encore copiée dans la mémoire) ? */
   isEditing(id: string) { return !!this.editTimer && this.current?.id === id }
 
-  /** Après une synchro : relit les notes ; la note affichée est rechargée si elle a changé ailleurs. */
-  async refreshAfterSync(ids: string[]) {
-    await this.store.load()
-    forgetTemplates()
-    await loadModules()
+  /**
+   * Après une synchro : relit les notes changées (`full` : toutes, après une restauration ou en rejoignant
+   * un coffre) ; `''` dans `ids` = dossiers et réglages. La note affichée est rechargée si elle a changé ailleurs.
+   */
+  async refreshAfterSync(ids: string[], full = false) {
+    if (full) await this.store.load()
+    else await this.store.reload(ids)
+    if (full || ids.includes('')) {
+      forgetTemplates()
+      await loadModules()
+    }
     this.renderSide()
     const cur = this.current
     if (!cur) return
@@ -595,7 +618,9 @@ export class App {
 
   // ------------------------------------------------------------------ affichage
   private visibleNotes(): Note[] {
-    this.search.sync([...this.store.notes.values()])
+    // en recherche, l'index doit être complet ; sinon il se complète par lots (les aperçus suivent)
+    if (this.query.trim()) this.search.sync([...this.store.notes.values()])
+    else this.search.syncSoon([...this.store.notes.values()], () => this.renderSide())
     if (this.query.trim()) {
       // une recherche fouille TOUS les dossiers (dossier:nom pour restreindre) ; la corbeille à part
       const inTrash = this.folder === TRASH
@@ -647,7 +672,21 @@ export class App {
     })
   }
 
+  /** Rendu complet de la liste dans ~150 ms (les frappes rapprochées n'en font qu'un). */
+  private renderSideSoon() {
+    if (this.sideTimer) clearTimeout(this.sideTimer)
+    this.sideTimer = setTimeout(() => { this.sideTimer = null; this.renderSide() }, 150)
+  }
+
+  /** Met à jour, sans rien reconstruire, le titre de la note dans la liste. */
+  private patchListTitle(n: Note) {
+    const t = document.querySelector<HTMLElement>('#notes .note-item.active .t')
+    if (!t || this.query.trim()) return // en recherche, le surlignage attend le rendu complet
+    t.textContent = (n.pinned ? '📌 ' : '') + (n.title || 'Sans titre')
+  }
+
   renderSide() {
+    if (this.sideTimer) { clearTimeout(this.sideTimer); this.sideTimer = null }
     const fBox = $('#folders')
     fBox.innerHTML = ''
     const counts = new Map<string, number>()
@@ -727,9 +766,31 @@ export class App {
     if (!list.length) nBox.append(h('div', { class: 'none', textContent: searching ? 'Aucun résultat' : 'Aucune note' }))
     // les premières notes tout de suite, la suite par morceaux (la saisie n'attend jamais la liste entière)
     this.stopList?.()
-    this.stopList = appendInChunks(nBox, list.slice(0, 400), noteItem, {
+    // hors recherche, la liste s'allonge par paquets (bouton en bas) ; le nombre montré survit aux rendus
+    // tant qu'on reste dans le même dossier (renommer une note ne referme pas la liste)
+    const view = `${this.folder}\u0000${searching}`
+    if (view !== this.listView) { this.listView = view; this.listShown = LIST_PAGE }
+    const limit = searching ? LIST_PAGE : Math.max(LIST_PAGE, this.listShown)
+    const moreButton = (from: number) => {
+      const rest = list.length - from
+      if (searching || rest <= 0) return
+      const b = h('button', { class: 'btn small more-notes', type: 'button', textContent: `Afficher ${Math.min(LIST_PAGE, rest)} notes de plus (${rest} restantes)` })
+      b.onclick = () => {
+        const hadFocus = document.activeElement === b
+        b.remove()
+        this.listShown = from + LIST_PAGE
+        const before = nBox.querySelectorAll('.note-item').length
+        this.stopList?.()
+        this.stopList = appendInChunks(nBox, list.slice(from, from + LIST_PAGE), noteItem, { done: () => { this.stopList = null; moreButton(from + LIST_PAGE) } })
+        // au clavier : le focus va à la première des notes ajoutées
+        if (hadFocus) { const first = nBox.querySelectorAll<HTMLElement>('.note-item')[before]; if (first) { first.tabIndex = -1; first.focus() } }
+      }
+      nBox.append(b)
+    }
+    this.stopList = appendInChunks(nBox, list.slice(0, limit), noteItem, {
       done: () => {
         this.stopList = null
+        moreButton(limit)
         // la corbeille n'est jamais mélangée aux résultats, mais on dit qu'elle contient quelque chose
         if (res && this.folder !== TRASH) {
           const tr = res.hits.filter((x) => x.trashed)
@@ -739,7 +800,7 @@ export class App {
             nBox.append(more)
           }
         }
-        if (searching && list.length > 400) nBox.append(h('div', { class: 'none', textContent: `… et ${list.length - 400} autres : précise ta recherche` }))
+        if (searching && list.length > LIST_PAGE) nBox.append(h('div', { class: 'none', textContent: `… et ${list.length - LIST_PAGE} autres : précise ta recherche` }))
       },
     })
   }

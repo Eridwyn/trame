@@ -82,4 +82,28 @@ describe('WebDAV (NAS)', () => {
     expect(JSON.stringify(A.store.get(n.id)?.doc)).toContain('VOIX')
     expect([...dav.files.keys()].some((k) => k.includes('.tmp-'))).toBe(false)
   })
+
+  it('rien n’a bougé : 5 petites requêtes (dossiers, Depth 0) au lieu de lister tout le coffre ; un autre appareil écrit → passage complet', async () => {
+    const dav = new FakeDav(); dav.dirs.add('/home/')
+    const stA = cfg(dav); await stA.check()
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    A.store.create('Général', 'N', para('un')); await A.store.flush()
+    await A.sync(stA)
+    // deux passages : le premier reprend son propre état, le second est éclair
+    await A.sync(stA)
+    dav.requests = []
+    const r = await A.sync(stA)
+    expect(r.quick).toBe(true)
+    expect(dav.requests.length).toBe(5)
+    expect(dav.requests.every((x) => x.startsWith('PROPFIND'))).toBe(true)
+    // un autre appareil écrit sur le NAS
+    const stB = cfg(dav)
+    const B = await new Device().use(); await B.vault.init()
+    expect(await B.vault.join(JSON.parse(fromUtf8((await stA.read('coffre.json'))!)), 'pw')).toBe(true)
+    await B.store.load()
+    const nb = B.store.create('Général', 'De B', para('écrit sur B')); await B.store.flush(); await B.sync(stB)
+    const r2 = await A.sync(stA)
+    expect(r2.quick).toBe(false)
+    expect(A.store.get(nb.id)?.title).toBe('De B')
+  })
 })

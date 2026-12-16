@@ -18,10 +18,22 @@ export async function usedAssets(extra: unknown[] = []): Promise<Set<string>> {
   return used
 }
 
-export async function findOrphans(graceDays = GRACE_DAYS, extra: unknown[] = []): Promise<Asset[]> {
+export type OrphanInfo = Pick<Asset, 'id' | 'size' | 'created'>
+
+/**
+ * Fichiers joints inutilisés et assez vieux. On ne lit que les CLÉS du magasin ; seuls les candidats
+ * (non utilisés) sont ouverts, un par un, pour connaître leur date : jamais toutes les images en mémoire.
+ */
+export async function findOrphans(graceDays = GRACE_DAYS, extra: unknown[] = []): Promise<OrphanInfo[]> {
   const used = await usedAssets(extra)
   const limit = Date.now() - graceDays * 864e5
-  return (await db.getAll<Asset>('assets')).filter((a) => !used.has(a.id) && a.created < limit)
+  const out: OrphanInfo[] = []
+  for (const k of await db.rawKeys('assets')) {
+    if (used.has(String(k))) continue
+    const a = await db.get<Asset>('assets', k).catch(() => undefined)
+    if (a && a.created < limit) out.push({ id: a.id, size: a.size, created: a.created })
+  }
+  return out
 }
 
 /** Supprime les orphelins. `extra` : notes en mémoire pas encore écrites (par sécurité). */

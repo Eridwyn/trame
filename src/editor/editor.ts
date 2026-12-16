@@ -10,6 +10,7 @@ import { ctx } from './context'
 import { importPdfLegacy } from '../drawing/bridge'
 import { prepareHtml } from '../migration/legacy'
 import type { Asset } from '../store/assets'
+import { smallerLossless } from './lossless'
 
 export function createEditor(el: HTMLElement, onChange: () => void): Editor {
   const editor = new Editor({
@@ -46,7 +47,8 @@ function insertFiles(editor: Editor, files: File[], attachOnly = false): boolean
     for (const f of ok) {
       try {
         if (f.type === 'application/pdf' && !attachOnly) { await importPdf(editor, f); continue }
-        const ref = await assets.fromFile(f)
+        // capture PNG : en WebP sans perte (vérifié pixel par pixel) quand c'est plus léger
+        const ref = await assets.fromFile(f.type === 'image/png' ? await smallerLossless(f) : f)
         if (f.type.startsWith('image/')) editor.chain().focus().insertImage({ src: ref, alt: f.name }).run()
         else if (f.type.startsWith('video/')) editor.chain().focus().insertContent({ type: 'video', attrs: { src: ref } }).run()
         else editor.chain().focus().insertContent({ type: 'pdfAttachment', attrs: { href: ref, name: f.name, size: Math.round(f.size / 1024) + ' Ko' } }).run()

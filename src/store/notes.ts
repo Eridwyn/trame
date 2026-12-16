@@ -69,6 +69,29 @@ export class NoteStore {
     this.emit()
   }
 
+  /**
+   * Relit SEULEMENT ces notes (après une synchro, au lieu de tout recharger). Mêmes garanties que load() :
+   * une note sale garde sa version mémoire. Une note absente de la base (supprimée ailleurs) quitte la
+   * mémoire. `''` : les dossiers (et réglages) ont changé → liste des dossiers relue.
+   */
+  async reload(ids: Iterable<string>) {
+    const want = new Set(ids)
+    let changed = false
+    if (want.delete('')) {
+      this.folders = (await db.get<string[]>('meta', 'folders')) ?? ['Général']
+      changed = true
+    }
+    for (const id of want) {
+      if (this.dirty.has(id)) continue // garantie 2
+      const n = await db.get<Note>('notes', id)
+      if (this.dirty.has(id)) continue // modifiée pendant la lecture
+      if (n) { this.notes.set(id, n); this.known.set(id, n.updated) }
+      else { this.notes.delete(id); this.known.delete(id) }
+      changed = true
+    }
+    if (changed) this.emit()
+  }
+
   get active(): Note[] { return [...this.notes.values()].filter((n) => !n.trashed) }
   get trash(): Note[] { return [...this.notes.values()].filter((n) => n.trashed) }
   get(id: string) { return this.notes.get(id) }

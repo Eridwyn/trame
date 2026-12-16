@@ -20,7 +20,7 @@ export async function openImport(app: App) {
     if (!ok) return
     app.commitEditor(); await app.store.flush()
     try { await restoreBackup(data) } catch (e) { await dialog({ title: 'Restauration impossible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
-    await app.refreshAfterSync(app.current ? [app.current.id] : []); toast('Sauvegarde restaurée ✅') // recharge aussi la note affichée
+    await app.refreshAfterSync(app.current ? [app.current.id] : [], true); toast('Sauvegarde restaurée ✅') // recharge aussi la note affichée
     return
   }
   if (!isLegacyBackup(data)) { await dialog({ title: 'Fichier non reconnu', body: "Je ne trouve pas de liste de notes dans ce fichier. Choisis la sauvegarde de l'ancien carnet (carnet-tssr-…json ou le fichier de sauvegarde automatique).", cancel: false }); return }
@@ -103,5 +103,5 @@ async function restoreZip(app: App, file: File) {
   if (!ok) return
   app.commitEditor(); await app.store.flush()
   try { await restoreVaultContent(r) } catch (e) { await dialog({ title: 'Restauration impossible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
-  await app.refreshAfterSync(app.current ? [app.current.id] : []); toast('Sauvegarde restaurée ✅') // recharge aussi la note affichée
+  await app.refreshAfterSync(app.current ? [app.current.id] : [], true); toast('Sauvegarde restaurée ✅') // recharge aussi la note affichée
 }

@@ -105,6 +105,50 @@ export class WebDavStorage implements Storage {
     return out
   }
 
+  // ---------------------------------------------------------------- « rien n'a bougé ? » en 5 petites requêtes
+  /**
+   * Empreinte des 5 dossiers du coffre (racine, n/, v/, a/, m/) : ETag ou date de modification de
+   * chaque DOSSIER (PROPFIND Depth 0, sans lister les fichiers). Sur un Synology (Apache mod_dav), la
+   * date d'un dossier change quand un fichier y est ajouté, renommé ou supprimé — ce que fait chaque
+   * écriture de Trame (fichier temporaire puis MOVE). Ce n'est pas garanti pour un fichier réécrit
+   * sur place par un autre outil, ni à la seconde près : la synchro complète toutes les 10 minutes
+   * reste le filet. null : le serveur ne donne rien d'exploitable (alors jamais de raccourci).
+   */
+  private async dirsFp(): Promise<string | null> {
+    const parts: string[] = []
+    for (const d of ['', ...DIRS.map((x) => x + '/')]) {
+      const r = await this.req('PROPFIND', d, { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getlastmodified/></d:prop></d:propfind>' })
+      if (r.status !== 207) return null
+      const fp = collectionFp(await r.text())
+      if (!fp) return null
+      parts.push(fp)
+    }
+    return parts.join('|')
+  }
+  /** empreinte des dossiers à la fin du dernier passage complet réussi (null : inconnue → passage complet) */
+  private clean: string | null = null
+  private watching: { before: string | null; wrote: boolean } | null = null
+
+  async watchStart(): Promise<void> {
+    this.clean = null
+    this.watching = { before: await this.dirsFp().catch(() => null), wrote: false }
+  }
+  async watchEnd(ok: boolean): Promise<void> {
+    const w = this.watching
+    this.watching = null
+    this.clean = null
+    if (!w || !ok) return
+    const after = await this.dirsFp().catch(() => null)
+    // rien écrit par nous, et pourtant ça a bougé pendant la synchro : un autre appareil écrivait → pas de raccourci
+    if (!after || (!w.wrote && after !== w.before)) return
+    this.clean = after
+  }
+  async unchanged(): Promise<boolean> {
+    if (!this.clean || this.watching) return false
+    const now = await this.dirsFp().catch(() => null)
+    return !!now && now === this.clean
+  }
+
   async read(name: string): Promise<Uint8Array | null> {
     const r = await this.req('GET', name)
     if (r.status === 404) return null
@@ -113,6 +157,7 @@ export class WebDavStorage implements Storage {
   }
 
   async write(name: string, data: Uint8Array): Promise<string> {
+    if (this.watching) this.watching.wrote = true
     await this.ensureDirs()
     const dir = name.includes('/') ? name.slice(0, name.lastIndexOf('/') + 1) : ''
     const tmp = `${dir}.tmp-${Math.random().toString(36).slice(2)}`
@@ -126,12 +171,22 @@ export class WebDavStorage implements Storage {
   }
 
   async remove(name: string): Promise<void> {
+    if (this.watching) this.watching.wrote = true
     const r = await this.req('DELETE', name)
     if (!r.ok && r.status !== 404) throw new WebDavError(`Suppression de ${name} impossible (${r.status})`, r.status)
   }
 }
 
 const unxml = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
+
+/** ETag (sinon date de modification) du dossier décrit par une réponse PROPFIND Depth 0 ; '' si aucun. */
+export function collectionFp(xml: string): string {
+  const m = /<(?:[\w-]+:)?response\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?response>/i.exec(xml)
+  if (!m) return ''
+  const tag = (name: string) => unxml(new RegExp(`<(?:[\\w-]+:)?${name}\\b[^>]*>([\\s\\S]*?)</(?:[\\w-]+:)?${name}>`, 'i').exec(m[1])?.[1].trim() ?? '')
+  const etag = tag('getetag'), mod = tag('getlastmodified')
+  return etag || mod ? `${etag}@${mod}` : ''
+}
 
 /**
  * Lit une réponse PROPFIND (XML « multistatus ») sans DOMParser, quel que soit le préfixe d'espace de

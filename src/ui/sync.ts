@@ -42,7 +42,7 @@ export interface SyncHost {
   vault: Vault
   commitEditor(): void
   isEditing(id: string): boolean
-  refreshAfterSync(ids: string[]): Promise<void>
+  refreshAfterSync(ids: string[], full?: boolean): Promise<void>
   banner(msg: string, kind: 'warn' | 'error', id?: string): HTMLElement
 }
 
@@ -239,7 +239,7 @@ export class SyncManager {
       usedAssets: () => usedAssets([...this.app.store.notes.values()]),
       progress: (done: number, total: number) => this.progress(done, total),
       // les notes arrivent avant l'historique : on les montre sans attendre la fin
-      storeDone: async (store: string, r: SyncReport) => { if (store === 'notes' && r.changedNotes.length) await this.app.refreshAfterSync(r.changedNotes) },
+      storeDone: async (store: string, r: SyncReport) => { if (store === 'notes') await this.refreshChanged(r) },
     }
   }
 
@@ -336,9 +336,19 @@ export class SyncManager {
     return true
   }
 
+  /** Combien de `changedNotes` de chaque passage ont déjà été montrés (storeDone puis after : jamais deux fois). */
+  private shown = new WeakMap<SyncReport, number>()
+  /** Relit seulement les notes changées depuis le dernier rafraîchissement de ce passage. */
+  private async refreshChanged(rep: SyncReport) {
+    const from = this.shown.get(rep) ?? 0
+    const ids = [...new Set(rep.changedNotes.slice(from))]
+    this.shown.set(rep, rep.changedNotes.length)
+    if (ids.length) await this.app.refreshAfterSync(ids)
+  }
+
   /** Ce qui suit une synchro réussie : rafraîchir, prévenir des conflits, ménage. */
   private async after(rep: SyncReport, from: string) {
-    if (rep.changedNotes.length || rep.down || rep.deleted) await this.app.refreshAfterSync(rep.changedNotes)
+    await this.refreshChanged(rep)
     if (rep.conflicts.length) toast(`Modifiée aussi sur un autre appareil : « ${rep.conflicts.slice(0, 3).join(' », « ')} ». L’autre version est dans l’historique (🕘 Versions).`, 9000)
     if (rep.headerAdopted) toast('Ton mot de passe a été changé sur un autre appareil : c’est le nouveau qu’il faudra saisir ici.', 9000)
     if (rep.rejected.length) this.app.banner(`⚠ ${rep.rejected.length} fichier(s) ${from} sont abîmés ou ne viennent pas de ce coffre : ignorés (rien n’a été modifié ici).`, 'warn', 'syncRejected')
@@ -464,7 +474,7 @@ export class SyncManager {
     if (this.storage instanceof NativeFolderStorage && this.local) await db.put('meta', this.storage.root, NATIVE_PLUS_KEY)
     if (this.local) await db.put('meta', this.local.root, NATIVE_KEY)
     toast('Coffre rejoint ✅ Synchro…')
-    await this.app.refreshAfterSync([])
+    await this.app.refreshAfterSync([], true)
     await this.syncNow()
   }
 

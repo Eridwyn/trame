@@ -64,24 +64,102 @@ export async function fromFile(f: Blob): Promise<string> {
   return save(await prepare(f.type || 'application/octet-stream', await f.arrayBuffer()))
 }
 
-const urls = new Map<string, string>()
-const cache = new Map<string, Asset>()
-function remember(a: Asset) { cache.set(a.id, a) }
+// ---------------------------------------------------------------- mémoire bornée
+/**
+ * Deux caches BORNÉS (en nombre et en octets) — sans eux, ouvrir 200 notes à image gardait 200 images
+ * déchiffrées en mémoire, et autant d'URL blob: jamais rendues :
+ *  - `recent` : les derniers fichiers enregistrés (l'image qu'on vient de coller s'affiche sans relecture) ;
+ *  - `urls`   : les URL blob: affichables, du plus ancien au plus récent (LRU).
+ * Une URL évincée n'est rendue (revokeObjectURL) que si plus rien ne l'affiche dans la page ; sinon elle
+ * est « mise de côté » et revue à la prochaine éviction (une image encore affichée ne casse jamais).
+ */
+export const LIMITS = { recentCount: 4, recentBytes: 16e6, urlCount: 60, urlBytes: 64e6, revokeDelay: 10_000 }
+
+interface UrlEntry { url: string; bytes: number }
+const recent = new Map<string, Asset>()
+let recentBytes = 0
+const urls = new Map<string, UrlEntry>()
+let urlBytes = 0
+/** évincées mais encore affichées quelque part : rendues quand elles ne le sont plus */
+const parked = new Map<string, UrlEntry>()
+/** évincées, plus affichées : rendues après un court délai (une réponse de displayUrl peut être en route) */
+const dying = new Map<string, UrlEntry & { timer: ReturnType<typeof setTimeout> }>()
+
+function remember(a: Asset) {
+  const old = recent.get(a.id)
+  if (old) { recent.delete(a.id); recentBytes -= old.size }
+  if (a.size > LIMITS.recentBytes) return
+  recent.set(a.id, a); recentBytes += a.size
+  while (recent.size > LIMITS.recentCount || recentBytes > LIMITS.recentBytes) {
+    const [k, v] = recent.entries().next().value as [string, Asset]
+    recent.delete(k); recentBytes -= v.size
+  }
+}
+
+/** L'URL est-elle encore utilisée par un élément de la page (image, vidéo, lien) ? */
+function shown(url: string): boolean {
+  if (typeof document === 'undefined') return false
+  try { return !!document.querySelector(`[src="${url}"],[href="${url}"],[poster="${url}"]`) } catch { return true }
+}
+
+function revokeLater(src: string, e: UrlEntry) {
+  const timer = setTimeout(() => {
+    dying.delete(src)
+    if (shown(e.url)) parked.set(src, e)
+    else URL.revokeObjectURL(e.url)
+  }, LIMITS.revokeDelay)
+  dying.set(src, { ...e, timer })
+}
+
+function evict() {
+  // celles mises de côté et qui ne sont plus affichées : rendues maintenant
+  for (const [src, e] of parked) if (!shown(e.url)) { parked.delete(src); URL.revokeObjectURL(e.url) }
+  while (urls.size > LIMITS.urlCount || urlBytes > LIMITS.urlBytes) {
+    const [src, e] = urls.entries().next().value as [string, UrlEntry]
+    urls.delete(src); urlBytes -= e.bytes
+    if (shown(e.url)) parked.set(src, e)
+    else revokeLater(src, e)
+  }
+}
+
+function keep(src: string, e: UrlEntry) {
+  urls.set(src, e); urlBytes += e.bytes
+  evict()
+}
+
+/** Pour les tests et le diagnostic. */
+export const cacheStats = () => ({ urls: urls.size, urlBytes, parked: parked.size, dying: dying.size, recent: recent.size, recentBytes })
+/** Pour les tests : vide les caches (et rend toutes les URL). */
+export function resetCaches() {
+  for (const e of [...urls.values(), ...parked.values()]) URL.revokeObjectURL(e.url)
+  for (const e of dying.values()) { clearTimeout(e.timer); URL.revokeObjectURL(e.url) }
+  urls.clear(); parked.clear(); dying.clear(); recent.clear(); urlBytes = 0; recentBytes = 0
+}
 
 export async function load(ref: string): Promise<Asset | undefined> {
   const id = ref.slice(ASSET_PREFIX.length)
-  return cache.get(id) ?? (await db.get<Asset>('assets', id))
+  return recent.get(id) ?? (await db.get<Asset>('assets', id))
 }
 
 /** URL affichable (blob:) pour une référence asset:…, ou la valeur telle quelle sinon. */
 export async function displayUrl(src: string): Promise<string> {
   if (!isAssetRef(src)) return src
   const hit = urls.get(src)
-  if (hit) return hit
+  if (hit) { urls.delete(src); urls.set(src, hit); return hit.url } // la plus récemment utilisée
+  const back = parked.get(src) ?? dying.get(src)
+  if (back) {
+    parked.delete(src)
+    const d = dying.get(src)
+    if (d) { clearTimeout(d.timer); dying.delete(src) }
+    keep(src, { url: back.url, bytes: back.bytes })
+    return back.url
+  }
   const a = await load(src)
   if (!a) return ''
+  const again = urls.get(src) // demandée deux fois en même temps : une seule URL
+  if (again) return again.url
   const u = URL.createObjectURL(new Blob([a.data], { type: a.type }))
-  urls.set(src, u)
+  keep(src, { url: u, bytes: a.size })
   return u
 }
 
