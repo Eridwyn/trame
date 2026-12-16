@@ -12,6 +12,8 @@
  */
 import http from 'node:http'
 import https from 'node:https'
+import dns from 'node:dns'
+import net from 'node:net'
 
 const METHODS = new Set(['GET', 'PUT', 'DELETE', 'MKCOL', 'MOVE', 'PROPFIND', 'OPTIONS'])
 const PASS = ['authorization', 'depth', 'destination', 'overwrite', 'content-type', 'content-length', 'if-match']
@@ -68,12 +70,25 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
  */
 function handleClip(req, res) {
   if (!localOnly(req) || req.method !== 'GET') { res.writeHead(403).end('Relais réservé à Trame'); return }
-  let target
-  try { target = new URL(new URL(req.url, 'http://x').searchParams.get('url') || '') } catch { res.writeHead(400).end('Adresse invalide'); return }
+  let target, typed
+  try {
+    const q = new URL(req.url, 'http://x').searchParams
+    target = new URL(q.get('url') || '')
+    // image d'une page elle-même prise sur le réseau local (NAS, intranet) : traitée comme une adresse tapée
+    let fromLocal = false
+    try { fromLocal = !!q.get('depuis') && localAddress(new URL(q.get('depuis')).hostname) } catch { /* ignorée */ }
+    typed = q.get('tapee') === '1' || fromLocal
+  } catch { res.writeHead(400).end('Adresse invalide'); return }
+  // une adresse que la personne n'a pas tapée (image d'une page capturée) ne vise jamais le réseau local
+  if (!typed && localAddress(target.hostname)) { res.writeHead(403).end('Adresse du réseau local refusée'); return }
+  const startHost = target.hostname
   const go = (url, left) => {
     if (!/^https?:$/.test(url.protocol)) { res.writeHead(400).end('Adresse refusée'); return }
+    // redirection : jamais vers le réseau local (sauf depuis une adresse locale tapée), ni par le nom ni par l'IP résolue
+    const localOk = typed && url.hostname === startHost
+    if (url.hostname !== startHost && localAddress(url.hostname) && !(typed && localAddress(startHost))) { res.writeHead(508).end('Redirection refusée : réseau local'); return }
     const lib = url.protocol === 'https:' ? https : http
-    const up = lib.get(url, { headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,image/*,*/*;q=0.8', 'accept-language': 'fr-FR,fr;q=0.9,en;q=0.7' }, timeout: 30000 }, (r) => {
+    const up = lib.get(url, { headers: { 'user-agent': UA, accept: 'text/html,application/xhtml+xml,image/*,*/*;q=0.8', 'accept-language': 'fr-FR,fr;q=0.9,en;q=0.7' }, timeout: 30000, lookup: localOk || (typed && localAddress(startHost)) ? undefined : publicLookup }, (r) => {
       if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
         r.resume()
         if (left <= 0) { res.writeHead(508).end('Trop de redirections'); return }
@@ -92,4 +107,34 @@ function handleClip(req, res) {
     up.on('error', (e) => { if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Site injoignable : ' + e.message) })
   }
   go(target, 5)
+}
+
+/** Adresse du réseau local ou de ce PC, d'après le nom ou l'IP écrite (même règle que relais.rs). */
+export function localAddress(host) {
+  const h = String(host).replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase()
+  if (net.isIP(h)) return localIp(h)
+  return !h.includes('.') || h === 'localhost' || ['.localhost', '.local', '.lan', '.home', '.internal', '.home.arpa'].some((s) => h.endsWith(s))
+}
+
+/** IP privée, de boucle, de lien local, non spécifiée, CGNAT, ULA… */
+export function localIp(ip) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number)
+    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b < 128) || ip === '255.255.255.255'
+  }
+  const v = ip.toLowerCase()
+  const m = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v)
+  if (m) return localIp(m[1])
+  return v === '::1' || v === '::' || /^f[cd]/.test(v) || /^fe[89ab]/.test(v)
+}
+
+/** Résolution DNS qui refuse les IP locales : un nom public qui pointe vers 192.168.x.x ne passe pas. */
+function publicLookup(hostname, options, cb) {
+  dns.lookup(hostname, { ...options, all: true }, (err, addrs) => {
+    if (err) return cb(err)
+    const ok = addrs.filter((a) => !localIp(a.address))
+    if (!ok.length) return cb(Object.assign(new Error('adresse du réseau local refusée'), { code: 'EACCES' }))
+    if (options && options.all) cb(null, ok)
+    else cb(null, ok[0].address, ok[0].family)
+  })
 }

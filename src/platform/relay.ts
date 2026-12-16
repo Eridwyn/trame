@@ -45,7 +45,7 @@ export function installDesktopRelay(invoke: Invoke, win: { fetch: typeof fetch; 
     const h = headersOf(init?.headers ?? (input instanceof Request ? input.headers : undefined))
     const demande = m[1] === 'dav'
       ? { mode: 'dav', method: (init?.method || 'GET').toUpperCase(), url: h['x-trame-target'] || '', insecure: h['x-trame-insecure'] === '1', headers: Object.fromEntries(Object.entries(h).filter(([k]) => !k.startsWith('x-trame'))) }
-      : { mode: 'clip', method: 'GET', url: u.searchParams.get('url') || '', insecure: false, headers: {} }
+      : { mode: 'clip', method: 'GET', url: u.searchParams.get('url') || '', insecure: false, headers: {}, tapee: u.searchParams.get('tapee') === '1', depuis: u.searchParams.get('depuis') }
     const body = m[1] === 'dav' ? await bodyOf(init?.body) : new Uint8Array(0)
     try {
       return unpack(await invoke('relais', body, { headers: { 'x-demande': encodeURIComponent(JSON.stringify(demande)) } }))

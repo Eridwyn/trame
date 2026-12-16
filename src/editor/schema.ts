@@ -5,10 +5,10 @@
  * bloc « HTML brut » (rawHtml) plutôt que d'être perdu.
  */
 import { Extension, Mark, Node, mergeAttributes, type AnyExtension } from '@tiptap/core'
-import { safeUrl } from '../sanitize'
+import { cleanStyle, safeCssValue, safeUrl } from '../sanitize'
 import StarterKit from '@tiptap/starter-kit'
 import TextAlign from '@tiptap/extension-text-align'
-import { TextStyleKit } from '@tiptap/extension-text-style'
+import { TextStyle, TextStyleKit } from '@tiptap/extension-text-style'
 import Highlight from '@tiptap/extension-highlight'
 import Subscript from '@tiptap/extension-subscript'
 import Superscript from '@tiptap/extension-superscript'
@@ -22,6 +22,8 @@ const styleWidth = (el: HTMLElement) => {
   const w = el.style?.width
   return w && /^\d+(\.\d+)?(%|px)$/.test(w) ? w : null
 }
+/** Déclaration « prop: valeur » seulement si la valeur passe la liste blanche CSS (attribut d'un paquet reçu : jamais « red;background:url(…) »). */
+const css = (prop: string, v: unknown): string | null => (v && safeCssValue(prop, v) ? `${prop}:${String(v)}` : null)
 const caption = (fig: Element) => fig.querySelector(':scope > figcaption')?.textContent?.trim() || null
 const extraClasses = (el: Element, known: string[]) =>
   [...el.classList].filter((c) => !known.includes(c)).join(' ') || null
@@ -91,7 +93,8 @@ function renderMedia(tag: 'img', attrs: Record<string, unknown>, cls: string | n
   if (attrs.alt) a.alt = String(attrs.alt)
   const classes = [cls, (attrs.align as string | null) || null, attrs.small ? 'small' : null, attrs.cls as string | null].filter(Boolean)
   if (classes.length) a.class = classes.join(' ')
-  if (attrs.width) a.style = `width:${attrs.width}`
+  const w = css('width', attrs.width)
+  if (w) a.style = w
   for (const [k, v] of Object.entries(extra)) if (v) a[k] = v
   const img = [tag, a] as const
   return attrs.caption ? (['figure', {}, img, ['figcaption', {}, String(attrs.caption)]] as const) : img
@@ -187,7 +190,7 @@ export const Video = Node.create({
   draggable: true,
   addAttributes: () => ({ src: { default: null }, width: { default: null } }),
   parseHTML: () => [{ tag: 'video', getAttrs: (el) => ({ src: (el as HTMLElement).getAttribute('src') ?? (el as HTMLElement).querySelector('source')?.getAttribute('src') ?? null, width: styleWidth(el as HTMLElement) }) }],
-  renderHTML: ({ node }) => ['video', { src: node.attrs.src, controls: 'true', style: node.attrs.width ? `width:${node.attrs.width}` : null }],
+  renderHTML: ({ node }) => ['video', { src: node.attrs.src, controls: 'true', style: css('width', node.attrs.width) }],
   addNodeView: () => videoView,
 })
 
@@ -201,7 +204,7 @@ export const Youtube = Node.create({
   parseHTML: () => [
     { tag: 'a.yt', priority: 70, getAttrs: (el) => ({ href: ytUrl((el as HTMLElement).getAttribute('href')), width: styleWidth(el as HTMLElement) ?? styleWidth((el as HTMLElement).querySelector('img') as HTMLElement ?? (el as HTMLElement)) }) },
   ],
-  renderHTML: ({ node }) => ['a', { class: 'yt', href: ytUrl(node.attrs.href), style: node.attrs.width ? `width:${node.attrs.width}` : null }, '▶ Vidéo YouTube'],
+  renderHTML: ({ node }) => ['a', { class: 'yt', href: ytUrl(node.attrs.href), style: css('width', node.attrs.width) }, '▶ Vidéo YouTube'],
   addNodeView: () => youtubeView,
 })
 
@@ -279,7 +282,7 @@ const cellAttrs = {
   background: {
     default: null as string | null,
     parseHTML: (el: HTMLElement) => el.style.backgroundColor || null,
-    renderHTML: (a: Record<string, unknown>) => (a.background ? { style: `background-color:${a.background}` } : {}),
+    renderHTML: (a: Record<string, unknown>) => { const st = css('background-color', a.background); return st ? { style: st } : {} },
   },
   nowrap: {
     default: false,
@@ -289,7 +292,7 @@ const cellAttrs = {
   valign: {
     default: null as string | null,
     parseHTML: (el: HTMLElement) => el.style.verticalAlign || null,
-    renderHTML: (a: Record<string, unknown>) => (a.valign ? { style: `vertical-align:${a.valign}` } : {}),
+    renderHTML: (a: Record<string, unknown>) => { const st = css('vertical-align', a.valign); return st ? { style: st } : {} },
   },
 }
 
@@ -331,8 +334,23 @@ const TrameCodeBlock = CodeBlock.extend({
   },
 })
 
+/** Le style rendu d'une marque passe la liste blanche CSS (couleur ou taille venues d'un paquet reçu). */
+const withCleanStyle = (attrs: Record<string, unknown>) => {
+  if (attrs.style == null) return attrs
+  const style = cleanStyle(attrs.style)
+  return { ...attrs, style: style || null }
+}
+const TrameTextStyle = TextStyle.extend({
+  renderHTML({ HTMLAttributes }) {
+    return ['span', withCleanStyle(mergeAttributes(this.options.HTMLAttributes, HTMLAttributes)), 0]
+  },
+})
+
 // surlignage : <mark> et <span style="background-color">
 const TrameHighlight = Highlight.extend({
+  renderHTML({ HTMLAttributes }) {
+    return ['mark', withCleanStyle(mergeAttributes(this.options.HTMLAttributes, HTMLAttributes)), 0]
+  },
   parseHTML() {
     return [
       { tag: 'mark', getAttrs: (el) => ({ color: (el as HTMLElement).style.backgroundColor || (el as HTMLElement).getAttribute('data-color') || null }) },
@@ -362,7 +380,8 @@ export function schemaExtensions(): AnyExtension[] {
     }),
     TrameCodeBlock,
     TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right', 'justify'] }),
-    TextStyleKit.configure({ backgroundColor: false, fontFamily: false, lineHeight: false }),
+    TextStyleKit.configure({ backgroundColor: false, fontFamily: false, lineHeight: false, textStyle: false }),
+    TrameTextStyle,
     TrameHighlight,
     Subscript,
     Superscript,

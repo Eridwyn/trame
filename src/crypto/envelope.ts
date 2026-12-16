@@ -20,12 +20,27 @@ export class CorruptError extends Error {
   constructor(msg = 'Données illisibles : fichier abîmé, modifié, ou mauvaise clé') { super(msg); this.name = 'CorruptError' }
 }
 
-async function pipe(data: Uint8Array, t: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+/** Taille décompressée maximale d'un contenu : au-delà, refus (une « bombe » deflate de quelques Ko ferait planter l'onglet). */
+export const INFLATE_MAX = 200 * 1024 * 1024
+
+async function pipe(data: Uint8Array, t: CompressionStream | DecompressionStream, max = Infinity): Promise<Uint8Array> {
   const s = new Blob([buf(data)]).stream().pipeThrough(t as unknown as ReadableWritablePair<Uint8Array, Uint8Array>)
-  return new Uint8Array(await new Response(s).arrayBuffer())
+  if (max === Infinity) return new Uint8Array(await new Response(s).arrayBuffer())
+  // lu morceau par morceau : on s'arrête dès que la taille dépasse le plafond
+  const r = s.getReader()
+  const parts: Uint8Array[] = []
+  let n = 0
+  for (;;) {
+    const { done, value } = await r.read()
+    if (done) break
+    n += value.length
+    if (n > max) { await r.cancel().catch(() => {}); throw new CorruptError('Contenu trop gros une fois décompressé') }
+    parts.push(value)
+  }
+  return concat(...parts)
 }
 export const deflate = (d: Uint8Array) => pipe(d, new CompressionStream('deflate-raw'))
-export const inflate = (d: Uint8Array) => pipe(d, new DecompressionStream('deflate-raw'))
+export const inflate = (d: Uint8Array, max = INFLATE_MAX) => pipe(d, new DecompressionStream('deflate-raw'), max)
 
 export async function seal(key: CryptoKey, plain: Uint8Array, compress = true): Promise<Uint8Array> {
   let flags = 0

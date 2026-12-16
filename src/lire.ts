@@ -4,6 +4,7 @@
  * dans un cadre isolé (le contenu partagé ne peut rien exécuter ni rien lire ici).
  */
 import { parseLink, openPage, type Source } from './share/link'
+import { cleanPage } from './sanitize'
 
 const DRIVE_KEY = (import.meta.env.VITE_GOOGLE_API_KEY || import.meta.env.VITE_DRIVE_API_KEY) as string | undefined
 
@@ -54,6 +55,8 @@ async function main() {
     message('Partage expiré', `Ce lien n’est plus valable depuis le ${new Date(expires).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })}. Demande un nouveau lien à la personne qui te l’a envoyé.`)
     return
   }
+  // n'importe qui peut chiffrer sa propre page et forger un lien : elle passe par le nettoyeur (sans meta refresh…)
+  html = cleanPage(html)
   document.title = /<title>([^<]*)<\/title>/.exec(html)?.[1]?.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&') || 'Partage Trame'
   document.body.innerHTML = `<div class="bar"><img src="icon.svg" alt="">Partage Trame chiffré, déchiffré dans ton navigateur${expires ? ' · valable jusqu’au ' + new Date(expires).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</div>`
   const f = document.createElement('iframe')

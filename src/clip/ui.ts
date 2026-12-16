@@ -41,7 +41,7 @@ export async function openClipper(app: App) {
     if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u
     paste.textContent = '⏳ Import…'
     try {
-      const c = await clipHtml(html, u || 'about:blank', { title: '', selection: html, getImage: relay ? relayImage : undefined })
+      const c = await clipHtml(html, u || 'about:blank', { title: '', selection: html, getImage: relay ? (x) => relayImage(x, u || undefined) : undefined }) // adresse tapée : ses images locales permises
       if (!u) c.doc.content = c.doc.content!.slice(1) // pas de source connue : pas d'encadré « Source »
       done()
       const first = new DOMParser().parseFromString(html, 'text/html').querySelector('h1,h2,title')?.textContent?.trim()

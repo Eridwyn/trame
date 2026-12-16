@@ -3,7 +3,7 @@
  * images et dessins compris, avec les liens [[ ]] cliquables entre les notes partagées.
  * Imprimée (« Enregistrer en PDF »), elle donne un PDF dont les liens renvoient aux bonnes pages.
  */
-import { cleanElement } from '../sanitize'
+import { cleanElement, RAW_FORBID } from '../sanitize'
 import { generateHTML, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
 import * as media from '../store/media'
@@ -42,10 +42,22 @@ export function sanitize(root: ParentNode) {
 
 /** HTML du contenu d'une note, liens [[ ]] réécrits vers les ancres de la page. */
 export function noteBody(doc: JSONContent, shared: Set<string>): string {
+  return noteBodyNode(doc, shared).innerHTML
+}
+
+/**
+ * Contenu d'une note en NŒUDS nettoyés (document inerte) : l'aperçu de l'explorateur les importe tels quels,
+ * sans réanalyser une chaîne nettoyée (mXSS).
+ */
+export function noteBodyNode(doc: JSONContent, shared: Set<string>): HTMLElement {
   const html = generateHTML(doc, schemaExtensions())
   const box = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html').body.firstElementChild as HTMLElement
-  // blocs « HTML brut » repris de l'ancien carnet : affichés, mais nettoyés
-  for (const raw of box.querySelectorAll<HTMLElement>('div[data-raw]')) { raw.innerHTML = raw.textContent ?? ''; raw.removeAttribute('data-raw'); raw.className = 'raw' }
+  // blocs « HTML brut » repris de l'ancien carnet : affichés, mais nettoyés (sans MathML ni SVG, comme dans l'éditeur)
+  for (const raw of box.querySelectorAll<HTMLElement>('div[data-raw]')) {
+    raw.innerHTML = raw.textContent ?? ''
+    cleanElement(raw, { forbidTags: RAW_FORBID })
+    raw.removeAttribute('data-raw'); raw.className = 'raw'
+  }
   for (const a of box.querySelectorAll<HTMLAnchorElement>('a.notelink')) {
     let id = (a.getAttribute('href') ?? '').replace(/^#note=/, '')
     try { id = decodeURIComponent(id) } catch { /* tel quel */ }
@@ -63,7 +75,9 @@ export function noteBody(doc: JSONContent, shared: Set<string>): string {
   for (const a of box.querySelectorAll<HTMLAnchorElement>('a.yt')) { a.target = '_blank'; a.rel = 'noopener noreferrer' }
   for (const t of box.querySelectorAll('table')) { const w = box.ownerDocument.createElement('div'); w.className = 'tableWrapper'; t.replaceWith(w); w.append(t) }
   sanitize(box)
-  return box.innerHTML
+  // rien ne déborde d'un bloc brut (lien géant posé sur la page)
+  for (const raw of box.querySelectorAll<HTMLElement>('div.raw')) raw.style.contain = 'paint'
+  return box
 }
 
 /** Les règles de mise en forme des notes, reprises de l'appli (le thème sombre suit celui de l'appareil). */

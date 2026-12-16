@@ -73,10 +73,9 @@ export async function defaultVaultHere(): Promise<boolean> {
  * ou s'il est vide on l'utilise, sinon on y crée « Trame-coffre ». Rend le chemin à ranger.
  */
 export async function pickNativeFolder(): Promise<string | null> {
-  const { open } = await import('@tauri-apps/plugin-dialog')
-  const p = await open({ directory: true, title: 'Où ranger (ou trouver) le coffre ?' })
-  if (!p || Array.isArray(p)) return null
-  const info = await dossierInfo(p)
+  // fenêtre ouverte par l'exe : il retient le dossier choisi (seuls ceux-là sont permis au coffre)
+  const info = await invoke<DossierInfo | null>('choisir_dossier')
+  if (!info) return null
   return info.coffre || info.vide ? info.chemin : info.chemin.replace(/[\\/]*$/, '/Trame-coffre')
 }
 
@@ -106,6 +105,14 @@ async function openExternal(url: string) {
   }
 }
 
+/** Le lien cliqué, y compris dans un shadow DOM (e.target n'y voit que l'hôte de l'ombre). */
+export function linkOf(e: Event): HTMLAnchorElement | null {
+  for (const n of e.composedPath()) {
+    if (n instanceof Element && n.localName === 'a' && n.hasAttribute('href')) return n as HTMLAnchorElement
+  }
+  return null
+}
+
 /**
  * Les liens web s'ouvrent dans le navigateur de Windows (Vivaldi…), jamais dans la fenêtre de Trame
  * (qui quitterait l'appli). Dans le texte en cours d'édition, l'éditeur garde son comportement
@@ -119,7 +126,8 @@ export function routeExternalLinks(win: Window & typeof globalThis = window) {
     return orig(url, target, features)
   }) as typeof win.open
   win.document.addEventListener('click', (e) => {
-    const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+    // composedPath : un lien dans un bloc « HTML brut » (shadow DOM) est vu, pas seulement l'hôte de l'ombre
+    const a = linkOf(e)
     if (!a || e.defaultPrevented) return
     const href = a.getAttribute('href') || ''
     if (!EXTERNAL.test(href)) return
