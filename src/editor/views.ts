@@ -161,30 +161,79 @@ export function ytId(url: string): string | null {
   return m ? m[1] : null
 }
 
+/** Début demandé dans l'adresse (?t=90, &t=1m30s, &start=90), en secondes. */
+export function ytStart(url: string): number {
+  const m = /[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?(?:&|$)/.exec(url || '')
+  if (!m) return 0
+  return (+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+(m[3] || 0))
+}
+
+/**
+ * Vidéo YouTube : vignette, puis lecture DANS la note (lecteur youtube-nocookie) au clic sur ▶
+ * ou au double-clic. « Ouvrir sur YouTube » passe par le navigateur par défaut (dans Trame.exe aussi).
+ */
 export const youtubeView: NodeViewRenderer = (p) => {
   let node = p.node as PMNode
   const dom = el('figure', 'tr-media tr-yt')
   dom.contentEditable = 'false'
-  const a = el('a', 'yt', dom)
-  const img = el('img', '', a)
-  el('span', 'play', a).textContent = '▶'
-  const cap = el('span', 'cap', a)
+  const box = el('div', 'yt', dom)
+  let frame: HTMLIFrameElement | null = null
+  const stop = () => { frame?.remove(); frame = null; box.classList.remove('playing') }
+  const play = () => {
+    const id = ytId(node.attrs.href)
+    if (!id || frame) return
+    const start = ytStart(node.attrs.href)
+    frame = el('iframe', 'yt-frame', box)
+    frame.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1${start ? `&start=${start}` : ''}`
+    frame.title = 'Vidéo YouTube'
+    frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
+    frame.allowFullscreen = true
+    frame.referrerPolicy = 'strict-origin-when-cross-origin'
+    box.classList.add('playing')
+  }
+  const open = () => { if (node.attrs.href) window.open(node.attrs.href, '_blank', 'noopener') }
+  const img = el('img', '', box)
+  img.alt = ''
+  const btn = el('button', 'play', box)
+  btn.type = 'button'
+  btn.title = 'Lire la vidéo ici'
+  btn.textContent = '▶'
+  const cap = el('span', 'cap', box)
+  cap.append('Vidéo YouTube — ▶ pour lire ici · ')
+  const ext = el('a', 'yt-ext', cap)
+  ext.textContent = 'Ouvrir sur YouTube ↗'
+  ext.title = 'Ouvrir dans le navigateur'
+  const shut = el('button', 'yt-stop', box)
+  shut.type = 'button'
+  shut.title = 'Fermer le lecteur'
+  shut.textContent = '✕'
   const paint = () => {
     const id = ytId(node.attrs.href)
-    a.href = node.attrs.href || '#'
+    ext.href = node.attrs.href || '#'
     img.src = id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : ''
-    cap.textContent = '▶ Vidéo YouTube — double-clic pour ouvrir'
     dom.style.width = node.attrs.width || ''
   }
   paint()
-  a.addEventListener('click', (e) => e.preventDefault())
-  a.addEventListener('dblclick', () => window.open(node.attrs.href, '_blank', 'noopener'))
+  btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); play() })
+  shut.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); stop() })
+  ext.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); open() })
+  img.addEventListener('dblclick', (e) => { e.preventDefault(); play() })
   return {
     dom,
-    update: (n) => { if (n.type !== node.type) return false; node = n as PMNode; paint(); return true },
+    update: (n) => {
+      if (n.type !== node.type) return false
+      const ch = n.attrs.href !== node.attrs.href
+      node = n as PMNode
+      if (ch) stop()
+      paint()
+      return true
+    },
     selectNode: () => dom.classList.add('sel'),
     deselectNode: () => dom.classList.remove('sel'),
+    // les boutons gardent leurs clics (sinon l'éditeur les prend pour une sélection)
+    stopEvent: (e) => e.type !== 'dragstart' && e.target instanceof Element && !!e.target.closest('.play, .yt-stop, .yt-ext'),
     ignoreMutation: () => true,
+    destroy: stop,
   }
 }
 

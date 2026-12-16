@@ -92,7 +92,11 @@ const EXTERNAL = /^(https?:|mailto:|tel:)/i
 
 async function openExternal(url: string) {
   const { openUrl } = await import('@tauri-apps/plugin-opener')
-  await openUrl(url)
+  try { await openUrl(url) } catch (e) {
+    console.error('lien non ouvert', url, e)
+    const { toast } = await import('../ui/dom')
+    toast('Impossible d’ouvrir le lien dans le navigateur')
+  }
 }
 
 /**

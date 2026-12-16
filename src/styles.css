@@ -163,10 +163,17 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .editor div.imgrow{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;align-items:start;margin:10px 0}
 .editor div.imgrow .tr-media{margin:0;width:auto!important}
 .editor div.imgrow .tr-cap{text-align:center}
-.yt{display:block;position:relative;border-radius:10px;overflow:hidden;max-width:480px;text-decoration:none!important}
-.yt img{width:100%;display:block}
-.yt .play{position:absolute;inset:0;display:grid;place-items:center;font-size:44px;color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.6)}
-.yt .cap{position:absolute;left:0;right:0;bottom:0;padding:6px 10px;background:rgba(0,0,0,.55);color:#fff;font-size:12.5px}
+.tr-yt .yt{display:block;position:relative;border-radius:10px;overflow:hidden;width:480px;max-width:100%;aspect-ratio:16/9;background:#000}
+.tr-yt[style*="width"] .yt{width:100%}
+.tr-yt .yt img{width:100%;height:100%;object-fit:cover;display:block}
+.tr-yt .yt .play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:68px;height:48px;border:0;border-radius:12px;background:rgba(0,0,0,.65);color:#fff;font-size:24px;padding:0 0 0 4px;cursor:pointer}
+.tr-yt .yt .play:hover{background:#e62117}
+.tr-yt .yt .cap{position:absolute;left:0;right:0;bottom:0;padding:6px 10px;background:rgba(0,0,0,.55);color:#fff;font-size:12.5px}
+.tr-yt .yt .yt-ext{color:#fff;text-decoration:underline;cursor:pointer}
+.tr-yt .yt .yt-frame{display:block;width:100%;height:100%;border:0}
+.tr-yt .yt .yt-stop{display:none;position:absolute;top:6px;right:6px;width:26px;height:26px;border:0;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;font-size:13px}
+.tr-yt .yt.playing img,.tr-yt .yt.playing .play,.tr-yt .yt.playing .cap{display:none}
+.tr-yt .yt.playing .yt-stop{display:block}
 a.pdfatt{display:inline-flex;align-items:center;gap:6px;padding:3px 12px;border:1px solid var(--border);border-radius:999px;background:var(--side);text-decoration:none!important;color:var(--text)!important;font-size:14px;cursor:pointer}
 a.pdfatt:hover{border-color:var(--accent);color:var(--accent)!important}
 a.notelink{color:var(--accent);text-decoration:none;background:var(--accent-soft);padding:0 6px;border-radius:6px;cursor:pointer;font-weight:500}
