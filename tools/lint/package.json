@@ -1,0 +1,14 @@
+{
+  "name": "trame-outils-lint",
+  "private": true,
+  "description": "ESLint + Prettier de Trame, à part : typescript-eslint exige TypeScript < 6.1 alors que l'appli compile avec TypeScript 7 (sans API JS).",
+  "type": "module",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

@@ -1,10 +1,11 @@
 // Essai de bout en bout : affichage téléphone (liste / note, lecture, ✏️). node e2e/mobile.mjs (après npm run build)
-import { chromium, devices } from '@playwright/test'
+import { devices } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4173, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const ctx = await browser.newContext({ ...devices['Pixel 7'] })
 const page = await ctx.newPage()
 const errors = []
@@ -13,7 +14,7 @@ const shot = (n) => page.screenshot({ path: `e2e/out-mob-${n}.png` })
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
 const vis = (s) => page.isVisible(s)
 try {
-  await page.goto('http://localhost:4173/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   // une note avec un lien vers une deuxième, un tableau large
   await page.tap('#newNote')

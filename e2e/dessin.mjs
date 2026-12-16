@@ -1,13 +1,13 @@
 // Vérifie que le module de dessin extrait démarre sans erreur et rend un dessin : node e2e/dessin.mjs
-import { chromium } from '@playwright/test'
 import { preview, createServer } from 'vite'
-const srv = await createServer({ root: '/home/user/trame', server: { port: 5179, strictPort: true } }); await srv.listen()
-const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+import { ROOT, PORT, launch } from './env.mjs'
+const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true } }); await srv.listen()
+const b = await launch()
 const p = await b.newPage({ viewport: { width: 1300, height: 850 } })
 const errs = []
 p.on('pageerror', (e) => errs.push(e.message))
 try {
-  await p.goto('http://localhost:5179/legacy/dessin.html')
+  await p.goto(`http://localhost:${PORT}/legacy/dessin.html`)
   await p.waitForTimeout(800)
   console.log('API:', await p.evaluate(() => typeof window.TrameInk))
   const res = p.evaluate(() => window.TrameInk.open(null, [], 'light'))

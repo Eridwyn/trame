@@ -37,7 +37,6 @@ function ensureFrame(): Promise<void> {
 /** Précharge le module (appelé au démarrage, en tâche de fond). */
 export function preloadDrawing() { void ensureFrame().catch(() => {}) }
 
-export type DrawingResult = { src: string; plan: string | null }
 
 /**
  * Ouvre le dessin. src = dessin existant (SVG), image à annoter, ou null pour un nouveau dessin.

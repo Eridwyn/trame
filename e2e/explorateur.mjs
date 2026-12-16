@@ -1,17 +1,17 @@
 // Essai de bout en bout : barre latérale repliable / élargissable et explorateur pleine page.
 // node e2e/explorateur.mjs (après npm run build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre, MDP } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: process.cwd(), preview: { port: 4178, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const page = await (await browser.newContext({ viewport: { width: 1400, height: 860 } })).newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 try {
-  await page.goto('http://localhost:4178/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   // quelques notes dans deux dossiers
   await page.evaluate(async () => {

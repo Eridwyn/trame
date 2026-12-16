@@ -1,8 +1,8 @@
 // Essai de bout en bout : clipper (adresse, favori), Word, commentaires. node e2e/clipper.mjs (après npm run build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { createServer } from 'node:http'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
 // un faux site, servi en local (le relais de Trame va le chercher comme un vrai site)
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAHUlEQVR4nGP8z8DAwMDAxMDAwMDAwMDAwMDAwAAAPZEBEYkUYiwAAAAASUVORK5CYII=', 'base64')
@@ -16,8 +16,8 @@ const site = createServer((req, res) => {
   res.writeHead(404).end()
 }).listen(4999)
 
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4173, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } })
 const page = await ctx.newPage()
 const errors = []
@@ -26,7 +26,7 @@ page.on('console', (m) => { if (m.type() === 'error' && !/ERR_TUNNEL|Failed to l
 const shot = (p, n) => p.screenshot({ path: `e2e/out-clip-${n}.png` })
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
 try {
-  await page.goto('http://localhost:4173/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   await page.waitForSelector('#clipBtn')
 
@@ -56,7 +56,7 @@ try {
 
   // 3b) site qui coupe le lien entre onglets (COOP) : Trame capture par l'adresse
   const coop = await ctx.newPage()
-  await coop.goto('http://localhost:4173/#clip=' + encodeURIComponent('http://localhost:4999/coop'))
+  await coop.goto(`http://localhost:${PORT}/#clip=` + encodeURIComponent('http://localhost:4999/coop'))
   await page.waitForSelector('.dlg:has-text("Capturer cette page")', { timeout: 15000 })
   ok((await page.textContent('.dlg:has-text("Capturer cette page")')).includes('localhost:4999/coop'), 'adresse reçue par #clip= : passée à l’onglet Trame déjà ouvert, capturée après confirmation')
   await page.click('.dlg:has-text("Capturer cette page") .btn.primary')

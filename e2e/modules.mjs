@@ -1,10 +1,10 @@
 // Essai de bout en bout : modules par profil + commandes à variables. node e2e/modules.mjs (après npm run build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4173, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
 const errors = []
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
@@ -13,7 +13,7 @@ const shot = (n) => page.screenshot({ path: `e2e/out-mod-${n}.png` })
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
 const visibleBtn = (mod) => page.evaluate((m) => [...document.querySelectorAll(`#toolbar [data-mod="${m}"]`)].some((b) => !b.hidden), mod)
 try {
-  await page.goto('http://localhost:4173/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   await page.waitForSelector('#modulesBtn')
   await page.click('#newNote')

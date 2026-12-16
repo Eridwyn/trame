@@ -1,14 +1,14 @@
 // Mesure : la saisie dans les champs de recherche reste instantanée avec beaucoup de notes.
 // node e2e/recherche-vitesse.mjs (après npm run build). NOTES=600 MOTS=900 pour changer la taille.
 // Chaque frappe est mesurée par l'API Event Timing (de l'appui jusqu'à l'image affichée).
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
 const NOTES = Number(process.env.NOTES || 600), MOTS = Number(process.env.MOTS || 900)
 const LIMITE = Number(process.env.LIMITE || 100) // ms par frappe, au pire
-const srv = await preview({ root: process.cwd(), preview: { port: 4181, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const page = await (await browser.newContext({ viewport: { width: 1400, height: 860 } })).newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
@@ -34,7 +34,7 @@ async function frappes(sel, texte) {
 }
 
 try {
-  await page.goto('http://localhost:4181/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   await page.evaluate(async ({ NOTES, MOTS }) => {
     const s = window.trame.store

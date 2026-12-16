@@ -6,6 +6,10 @@ import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
 import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './platform/desktop'
 import { watchUpdates } from './ui/update'
 import { askPersist } from './store/persist'
+import { installErrorNet } from './ui/errors'
+
+// filet global : erreurs et promesses rejetées sans catch → journal + bandeau discret
+installErrorNet()
 
 // demande au navigateur de ne pas effacer le coffre tout seul (état visible dans ☁ Synchronisation)
 void askPersist()

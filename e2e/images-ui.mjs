@@ -1,15 +1,15 @@
 // Images et fonds de dessins chargés à la demande, dans Chrome, sur une vraie sauvegarde :
 // npm run build && REAL=chemin node e2e/images-ui.mjs
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4178, strictPort: true } })
-const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+import { ROOT, PORT, launch } from './env.mjs'
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const b = await launch()
 const p = await b.newPage({ viewport: { width: 1400, height: 900 } })
 const errs = []; p.on('pageerror', (e) => errs.push(e.message))
 let ok = true
 try {
-  await p.goto('http://localhost:4178/')
+  await p.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(p)
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#importBtn')])
   await fc.setFiles(process.env.REAL)

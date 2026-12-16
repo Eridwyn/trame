@@ -1,17 +1,17 @@
 // Essai de bout en bout dans Chrome : node e2e/smoke.mjs (après npm run build ; lance « vite preview »)
-import { chromium } from '@playwright/test'
 import { preview, createServer } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4173, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } })
 const errors = []
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
 page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()) })
 const shot = (n) => page.screenshot({ path: `e2e/out-${n}.png` })
 try {
-  await page.goto('http://localhost:4173/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   await page.waitForSelector('#importBtn')
   await shot('1-vide')

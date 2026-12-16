@@ -11,6 +11,15 @@ updates:
     groups:
       npm:
         update-types: [minor, patch]
+  # outils de lint (ESLint, typescript-eslint, Prettier), à part de l'appli : voir tools/lint/package.json
+  - package-ecosystem: npm
+    directory: /tools/lint
+    schedule: { interval: weekly, day: monday, timezone: Europe/Paris }
+    open-pull-requests-limit: 2
+    cooldown: { default-days: 7 }
+    groups:
+      lint:
+        update-types: [minor, patch]
   - package-ecosystem: cargo
     directory: /src-tauri
     schedule: { interval: weekly, day: monday, timezone: Europe/Paris }

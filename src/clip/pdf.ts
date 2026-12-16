@@ -1,7 +1,7 @@
 /**
  * PDF → note, sans fenêtre de choix (pour l'import d'un dossier) : pages en images annotables
  * (avec leur texte pour la recherche), texte modifiable, ou pièce jointe seule.
- * pdf.js est celui fourni avec Trame (legacy/pdfjs), chargé une fois, hors ligne.
+ * pdf.js est celui fourni avec Trame (legacy/pdfjs, copié de pdfjs-dist au build), chargé une fois, hors ligne.
  */
 import type { JSONContent } from '@tiptap/core'
 import * as assets from '../store/assets'
@@ -24,10 +24,11 @@ function loadPdfJs(): Promise<PdfLib> {
   if (w.pdfjsLib) return Promise.resolve(w.pdfjsLib)
   lib ??= new Promise<PdfLib>((ok, ko) => {
     const s = document.createElement('script')
-    s.src = new URL('legacy/pdfjs/pdf.min.js', document.baseURI).href
+    s.type = 'module' // pdf.js 4 : module qui définit globalThis.pdfjsLib
+    s.src = new URL('legacy/pdfjs/pdf.min.mjs', document.baseURI).href
     s.onload = () => {
       if (!w.pdfjsLib) return ko(new Error('lecteur PDF indisponible'))
-      w.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('legacy/pdfjs/pdf.worker.min.js', document.baseURI).href
+      w.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('legacy/pdfjs/pdf.worker.min.mjs', document.baseURI).href
       ok(w.pdfjsLib)
     }
     s.onerror = () => ko(new Error('lecteur PDF indisponible'))

@@ -1,8 +1,8 @@
 // Essai des interfaces réseau dans le dessin (fiche, liaisons, vérifications, plan, config) : node e2e/interfaces.mjs
-import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
-const srv = await createServer({ root: '/home/user/trame', server: { port: 5181, strictPort: true }, logLevel: 'error' }); await srv.listen()
-const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+import { ROOT, PORT, launch } from './env.mjs'
+const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true }, logLevel: 'error' }); await srv.listen()
+const b = await launch()
 const p = await b.newPage({ viewport: { width: 1300, height: 850 } })
 const errs = [], fails = []
 const ok = (c, m) => { console.log((c ? '✓ ' : '✗ ') + m); if (!c) fails.push(m) }
@@ -21,7 +21,7 @@ const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='700'><metadata id='inkdata'>${xml(JSON.stringify(old))}</metadata></svg>`
 const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
 try {
-  await p.goto('http://localhost:5181/legacy/dessin.html')
+  await p.goto(`http://localhost:${PORT}/legacy/dessin.html`)
   await p.waitForFunction(() => window.TrameNet && window.TrameInk)
   const res = p.evaluate((s) => window.TrameInk.open(s, [], 'light'), src); res.catch(() => {})
   await p.waitForTimeout(600)

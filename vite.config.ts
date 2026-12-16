@@ -2,6 +2,8 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 // @ts-expect-error module JS sans types
 import { handleProxy } from './scripts/webdav-proxy.mjs'
+// @ts-expect-error module JS sans types
+import { pdfjs } from './scripts/vite-pdfjs.mjs'
 
 /** Le relais WebDAV aussi en développement et en aperçu (vite dev / vite preview). */
 const relais = {
@@ -16,6 +18,7 @@ export default defineConfig({
   build: { rollupOptions: { input: { main: 'index.html', dessin: 'legacy/dessin.html', lire: 'lire.html' } } },
   plugins: [
     relais,
+    pdfjs,
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['icon.svg'],
@@ -29,7 +32,7 @@ export default defineConfig({
         display: 'standalone',
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
       },
-      workbox: { navigateFallbackDenylist: [/\/__trame\//, /\/(confidentialite|conditions)(\.html)?$/], globPatterns: ['**/*.{js,css,html,svg,woff2}'], maximumFileSizeToCacheInBytes: 8 * 1024 * 1024 },
+      workbox: { navigateFallbackDenylist: [/\/__trame\//, /\/(confidentialite|conditions)(\.html)?$/], globPatterns: ['**/*.{js,mjs,css,html,svg,woff2}'], maximumFileSizeToCacheInBytes: 8 * 1024 * 1024 },
     }),
   ],
   test: {

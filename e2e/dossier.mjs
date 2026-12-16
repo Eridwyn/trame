@@ -1,10 +1,10 @@
 // Import d'un dossier entier (arborescence, PDF, Word, .md avec [[liens]], images, .zip) : node e2e/dossier.mjs (après build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAHUlEQVR4nGP8z8DAwMDAxMDAwMDAwMDAwMDAwAAAPZEBEYkUYiwAAAAASUVORK5CYII=', 'base64')
 const root = join(mkdtempSync(join(tmpdir(), 'trame-dossier-')), 'Formation TSSR')
@@ -12,14 +12,14 @@ for (const d of ['Linux', 'Reseau/TP', '.obsidian']) mkdirSync(join(root, d), { 
 writeFileSync(join(root, 'Linux/Commandes.md'), '# Commandes Linux\n\nVoir [[Cours VLAN]] et ![[arbo.png]]\n\n```bash\nls -la\n```\n')
 writeFileSync(join(root, 'Linux/arbo.png'), PNG)
 writeFileSync(join(root, 'Linux/capture.png'), PNG)
-copyFileSync('/home/user/trame/e2e/test.pdf', join(root, 'Reseau/Cours VLAN.pdf'))
-copyFileSync('/home/user/trame/e2e/test.docx', join(root, 'Reseau/TP/TP routage.docx'))
+copyFileSync(`${ROOT}/e2e/test.pdf`, join(root, 'Reseau/Cours VLAN.pdf'))
+copyFileSync(`${ROOT}/e2e/test.docx`, join(root, 'Reseau/TP/TP routage.docx'))
 writeFileSync(join(root, 'files.zip'), 'PK\x03\x04 faux zip')
 writeFileSync(join(root, 'script.ps1'), 'Get-NetIPAddress')
 writeFileSync(join(root, '.obsidian/workspace.json'), '{}')
 
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4177, strictPort: true } })
-const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const b = await launch()
 const p = await b.newPage({ viewport: { width: 1400, height: 900 } })
 const errs = []; p.on('pageerror', (e) => errs.push(e.message))
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
@@ -30,7 +30,7 @@ const importer = async () => {
   await p.waitForSelector('.dlg h3:has-text("Importer un dossier")')
 }
 try {
-  await p.goto('http://localhost:4177/')
+  await p.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(p)
   await importer()
   const resume = await p.textContent('.dlg')

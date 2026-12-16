@@ -14,3 +14,26 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npx vite build
+      # Lint : avertissements seulement pour l'instant (la config ne produit pas d'erreur) ; non bloquant.
+      - name: Lint (non bloquant)
+        run: npm run lint
+        continue-on-error: true
+      - name: Format (non bloquant, fichiers déjà au format seulement)
+        run: npm run format:check
+        continue-on-error: true
+
+  e2e:
+    # Essais de bout en bout dans Chromium : sous-ensemble court et stable (npm run e2e:ci).
+    # continue-on-error pour commencer : à rendre bloquant quand il aura tourné vert quelques semaines.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx vite build
+      - run: npm run e2e:ci

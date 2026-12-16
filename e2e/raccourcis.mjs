@@ -1,10 +1,10 @@
 // Raccourcis clavier et saisie rapide façon Markdown / Obsidian : node e2e/raccourcis.mjs (après build)
 // Les touches sont envoyées comme par un clavier AZERTY (key = lettre tapée, code = place de la touche en QWERTY).
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4192, strictPort: true } })
-const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+import { ROOT, PORT, launch } from './env.mjs'
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const b = await launch()
 const p = await b.newPage({ viewport: { width: 1500, height: 850 } })
 const errors = []
 p.on('pageerror', (e) => errors.push(e.message))
@@ -31,7 +31,7 @@ const reset = async (text = 'Bonjour le monde') => {
   if (text) await p.keyboard.type(text)
 }
 try {
-  await p.goto('http://localhost:4192/'); await ouvrirCoffre(p)
+  await p.goto(`http://localhost:${PORT}/`); await ouvrirCoffre(p)
   await p.click('#newNote'); await p.fill('#title', 'Essai raccourcis'); await reset()
 
   // ---------------------------------------------------------------- modules (Alt+lettre)

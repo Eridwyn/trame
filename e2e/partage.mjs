@@ -1,11 +1,11 @@
 // Essai de bout en bout : partage (page web, paquet chiffré, PDF). node e2e/partage.mjs (après npm run build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { readFileSync } from 'node:fs'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4173, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true })
 const page = await ctx.newPage()
 const errors = []
@@ -23,7 +23,7 @@ async function newNote(title, typing) {
   await page.waitForTimeout(400)
 }
 try {
-  await page.goto('http://localhost:4173/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   await page.waitForSelector('#shareBtn')
   await newNote('STP', ['Protocole anti-boucle.'])

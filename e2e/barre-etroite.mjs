@@ -1,13 +1,13 @@
 // Barre latérale étroite : rien ne déborde en haut ni en bas : node e2e/barre-etroite.mjs (après build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4181, strictPort: true } })
-const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+import { ROOT, PORT, launch } from './env.mjs'
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const b = await launch()
 const p = await b.newPage({ viewport: { width: 1200, height: 800 } })
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
 try {
-  await p.goto('http://localhost:4181/'); await ouvrirCoffre(p)
+  await p.goto(`http://localhost:${PORT}/`); await ouvrirCoffre(p)
   for (const w of [400, 360, 340, 300, 260, 230, 220]) {
     await p.evaluate((w) => document.documentElement.style.setProperty('--sidew', w + 'px'), w)
     await p.waitForTimeout(100)
