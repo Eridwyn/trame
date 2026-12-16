@@ -3,7 +3,7 @@ import { isPhone, phoneQuery, setView, view } from './phone'
 import { NoteStore } from '../store/notes'
 import * as media from '../store/media'
 import { migrateInlineFiles } from '../store/migrate-assets'
-import { createEditor, loadDoc, onDocLoaded } from '../editor/editor'
+import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
@@ -64,6 +64,8 @@ export class App {
   /** téléphone : la note s'ouvre en lecture, ✏️ passe en modification */
   editing = false
   private editTimer: ReturnType<typeof setTimeout> | null = null
+  /** La note affichée vient d'une version plus récente de Trame : lecture seule, jamais réenregistrée. */
+  private newer = false
   /** Notes ouvertes avant / après celle-ci (précédent / suivant, comme Notion). */
   private history: string[] = []
   private fwd: string[] = []
@@ -76,6 +78,7 @@ export class App {
     await gate(this.vault)
     this.store.crypt = this.vault
     this.layout()
+    this.store.onOrphan = () => this.banner('⚠ Un journal de secours n’a pas pu être lu (il vient d’un autre coffre, ou il est abîmé). Il est gardé à part dans ce navigateur (« trame-journal-orphelin ») : rien n’est effacé.', 'warn', 'journalOrphan')
     this.readOnly = !(await this.takeWriterLock())
     // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
     if (!this.readOnly) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
@@ -83,6 +86,8 @@ export class App {
     await loadModules()
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
+    this.store.isEditing = (id) => this.isEditing(id)
+    this.store.unreadable = (d) => !canRead(this.editor.schema, d)
     this.toc = new Toc(() => this.editor)
     // le sommaire suit tout changement du texte (frappe, collage, IA, synchro…)
     this.editor.on('update', () => this.toc.schedule())
@@ -113,11 +118,16 @@ export class App {
     else if (isPhone()) setView('list')
 
     // garanties à la fermeture / mise en arrière-plan
-    addEventListener('beforeunload', (e) => {
+    // le journal est écrit tout de suite (texte chiffré préparé d'avance), puis mis à jour si la page vit encore
+    const keep = () => {
       this.commitEditor()
-      if (this.store.isDirty()) { void this.store.writeJournal(); void this.store.flush(); e.preventDefault() }
-    })
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { this.commitEditor(); void this.store.flush() } })
+      if (!this.store.isDirty()) return false
+      this.store.writeJournalNow(); void this.store.writeJournal(); void this.store.flush()
+      return true
+    }
+    addEventListener('beforeunload', (e) => { if (keep()) e.preventDefault() })
+    addEventListener('pagehide', () => keep())
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keep() })
     const clipVis = () => { $('#clipBtn').hidden = !isOn('web') }
     clipVis(); onModules(clipVis)
     if (!this.readOnly) watchClips(this, clip)
@@ -336,7 +346,7 @@ export class App {
     $('#empty').hidden = true
     ;($('.paper') as HTMLElement).hidden = false
     ;($('#title') as HTMLInputElement).value = n.title
-    loadDoc(this.editor, n.doc)
+    this.showDoc(n.doc)
     if (this.query.trim()) this.searchMarksInNote()
     else this.find.refresh()
     this.editing = false
@@ -367,7 +377,14 @@ export class App {
   }
 
   /** Modifiable ? Sur téléphone, seulement après ✏️ (pas de clavier qui surgit à la lecture). */
-  canEdit() { return !this.readOnly && !!this.current && !this.current.trashed && (!isPhone() || this.editing) }
+  /** Affiche le document ; s'il vient d'une version plus récente de Trame, la note passe en lecture seule. */
+  private showDoc(doc: Note['doc']) {
+    this.newer = !loadDoc(this.editor, doc)
+    if (this.newer) this.banner('Cette note vient d’une version plus récente de Trame : mets Trame à jour pour la modifier.', 'warn', 'newerNote')
+    else document.getElementById('newerNote')?.remove()
+  }
+
+  canEdit() { return !this.readOnly && !this.newer && !!this.current && !this.current.trashed && (!isPhone() || this.editing) }
 
   applyEditable() {
     const ok = this.canEdit()
@@ -381,7 +398,7 @@ export class App {
     b.setAttribute('aria-label', b.title)
     // sans note modifiable, la barre de mise en forme est grisée et ignorée au clavier
     const tb = $('#toolbar'); tb.inert = !ok; tb.classList.toggle('off', !ok)
-    b.disabled = this.readOnly || !this.current || !!this.current.trashed
+    b.disabled = this.readOnly || this.newer || !this.current || !!this.current.trashed
   }
 
   setEditing(on: boolean) {
@@ -413,6 +430,8 @@ export class App {
 
   showEmpty() {
     this.current = null
+    this.newer = false
+    document.getElementById('newerNote')?.remove()
     ;($('.paper') as HTMLElement).hidden = true
     $('#empty').hidden = false
     this.toc?.refresh(true)
@@ -421,7 +440,7 @@ export class App {
   }
 
   private onEdit() {
-    if (!this.current || this.readOnly) return
+    if (!this.current || this.readOnly || this.newer) return
     // le document est lu (getJSON) au plus toutes les 300 ms, et toujours avant de changer de note
     if (this.editTimer) return
     this.editTimer = setTimeout(() => this.commitEditor(), 300)
@@ -436,6 +455,9 @@ export class App {
    * un coffre) ; `''` dans `ids` = dossiers et réglages. La note affichée est rechargée si elle a changé ailleurs.
    */
   async refreshAfterSync(ids: string[], full = false) {
+    // la frappe en cours passe d'abord dans la mémoire : la note devient « à enregistrer », n'est pas
+    // remplacée, et son enregistrement versera la version venue d'ailleurs dans l'historique
+    this.commitEditor()
     if (full) await this.store.load()
     else await this.store.reload(ids)
     if (full || ids.includes('')) {
@@ -450,7 +472,8 @@ export class App {
     this.current = fresh
     if (ids.includes(cur.id) && !this.isEditing(cur.id) && !this.store.isDirty(cur.id)) {
       ;($('#title') as HTMLInputElement).value = fresh.title
-      loadDoc(this.editor, fresh.doc)
+      this.showDoc(fresh.doc)
+      this.applyEditable()
       this.renderTop()
     }
   }
@@ -458,7 +481,7 @@ export class App {
   /** Copie le contenu de l'éditeur dans la note (mémoire) ; l'enregistrement suit automatiquement. */
   commitEditor() {
     if (this.editTimer) { clearTimeout(this.editTimer); this.editTimer = null } else return
-    if (!this.current || this.readOnly) return
+    if (!this.current || this.readOnly || this.newer) return
     this.store.update(this.current.id, { doc: this.editor.getJSON() })
   }
 
