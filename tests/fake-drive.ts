@@ -10,6 +10,9 @@ export class FakeDrive {
   anyone = new Set<string>()
   private n = 0
   private clock = 0
+  /** journal des changements (API « changes ») */
+  log: string[] = []
+  private touch(id: string) { this.log.push(id) }
   private stamp() { return new Date(Date.UTC(2026, 11, 14) + ++this.clock * 1000).toISOString() }
   private md5(d: Uint8Array) { let h = 0; for (const b of d) h = (h * 31 + b) >>> 0; return h.toString(16) + ':' + d.length }
   private meta(f: F) { return { id: f.id, name: f.name, md5Checksum: f.mime === 'folder' ? undefined : this.md5(f.data).split(':')[0], size: String(f.data.length), modifiedTime: f.modifiedTime } }
@@ -31,7 +34,7 @@ export class FakeDrive {
     if (url.pathname.startsWith('/upload/')) {
       if (method === 'PATCH' && idm) {
         const f = this.files.get(idm[1]); if (!f) return this.resp(404)
-        f.data = body; f.modifiedTime = this.stamp(); return this.resp(200, this.meta(f))
+        f.data = body; f.modifiedTime = this.stamp(); this.touch(f.id); return this.resp(200, this.meta(f))
       }
       // multipart : [json][binaire]
       const ct = (init.headers as Record<string, string>)['Content-Type']
@@ -44,6 +47,7 @@ export class FakeDrive {
       const id = 'f' + ++this.n
       const t = this.stamp()
       this.files.set(id, { id, name: json.name, parents: json.parents, mime: 'bin', data: body.slice(start, end), trashed: false, modifiedTime: t, createdTime: t })
+      this.touch(id)
       return this.resp(200, this.meta(this.files.get(id)!))
     }
     if (method === 'GET' && idm && url.searchParams.get('alt') === 'media') {
@@ -51,7 +55,7 @@ export class FakeDrive {
     }
     if (method === 'PATCH' && idm) {
       const f = this.files.get(idm[1]); if (!f) return this.resp(404)
-      Object.assign(f, JSON.parse(new TextDecoder().decode(body))); return this.resp(200, this.meta(f))
+      Object.assign(f, JSON.parse(new TextDecoder().decode(body))); this.touch(f.id); return this.resp(200, this.meta(f))
     }
     const perm = /\/files\/([^/]+)\/permissions$/.exec(url.pathname)
     if (method === 'POST' && perm) {
@@ -60,7 +64,16 @@ export class FakeDrive {
       if (j.type === 'anyone' && j.role === 'reader') this.anyone.add(perm[1])
       return this.resp(200, { id: 'p' + ++this.n })
     }
-    if (method === 'DELETE' && idm) { const ok = this.files.delete(idm[1]); this.anyone.delete(idm[1]); return this.resp(ok ? 204 : 404) }
+    if (method === 'GET' && url.pathname.endsWith('/changes/startPageToken')) return this.resp(200, { startPageToken: String(this.log.length) })
+    if (method === 'GET' && url.pathname.endsWith('/changes')) {
+      const from = Number(url.searchParams.get('pageToken'))
+      const ids = [...new Set(this.log.slice(from))]
+      return this.resp(200, {
+        newStartPageToken: String(this.log.length),
+        changes: ids.map((id) => { const f = this.files.get(id); return f ? { fileId: id, file: { id, parents: f.parents, md5Checksum: this.meta(f).md5Checksum, trashed: f.trashed } } : { fileId: id, removed: true } }),
+      })
+    }
+    if (method === 'DELETE' && idm) { this.touch(idm[1]); const ok = this.files.delete(idm[1]); this.anyone.delete(idm[1]); return this.resp(ok ? 204 : 404) }
     if (method === 'POST') {
       const j = JSON.parse(new TextDecoder().decode(body)); const id = 'd' + ++this.n; const t = this.stamp()
       this.files.set(id, { id, name: j.name, parents: (j.parents ?? ['root']).map((p: string) => (p === 'root' ? 'root' : p)), mime: 'folder', data: new Uint8Array(), trashed: false, modifiedTime: t, createdTime: t })

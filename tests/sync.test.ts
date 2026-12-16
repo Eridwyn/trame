@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { IDBFactory } from 'fake-indexeddb'
 import * as db from '../src/store/db'
 import { NoteStore } from '../src/store/notes'
@@ -205,6 +205,86 @@ describe('synchro entre deux appareils', () => {
     const C2 = new Device(); C2.idb = C.idb; await C2.use(); await C2.vault.init()
     expect(await C2.vault.unlockPassword('pwC')).toBe(false)
     expect(await C2.vault.unlockPassword('pwA')).toBe(true)
+  })
+})
+
+describe('synchro rapide quand rien ne change', () => {
+  it('rien relu ni envoyé ; une modif ici, là-bas, ou un fichier abîmé à la main relance un passage complet', async () => {
+    const { st, A, B } = await twoDevices()
+    await A.use(); const n = A.store.create('Général', 'Plan', para('v1')); await A.store.flush()
+    await A.sync(st); await B.sync(st); await A.sync(st)
+    let reads = 0
+    const read = st.read.bind(st); st.read = async (x) => { reads++; return read(x) }
+    expect((await A.sync(st)).quick).toBe(true)
+    expect(reads).toBe(0)
+    // modif sur B → A ne passe pas en rapide et la reçoit
+    await B.use(); B.store.update(n.id, { doc: para('v2') }); await B.sync(st)
+    let r = await A.sync(st)
+    expect(r.quick).toBe(false)
+    expect(text(A.store.get(n.id))).toContain('v2')
+    await A.sync(st)
+    expect((await A.sync(st)).quick).toBe(true)
+    // fichier modifié à la main dans le stockage : vu (et refusé)
+    const name = [...st.files.keys()].find((k) => k.startsWith('n/'))!
+    st.files.set(name, { data: new Uint8Array([1, 2, 3]), v: 999 })
+    r = await A.sync(st)
+    expect(r.quick).toBe(false)
+    expect(r.rejected.length).toBe(1)
+    // modif ici
+    await A.use(); A.store.update(n.id, { doc: para('v3') }); await A.store.flush()
+    r = await A.sync(st)
+    expect(r.quick).toBe(false)
+    expect(r.up).toBeGreaterThan(0)
+  })
+})
+
+describe('examen de la base mémorisé', () => {
+  it('images non relues quand rien n\'y a été écrit, mais renvoyées (relues à ce moment-là) si effacées ailleurs', async () => {
+    const { st, A } = await twoDevices()
+    await A.use()
+    const ref = (await fromDataUrl('data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'C')))!
+    A.store.create('Général', 'Img', { type: 'doc', content: [{ type: 'image', attrs: { src: ref } }] } as never); await A.store.flush()
+    await A.sync(st); await A.sync(st)
+    const aName = [...st.files.keys()].find((k) => k.startsWith('a/'))!
+    const before = st.files.get(aName)!.data
+    // une note change ici (les images, non) : le magasin des images n'est pas relu
+    const spy = vi.spyOn(db, 'rawEntries')
+    try {
+      await A.use(); A.store.create('Général', 'Autre', para('x')); await A.store.flush()
+      st.files.delete(aName) // supprimée ailleurs, encore utilisée ici
+      const r = await A.sync(st)
+      expect(spy.mock.calls.filter((c) => c[0] === 'assets').length).toBe(0)
+      expect(spy.mock.calls.filter((c) => c[0] === 'notes').length).toBeGreaterThan(0)
+      expect(r.up).toBeGreaterThanOrEqual(2)
+    } finally { spy.mockRestore() }
+    expect([...st.files.get(aName)!.data]).toEqual([...before])
+  })
+})
+
+describe('dossiers supprimés', () => {
+  it('un dossier supprimé sur A pendant que B en crée un autre ne revient pas ; un renommage non plus', async () => {
+    const { st, A, B } = await twoDevices()
+    await A.use(); await A.store.setFolders(['Général', 'Vieux', 'Réseau'])
+    await A.sync(st); await B.sync(st)
+    expect(B.store.folders).toContain('Vieux')
+    // en même temps : A supprime « Vieux » et renomme « Réseau », B crée « Nouveau »
+    await A.use(); await A.store.setFolders(['Général', 'Réseaux'])
+    await B.use(); await B.store.setFolders([...B.store.folders, 'Nouveau'])
+    await A.sync(st); await B.sync(st); await A.sync(st); await B.sync(st)
+    for (const d of [A, B]) expect([...d.store.folders].sort()).toEqual(['Général', 'Nouveau', 'Réseaux'])
+  })
+  it('liste affichée pas encore rafraîchie après une synchro : le dossier supprimé ailleurs ne revient pas', async () => {
+    const { st, A, B } = await twoDevices()
+    await A.use(); await A.store.setFolders(['Général', 'Vieux'])
+    await A.sync(st); await B.sync(st)
+    await A.use(); await A.store.setFolders(['Général']); await A.sync(st)
+    // B reçoit la suppression, mais son écran montre encore l'ancienne liste
+    await B.use(); await syncOnce(B.vault, st, { isDirty: () => false, usedAssets: async () => new Set() })
+    expect(B.store.folders).toContain('Vieux')
+    await B.store.setFolders([...B.store.folders, 'Clip'])
+    expect(B.store.folders).not.toContain('Vieux')
+    await B.sync(st); await A.sync(st)
+    expect([...A.store.folders].sort()).toEqual(['Clip', 'Général'])
   })
 })
 

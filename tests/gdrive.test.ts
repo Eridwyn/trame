@@ -108,4 +108,39 @@ describe('Google Drive', () => {
     await B.store.load()
     expect(B.store.get([...A.store.notes.keys()][0])).toBeDefined()
   })
+
+  it('rien de changé : une seule requête, rien relu ; un changement d\'ailleurs est vu tout de suite', async () => {
+    const d = new FakeDrive()
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    const n = A.store.create('Général', 'VLAN', para('vlan 10')); await A.store.flush()
+    const stA = new DriveStorage(auth(d), d.fetch, noWait)
+    await A.sync(stA)
+    const stB = new DriveStorage(auth(d), d.fetch, noWait)
+    const B = await new Device().use(); await B.vault.init()
+    expect(await B.vault.join(JSON.parse(fromUtf8((await stB.read('coffre.json'))!)), 'pw')).toBe(true)
+    await B.store.load(); await B.sync(stB)
+    // passage complet suivant sur A (ses propres envois ne comptent pas comme « changé ailleurs »)
+    await A.sync(stA)
+    await A.use()
+    d.calls.length = 0
+    let busy = 0
+    const r = await syncOnce(A.vault, stA, { isDirty: () => false, usedAssets: () => usedAssets(), busy: () => busy++ })
+    expect(r.quick).toBe(true)
+    expect(d.calls).toEqual(['GET /drive/v3/changes'])
+    expect(busy).toBe(0)
+    // B modifie la note : A le voit au passage suivant
+    await B.use(); B.store.update(n.id, { doc: para('vlan 20') }); await B.sync(stB)
+    const r2 = await A.sync(stA)
+    expect(r2.quick).toBe(false)
+    expect(JSON.stringify(A.store.get(n.id)?.doc)).toContain('vlan 20')
+    // une modif ici : passage complet aussi
+    await A.use(); A.store.update(n.id, { doc: para('vlan 30') }); await A.store.flush()
+    let busyA = 0
+    const r3 = await syncOnce(A.vault, stA, { isDirty: () => false, usedAssets: () => usedAssets(), busy: () => busyA++ })
+    expect(r3.quick).toBe(false)
+    expect(r3.up).toBeGreaterThan(0)
+    expect(busyA).toBe(1)
+    await B.sync(stB)
+    expect(JSON.stringify(B.store.get(n.id)?.doc)).toContain('vlan 30')
+  })
 })

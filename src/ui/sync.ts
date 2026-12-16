@@ -218,8 +218,10 @@ export class SyncManager {
     return this.running
   }
 
-  private hooks() {
+  /** `busy` : appelé quand un fichier part ou arrive vraiment ; un passage où rien ne bouge ne fait pas tourner ⟳ */
+  private hooks(busy: () => void) {
     return {
+      busy,
       isDirty: (id: string) => this.app.store.isDirty(id) || this.app.isEditing(id),
       usedAssets: () => usedAssets([...this.app.store.notes.values()]),
       progress: (done: number, total: number) => this.progress(done, total),
@@ -236,10 +238,9 @@ export class SyncManager {
     if (this.local) await this.runLocal()
     const st = this.storage
     if (!st || (auto && this.status.kind === 'reconnect')) return
-    this.setStatus({ kind: 'busy' })
     let rep: SyncReport
     try {
-      rep = await syncOnce(this.app.vault, st, this.hooks(), STATE_KEY)
+      rep = await syncOnce(this.app.vault, st, this.hooks(() => this.setStatus({ kind: 'busy' })), STATE_KEY)
     } catch (e) {
       this.progress(0, 0)
       if (e instanceof VaultMismatch) { this.setStatus({ kind: 'error', msg: 'autre coffre à cet endroit' }); void this.offerJoin(e.remote); return }
@@ -259,10 +260,9 @@ export class SyncManager {
   /** Trame.exe : synchro avec le coffre local. Une erreur ici n'empêche pas l'endroit en plus. */
   private async runLocal(retried = false): Promise<void> {
     const st = this.local!
-    this.localStatus = { kind: 'busy' }; this.render()
     let rep: SyncReport
     try {
-      rep = await syncOnce(this.app.vault, st, this.hooks(), LOCAL_STATE_KEY)
+      rep = await syncOnce(this.app.vault, st, this.hooks(() => { this.localStatus = { kind: 'busy' }; this.render() }), LOCAL_STATE_KEY)
     } catch (e) {
       this.progress(0, 0)
       if (e instanceof VaultMismatch && !retried && this.app.vault.header) {
