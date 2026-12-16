@@ -5,6 +5,7 @@
  */
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
+import { storageInfo, askPersist, describe as describeStorage } from '../store/persist'
 import { syncOnce, forgetState, VaultMismatch, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
@@ -455,8 +456,22 @@ export class SyncManager {
           this.storage ? act('Arrêter la synchro', () => this.disconnect()) : null,
         ),
       ]
+    // navigateur seulement : le coffre vit dans IndexedDB (dans Trame.exe, il est dans un vrai dossier)
+    let browserPart: (HTMLElement | null)[] = []
+    if (!this.local && !isDesktop()) {
+      const info = await storageInfo()
+      const d = describeStorage(info, !!this.storage)
+      if (d.text) browserPart = [
+        h('h3', { textContent: '🗄 Stockage de ce navigateur' }),
+        h('p', { class: d.warn ? 'warn-text' : 'muted', textContent: d.text }),
+        info.persisted === false ? h('div', { class: 'lock-btns left' }, act('Demander la protection', async () => {
+          toast(await askPersist() ? 'Stockage protégé 🔒' : 'Le navigateur a refusé pour l’instant. Installer Trame (icône ⊕ dans la barre d’adresse) ou la mettre en favori aide souvent.')
+        })) : null,
+      ]
+    }
     const body = h('div', { class: 'vault-settings' },
       ...head,
+      ...browserPart,
       h('p', { class: 'muted', textContent: 'Les fichiers synchronisés sont chiffrés et ont des noms sans signification : sans ton mot de passe, ils sont illisibles. Si une note est modifiée sur deux appareils, la plus récente gagne et l’autre version va dans l’historique.' }),
       h('p', { class: 'muted', textContent: orphans.length
         ? `Ménage : ${orphans.length} fichier(s) joint(s) inutilisé(s) depuis plus de 7 jours (${(orphans.reduce((n, a) => n + a.size, 0) / 1e6).toFixed(1)} Mo). Fait automatiquement une fois par jour.`

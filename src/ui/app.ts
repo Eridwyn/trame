@@ -20,6 +20,7 @@ import { loadModules } from '../modules/modules'
 import { openModules } from '../modules/ui'
 import { openDesktopDownload } from './desktop-download'
 import { isDesktop } from '../platform/desktop'
+import { storageInfo, nearFull, fmtBytes } from '../store/persist'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
@@ -101,6 +102,9 @@ export class App {
         if (localStorage.getItem(OFFER_SYNC)) { localStorage.removeItem(OFFER_SYNC); void this.sync.offerFirstSync() }
       })
       startLinkPurge()
+      if (!isDesktop()) setTimeout(() => void storageInfo().then((i) => {
+        if (nearFull(i)) this.banner(`⚠ Le stockage de ce navigateur est presque plein (${fmtBytes(i.usage!)} sur ${fmtBytes(i.quota!)}). Fais le ménage des fichiers joints (☁ Synchronisation) ou libère de la place sur le disque.`, 'warn', 'storageFull')
+      }), 5000)
     }
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
