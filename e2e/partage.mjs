@@ -103,6 +103,25 @@ try {
   await page.waitForTimeout(300)
   ok((await page.inputValue('#title')).includes('Trunk') && (await page.inputValue('#noteFolder')) === 'Partage : Cours VLAN', 'le lien mène à la copie reçue, pas à l’originale')
   await shot(page, '6-recu')
+
+  // glisser le .trame sur la note ouverte : c'est un partage à ouvrir (mot de passe), pas un fichier à joindre
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const dt = new DataTransfer(); dt.items.add(new File([bytes], 'Cours VLAN.trame'))
+    const ed = document.querySelector('.editor')
+    ed.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
+    ed.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+  }, readFileSync(pkgPath).toString('base64'))
+  await page.waitForSelector('.dlg input[type=password]')
+  ok((await page.textContent('.dlg')).includes('mot de passe'), 'paquet glissé : mot de passe demandé')
+  await page.fill('.dlg input[type=password]', 'partage-123'); await page.click('.dlg .btn.primary')
+  await page.waitForSelector('.dlg.wide:has-text("Ouvrir un partage")')
+  await shot(page, '7-glisse')
+  await page.click('.dlg.wide .btn.primary')
+  await page.waitForTimeout(800)
+  ok((await page.$$eval('.folder', (f) => f.filter((x) => x.textContent.includes('Partage : Cours VLAN')).length)) >= 1, 'paquet glissé importé')
+  await page.click('.folder:has-text("Partage : Cours VLAN")'); await page.waitForTimeout(300)
+  ok((await page.$$('.note-item')).length === 6, 'les 3 notes reçues une 2e fois, à côté des premières : ' + (await page.$$('.note-item')).length)
   if (errors.length) throw new Error(errors.join('\n'))
   console.log('TOUT EST OK')
 } catch (e) { console.error(e); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }

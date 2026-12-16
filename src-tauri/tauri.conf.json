@@ -40,6 +40,17 @@
         ],
         "displayLanguageSelector": false
       }
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "trame"
+        ],
+        "name": "Trame.Paquet",
+        "description": "Partage Trame (paquet chiffré)",
+        "role": "Viewer",
+        "mimeType": "application/x-trame"
+      }
+    ]
   }
 }
