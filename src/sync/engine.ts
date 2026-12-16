@@ -29,7 +29,8 @@ import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modul
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 
-const STATE_KEY = 'sync:state'
+/** état de la synchro avec l'endroit principal ; un autre endroit a le sien (`sync:state:<nom>`) */
+export const STATE_KEY = 'sync:state'
 // images d'abord (une note les affiche), puis réglages et notes ; l'historique (le plus gros) en dernier
 const ORDER: db.StoreName[] = ['assets', 'meta', 'notes', 'versions']
 /** transferts menés en même temps (Drive et NAS répondent bien plus vite à plusieurs) */
@@ -73,29 +74,33 @@ export interface SyncHooks {
 
 const sha = async (b: Uint8Array) => toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', buf(b)))).slice(0, 22)
 
-async function readState(vaultId: string): Promise<State> {
-  const s = await db.get<State>('meta', STATE_KEY)
+async function readState(vaultId: string, key: string): Promise<State> {
+  const s = await db.get<State>('meta', key)
   return s && s.vault === vaultId ? s : { vault: vaultId, files: {} }
 }
-export async function forgetState() { await db.del('meta', [STATE_KEY]) }
+export async function forgetState(key = STATE_KEY) { await db.del('meta', [key]) }
 
 interface Local { store: db.StoreName; key: IDBValidKey; env: Uint8Array; hash: string }
 
-export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks): Promise<SyncReport> {
+/**
+ * Une synchro complète avec un endroit. `stateKey` : où garder la « base » de CET endroit. Trame.exe
+ * synchronise plusieurs endroits l'un après l'autre (coffre local + Drive ou NAS), chacun avec la sienne.
+ */
+export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stateKey = STATE_KEY): Promise<SyncReport> {
   const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false }
   for (let round = 0; round < 3; round++) {
-    const again = await oneRound(vault, st, hooks, rep)
+    const again = await oneRound(vault, st, hooks, rep, stateKey)
     if (!again) break
   }
   return rep
 }
 
-async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncReport): Promise<boolean> {
+async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncReport, stateKey: string): Promise<boolean> {
   if (!vault.header || !vault.unlocked) throw new db.LockedError()
   const master = vault.masterCopy()
   try {
     const dataKey = await K.dataKey(master), names = await K.nameKey(master)
-    const state = await readState(vault.header.id)
+    const state = await readState(vault.header.id, stateKey)
     const remoteList = await st.list()
     const remote = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f.fp]))
     let again = false
@@ -218,7 +223,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
           try { await step(name) } catch (e) { queue.length = 0; throw e } // une erreur arrête les autres
           hooks.progress?.(++done, sorted.length)
-          if (++ops % 100 === 0) await db.put('meta', state, STATE_KEY) // reprise possible si coupé
+          if (++ops % 100 === 0) await db.put('meta', state, stateKey) // reprise possible si coupé
         }
       }
       await Promise.all(Array.from({ length: PARALLEL }, worker))
@@ -242,7 +247,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       } catch { rep.rejected.push(f.name) }
     }
 
-    await db.put('meta', state, STATE_KEY)
+    await db.put('meta', state, stateKey)
     await db.put('meta', Date.now(), 'sync:last')
     return again
 
