@@ -106,4 +106,4 @@ npm run bureau       # Trame.exe (src-tauri/target/release)
 cd src-tauri && cargo test
 ```
 
-L'exe Windows est fabriqué par GitHub Actions (`.github/workflows/bureau.yml`, artefact « Trame-windows »).
+L'exe Windows est fabriqué par GitHub Actions (`.github/workflows/bureau.yml`). **Publier une version** : changer `version` dans `package.json`, puis fusionner dans `main` : la version `vX.Y.Z` est créée avec `Trame-setup.exe` et `Trame-windows.zip`, et les Trame.exe déjà installés la proposent.
