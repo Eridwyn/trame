@@ -560,7 +560,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         const r = decode(await envelope.open(dataKey, data))
         if (r.s !== 'notes' || (await fileName(names, 'notes', r.k)) !== 'n/' + m[1]) throw new Error()
         const n = r.v as Note
-        await db.put('versions', { noteId: n.id, t: await freeVersionT(n.id, n.updated), title: n.title, doc: n.doc, why: 'Copie en conflit trouvée dans le stockage' } satisfies Version)
+        await db.put('versions', { noteId: n.id, t: await freeVersionT(n.id, n.updated), saved: Date.now(), title: n.title, doc: n.doc, why: 'Copie en conflit trouvée dans le stockage' } satisfies Version)
         rep.conflicts.push(n.title || 'Sans titre')
         await st.remove(f.name)
         again = true
@@ -670,7 +670,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       const loser = theirsWins ? mine : theirs
       // la perdante va TOUJOURS dans l'historique (une version par conflit, jamais à la place d'une autre)
       await db.put('versions', {
-        noteId: id, t: await freeVersionT(id, loser.updated), title: loser.title, doc: loser.doc,
+        noteId: id, t: await freeVersionT(id, loser.updated), saved: Date.now(), title: loser.title, doc: loser.doc,
         why: theirsWins ? 'Conflit de synchro : version de cet appareil' : 'Conflit de synchro : version de l’autre appareil',
       } satisfies Version)
       rep.conflicts.push(mine.title || theirs.title || 'Sans titre')
