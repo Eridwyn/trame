@@ -41,6 +41,8 @@ button:disabled{opacity:.4;cursor:default}
 .folder .fact{display:none;border:none;background:none;color:var(--muted);padding:0 3px}
 .folder:hover .fact{display:inline}
 .folder .fact:hover{color:var(--accent)}
+.folder .ftwist{border:none;background:none;color:var(--muted);padding:0;width:14px;flex:none;font-size:11px;cursor:pointer}
+.folder .ftwist.none{visibility:hidden}
 .notes{flex:1;overflow:auto;padding:0 8px 12px}
 .note-item{padding:9px 12px;border-radius:10px;cursor:pointer;margin-bottom:2px;border:1px solid transparent}
 .note-item:hover{background:var(--hover)}
@@ -205,6 +207,9 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .imp-bar{width:100%}
 .imp-report .warn{color:#b45309;font-weight:600}.imp-report .ok{color:var(--ok-b);font-weight:600}
 .imp-list{max-height:40vh;overflow:auto;font-size:13px}
+.imp-float{position:fixed;right:16px;bottom:16px;z-index:60;width:min(360px,calc(100vw - 32px));background:var(--panel,var(--bg));border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 30px #0003;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.imp-float .imp-what{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+.imp-float .btn{align-self:flex-end}
 .muted{color:var(--muted);font-size:13px}
 .ver-body{display:grid;grid-template-columns:240px 1fr;gap:14px;height:62vh}
 .ver-list{overflow:auto;display:flex;flex-direction:column;gap:2px}

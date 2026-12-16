@@ -15,6 +15,8 @@ export interface Note {
   legacyId?: string
   /** Date du dernier import depuis l'ancien carnet (pour savoir si la note a été modifiée depuis dans Trame). */
   imported?: number
+  /** Provenance d'un import de dossier (« dossier:<chemin> »), pour réimporter sans doublon. */
+  origin?: string
 }
 
 /** Photo d'une note à un instant donné (historique des versions). */
