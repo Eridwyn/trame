@@ -102,13 +102,22 @@ export class SyncManager {
   }
 
   async start() {
-    const dav = await db.get<WebDavConfig>('meta', WEBDAV_KEY).catch(() => undefined)
-    const dir = await db.get<FileSystemDirectoryHandle>('meta', FOLDER_KEY).catch(() => undefined)
-    const gd = await db.get<DriveConfig>('meta', GDRIVE_KEY).catch(() => undefined)
+    // réglages illisibles (erreur passagère d'IndexedDB) : on ne devine RIEN. Croire qu'il n'y a pas
+    // d'endroit en plus ferait déplacer puis oublier son état (migrateLocalState) ; on s'arrête là.
+    let dav: WebDavConfig | undefined, dir: FileSystemDirectoryHandle | undefined, gd: DriveConfig | undefined
+    let root: string | undefined, plus: string | undefined
+    try {
+      dav = await db.get<WebDavConfig>('meta', WEBDAV_KEY)
+      dir = await db.get<FileSystemDirectoryHandle>('meta', FOLDER_KEY)
+      gd = await db.get<DriveConfig>('meta', GDRIVE_KEY)
+      if (isDesktop()) { root = await db.get<string>('meta', NATIVE_KEY); plus = await db.get<string>('meta', NATIVE_PLUS_KEY) }
+    } catch (e) {
+      console.warn('Trame : réglages de synchro illisibles', e)
+      this.setStatus({ kind: 'error', msg: 'réglages de synchro illisibles : recharge la page' })
+      return
+    }
     if (isDesktop()) {
       // Trame.exe : le coffre local (à côté de l'exe, sur la clé) est TOUJOURS synchronisé, sans rien demander
-      let root = await db.get<string>('meta', NATIVE_KEY).catch(() => undefined)
-      const plus = await db.get<string>('meta', NATIVE_PLUS_KEY).catch(() => undefined)
       if (!root || root === 'off') root = (await lieux()).coffre // « off » : ancien réglage, le local ne s'arrête plus
       await migrateLocalState(!!(gd || dav || plus))
       this.local = new NativeFolderStorage(root)
