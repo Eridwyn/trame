@@ -10,6 +10,7 @@ import type { RemoteFile, Storage } from './storage'
 import { buf, concat, utf8 } from '../crypto/bytes'
 
 const API = 'https://www.googleapis.com/drive/v3/files'
+const CHANGES = 'https://www.googleapis.com/drive/v3/changes'
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files'
 export const DRIVE_FOLDER = 'Trame-coffre'
 const FOLDER_MIME = 'application/vnd.google-apps.folder'
@@ -29,13 +30,19 @@ export class DriveError extends Error {
 const toDrive = (name: string) => name.replace(/^([nvam])\//, '$1_')
 const fromDrive = (name: string) => name.replace(/^([nvam])_/, '$1/')
 
-interface DFile { id: string; name: string; md5Checksum?: string; modifiedTime?: string; size?: string }
+interface DFile { id: string; name: string; md5Checksum?: string; modifiedTime?: string; size?: string; parents?: string[]; trashed?: boolean }
+interface DChange { fileId: string; removed?: boolean; file?: DFile }
+interface DChanges { changes: DChange[]; nextPageToken?: string; newStartPageToken?: string }
 
 export class DriveStorage implements Storage {
   readonly kind = 'drive'
   readonly label = 'Google Drive'
   private folderId: string | null = null
   private ids = new Map<string, string>()
+  /** synchro en cours : point de départ des changements, et ce que NOUS avons écrit depuis (id → md5, ou corbeille) */
+  private watch: { token: string; own: Map<string, string> } | null = null
+  /** point à partir duquel rien d'autre que nos écritures n'a changé (null : on ne sait pas) */
+  private clean: string | null = null
 
   constructor(private auth: TokenProvider, private doFetch: typeof fetch = (...a) => fetch(...a), private wait = (ms: number) => new Promise((r) => setTimeout(r, ms))) {}
 
@@ -125,6 +132,7 @@ export class DriveStorage implements Storage {
       f = await this.json<DFile>(`${UPLOAD}?uploadType=multipart&fields=id,md5Checksum,size`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: buf(body) })
       this.ids.set(name, f.id)
     }
+    this.watch?.own.set(f.id, String(f.md5Checksum))
     return `${f.md5Checksum}:${f.size}`
   }
 
@@ -134,6 +142,57 @@ export class DriveStorage implements Storage {
     // corbeille du Drive plutôt que suppression définitive : récupérable 30 jours
     const r = await this.api(`${API}/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) })
     if (!r.ok && r.status !== 404) throw new DriveError(`Suppression de ${name} impossible (${r.status})`, r.status)
+    this.watch?.own.set(id, 'trash')
     this.ids.delete(name)
+  }
+
+  // ---------- suivi des changements (API « changes » : ne voit que les fichiers de Trame)
+
+  async watchStart(): Promise<void> {
+    this.clean = null
+    try {
+      const r = await this.json<{ startPageToken: string }>(`${CHANGES}/startPageToken?fields=startPageToken`)
+      this.watch = { token: r.startPageToken, own: new Map() }
+    } catch { this.watch = null } // pas de suivi : la prochaine synchro sera complète, c'est tout
+  }
+
+  /** Les changements depuis `token` : tous les nôtres ? Rend le nouveau point, ou null si autre chose a bougé. */
+  private async onlyOurs(token: string, own: Map<string, string>, maxPages: number): Promise<string | null> {
+    const folder = this.folderId
+    for (let page = token, n = 0; n < maxPages; n++) {
+      const r = await this.json<DChanges>(`${CHANGES}?pageToken=${encodeURIComponent(page)}&pageSize=1000&spaces=drive&includeRemoved=true&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,parents,md5Checksum,trashed))`)
+      for (const c of r.changes) {
+        const mine = own.get(c.fileId)
+        if (mine === 'trash' && (c.removed || c.file?.trashed)) continue
+        if (mine !== undefined && mine !== 'trash' && c.file && !c.file.trashed && c.file.md5Checksum === mine) continue
+        // un fichier hors du coffre (un partage par lien, par exemple) ne nous concerne pas
+        const inVault = c.file?.parents ? c.file.parents.includes(folder ?? '') : true
+        if (!inVault && !c.removed) continue
+        if (c.removed && ![...this.ids.values()].includes(c.fileId) && c.fileId !== folder) continue
+        return null
+      }
+      if (r.newStartPageToken) return r.newStartPageToken
+      if (!r.nextPageToken) return null
+      page = r.nextPageToken
+    }
+    return null
+  }
+
+  async watchEnd(ok: boolean): Promise<void> {
+    const w = this.watch
+    this.watch = null
+    this.clean = null
+    if (!w || !ok) return
+    try { this.clean = await this.onlyOurs(w.token, w.own, 20) } catch { this.clean = null }
+  }
+
+  async unchanged(): Promise<boolean> {
+    if (!this.clean || this.watch) return false
+    try {
+      const next = await this.onlyOurs(this.clean, new Map(), 1)
+      if (!next) { this.clean = null; return false }
+      this.clean = next
+      return true
+    } catch { return false }
   }
 }

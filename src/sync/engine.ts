@@ -28,6 +28,7 @@ import type { Note, Version } from '../model'
 import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modules'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
+import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
 
 /** état de la synchro avec l'endroit principal ; un autre endroit a le sien (`sync:state:<nom>`) */
 export const STATE_KEY = 'sync:state'
@@ -39,7 +40,19 @@ const NAME_RE = /^[nvam]\/[0-9a-f]{32}$/
 const CONFLICT_RE = /^n\/([0-9a-f]{32}).+$/
 
 interface Base { l: string; r: string }
-interface State { vault: string; files: Record<string, Base> }
+interface State {
+  vault: string
+  files: Record<string, Base>
+  /** marque de modification de la base d'ici (db.changeMark) à la fin du dernier passage complet réussi */
+  mark?: string
+}
+/** Même si tout semble calme, un passage complet au moins toutes les 10 minutes (filet de sécurité). */
+const FULL_EVERY = 10 * 60_000
+/** heure du dernier passage complet réussi, par endroit (en mémoire : au lancement, toujours complet) */
+const lastFull = new WeakMap<Storage, Map<string, number>>()
+/** empreintes déjà calculées : une enveloppe ne change jamais sans changer d'IV et d'étiquette GCM */
+const shaMemo = new Map<string, string>()
+const nameMemo = new Map<string, string>()
 
 export interface SyncReport {
   up: number
@@ -55,6 +68,8 @@ export interface SyncReport {
   postponed: number
   /** l'en-tête (mot de passe changé ailleurs, nouvelle clé de secours) a été repris */
   headerAdopted: boolean
+  /** rien n'avait changé, ni ici ni là-bas : rien n'a été relu */
+  quick: boolean
 }
 
 export class VaultMismatch extends Error {
@@ -70,9 +85,35 @@ export interface SyncHooks {
   progress?(done: number, total: number): void
   /** une famille de fichiers est à jour (les notes : on peut déjà les montrer) */
   storeDone?(store: db.StoreName, rep: SyncReport): Promise<void> | void
+  /** un premier fichier part ou arrive vraiment (pour n'afficher ⟳ que dans ce cas) */
+  busy?(): void
 }
 
 const sha = async (b: Uint8Array) => toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', buf(b)))).slice(0, 22)
+/** sha() d'une enveloppe chiffrée, mémorisée (IV + étiquette + taille l'identifient) */
+async function envSha(env: Uint8Array): Promise<string> {
+  const k = env.length < 48 ? '' : `${env.length}:${toB64(env.subarray(0, 16))}:${toB64(env.subarray(env.length - 16))}`
+  const known = k && shaMemo.get(k)
+  if (known) return known
+  const h = await sha(env)
+  if (k) { if (shaMemo.size > 200_000) shaMemo.clear(); shaMemo.set(k, h) }
+  return h
+}
+async function memoName(vaultId: string, names: CryptoKey, store: db.StoreName, k: string): Promise<string> {
+  const mk = `${vaultId}\u0000${store}\u0000${k}`
+  let n = nameMemo.get(mk)
+  if (!n) { n = await fileName(names, store, k); if (nameMemo.size > 200_000) nameMemo.clear(); nameMemo.set(mk, n) }
+  return n
+}
+const VAULT_FILE = (n: string) => n === HEADER_FILE || NAME_RE.test(n) || CONFLICT_RE.test(n)
+
+/** Rien n'a changé là-bas depuis le dernier passage ? (sans rien télécharger) */
+async function remoteUnchanged(st: Storage, state: State): Promise<boolean> {
+  if (st.unchanged) return st.unchanged()
+  const list = (await st.list()).filter((f) => VAULT_FILE(f.name))
+  if (list.length !== Object.keys(state.files).length) return false
+  return list.every((f) => state.files[f.name]?.r === f.fp)
+}
 
 async function readState(vaultId: string, key: string): Promise<State> {
   const s = await db.get<State>('meta', key)
@@ -80,18 +121,59 @@ async function readState(vaultId: string, key: string): Promise<State> {
 }
 export async function forgetState(key = STATE_KEY) { await db.del('meta', [key]) }
 
-interface Local { store: db.StoreName; key: IDBValidKey; env: Uint8Array; hash: string }
+/** `env` : l'enveloppe, quand elle vient d'être lue (sinon relue au besoin, voir envOf) */
+interface Local { store: db.StoreName; key: IDBValidKey; env?: Uint8Array; hash: string }
+/**
+ * Ce que contenait chaque magasin au dernier examen (nom de fichier, empreinte), avec sa marque de
+ * modification : un magasin où rien n'a été écrit depuis n'est pas relu (les images, surtout).
+ */
+const scanCache = new Map<string, Map<db.StoreName, { mark: string; entries: [string, Local][] }>>()
+const DBID_KEY = 'sync:dbid'
+async function dbId(): Promise<string> {
+  let id = await db.get<string>('meta', DBID_KEY)
+  if (!id) { id = crypto.randomUUID(); await db.put('meta', id, DBID_KEY) }
+  return id
+}
+async function sealedEnv(store: db.StoreName, key: IDBValidKey, rec: unknown): Promise<Uint8Array> {
+  let sealed = rec
+  if (!db.isSealed(sealed)) sealed = await db.sealRecord(store, rec, store === 'meta' ? key : undefined)
+  if (!db.isSealed(sealed)) throw new db.LockedError()
+  return sealed[db.ENC]
+}
 
 /**
  * Une synchro complète avec un endroit. `stateKey` : où garder la « base » de CET endroit. Trame.exe
  * synchronise plusieurs endroits l'un après l'autre (coffre local + Drive ou NAS), chacun avec la sienne.
  */
 export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stateKey = STATE_KEY): Promise<SyncReport> {
-  const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false }
-  for (let round = 0; round < 3; round++) {
-    const again = await oneRound(vault, st, hooks, rep, stateKey)
-    if (!again) break
+  const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false, quick: false }
+  if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  const fulls = lastFull.get(st) ?? new Map<string, number>()
+  lastFull.set(st, fulls)
+  // ---------- passage éclair : rien n'a bougé ici (marque de la base) ni là-bas (une requête au plus)
+  const before = await readState(vault.header.id, stateKey)
+  const at = fulls.get(stateKey)
+  if (before.mark && before.mark === db.changeMark() && at && Date.now() - at < FULL_EVERY && (await remoteUnchanged(st, before))) {
+    rep.quick = true
+    await db.put('meta', Date.now(), 'sync:last')
+    return rep
   }
+  fulls.delete(stateKey)
+  await st.watchStart?.()
+  let ok = false
+  try {
+    const busy = hooks.busy
+    let told = false
+    const h: SyncHooks = { ...hooks, busy: () => { if (!told) { told = true; busy?.() } } }
+    for (let round = 0; round < 3; round++) {
+      const again = await oneRound(vault, st, h, rep, stateKey)
+      if (!again) break
+    }
+    ok = true
+  } finally {
+    await st.watchEnd?.(ok)
+  }
+  fulls.set(stateKey, Date.now())
   return rep
 }
 
@@ -101,6 +183,8 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
   try {
     const dataKey = await K.dataKey(master), names = await K.nameKey(master)
     const state = await readState(vault.header.id, stateKey)
+    // relevée AVANT de lire la base : une écriture faite pendant la synchro la change, et sera vue au tour suivant
+    const mark = db.changeMark()
     const remoteList = await st.list()
     const remote = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f.fp]))
     let again = false
@@ -108,8 +192,12 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     // ---------- en-tête du coffre
     const localHeader = utf8.encode(JSON.stringify(vault.header, null, 1))
     const lh = await sha(localHeader)
+    const hb = state.files[HEADER_FILE]
     if (!remote.has(HEADER_FILE)) {
+      hooks.busy?.()
       state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader) }
+    } else if (hb && hb.l === lh && hb.r === remote.get(HEADER_FILE)) {
+      // en-tête inchangé des deux côtés : inutile de le relire
     } else {
       const raw = await st.read(HEADER_FILE)
       let rh: K.VaultHeader | null = null
@@ -124,20 +212,36 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         await vault.adoptHeader(rh)
         rep.headerAdopted = true
         state.files[HEADER_FILE] = { l: await sha(utf8.encode(JSON.stringify(rh, null, 1))), r: rfp }
-      } else state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader) }
+      } else { hooks.busy?.(); state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader) } }
     }
 
     // ---------- état d'ici
     const local = new Map<string, Local>()
+    const cacheKey = `${await dbId()}\u0000${vault.header.id}`
+    let cache = scanCache.get(cacheKey)
+    if (!cache) { if (scanCache.size >= 4) scanCache.clear(); cache = new Map(); scanCache.set(cacheKey, cache) }
     for (const store of ORDER) {
+      const smark = db.changeMark(store) // relevée AVANT de lire le magasin
+      const known = cache.get(store)
+      if (known && known.mark === smark) { for (const [n, L] of known.entries) local.set(n, L); continue }
+      const entries: [string, Local][] = []
       for (const { key, rec } of await db.rawEntries(store)) {
         if (store === 'meta' && isLocalOnly(String(key))) continue
-        let sealed = rec
-        if (!db.isSealed(sealed)) sealed = await db.sealRecord(store, rec, store === 'meta' ? key : undefined)
-        if (!db.isSealed(sealed)) throw new db.LockedError()
-        const env = sealed[db.ENC]
-        local.set(await fileName(names, store, keyString(key)), { store, key, env, hash: await sha(env) })
+        const env = await sealedEnv(store, key, rec)
+        const L: Local = { store, key, env, hash: await envSha(env) }
+        const n = await memoName(vault.header.id, names, store, keyString(key))
+        local.set(n, L)
+        entries.push([n, { store, key, hash: L.hash }]) // gardé sans l'enveloppe (la mémoire)
       }
+      cache.set(store, { mark: smark, entries })
+    }
+    /** L'enveloppe à envoyer : celle lue tout à l'heure, sinon relue dans la base (null : effacée entre-temps). */
+    const envOf = async (L: Local): Promise<{ env: Uint8Array; hash: string } | null> => {
+      if (L.env) return { env: L.env, hash: L.hash }
+      const rec = await db.rawGet(L.store, L.key)
+      if (rec === undefined) return null
+      const env = await sealedEnv(L.store, L.key, rec)
+      return { env, hash: await envSha(env) }
     }
 
     /** Lit et VÉRIFIE un fichier distant. */
@@ -163,7 +267,10 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       return db.putRaw(store, [{ key, rec: raw }])
     }
     const upload = async (name: string, L: Local) => {
-      state.files[name] = { l: L.hash, r: await st.write(name, L.env) }
+      const got = await envOf(L)
+      if (!got) return // effacé ici entre-temps : vu au prochain passage
+      hooks.busy?.()
+      state.files[name] = { l: got.hash, r: await st.write(name, got.env) }
       rep.up++
     }
     const download = async (name: string): Promise<boolean> => {
@@ -171,6 +278,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       if (!got) return false
       const { data, rec, store } = got
       if (store === 'notes' && hooks.isDirty(rec.k)) { rep.postponed++; return false }
+      hooks.busy?.()
       await storeRaw(store, rec.k, data, rec.v)
       state.files[name] = { l: await sha(data), r: remote.get(name)! }
       if (store === 'notes') rep.changedNotes.push(rec.k)
@@ -194,17 +302,19 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
             if (used.has(String(L.key))) { await upload(name, L); return }
           }
           if (L.store === 'notes' && hooks.isDirty(String(L.key))) { rep.postponed++; return }
+          hooks.busy?.()
           await db.del(L.store, [L.key])
           delete state.files[name]
           if (L.store === 'notes') rep.changedNotes.push(String(L.key))
           rep.deleted++
         } else await upload(name, L)
       } else if (!L && R) {
-        if (B && R === B.r) { await st.remove(name); delete state.files[name]; rep.deleted++ }
-        else await download(name)
+        if (B && R === B.r) { hooks.busy?.(); await st.remove(name); delete state.files[name]; rep.deleted++ }
+        else { hooks.busy?.(); await download(name) }
       } else if (L && R) {
         const lc = !B || L.hash !== B.l, rc = !B || R !== B.r
         if (!lc && !rc) return
+        hooks.busy?.()
         if (lc && !rc) await upload(name, L)
         else if (!lc && rc) {
           // un outil de synchro peut remplacer un fichier par une version PLUS ANCIENNE (dernier envoyé
@@ -221,9 +331,11 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       const queue = sorted.filter((n) => STORE[n[0]] === store)
       const worker = async () => {
         for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+          const moved = rep.up + rep.down + rep.deleted
           try { await step(name) } catch (e) { queue.length = 0; throw e } // une erreur arrête les autres
           hooks.progress?.(++done, sorted.length)
-          if (++ops % 100 === 0) await db.put('meta', state, stateKey) // reprise possible si coupé
+          // reprise possible si coupé : l'état est rangé tous les 100 transferts (pas à chaque fichier examiné)
+          if (rep.up + rep.down + rep.deleted !== moved && ++ops % 100 === 0) await db.put('meta', state, stateKey)
         }
       }
       await Promise.all(Array.from({ length: PARALLEL }, worker))
@@ -234,6 +346,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     for (const f of remoteList) {
       const m = CONFLICT_RE.exec(f.name)
       if (!m || NAME_RE.test(f.name)) continue
+      hooks.busy?.()
       const data = await st.read(f.name)
       if (!data) continue
       try {
@@ -247,6 +360,8 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       } catch { rep.rejected.push(f.name) }
     }
 
+    // la marque n'est gardée que si tout est réglé : sinon le prochain passage refait tout
+    state.mark = again || rep.postponed ? undefined : mark
     await db.put('meta', state, stateKey)
     await db.put('meta', Date.now(), 'sync:last')
     return again
@@ -262,12 +377,29 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         return false
       }
       if (store === 'meta') {
-        if (rec.k === 'folders') {
+        if (rec.k === 'folders' || rec.k === LOG_KEY) {
+          // dossiers changés des deux côtés : réunis, sauf ceux que le journal (des deux côtés) dit supprimés
+          const logName = await memoName(vault.header!.id, names, 'meta', LOG_KEY)
+          const theirLog = rec.k === LOG_KEY ? (rec.v as FolderLog) : remote.has(logName) ? ((await fetchRemote(logName))?.rec.v as FolderLog | undefined) : undefined
+          const myLog = await db.get<FolderLog>('meta', LOG_KEY)
+          const log = mergeLogs(myLog, theirLog)
           const mine = (await db.get<string[]>('meta', 'folders')) ?? []
-          const merged = [...new Set([...mine, ...(rec.v as string[])])]
-          await db.put('meta', merged, 'folders')
-          rep.changedNotes.push('') // force un rafraîchissement des dossiers
-          return true
+          let theirs: string[] = rec.k === 'folders' ? (rec.v as string[]) : []
+          if (rec.k === LOG_KEY) {
+            const fName = await memoName(vault.header!.id, names, 'meta', 'folders')
+            if (remote.has(fName)) theirs = ((await fetchRemote(fName))?.rec.v as string[] | undefined) ?? []
+          }
+          const merged = mergeFolders(mine, theirs, log)
+          const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+          const ownChanged = !same(merged, mine) || !same(log, myLog ?? {})
+          if (rec.k === 'folders' && same(merged, theirs) && !ownChanged) { await upload(name, L); return false }
+          if (ownChanged) {
+            await db.putMany([{ store: 'meta', value: merged, key: 'folders' }, { store: 'meta', value: log, key: LOG_KEY }])
+            rep.changedNotes.push('') // force un rafraîchissement des dossiers
+            return true // envoyé au tour suivant
+          }
+          await upload(name, L)
+          return false
         }
         if (rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === LINKS_KEY) {
           // réglages modifiés des deux côtés : fusion (le plus récent gagne, modèle par modèle)

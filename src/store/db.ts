@@ -17,6 +17,39 @@ export type StoreName = 'notes' | 'versions' | 'assets' | 'meta'
 
 let dbp: Promise<IDBDatabase> | null = null
 
+// ---------------------------------------------------------------- marque de modification
+/**
+ * Change à CHAQUE écriture qui compte pour la synchro (tout sauf l'état de la synchro elle-même) :
+ * la synchro s'en sert pour savoir, sans rien relire, que rien n'a bougé ici depuis son dernier passage.
+ * Gardée aussi dans localStorage pour qu'un autre onglet de Trame la voie changer.
+ */
+const MARK_KEY = 'trame:db-mark'
+const newMark = () => Math.random().toString(36).slice(2) + Date.now().toString(36)
+const memMarks: Record<string, string> = {}
+const quiet = (store: StoreName, k: IDBValidKey | undefined) => store === 'meta' && /^(sync:|cleanup:)/.test(String(k))
+function setMark(k: string) {
+  memMarks[k] = newMark()
+  try { localStorage.setItem(k, memMarks[k]) } catch { /* pas de localStorage : la marque en mémoire suffit */ }
+}
+function bump(changes: { store: StoreName; key?: IDBValidKey }[]) {
+  const stores = new Set(changes.filter((c) => !quiet(c.store, c.key)).map((c) => c.store))
+  if (!stores.size) return
+  for (const s of stores) setMark(`${MARK_KEY}:${s}`)
+  setMark(MARK_KEY)
+}
+function readMark(k: string): string {
+  memMarks[k] ??= newMark()
+  try { return localStorage.getItem(k) ?? memMarks[k] } catch { return memMarks[k] }
+}
+/** Marque de toute la base, ou d'un seul magasin. */
+export const changeMark = (store?: StoreName): string => readMark(store ? `${MARK_KEY}:${store}` : MARK_KEY)
+
+/** Un enregistrement BRUT (chiffré tel quel). */
+export async function rawGet(store: StoreName, k: IDBValidKey): Promise<unknown> {
+  const d = await openDB()
+  return req(d.transaction(store, 'readonly').objectStore(store).get(k))
+}
+
 // ---------------------------------------------------------------- chiffrement
 /** Clés « meta » jamais chiffrées (il faut pouvoir les lire coffre verrouillé). */
 export const CLEAR_META = new Set(['vault', 'pin', 'sync:folder'])
@@ -149,7 +182,7 @@ export async function putRaw(store: StoreName, items: { key: IDBValidKey; rec: u
   const p = done(t)
   const s = t.objectStore(store)
   for (const i of items) { if (store === 'meta') s.put(i.rec, i.key); else s.put(i.rec) }
-  return p
+  return p.finally(() => bump(items.map((i) => ({ store, key: i.key }))))
 }
 
 /** Écrit des enregistrements déjà préparés dans plusieurs magasins, et en efface d'autres, en UNE transaction. */
@@ -161,7 +194,7 @@ export async function rawTransaction(puts: { store: StoreName; key: IDBValidKey;
   const p = done(t)
   for (const x of dels) t.objectStore(x.store).delete(x.key)
   for (const x of puts) { const s = t.objectStore(x.store); if (x.store === 'meta') s.put(x.rec, x.key); else s.put(x.rec) }
-  return p
+  return p.finally(() => bump([...puts, ...dels]))
 }
 
 export async function entries<T>(store: StoreName): Promise<{ key: IDBValidKey; value: T }[]> {
@@ -188,7 +221,7 @@ export async function putMany(items: { store: StoreName; value: unknown; key?: I
     try { t.abort() } catch { /* déjà terminée */ }
     throw e
   }
-  return p
+  return p.finally(() => bump(items))
 }
 
 export async function put(store: StoreName, value: unknown, key?: IDBValidKey): Promise<void> {
@@ -201,5 +234,5 @@ export async function del(store: StoreName, keys: IDBValidKey[]): Promise<void> 
   const t = d.transaction(store, 'readwrite')
   const p = done(t)
   for (const k of keys) t.objectStore(store).delete(k)
-  return p
+  return p.finally(() => bump(keys.map((key) => ({ store, key }))))
 }

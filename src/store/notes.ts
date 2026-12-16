@@ -16,6 +16,7 @@ import type { JSONContent } from '@tiptap/core'
 import * as db from './db'
 import { EMPTY_DOC, uid, type Note, type Version } from '../model'
 import { externalizeDoc, type Sink } from './externalize'
+import { LOG_KEY, record, type FolderLog } from './folder-log'
 
 export type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'error'; message: string; ids: string[] }
 
@@ -213,9 +214,25 @@ export class NoteStore {
   }
 
   // ---------- dossiers ----------
+  /**
+   * Nouvelle liste de dossiers. Seul ce qui change par rapport à la liste affichée est appliqué à
+   * celle de la base (qu'une synchro a pu mettre à jour entre-temps), et noté dans le journal des
+   * dossiers : un dossier supprimé ici ne revient pas d'un autre appareil.
+   */
   async setFolders(f: string[]) {
-    this.folders = f
-    await db.put('meta', f, 'folders')
+    const shown = this.folders
+    const [stored, log] = await Promise.all([db.get<string[]>('meta', 'folders'), db.get<FolderLog>('meta', LOG_KEY)])
+    const gone = new Set(shown.filter((x) => !f.includes(x)))
+    const added = f.filter((x) => !shown.includes(x))
+    const base = stored ?? shown
+    const next = [...new Set([...base.filter((x) => !gone.has(x)), ...added])]
+    // garde l'ordre voulu ici, puis ce qui est arrivé d'ailleurs entre-temps
+    const result = [...f.filter((x) => next.includes(x)), ...next.filter((x) => !f.includes(x))]
+    await db.putMany([
+      { store: 'meta', value: result, key: 'folders' },
+      { store: 'meta', value: record(log ?? {}, shown, f), key: LOG_KEY },
+    ])
+    this.folders = result
     this.emit()
   }
 
