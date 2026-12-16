@@ -63,6 +63,12 @@ try {
   await p.screenshot({ path: 'e2e/out-sous-2.png' })
   r = await rows(); console.log(r)
   ok(r.findIndex((x) => x[0] === 'Travaux pratiques') === r.findIndex((x) => x[0] === 'Linux') + 1, '« Déplacer dans… » Linux')
+  // glisser une note de la liste sur un dossier
+  await row('VLAN').click()
+  await p.locator('.note-item', { hasText: 'Config VLAN 10' }).dragTo(row('Linux'))
+  await p.waitForTimeout(400)
+  await row('Linux').click()
+  ok((await p.$$eval('.note-item .t', (a) => a.map((x) => x.textContent))).includes('Config VLAN 10'), 'note glissée de la liste sur le dossier Linux')
   // rechargement : tout est gardé
   await p.reload(); await ouvrirCoffre(p); await p.waitForTimeout(500)
   r = await rows(); console.log(r)

@@ -649,3 +649,4 @@ button.toc-tw:hover{color:var(--accent)}
 .navbtn{min-width:34px;justify-content:center;font-weight:600}
 .navbtn:disabled{opacity:.35;cursor:default}
 @media (max-width:760px){.navbtn:disabled{display:none}}
+.note-item.dragging{opacity:.45}
