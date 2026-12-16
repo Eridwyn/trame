@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 // @ts-expect-error module JS sans types
@@ -35,14 +36,24 @@ export const CSP = [
   "form-action 'none'",
 ].join('; ')
 
+/**
+ * Module de dessin (repris de l'ancien carnet, scripts dans la page) : même politique, mais ses scripts en ligne
+ * sont autorisés un par un par leur empreinte (sha256), calculée à la fabrication. Un script injecté reste bloqué.
+ */
+export function dessinCsp(html: string): string {
+  const hashes = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
+    .map((m) => `'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'`)
+  return CSP.replace("script-src 'self'", `script-src 'self' ${hashes.join(' ')}`)
+}
+
 const csp = {
   name: 'trame-csp',
   apply: 'build' as const,
   transformIndexHtml: {
     order: 'post' as const,
     handler(html: string, ctx: { path: string }) {
-      if (/dessin\.html$/.test(ctx.path)) return html // module de dessin repris de l'ancien carnet : scripts dans la page
-      return html.replace('<head>', `<head>\n  <meta http-equiv="Content-Security-Policy" content="${CSP}">`)
+      const policy = /dessin\.html$/.test(ctx.path) ? dessinCsp(html) : CSP
+      return html.replace('<head>', `<head>\n  <meta http-equiv="Content-Security-Policy" content="${policy}">`)
     },
   },
 }

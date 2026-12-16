@@ -2,7 +2,8 @@
  * Affichage interactif des objets dans l'éditeur (images, dessins, vidéos, liens de notes…).
  * Le document ne stocke que des attributs ; ici on les rend visibles et manipulables.
  */
-import { cleanHtml, safeUrl } from '../sanitize'
+import { cleanFragment, cleanHtml, RAW_FORBID, safeUrl } from '../sanitize'
+import { typeForName } from '../store/assets'
 import type { NodeViewRendererProps, NodeViewRenderer } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { ctx, linkPainters } from './context'
@@ -259,8 +260,17 @@ export const pdfView: NodeViewRenderer = (p) => {
     // seulement un fichier du coffre (asset:) ou une adresse sûre ; jamais javascript:
     const href = String(node.attrs.href || '')
     if (!href.startsWith('asset:') && !safeUrl(href)) return
-    const u = await ctx.displayUrl(href)
+    let u = await ctx.displayUrl(href)
     if (!u || !safeUrl(u)) return
+    if (u.startsWith('blob:')) {
+      // le type du fichier vient de son extension, pas du paquet reçu : jamais un « .pdf » servi en text/html
+      try {
+        const b = await (await fetch(u)).blob()
+        u = URL.createObjectURL(new Blob([b], { type: typeForName(String(node.attrs.name || '')) }))
+        const made = u
+        setTimeout(() => URL.revokeObjectURL(made), 120_000)
+      } catch { return }
+    }
     if (opens()) { window.open(u, '_blank', 'noopener'); return }
     const a = document.createElement('a')
     a.href = u; a.download = String(node.attrs.name || 'fichier')
@@ -300,12 +310,20 @@ export const rawView: NodeViewRenderer = (p) => {
   const dom = el('div', 'tr-raw')
   dom.contentEditable = 'false'
   dom.title = 'Contenu importé gardé tel quel'
+  // rien ne déborde du cadre (un lien géant posé sur toute l'appli, par exemple)
+  dom.style.contain = 'paint'
   const root = dom.attachShadow({ mode: 'open' })
-  root.innerHTML = sanitize(String(p.node.attrs.html || ''))
+  // les nœuds nettoyés sont insérés tels quels : jamais de chaîne nettoyée réanalysée (mXSS)
+  root.append(rawNodes(String(p.node.attrs.html || '')))
   return { dom, ignoreMutation: () => true }
+}
+
+/** Nœuds sûrs d'un bloc « HTML brut » (voir src/sanitize.ts) : ni script, ni MathML/SVG, styles en liste blanche. */
+export function rawNodes(html: string): DocumentFragment {
+  return cleanFragment(html, { forbidTags: RAW_FORBID })
 }
 
 /** Retire tout ce qui peut exécuter du code ou charger quelque chose de l'extérieur (voir src/sanitize.ts). */
 export function sanitize(html: string): string {
-  return cleanHtml(html)
+  return cleanHtml(html, { forbidTags: RAW_FORBID })
 }

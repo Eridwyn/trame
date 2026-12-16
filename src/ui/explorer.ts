@@ -11,7 +11,7 @@ import { isPhone } from './phone'
 import { altKey, ctrlKey } from './keys'
 import { folderTree, inFolder, leafName, parentName, renamedIn, ancestors } from '../clip/folder'
 import * as media from '../store/media'
-import { noteBody } from '../share/render'
+import { noteBodyNode } from '../share/render'
 import { AfterPaint, appendInChunks } from './later'
 import { nearLoader, thumbUrl } from './thumbs'
 
@@ -342,7 +342,7 @@ class Explorer {
     }
     const open = h('button', { class: 'xbtn pri', type: 'button', textContent: '↗ Ouvrir la note', data: { act: 'open' } })
     const box = h('div', { class: 'editor pvb-in' })
-    try { box.innerHTML = noteBody(n.doc, new Set()) } catch { box.textContent = this.app.search.text(n.id) }
+    try { box.replaceChildren(...document.importNode(noteBodyNode(n.doc, new Set()), true).childNodes) } catch { box.textContent = this.app.search.text(n.id) }
     this.prev.replaceChildren(
       h('div', { class: 'pvh' }, h('h3', { textContent: n.title || 'Sans titre' }), h('div', { class: 'm', textContent: `📁 ${n.folder} · modifiée le ${new Date(n.updated).toLocaleString('fr-FR')} · ${this.words(n)} mots` }), open),
       h('div', { class: 'pvb' }, box))

@@ -12,7 +12,7 @@ use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::State;
 
-use crate::lieux::{Lieux, COFFRE_DEFAUT};
+use crate::lieux::{Choisis, Lieux, COFFRE_DEFAUT};
 
 const SOUS_DOSSIERS: [&str; 4] = ["n", "v", "a", "m"];
 
@@ -41,11 +41,12 @@ pub struct InfoDossier {
     vide: bool,
 }
 
-/// Nom de fichier du coffre : `coffre.json` ou `n/<nom>` ; jamais de `..`, de `\` ni de nom caché.
+/// Nom de fichier du coffre : `coffre.json` ou `n/<nom>` ; jamais de `..`, de `\` ni de nom caché
+/// (à la racine, seulement `coffre.json` : pas question de lire un « id_rsa » posé là).
 pub fn nom_valable(nom: &str) -> bool {
     let ok = |m: &str| !m.is_empty() && !m.starts_with('.') && m.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
     match nom.split_once('/') {
-        None => ok(nom),
+        None => nom == "coffre.json",
         Some((d, f)) => SOUS_DOSSIERS.contains(&d) && ok(f),
     }
 }
@@ -82,10 +83,11 @@ pub fn lister(racine: &Path) -> std::io::Result<Vec<Fichier>> {
                 continue;
             }
             let nom = e.file_name().to_string_lossy().into_owned();
-            if nom.starts_with('.') || !nom_valable(&nom) {
+            let complet = format!("{prefixe}{nom}");
+            if nom.starts_with('.') || !nom_valable(&complet) {
                 continue;
             }
-            out.push(Fichier { name: format!("{prefixe}{nom}"), fp: empreinte(&e.path())? });
+            out.push(Fichier { name: complet, fp: empreinte(&e.path())? });
         }
         Ok(())
     };
@@ -146,11 +148,20 @@ pub fn decoder(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-fn cible(lieux: &Lieux, racine: &str, nom: &str) -> Result<PathBuf, String> {
+/// Racine demandée par la page, seulement si elle est permise (voir `Lieux::racine_permise`).
+fn racine(lieux: &Lieux, choisis: &Choisis, racine: &str) -> Result<PathBuf, String> {
+    let p = lieux.resoudre(racine)?;
+    if !lieux.racine_permise(choisis, &p) {
+        return Err(format!("Dossier non autorisé : {racine} (choisis-le avec « Choisir un dossier »)"));
+    }
+    Ok(p)
+}
+
+fn cible(lieux: &Lieux, choisis: &Choisis, r: &str, nom: &str) -> Result<PathBuf, String> {
     if !nom_valable(nom) {
         return Err(format!("Nom de fichier refusé : {nom}"));
     }
-    Ok(lieux.resoudre(racine)?.join(nom))
+    Ok(racine(lieux, choisis, r)?.join(nom))
 }
 
 fn err(e: std::io::Error) -> String {
@@ -181,15 +192,31 @@ pub async fn dossier_info(lieux: State<'_, Lieux>, chemin: String) -> Result<Inf
     Ok(InfoDossier { chemin: lieux.portable(&p), coffre: p.join("coffre.json").is_file(), vide })
 }
 
+/// Fenêtre « Choisir un dossier », ouverte par l'exe : le dossier choisi est retenu (voir `Choisis`).
 #[tauri::command]
-pub async fn coffre_lister(lieux: State<'_, Lieux>, racine: String) -> Result<Vec<Fichier>, String> {
-    lister(&lieux.resoudre(&racine)?).map_err(err)
+pub async fn choisir_dossier(app: tauri::AppHandle, lieux: State<'_, Lieux>, choisis: State<'_, Choisis>) -> Result<Option<InfoDossier>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let d = app.dialog().file().set_title("Où ranger (ou trouver) le coffre ?");
+    let choix = tauri::async_runtime::spawn_blocking(move || d.blocking_pick_folder()).await.map_err(|e| e.to_string())?;
+    let Some(choix) = choix else { return Ok(None) };
+    let p = choix.into_path().map_err(|e| e.to_string())?;
+    choisis.ajouter(lieux.portable(&p));
+    let mut vide = true;
+    if let Ok(it) = std::fs::read_dir(&p) {
+        vide = it.flatten().next().is_none();
+    }
+    Ok(Some(InfoDossier { chemin: lieux.portable(&p), coffre: p.join("coffre.json").is_file(), vide }))
+}
+
+#[tauri::command]
+pub async fn coffre_lister(lieux: State<'_, Lieux>, choisis: State<'_, Choisis>, racine: String) -> Result<Vec<Fichier>, String> {
+    lister(&self::racine(&lieux, &choisis, &racine)?).map_err(err)
 }
 
 /// Rend le contenu brut, ou l'erreur « absent » si le fichier n'existe pas.
 #[tauri::command]
-pub async fn coffre_lire(lieux: State<'_, Lieux>, racine: String, nom: String) -> Result<Response, String> {
-    match std::fs::read(cible(&lieux, &racine, &nom)?) {
+pub async fn coffre_lire(lieux: State<'_, Lieux>, choisis: State<'_, Choisis>, racine: String, nom: String) -> Result<Response, String> {
+    match std::fs::read(cible(&lieux, &choisis, &racine, &nom)?) {
         Ok(b) => Ok(Response::new(b)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err("absent".into()),
         Err(e) => Err(err(e)),
@@ -198,10 +225,10 @@ pub async fn coffre_lire(lieux: State<'_, Lieux>, racine: String, nom: String) -
 
 /// Le contenu arrive brut (pas en JSON) ; la racine et le nom dans les en-têtes.
 #[tauri::command]
-pub async fn coffre_ecrire(lieux: State<'_, Lieux>, request: Request<'_>) -> Result<String, String> {
+pub async fn coffre_ecrire(lieux: State<'_, Lieux>, choisis: State<'_, Choisis>, request: Request<'_>) -> Result<String, String> {
     let InvokeBody::Raw(data) = request.body() else { return Err("contenu attendu en binaire".into()) };
     let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(decoder).ok_or(format!("en-tête {k} manquant"));
-    let racine = lieux.resoudre(&h("x-racine")?)?;
+    let racine = racine(&lieux, &choisis, &h("x-racine")?)?;
     let nom = h("x-nom")?;
     if !nom_ecrivable(&nom) {
         return Err(format!("Nom de fichier refusé : {nom}"));
@@ -210,8 +237,8 @@ pub async fn coffre_ecrire(lieux: State<'_, Lieux>, request: Request<'_>) -> Res
 }
 
 #[tauri::command]
-pub async fn coffre_supprimer(lieux: State<'_, Lieux>, racine: String, nom: String) -> Result<(), String> {
-    match std::fs::remove_file(cible(&lieux, &racine, &nom)?) {
+pub async fn coffre_supprimer(lieux: State<'_, Lieux>, choisis: State<'_, Choisis>, racine: String, nom: String) -> Result<(), String> {
+    match std::fs::remove_file(cible(&lieux, &choisis, &racine, &nom)?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(err(e)),
         _ => Ok(()),
     }
@@ -230,6 +257,8 @@ mod tests {
         assert!(!nom_ecrivable("n/0123456789abcdef0123456789abcdeF"));
         assert!(!nom_ecrivable("z/0123456789abcdef0123456789abcdef"));
         assert!(nom_valable("coffre.json"));
+        assert!(!nom_valable("id_rsa"));
+        assert!(!nom_valable("notes.txt"));
         assert!(nom_valable("n/abc-123_x.bin"));
         assert!(!nom_valable("../x"));
         assert!(!nom_valable("n/../x"));

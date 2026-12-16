@@ -18,8 +18,14 @@ export async function hasRelay(): Promise<boolean> {
   try { return (await fetch('__trame/ping', { cache: 'no-store' })).ok } catch { return false }
 }
 
-export async function fetchViaRelay(url: string): Promise<Response> {
-  const r = await fetch('__trame/clip?url=' + encodeURIComponent(url), { headers: { 'X-Trame': '1' }, cache: 'no-store' })
+/**
+ * `typed` : adresse donnée par la personne (la page à capturer), qui peut viser son réseau local (NAS…).
+ * Sinon (images d'une page capturée), le relais refuse toute adresse locale, même après redirection,
+ * sauf si `from` (adresse finale de la page, rendue par le relais lui-même) est elle-même locale.
+ */
+export async function fetchViaRelay(url: string, typed = false, from?: string): Promise<Response> {
+  const q = '__trame/clip?url=' + encodeURIComponent(url) + (typed ? '&tapee=1' : '') + (from ? '&depuis=' + encodeURIComponent(from) : '')
+  const r = await fetch(q, { headers: { 'X-Trame': '1' }, cache: 'no-store' })
   if (!r.ok) throw new Error(relayError(r.status, r.headers.get('content-type') || '', await r.text().catch(() => '')))
   return r
 }
@@ -131,7 +137,7 @@ const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\.
 
 /** Récupère et transforme une page à partir de son adresse (par le relais local). */
 export async function clipUrl(url: string): Promise<Clip> {
-  const r = await fetchViaRelay(url)
+  const r = await fetchViaRelay(url, true)
   const type = r.headers.get('content-type') || ''
   if (!/html|xml/.test(type)) throw new Error('ce n’est pas une page web (' + (type.split(';')[0] || 'type inconnu') + ')')
   const final = decodeURI(r.headers.get('x-trame-final-url') || url)
@@ -140,11 +146,12 @@ export async function clipUrl(url: string): Promise<Clip> {
   let html: string
   try { html = new TextDecoder(cs).decode(buf) } catch { html = new TextDecoder().decode(buf) }
   if (isBotWall(html)) throw new Error(BOT_MSG)
-  return clipHtml(html, final, { getImage: relayImage })
+  // images d'une page du réseau local (NAS, intranet) : permises au réseau local ; d'une page publique : jamais
+  return clipHtml(html, final, { getImage: (u) => relayImage(u, final) })
 }
 
-export async function relayImage(u: string): Promise<Blob | null> {
-  const r = await fetchViaRelay(u)
+export async function relayImage(u: string, from?: string): Promise<Blob | null> {
+  const r = await fetchViaRelay(u, false, from)
   const b = await r.blob()
   return b.type.startsWith('image/') ? b : null
 }

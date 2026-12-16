@@ -33,16 +33,19 @@ export interface VaultHeader {
 
 /** Bornes des réglages Argon2 lus dans un fichier : au-delà, refus (un `m` énorme ferait planter l'appli). */
 export const KDF_MAX = { m: 1024 * 1024, t: 16, p: 8 }
-export function kdfOk(k: Kdf): boolean {
-  const n = (x: unknown, min: number, max: number) => Number.isInteger(x) && (x as number) >= min && (x as number) <= max
-  return k?.alg === 'argon2id' && typeof k.salt === 'string' && n(k.m, 8, KDF_MAX.m) && n(k.t, 1, KDF_MAX.t) && n(k.p, 1, KDF_MAX.p)
+/** Bornes plus basses pour un paquet REÇU (.trame) : réglages choisis par l'expéditeur, pas par nous
+ *  (256 Mio et 8 passes : un téléphone tient encore ; Trame en crée avec 64 Mio et 3 passes). */
+export const KDF_RECU = { m: 256 * 1024, t: 8, p: 4 }
+export function kdfOk(k: Kdf, max: { m: number; t: number; p: number } = KDF_MAX): boolean {
+  const n = (x: unknown, min: number, mx: number) => Number.isInteger(x) && (x as number) >= min && (x as number) <= mx
+  return k?.alg === 'argon2id' && typeof k.salt === 'string' && n(k.m, 8, max.m) && n(k.t, 1, max.t) && n(k.p, 1, max.p)
 }
 
 /** Réglages Argon2id : 64 Mio, 3 passes (recommandation OWASP). Les tests les baissent. */
 export const KDF_DEFAULT = { m: 64 * 1024, t: 3, p: 1 }
 
-export async function passwordKey(password: string, kdf: Kdf): Promise<CryptoKey> {
-  if (!kdfOk(kdf)) throw new Error('Réglages de chiffrement du coffre invalides')
+export async function passwordKey(password: string, kdf: Kdf, max: { m: number; t: number; p: number } = KDF_MAX): Promise<CryptoKey> {
+  if (!kdfOk(kdf, max)) throw new Error('Réglages de chiffrement du coffre invalides')
   const raw = await argon2id({
     password: password.normalize('NFC'), salt: fromB64(kdf.salt),
     memorySize: kdf.m, iterations: kdf.t, parallelism: kdf.p, hashLength: 32, outputType: 'binary',

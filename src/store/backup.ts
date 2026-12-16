@@ -9,6 +9,7 @@ import type { Note, Version } from '../model'
 import { masterOf, type Vault } from './vault'
 import { readZip, writeZip } from './zip'
 import { readHeader, readVaultFiles, vaultFiles, type VaultContent } from './vault-files'
+import { safeIds } from '../share/package'
 
 export interface TrameBackup {
   format: 'trame-backup'
@@ -56,6 +57,9 @@ export interface Parts { notes: Note[]; versions: Version[]; assets: Asset[]; fo
  * la plus récente de deux notes gagne, l'autre va dans l'historique. Rien n'est supprimé.
  */
 export async function restoreParts(b: Parts): Promise<{ notes: number }> {
+  // identifiants de notes reçus : seulement [\w-]{1,64} (ils finissent dans des attributs HTML, le module de dessin…)
+  const sur = safeIds(b.notes, b.versions)
+  b = { ...b, notes: sur.notes, versions: sur.versions }
   const items: { store: db.StoreName; value: unknown; key?: IDBValidKey }[] = []
   for (const a of b.assets) items.push({ store: 'assets', value: a })
   // une sauvegarde ancienne peut contenir des fichiers intégrés dans le texte : on les range à part

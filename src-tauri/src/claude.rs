@@ -2,7 +2,10 @@
 //! et connectée sur ce PC. Aucune clé API : c'est l'abonnement claude.ai qui sert.
 //!
 //! - la demande passe par l'entrée standard, les images par des fichiers d'un dossier temporaire ;
-//! - Claude Code n'a droit qu'à l'outil Read (lire ces images), rien d'autre ;
+//! - Claude Code n'a droit qu'à l'outil Read (lire ces images), rien d'autre : `--tools Read` ne lui donne
+//!   que cet outil (les règles « allow » de l'utilisateur n'y changent rien), `--disallowedTools` refuse en
+//!   plus les outils qui écrivent, exécutent ou vont sur le web, `--strict-mcp-config` écarte ses serveurs MCP
+//!   (une note piégée ne peut pas lui faire utiliser ses autres outils) ;
 //! - l'exe lance `claude.exe` (ou `node cli.js`) DIRECTEMENT, sans cmd ni script caché
 //!   (un lancement caché via cmd/VBS avait été pris pour un virus par l'antivirus).
 
@@ -78,9 +81,21 @@ fn commande(l: &Lanceur) -> Command {
     c
 }
 
-/// Arguments de `claude -p`.
+/// Outils refusés en plus (au cas où `--tools` serait ignoré par une ancienne version de Claude Code).
+pub const OUTILS_REFUSES: &str = "Bash,BashOutput,KillShell,Edit,MultiEdit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Glob,Grep,TodoWrite,SlashCommand,Skill";
+
+/// Arguments de `claude -p`. `avec_tools` : false pour une version de Claude Code qui ne connaît pas `--tools`.
 pub fn arguments(system: &str, model: Option<&str>) -> Vec<String> {
+    arguments_avec(system, model, true)
+}
+
+fn arguments_avec(system: &str, model: Option<&str>, avec_tools: bool) -> Vec<String> {
     let mut a: Vec<String> = vec!["-p".into(), "--output-format".into(), "text".into(), "--allowedTools".into(), "Read(./**)".into()];
+    if avec_tools {
+        a.push("--tools".into());
+        a.push("Read".into());
+    }
+    a.extend(["--disallowedTools".into(), OUTILS_REFUSES.into(), "--strict-mcp-config".into()]);
     if !system.trim().is_empty() {
         a.push("--append-system-prompt".into());
         a.push(system.to_string());
@@ -115,7 +130,11 @@ fn lancer(prompt: String, system: String, images: Vec<Image>, model: Option<Stri
             }
             prompt.push_str(&format!("\n\nLes images jointes sont dans le dossier courant, dans cet ordre : {}. Lis chacune avec l'outil Read avant de répondre.", noms.join(", ")));
         }
-        executer(&l, &dir, &prompt, &arguments(&system, model.as_deref()))
+        match executer(&l, &dir, &prompt, &arguments(&system, model.as_deref())) {
+            // ancienne version de Claude Code sans --tools : on garde --disallowedTools et --strict-mcp-config
+            Err(e) if option_inconnue(&e, "--tools") => executer(&l, &dir, &prompt, &arguments_avec(&system, model.as_deref(), false)),
+            r => r,
+        }
     })();
     let _ = std::fs::remove_dir_all(&dir);
     res
@@ -154,6 +173,12 @@ fn executer(l: &Lanceur, dir: &Path, prompt: &str, args: &[String]) -> Result<St
     Err(format!("Claude Code a échoué : {}", if fin.is_empty() { "réponse vide".into() } else { fin }))
 }
 
+/// Le message d'erreur dit-il que cette option n'existe pas (ancienne version) ?
+fn option_inconnue(e: &str, opt: &str) -> bool {
+    let e = e.to_lowercase();
+    e.contains(&format!("unknown option '{opt}'")) || e.contains(&format!("unknown option \"{opt}\"")) || (e.contains("unknown option") && e.contains(opt))
+}
+
 #[tauri::command]
 pub async fn claude_code(prompt: String, system: String, images: Vec<Image>, model: Option<String>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || lancer(prompt, system, images, model)).await.map_err(|e| e.to_string())?
@@ -183,6 +208,17 @@ mod tests {
         assert!(a.windows(2).any(|w| w[0] == "--append-system-prompt" && w[1] == "consigne"));
         assert!(a.windows(2).any(|w| w[0] == "--model" && w[1] == "sonnet"));
         assert!(!arguments("", None).iter().any(|x| x == "--model" || x == "--append-system-prompt"));
+        // seulement Read, rien qui écrive, exécute ou aille sur le web, et pas les serveurs MCP de l'utilisateur
+        assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1] == "Read"));
+        let refuses = a.windows(2).find(|w| w[0] == "--disallowedTools").map(|w| w[1].clone()).unwrap();
+        for o in ["Bash", "Edit", "Write", "WebFetch", "WebSearch"] {
+            assert!(refuses.split(',').any(|x| x == o), "{o}");
+        }
+        assert!(a.iter().any(|x| x == "--strict-mcp-config"));
+        let ancien = arguments_avec("", None, false);
+        assert!(!ancien.iter().any(|x| x == "--tools") && ancien.iter().any(|x| x == "--strict-mcp-config"));
+        assert!(option_inconnue("Claude Code a échoué : error: unknown option '--tools'", "--tools"));
+        assert!(!option_inconnue("Claude Code a échoué : quota", "--tools"));
     }
 
     #[test]
