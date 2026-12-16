@@ -1,0 +1,40 @@
+name: Ménage des aperçus
+# PR fermée (fusionnée ou non) : sa pré-version « apercu-prN » et son tag sont supprimés.
+# Aucun checkout, aucun code de la PR exécuté ; pas de pull_request_target : les PR venant d'un fork
+# (qui n'ont jamais d'aperçu) sont ignorées.
+on:
+  pull_request:
+    types: [closed]
+permissions:
+  contents: read
+jobs:
+  menage:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # même groupe que le job « apercu » de bureau.yml : on attend la fin d'un dépôt en cours
+    concurrency:
+      group: apercu-pr${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: apercu-pr${{ github.event.pull_request.number }}
+    steps:
+      - name: Suppression de la pré-version et du tag
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^apercu-pr[0-9]+$ ]] || { echo "::error::tag inattendu : $TAG"; exit 1; }
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release delete "$TAG" --cleanup-tag --yes
+            echo "Pré-version $TAG supprimée."
+          else
+            echo "Pas de pré-version $TAG."
+          fi
+          # tag resté seul (pré-version supprimée à la main, par exemple)
+          n=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq "[.[] | select(.ref == \"refs/tags/$TAG\")] | length")
+          if [ "$n" != 0 ]; then
+            gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$TAG" --silent
+            echo "Tag $TAG supprimé."
+          fi

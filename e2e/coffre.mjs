@@ -1,11 +1,11 @@
 // Essai de bout en bout du coffre : node e2e/coffre.mjs (après npm run build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { readFileSync } from 'node:fs'
 import { ouvrirCoffre, MDP } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: process.cwd(), preview: { port: 4174, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 }, acceptDownloads: true })
 const page = await ctx.newPage()
 const errors = []
@@ -13,7 +13,7 @@ page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
 const shot = (n) => page.screenshot({ path: `e2e/out-coffre-${n}.png` })
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 try {
-  await page.goto('http://localhost:4174/')
+  await page.goto(`http://localhost:${PORT}/`)
   await page.waitForSelector('#lockScreen')
   await shot('1-creation')
   const t0 = Date.now()
@@ -64,7 +64,7 @@ try {
   const ctx2 = await browser.newContext({ viewport: { width: 1300, height: 850 } })
   const p2 = await ctx2.newPage()
   p2.on('pageerror', (e) => errors.push('p2: ' + e.message))
-  await p2.goto('http://localhost:4174/')
+  await p2.goto(`http://localhost:${PORT}/`)
   await p2.waitForSelector('#lockScreen')
   // coffre différent dans ce navigateur (accueil → « Créer mon coffre »)
   await p2.click('#lockScreen button:has-text("Créer mon coffre")')

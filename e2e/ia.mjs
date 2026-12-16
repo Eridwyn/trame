@@ -1,12 +1,12 @@
 // Essai de bout en bout : assistant IA (faux fournisseur Claude, interception réseau).
 // Réglages + clé, « Améliorer » toute la note (changements à cocher, images intactes), schéma depuis le texte,
 // questions à mes notes (liens), Ollama. node e2e/ia.mjs (après npm run build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: process.cwd(), preview: { port: 4180, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const page = await (await browser.newContext({ viewport: { width: 1400, height: 860 } })).newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
@@ -32,7 +32,7 @@ await page.route('https://api.anthropic.com/**', async (route) => {
 })
 
 try {
-  await page.goto('http://localhost:4180/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
   await page.evaluate(async (png) => {

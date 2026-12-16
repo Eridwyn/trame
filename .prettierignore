@@ -1,0 +1,27 @@
+# Prettier ne vérifie pour l'instant que les fichiers déjà au format.
+# Le code existant (src/, legacy/, essais, scripts…) sera formaté fichier par fichier plus tard,
+# chacun dans sa propre PR (sans autre changement) : on retire alors sa ligne ici, ou on ajoute « !chemin ».
+src/**
+legacy/**
+tests/**
+e2e/**
+scripts/**
+site/**
+public/**
+docs/**
+src-tauri/**
+index.html
+lire.html
+vite.config.ts
+package-lock.json
+tools/lint/package-lock.json
+dist/
+dist-app/
+dev-dist/
+kit/
+
+# fichiers déjà au format
+!src/ui/errors.ts
+!tests/errors.test.ts
+!e2e/env.mjs
+!scripts/vite-pdfjs.mjs

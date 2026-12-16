@@ -30,12 +30,14 @@ import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
 import { wireShortcuts } from './shortcuts'
+import { wireSideKeys } from './sidekeys'
 import { letter, ctrlKey } from './keys'
 import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
 
 const ALL = '__all', TRASH = '__trash'
 const OPEN_KEY = 'trame-folders-open'
 function openFolders(): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')) } catch { return new Set() } }
+const LIST_PAGE = 400
 function toggleFolder(f: string) { const s = openFolders(); if (s.has(f)) s.delete(f); else s.add(f); localStorage.setItem(OPEN_KEY, JSON.stringify([...s])) }
 
 export class App {
@@ -46,6 +48,12 @@ export class App {
   /** rendu de la liste après une frappe dans la recherche (différé d'une image) */
   private typed = new AfterPaint(() => { this.renderSide(); if (this.find.el.classList.contains('from-search')) this.searchMarksInNote() })
   private stopList: (() => void) | null = null
+  /** notes montrées dans la liste (par paquets de LIST_PAGE), et la vue (dossier, recherche) à laquelle ça s'applique */
+  private listShown = LIST_PAGE
+  private listView = ''
+  /** rendu de la liste différé pendant la frappe d'un titre */
+  private sideTimer: ReturnType<typeof setTimeout> | null = null
+  private typingTitle = false
   find!: FindBar
   toc!: Toc
   editor!: Editor
@@ -86,7 +94,11 @@ export class App {
     this.wirePhone()
     if (this.readOnly) this.banner('Trame est déjà ouverte dans un autre onglet : celui-ci est en lecture seule pour éviter d’écraser tes notes.', 'warn')
 
-    this.store.onChange(() => { this.renderSide(); repaintNoteLinks() })
+    this.store.onChange(() => {
+      // frappe dans le titre : seul l'élément de la liste change tout de suite, la liste entière un peu après
+      if (this.typingTitle) { this.renderSideSoon(); return }
+      this.renderSide(); repaintNoteLinks()
+    })
     this.store.onState(() => this.renderStatus())
     this.renderSide()
     this.renderStatus()
@@ -167,52 +179,54 @@ export class App {
   private layout() {
     document.body.innerHTML = `
 <div class="app">
-  <aside class="side">
+  <header class="sr-only"><h1>Trame</h1></header>
+  <aside class="side" aria-label="Dossiers et notes">
     <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
-    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
-    <div class="search"><span>⌕</span><input id="q" type="search" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot" autocomplete="off"></div>
-    <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Alt+E)">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF">📥</button></div>
-    <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier">＋</button></div>
+    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique" aria-label="Coffre et sécurité">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">🔒</button></span></div>
+    <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="Rechercher dans toutes les notes" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot" autocomplete="off"></div>
+    <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)" aria-label="Nouvelle note">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Alt+E)" aria-label="Explorateur pleine page">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF" aria-label="Capturer une page web ou un document">📥</button></div>
+    <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier" aria-label="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
     <div class="section-title" id="listTitle">Notes</div>
     <div class="notes" id="notes"></div>
     <div class="side-foot">
-      <button id="importBtn" title="Importer la sauvegarde de l'ancien carnet (.json), ou restaurer une sauvegarde Trame (.zip ou .json)">⇪<span class="lbl"> Importer</span></button>
-      <button id="exportBtn" title="Télécharger une sauvegarde complète et chiffrée de Trame (.zip : notes, dessins, images, versions)">💾<span class="lbl"> Sauvegarder</span></button>
-      <button id="modulesBtn" title="Modules : choisir les outils affichés (profils)">🧩</button>
-      <button id="themeBtn" title="Thème clair / sombre">◐</button>
-      <button id="desktopBtn" title="Télécharger la version bureau (Windows)">🖥</button>
+      <button id="importBtn" title="Importer la sauvegarde de l'ancien carnet (.json), ou restaurer une sauvegarde Trame (.zip ou .json)" aria-label="Importer">⇪<span class="lbl"> Importer</span></button>
+      <button id="exportBtn" title="Télécharger une sauvegarde complète et chiffrée de Trame (.zip : notes, dessins, images, versions)" aria-label="Sauvegarder">💾<span class="lbl"> Sauvegarder</span></button>
+      <button id="modulesBtn" title="Modules : choisir les outils affichés (profils)" aria-label="Modules">🧩</button>
+      <button id="themeBtn" title="Thème clair / sombre" aria-label="Thème clair / sombre">◐</button>
+      <button id="desktopBtn" title="Télécharger la version bureau (Windows)" aria-label="Version bureau (Windows)">🖥</button>
     </div>
   </aside>
-  <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)">⟩⟩</button>
+  <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)" aria-label="Afficher la barre latérale">⟩⟩</button>
   <main class="main">
     <div id="banners"></div>
     <div class="topbar">
-      <button class="iconbtn phone-only" id="listBtn" title="Liste des notes">☰</button>
-      <button class="iconbtn navbtn" id="backBtn" title="Note précédente (Alt+←, bouton Précédent de la souris)" disabled>←</button><button class="iconbtn navbtn desk-only" id="fwdBtn" title="Note suivante (Alt+→, bouton Suivant de la souris)" disabled>→</button>
-      <select id="noteFolder" title="Dossier de la note"></select>
-      <button class="iconbtn" id="pinBtn" title="Épingler en haut de la liste">📌</button>
-      <button class="iconbtn" id="findBtn" title="Chercher dans la note (Ctrl+F), remplacer (Ctrl+H)">🔎</button>
-      <button class="iconbtn" id="tocBtn" title="Sommaire" hidden>📑<span class="lbl"> Sommaire</span></button>
-      <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note">🕘<span class="lbl"> Versions</span></button>
-      <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF">📤<span class="lbl"> Partager</span></button>
-      <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille">🗑</button>
-      <span class="status" id="status"></span>
-      <button class="iconbtn phone-only" id="editBtn" title="Modifier la note">✏️</button>
+      <button class="iconbtn phone-only" id="listBtn" title="Liste des notes" aria-label="Liste des notes">☰</button>
+      <button class="iconbtn navbtn" id="backBtn" title="Note précédente (Alt+←, bouton Précédent de la souris)" aria-label="Note précédente" disabled>←</button><button class="iconbtn navbtn desk-only" id="fwdBtn" title="Note suivante (Alt+→, bouton Suivant de la souris)" aria-label="Note suivante" disabled>→</button>
+      <select id="noteFolder" title="Dossier de la note" aria-label="Dossier de la note"></select>
+      <button class="iconbtn" id="pinBtn" title="Épingler en haut de la liste" aria-label="Épingler en haut de la liste">📌</button>
+      <button class="iconbtn" id="findBtn" title="Chercher dans la note (Ctrl+F), remplacer (Ctrl+H)" aria-label="Chercher dans la note">🔎</button>
+      <button class="iconbtn" id="tocBtn" title="Sommaire" aria-label="Sommaire" hidden>📑<span class="lbl"> Sommaire</span></button>
+      <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note" aria-label="Versions">🕘<span class="lbl"> Versions</span></button>
+      <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF" aria-label="Partager">📤<span class="lbl"> Partager</span></button>
+      <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille" aria-label="Mettre à la corbeille">🗑</button>
+      <span class="status" id="status" role="status"></span>
+      <button class="iconbtn phone-only" id="moreBtn" title="Plus d’actions sur la note" aria-label="Plus d’actions sur la note" aria-haspopup="menu">⋯</button>
+      <button class="iconbtn phone-only" id="editBtn" title="Modifier la note" aria-label="Modifier la note">✏️</button>
     </div>
-    <div class="toolbar" id="toolbar"></div>
+    <div class="toolbar" id="toolbar" role="toolbar" aria-label="Mise en forme"></div>
     <div id="findHost"></div>
     <div class="toc-pop" id="tocPop" hidden></div>
     <div class="scroll" id="scroll">
       <div class="docrow">
       <div class="paper">
-        <input class="title" id="title" placeholder="Titre de la note" autocomplete="off">
+        <input class="title" id="title" placeholder="Titre de la note" aria-label="Titre de la note" autocomplete="off">
         <div class="meta" id="meta"></div>
         <div id="editorHost"></div>
       </div>
       <nav class="toc" id="toc" aria-label="Sommaire de la note"></nav>
       </div>
-      <div class="empty" id="empty" hidden><p>Aucune note ici.</p><button class="btn primary" id="emptyNew">＋ Nouvelle note</button><button class="btn" id="emptyImport">⇪ Importer l'ancien carnet</button></div>
+      <div class="empty" id="empty" hidden><p>Aucune note ici.</p><button class="btn primary" id="emptyNew">＋ Nouvelle note</button><button class="btn" id="emptyImport">⇪ Importer des notes</button></div>
     </div>
   </main>
 </div>`
@@ -234,10 +248,15 @@ export class App {
     $('#xpBtn').onclick = () => openExplorer(this)
     wireSide(this)
     wireShortcuts()
+    wireSideKeys()
+    $('#moreBtn').onclick = () => this.moreMenu()
     $('#syncBtn').onclick = () => void this.sync.openPanel()
     $('#vaultBtn').onclick = () => void openVaultSettings(this, this.vault)
     $('#lockBtn').onclick = () => void lockNow(this, this.vault)
     const q = $('#q') as HTMLInputElement
+    // pas de raccourci clavier à afficher sur un téléphone
+    const qPh = () => { q.placeholder = isPhone() ? 'Rechercher…' : 'Rechercher (Ctrl+Maj+F)…' }
+    qPh(); phoneQuery?.addEventListener('change', qPh)
     // la lettre tapée s'affiche d'abord ; la liste suit juste après (la dernière frappe gagne)
     q.oninput = () => { this.query = q.value; this.typed.schedule() }
     q.onkeydown = (e) => {
@@ -260,7 +279,13 @@ export class App {
       if (mod && e.altKey && !e.shiftKey && k === 'n') { e.preventDefault(); this.newNote() }
     })
     const title = $('#title') as HTMLInputElement
-    title.oninput = () => { if (this.current && !this.readOnly) { this.store.update(this.current.id, { title: title.value }); repaintNoteLinks() } }
+    title.oninput = () => {
+      if (!this.current || this.readOnly) return
+      this.typingTitle = true
+      try { this.store.update(this.current.id, { title: title.value }) } finally { this.typingTitle = false }
+      this.patchListTitle(this.current)
+      repaintNoteLinks()
+    }
     title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); this.editor.commands.focus('start') } }
     ;($('#noteFolder') as HTMLSelectElement).onchange = (e) => { if (this.current) { this.store.update(this.current.id, { folder: (e.target as HTMLSelectElement).value }); toast('Note déplacée') } }
     $('#pinBtn').onclick = () => { if (this.current) { this.store.update(this.current.id, { pinned: !this.current.pinned }); this.renderTop() } }
@@ -353,6 +378,9 @@ export class App {
     b.classList.toggle('on', this.editing)
     b.textContent = this.editing ? '✓' : '✏️'
     b.title = this.editing ? 'Terminer (lecture)' : 'Modifier la note'
+    b.setAttribute('aria-label', b.title)
+    // sans note modifiable, la barre de mise en forme est grisée et ignorée au clavier
+    const tb = $('#toolbar'); tb.inert = !ok; tb.classList.toggle('off', !ok)
     b.disabled = this.readOnly || !this.current || !!this.current.trashed
   }
 
@@ -403,11 +431,17 @@ export class App {
   /** La note est-elle en train d'être tapée (pas encore copiée dans la mémoire) ? */
   isEditing(id: string) { return !!this.editTimer && this.current?.id === id }
 
-  /** Après une synchro : relit les notes ; la note affichée est rechargée si elle a changé ailleurs. */
-  async refreshAfterSync(ids: string[]) {
-    await this.store.load()
-    forgetTemplates()
-    await loadModules()
+  /**
+   * Après une synchro : relit les notes changées (`full` : toutes, après une restauration ou en rejoignant
+   * un coffre) ; `''` dans `ids` = dossiers et réglages. La note affichée est rechargée si elle a changé ailleurs.
+   */
+  async refreshAfterSync(ids: string[], full = false) {
+    if (full) await this.store.load()
+    else await this.store.reload(ids)
+    if (full || ids.includes('')) {
+      forgetTemplates()
+      await loadModules()
+    }
     this.renderSide()
     const cur = this.current
     if (!cur) return
@@ -450,7 +484,7 @@ export class App {
     }
     this.store.update(n.id, { trashed: Date.now() })
     await this.store.flush()
-    toast('Note mise à la corbeille (récupérable)')
+    toast('Note mise à la corbeille', 8000, { label: 'Annuler', run: () => { if (this.store.get(n.id)?.trashed) this.restoreFromTrash(n) } })
     const next = this.visibleNotes().find((x) => x.id !== n.id)
     if (next) this.open(next.id); else this.showEmpty()
     this.renderSide()
@@ -460,6 +494,33 @@ export class App {
     this.store.update(n.id, { trashed: undefined })
     toast('Note restaurée')
     this.open(n.id)
+  }
+
+  /** Téléphone : les actions de la note qui ne tiennent pas dans la barre du haut, dans un menu ⋯. */
+  private moreMenu() {
+    const n = this.current
+    if (!n) return
+    const can = (id: string) => !($(id) as HTMLButtonElement).disabled
+    const click = (id: string) => () => $(id).click()
+    const r = $('#moreBtn').getBoundingClientRect()
+    popMenu(r.right - 240, r.bottom + 4, [
+      can('#pinBtn') ? { label: n.pinned ? '📌 Désépingler' : '📌 Épingler en haut de la liste', act: click('#pinBtn') } : null,
+      can('#noteFolder') ? { label: '📁 Changer de dossier…', act: () => void this.pickNoteFolder() } : null,
+      can('#versionsBtn') ? { label: '🕘 Versions précédentes', act: click('#versionsBtn') } : null,
+      can('#shareBtn') ? { label: '📤 Partager', act: click('#shareBtn') } : null,
+      ...(can('#delBtn') ? [null, { label: n.trashed ? '🗑 Supprimer définitivement' : '🗑 Mettre à la corbeille', act: click('#delBtn'), danger: true }] : []),
+    ])
+  }
+
+  private async pickNoteFolder() {
+    const src = $('#noteFolder') as HTMLSelectElement
+    const sel = h('select', { class: 'dlg-in' })
+    sel.setAttribute('aria-label', 'Dossier')
+    for (const o of src.options) sel.append(h('option', { value: o.value, textContent: o.textContent ?? '' }))
+    sel.value = src.value
+    if (!(await dialog({ title: 'Changer de dossier', body: sel, ok: 'Déplacer' })) || sel.value === src.value) return
+    src.value = sel.value
+    src.dispatchEvent(new Event('change'))
   }
 
   // ------------------------------------------------------------------ dossiers
@@ -557,7 +618,9 @@ export class App {
 
   // ------------------------------------------------------------------ affichage
   private visibleNotes(): Note[] {
-    this.search.sync([...this.store.notes.values()])
+    // en recherche, l'index doit être complet ; sinon il se complète par lots (les aperçus suivent)
+    if (this.query.trim()) this.search.sync([...this.store.notes.values()])
+    else this.search.syncSoon([...this.store.notes.values()], () => this.renderSide())
     if (this.query.trim()) {
       // une recherche fouille TOUS les dossiers (dossier:nom pour restreindre) ; la corbeille à part
       const inTrash = this.folder === TRASH
@@ -609,7 +672,21 @@ export class App {
     })
   }
 
+  /** Rendu complet de la liste dans ~150 ms (les frappes rapprochées n'en font qu'un). */
+  private renderSideSoon() {
+    if (this.sideTimer) clearTimeout(this.sideTimer)
+    this.sideTimer = setTimeout(() => { this.sideTimer = null; this.renderSide() }, 150)
+  }
+
+  /** Met à jour, sans rien reconstruire, le titre de la note dans la liste. */
+  private patchListTitle(n: Note) {
+    const t = document.querySelector<HTMLElement>('#notes .note-item.active .t')
+    if (!t || this.query.trim()) return // en recherche, le surlignage attend le rendu complet
+    t.textContent = (n.pinned ? '📌 ' : '') + (n.title || 'Sans titre')
+  }
+
   renderSide() {
+    if (this.sideTimer) { clearTimeout(this.sideTimer); this.sideTimer = null }
     const fBox = $('#folders')
     fBox.innerHTML = ''
     const counts = new Map<string, number>()
@@ -689,9 +766,31 @@ export class App {
     if (!list.length) nBox.append(h('div', { class: 'none', textContent: searching ? 'Aucun résultat' : 'Aucune note' }))
     // les premières notes tout de suite, la suite par morceaux (la saisie n'attend jamais la liste entière)
     this.stopList?.()
-    this.stopList = appendInChunks(nBox, list.slice(0, 400), noteItem, {
+    // hors recherche, la liste s'allonge par paquets (bouton en bas) ; le nombre montré survit aux rendus
+    // tant qu'on reste dans le même dossier (renommer une note ne referme pas la liste)
+    const view = `${this.folder}\u0000${searching}`
+    if (view !== this.listView) { this.listView = view; this.listShown = LIST_PAGE }
+    const limit = searching ? LIST_PAGE : Math.max(LIST_PAGE, this.listShown)
+    const moreButton = (from: number) => {
+      const rest = list.length - from
+      if (searching || rest <= 0) return
+      const b = h('button', { class: 'btn small more-notes', type: 'button', textContent: `Afficher ${Math.min(LIST_PAGE, rest)} notes de plus (${rest} restantes)` })
+      b.onclick = () => {
+        const hadFocus = document.activeElement === b
+        b.remove()
+        this.listShown = from + LIST_PAGE
+        const before = nBox.querySelectorAll('.note-item').length
+        this.stopList?.()
+        this.stopList = appendInChunks(nBox, list.slice(from, from + LIST_PAGE), noteItem, { done: () => { this.stopList = null; moreButton(from + LIST_PAGE) } })
+        // au clavier : le focus va à la première des notes ajoutées
+        if (hadFocus) { const first = nBox.querySelectorAll<HTMLElement>('.note-item')[before]; if (first) { first.tabIndex = -1; first.focus() } }
+      }
+      nBox.append(b)
+    }
+    this.stopList = appendInChunks(nBox, list.slice(0, limit), noteItem, {
       done: () => {
         this.stopList = null
+        moreButton(limit)
         // la corbeille n'est jamais mélangée aux résultats, mais on dit qu'elle contient quelque chose
         if (res && this.folder !== TRASH) {
           const tr = res.hits.filter((x) => x.trashed)
@@ -701,7 +800,7 @@ export class App {
             nBox.append(more)
           }
         }
-        if (searching && list.length > 400) nBox.append(h('div', { class: 'none', textContent: `… et ${list.length - 400} autres : précise ta recherche` }))
+        if (searching && list.length > LIST_PAGE) nBox.append(h('div', { class: 'none', textContent: `… et ${list.length - LIST_PAGE} autres : précise ta recherche` }))
       },
     })
   }
@@ -724,6 +823,8 @@ export class App {
     ;($('#shareBtn') as HTMLButtonElement).disabled = !n || !!n.trashed
     $('#pinBtn').classList.toggle('on', !!n?.pinned)
     $('#delBtn').title = n?.trashed ? 'Supprimer définitivement' : 'Mettre à la corbeille'
+    $('#delBtn').setAttribute('aria-label', $('#delBtn').title)
+    ;($('#moreBtn') as HTMLButtonElement).disabled = !n
     $('#meta').textContent = n ? `Créée le ${new Date(n.created).toLocaleDateString('fr-FR')} · modifiée ${fmtDate(n.updated)}${n.trashed ? ' · dans la corbeille' : ''}` : ''
   }
 

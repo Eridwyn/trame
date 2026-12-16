@@ -6,7 +6,7 @@
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
 import { storageInfo, askPersist, describe as describeStorage } from '../store/persist'
-import { syncOnce, forgetState, VaultMismatch, STATE_KEY, type SyncReport } from '../sync/engine'
+import { syncOnce, forgetState, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
 import type { Storage } from '../sync/storage'
@@ -42,7 +42,7 @@ export interface SyncHost {
   vault: Vault
   commitEditor(): void
   isEditing(id: string): boolean
-  refreshAfterSync(ids: string[]): Promise<void>
+  refreshAfterSync(ids: string[], full?: boolean): Promise<void>
   banner(msg: string, kind: 'warn' | 'error', id?: string): HTMLElement
 }
 
@@ -195,6 +195,14 @@ export class SyncManager {
     else if (!this.local) lines.push(line(s, ''))
     else lines.push('Pas de copie ailleurs (☁ pour ajouter Google Drive, ton NAS ou un dossier)')
     b.title = lines.join('\n')
+    // navigateur sans aucune synchro : le coffre n'existe qu'ici, on le rappelle discrètement
+    const alone = !isDesktop() && !this.local && !this.storage
+    let pill = document.getElementById('oneCopy')
+    if (alone && !pill) {
+      pill = h('button', { id: 'oneCopy', class: 'one-copy', type: 'button', textContent: 'Une seule copie : ce navigateur', title: 'Tes notes ne sont rangées que dans ce navigateur. Clique pour choisir une copie ailleurs (Google Drive, NAS, dossier).' })
+      pill.onclick = () => void this.openPanel()
+      b.closest('.brand')?.after(pill)
+    } else if (!alone) pill?.remove()
   }
 
   /** Nom de l'endroit en plus, pour les messages. */
@@ -220,46 +228,87 @@ export class SyncManager {
   }
 
   /** `busy` : appelé quand un fichier part ou arrive vraiment ; un passage où rien ne bouge ne fait pas tourner ⟳ */
+  /** suppressions en masse confirmées par la personne (une fois, pour le passage qui suit) */
+  private allowDel: { count: number; where: string } | null = null
+
   private hooks(busy: () => void) {
     return {
       busy,
+      allowMassDeletion: (n: number, where: string) => !!this.allowDel && this.allowDel.where === where && n <= this.allowDel.count,
       isDirty: (id: string) => this.app.store.isDirty(id) || this.app.isEditing(id),
       usedAssets: () => usedAssets([...this.app.store.notes.values()]),
       progress: (done: number, total: number) => this.progress(done, total),
       // les notes arrivent avant l'historique : on les montre sans attendre la fin
-      storeDone: async (store: string, r: SyncReport) => { if (store === 'notes' && r.changedNotes.length) await this.app.refreshAfterSync(r.changedNotes) },
+      storeDone: async (store: string, r: SyncReport) => { if (store === 'notes') await this.refreshChanged(r) },
     }
   }
 
   private async run(auto: boolean) {
-    if (!this.app.vault.unlocked) return
-    this.app.commitEditor()
-    await this.app.store.flush()
-    // 1. le coffre local (Trame.exe), toujours ; 2. l'endroit en plus
-    if (this.local) await this.runLocal()
+    try {
+      if (!this.app.vault.unlocked) return
+      this.app.commitEditor()
+      await this.app.store.flush()
+      // 1. le coffre local (Trame.exe), toujours ; 2. l'endroit en plus
+      const okLocal = this.local ? await this.runLocal() : true
+      const okPlus = await this.runPlus(auto)
+      // ménage des fichiers joints : seulement quand TOUT est à jour (jamais pendant une synchro, ni après
+      // une synchro ratée : un nouvel appareil n'a pas encore reçu les notes qui utilisent ses images)
+      if (okLocal && okPlus) { this.background = this.dailyCleanup(); await this.background }
+    } catch (e) {
+      // rien ne doit passer inaperçu (enregistrement impossible avant la synchro…)
+      this.setStatus({ kind: 'error', msg: e instanceof Error ? e.message : String(e) })
+    } finally { this.allowDel = null }
+  }
+
+  /** Arrêt de sécurité (stockage vidé, suppressions en masse) : bandeau avec la décision à prendre. */
+  private safetyStop(e: StorageEmptied | MassDeletion, label: string, stateKey: string) {
+    const b = this.app.banner('', 'error', 'syncSafety')
+    b.textContent = ''
+    if (e instanceof StorageEmptied) {
+      b.append(`⚠ Synchro arrêtée : ton coffre a disparu de « ${label} » (dossier vidé, déplacé, ou lecteur non branché ?). Rien n’a été supprimé ici. Vérifie l’endroit puis réessaie ; s’il est vide exprès, recopie ton coffre dedans. `)
+      const again = h('button', { class: 'btn small', type: 'button', textContent: 'Réessayer' })
+      again.onclick = () => { b.remove(); void this.syncNow() }
+      const copy = h('button', { class: 'btn small', type: 'button', textContent: 'Recopier mon coffre ici' })
+      copy.onclick = async () => { b.remove(); await forgetState(stateKey); void this.syncNow() }
+      b.append(again, ' ', copy)
+    } else {
+      b.append(`⚠ Synchro arrêtée par sécurité avec « ${label} » : elle voudrait supprimer ${e.count} fichiers ${e.where === 'ici' ? 'sur cet appareil' : 'dans le stockage'} d’un coup. Si l’endroit est incomplet (non monté, en cours de copie), attends et réessaie. `)
+      const again = h('button', { class: 'btn small', type: 'button', textContent: 'Réessayer' })
+      again.onclick = () => { b.remove(); void this.syncNow() }
+      const go = h('button', { class: 'btn small danger', type: 'button', textContent: `Supprimer ces ${e.count} fichiers` })
+      go.onclick = () => { b.remove(); this.allowDel = { count: e.count, where: e.where }; void this.syncNow() }
+      b.append(again, ' ', go)
+    }
+  }
+
+  /** L'endroit en plus (navigateur : le seul). Rend vrai si tout s'est bien passé (ou rien à faire). */
+  private async runPlus(auto: boolean): Promise<boolean> {
     const st = this.storage
-    if (!st || (auto && this.status.kind === 'reconnect')) return
+    if (!st) return true
+    if (auto && this.status.kind === 'reconnect') return false
     let rep: SyncReport
     try {
       rep = await syncOnce(this.app.vault, st, this.hooks(() => this.setStatus({ kind: 'busy' })), STATE_KEY)
     } catch (e) {
       this.progress(0, 0)
-      if (e instanceof VaultMismatch) { this.setStatus({ kind: 'error', msg: 'autre coffre à cet endroit' }); void this.offerJoin(e.remote); return }
+      if (e instanceof StorageEmptied || e instanceof MassDeletion) { this.setStatus({ kind: 'error', msg: e.message }); this.safetyStop(e, this.placeName(), STATE_KEY); return false }
+      if (e instanceof VaultMismatch) { this.setStatus({ kind: 'error', msg: 'autre coffre à cet endroit' }); void this.offerJoin(e.remote); return false }
       const msg = e instanceof Error ? e.message : String(e)
       // Google : jeton expiré → en pause sans bandeau, le prochain clic renouvelle (bandeau si ça a échoué)
-      if (e instanceof NeedsLogin && st instanceof DriveStorage && !this.renewFailed && !isDesktop()) { this.setStatus({ kind: 'reconnect' }); return }
-      if ((e as DOMException)?.name === 'NotAllowedError' || e instanceof NeedsLogin) { this.askReconnect(); return }
+      if (e instanceof NeedsLogin && st instanceof DriveStorage && !this.renewFailed && !isDesktop()) { this.setStatus({ kind: 'reconnect' }); return false }
+      if ((e as DOMException)?.name === 'NotAllowedError' || e instanceof NeedsLogin) { this.askReconnect(); return false }
       this.setStatus({ kind: 'error', msg })
-      return
+      return false
     }
     this.progress(0, 0)
     this.setStatus({ kind: 'ok', at: Date.now() })
     document.getElementById('syncBanner')?.remove()
     await this.after(rep, this.local ? `de ${this.placeName()}` : 'du dossier de synchro')
+    return true
   }
 
   /** Trame.exe : synchro avec le coffre local. Une erreur ici n'empêche pas l'endroit en plus. */
-  private async runLocal(retried = false): Promise<void> {
+  private async runLocal(retried = false): Promise<boolean> {
     const st = this.local!
     let rep: SyncReport
     try {
@@ -276,22 +325,33 @@ export class SyncManager {
         toast(`Le dossier « ${st.label} » contient un autre coffre Trame : il est laissé tel quel. Ce coffre-ci est maintenant rangé dans « ${this.local.label} ».`, 9000)
         return this.runLocal(true)
       }
+      if (e instanceof StorageEmptied || e instanceof MassDeletion) this.safetyStop(e, st.label, LOCAL_STATE_KEY)
       this.localStatus = { kind: 'error', msg: e instanceof VaultMismatch ? 'autre coffre dans ce dossier' : e instanceof Error ? e.message : String(e) }
       this.render()
-      return
+      return false
     }
     this.progress(0, 0)
     this.localStatus = { kind: 'ok', at: Date.now() }; this.render()
     await this.after(rep, 'du coffre local')
+    return true
+  }
+
+  /** Combien de `changedNotes` de chaque passage ont déjà été montrés (storeDone puis after : jamais deux fois). */
+  private shown = new WeakMap<SyncReport, number>()
+  /** Relit seulement les notes changées depuis le dernier rafraîchissement de ce passage. */
+  private async refreshChanged(rep: SyncReport) {
+    const from = this.shown.get(rep) ?? 0
+    const ids = [...new Set(rep.changedNotes.slice(from))]
+    this.shown.set(rep, rep.changedNotes.length)
+    if (ids.length) await this.app.refreshAfterSync(ids)
   }
 
   /** Ce qui suit une synchro réussie : rafraîchir, prévenir des conflits, ménage. */
   private async after(rep: SyncReport, from: string) {
-    if (rep.changedNotes.length || rep.down || rep.deleted) await this.app.refreshAfterSync(rep.changedNotes)
+    await this.refreshChanged(rep)
     if (rep.conflicts.length) toast(`Modifiée aussi sur un autre appareil : « ${rep.conflicts.slice(0, 3).join(' », « ')} ». L’autre version est dans l’historique (🕘 Versions).`, 9000)
     if (rep.headerAdopted) toast('Ton mot de passe a été changé sur un autre appareil : c’est le nouveau qu’il faudra saisir ici.', 9000)
     if (rep.rejected.length) this.app.banner(`⚠ ${rep.rejected.length} fichier(s) ${from} sont abîmés ou ne viennent pas de ce coffre : ignorés (rien n’a été modifié ici).`, 'warn', 'syncRejected')
-    this.background = this.dailyCleanup()
   }
 
   /** Ménage des fichiers joints orphelins, une fois par jour au plus. */
@@ -414,7 +474,7 @@ export class SyncManager {
     if (this.storage instanceof NativeFolderStorage && this.local) await db.put('meta', this.storage.root, NATIVE_PLUS_KEY)
     if (this.local) await db.put('meta', this.local.root, NATIVE_KEY)
     toast('Coffre rejoint ✅ Synchro…')
-    await this.app.refreshAfterSync([])
+    await this.app.refreshAfterSync([], true)
     await this.syncNow()
   }
 
@@ -598,7 +658,7 @@ function choice(title: string, options: [string, string][], close = 'Annuler', i
     let picked: string | null = null
     const btns = h('div', { class: 'lock-btns left choice' }, ...options.map(([k, label]) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { picked = k; (document.querySelector('.overlay .dlg-btns .btn') as HTMLButtonElement)?.click() } })))
     const body = intro ? h('div', {}, h('p', { class: 'muted', textContent: intro }), btns) : btns
-    void dialog({ title, body, ok: close, cancel: false }).then(() => res(picked))
+    void dialog({ title, body, ok: close, cancel: false, plain: true }).then(() => res(picked)) // « Plus tard » : bouton neutre, pas l'action mise en avant
   })
 }
 

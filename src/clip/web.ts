@@ -5,6 +5,7 @@
  * Le contenu principal est extrait (Readability : sans menus ni pubs), nettoyé, et les images sont
  * téléchargées et rangées dans le coffre : la note reste lisible hors ligne.
  */
+import { cleanElement } from '../sanitize'
 import { generateJSON, type JSONContent } from '@tiptap/core'
 import { Readability } from '@mozilla/readability'
 import { schemaExtensions } from '../editor/schema'
@@ -64,13 +65,10 @@ export function absolutize(doc: Document, base: string) {
 
 /** Retire tout ce qui pourrait s'exécuter ou charger quelque chose de l'extérieur à l'ouverture de la note. */
 export function clean(root: Element) {
-  root.querySelectorAll('script,style,link,meta,iframe,object,embed,form,input,button,select,textarea,noscript,svg,canvas,template').forEach((e) => e.remove())
-  for (const el of root.querySelectorAll('*')) {
-    for (const a of [...el.attributes]) {
-      const v = a.value.trim().toLowerCase()
-      if (a.name.startsWith('on') || a.name === 'style' || a.name === 'class' || a.name === 'id' || ((a.name === 'href' || a.name === 'src') && /^(javascript|vbscript|data:text)/.test(v))) el.removeAttribute(a.name)
-    }
-  }
+  cleanElement(root, {
+    forbidTags: ['input', 'button', 'select', 'textarea', 'svg', 'canvas'],
+    forbidAttr: ['style', 'class', 'id'],
+  })
 }
 
 export interface Clip { title: string; doc: JSONContent; images: { ok: number; failed: number } }

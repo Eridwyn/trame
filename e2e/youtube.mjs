@@ -1,11 +1,11 @@
 // Vidéo YouTube dans une note : lecture sur place (▶ ou double-clic), fermeture, ouverture dans le navigateur.
 // node e2e/youtube.mjs (après npm run build). YouTube est simulé : l'essai ne dépend pas du réseau.
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4173, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } })
 const errors = []
 const opened = []
@@ -17,7 +17,7 @@ ctx.on('page', (p) => opened.push(p))
 page.on('pageerror', (e) => errors.push(e.message))
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('OK', m) }
 try {
-  await page.goto('http://localhost:4173/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   await page.click('#newNote')
   await page.waitForTimeout(400)

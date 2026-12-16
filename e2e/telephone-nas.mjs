@@ -1,13 +1,14 @@
 // Téléphone + NAS sans serveur local : Trame servi comme en ligne (fichiers statiques seuls, pas de
 // relais local), le NAS joint « en direct » à travers scripts/relais-nas.mjs (CORS).
 // node e2e/telephone-nas.mjs (après npm run build)
-import { chromium, devices } from '@playwright/test'
+import { devices } from '@playwright/test'
 import http from 'node:http'
 import { readFileSync, existsSync, statSync } from 'node:fs'
 import { join, extname } from 'node:path'
 import { FakeDav } from '../tests/fake-webdav.ts'
 import { createRelay } from '../scripts/relais-nas.mjs'
 import { ouvrirCoffre, MDP } from './coffre-ui.mjs'
+import { launch } from './env.mjs'
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.wasm': 'application/wasm' }
 const statique = (port) => new Promise((ok) => {
@@ -31,7 +32,7 @@ const relais = createRelay({ origins: ['http://localhost:4195', 'http://localhos
 const NAS = 'http://localhost:5107/home/Trame'
 
 const s1 = await statique(4195), s2 = await statique(4196)
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const browser = await launch()
 const errors = []
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 const page = async (port, opts) => { const p = await (await browser.newContext(opts)).newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(`http://localhost:${port}/`); return p }

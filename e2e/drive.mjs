@@ -1,8 +1,8 @@
 // Google Drive simulé (script Google + API Drive interceptés) : node e2e/drive.mjs (après npm run build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { FakeDrive } from '../tests/fake-drive.ts'
 import { ouvrirCoffre, MDP } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
 const CID = '1234567890-trame.apps.googleusercontent.com'
 const drive = new FakeDrive()
@@ -15,10 +15,10 @@ const GIS = `window.google = { accounts: { oauth2: { initTokenClient(o) { return
   setTimeout(() => o.callback({ access_token: 'jeton-google', expires_in: 3599, scope: o.scope }), 50)
 } } } } } }`
 
-const s1 = await preview({ root: process.cwd(), preview: { port: 4195, strictPort: true } })
-const s2 = await preview({ root: process.cwd(), preview: { port: 4196, strictPort: true } })
-const s3 = await preview({ root: process.cwd(), preview: { port: 4197, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const s1 = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const s2 = await preview({ root: ROOT, preview: { port: PORT + 1, strictPort: true } })
+const s3 = await preview({ root: ROOT, preview: { port: PORT + 2, strictPort: true } })
+const browser = await launch()
 const errors = []
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 async function device(port, drv = drive) {
@@ -36,7 +36,7 @@ async function device(port, drv = drive) {
   return p
 }
 try {
-  const A = await device(4195)
+  const A = await device(PORT)
   await ouvrirCoffre(A)
   await A.click('#newNote'); await A.fill('#title', 'Routage OSPF'); await A.click('.editor'); await A.keyboard.type('router ospf 1 area 0')
   await A.waitForTimeout(900)
@@ -78,7 +78,7 @@ try {
   await A.waitForFunction(() => window.trame.sync.status.kind === 'ok' && !document.getElementById('syncBanner'), null, { timeout: 20000 })
   ok(true, 'renouvellement refusé : bandeau « Reconnecter Google Drive », un clic et la synchro reprend')
 
-  const B = await device(4196)
+  const B = await device(PORT + 1)
   await B.waitForSelector('#lockScreen')
   await B.click('#lockScreen button:has-text("Google Drive")') // accueil : retrouver ses notes d'abord
   await B.waitForSelector('.dlg input[placeholder*="googleusercontent"]')
@@ -95,7 +95,7 @@ try {
 
   // Drive VIDE à l'accueil : « Aucun coffre Trame ici » → créer le coffre, rangé directement sur ce Drive
   const vide = new FakeDrive(); vide.token = 'jeton-google'
-  const C = await device(4197, vide)
+  const C = await device(PORT + 2, vide)
   await C.waitForSelector('#lockScreen')
   await C.click('#lockScreen button:has-text("Google Drive")')
   await C.waitForSelector('.dlg input[placeholder*="googleusercontent"]')

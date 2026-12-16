@@ -2,7 +2,7 @@ import { Editor } from '@tiptap/core'
 import type { App } from './app'
 import type { Note, Version } from '../model'
 import { schemaExtensions } from '../editor/schema'
-import { h, toast } from './dom'
+import { h, toast, modal } from './dom'
 import { loadDoc } from '../editor/editor'
 
 /** Historique d'une note : liste des photos, aperçu, restauration (l'état actuel est photographié avant). */
@@ -16,11 +16,11 @@ export async function openVersions(app: App, note: Note) {
   const box = h('div', { class: 'dlg wide ver' }, h('h3', { textContent: `Versions de « ${note.title || 'Sans titre'} »` }),
     h('div', { class: 'ver-body' }, items, preview), h('div', { class: 'dlg-btns' }, closeBtn, restoreBtn))
   const ov = h('div', { class: 'overlay' }, box)
-  document.body.append(ov)
+  const release = modal(ov, box, () => close())
   const ed = new Editor({ element: preview, extensions: schemaExtensions(), editable: false, editorProps: { attributes: { class: 'editor' } }, content: { type: 'doc', content: [{ type: 'paragraph' }] } })
-  const close = () => { ed.destroy(); ov.remove() }
+  let closed = false
+  const close = () => { if (closed) return; closed = true; ed.destroy(); release() }
   closeBtn.onclick = close
-  ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') close() })
   let chosen: Version | null = null
   if (!list.length) items.append(h('p', { class: 'muted', textContent: 'Pas encore de version : une photo est prise avant ta première modification, puis toutes les 5 minutes.' }))
   for (const v of list) {
@@ -34,7 +34,7 @@ export async function openVersions(app: App, note: Note) {
     }
     items.append(b)
   }
-  ;(items.querySelector('.ver-item') as HTMLElement | null)?.click()
+  const first = items.querySelector<HTMLElement>('.ver-item'); first?.click(); (first ?? closeBtn).focus()
   restoreBtn.onclick = async () => {
     if (!chosen) return
     await app.store.restore(chosen)

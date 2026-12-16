@@ -1,10 +1,10 @@
 // Panneau ☁ : état du stockage du navigateur : node e2e/stockage.mjs (après npm run build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: process.cwd(), preview: { port: 4197, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 const errors = []
 try {
@@ -18,13 +18,13 @@ try {
   })
   const p = await ctx.newPage()
   p.on('pageerror', (e) => errors.push(e.message))
-  await p.goto('http://localhost:4197/')
+  await p.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(p)
   await p.click('#syncBtn'); await p.waitForSelector('.vault-settings')
   const t = await p.textContent('.vault-settings')
   ok(t.includes('Stockage de ce navigateur') && t.includes('utilisés sur'), 'place utilisée affichée')
   await p.screenshot({ path: 'e2e/out-stockage-1.png' })
-  await p.goto('http://localhost:4197/?plein')
+  await p.goto(`http://localhost:${PORT}/?plein`)
   await ouvrirCoffre(p)
   await p.waitForSelector('#storageFull', { timeout: 10000 })
   ok(true, 'alerte « presque plein » au démarrage')

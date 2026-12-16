@@ -1,0 +1,7 @@
+# Version de Rust de Trame (src-tauri/), la même en CI (bureau.yml : dtolnay/rust-toolchain avec
+# « toolchain: » identique) et en local : rustup l'installe tout seul. À monter à la main, de temps en temps,
+# en même temps que la ligne « toolchain: » des workflows.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

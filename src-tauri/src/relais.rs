@@ -64,13 +64,48 @@ fn client(insecure: bool, clip: bool) -> &'static Client {
     C[i].get_or_init(|| {
         let b = Client::builder().connect_timeout(Duration::from_secs(15));
         let b = if clip {
-            b.redirect(redirect::Policy::limited(5)).user_agent(UA).timeout(Duration::from_secs(30))
+            b.redirect(redirect::Policy::custom(politique_clip)).user_agent(UA).timeout(Duration::from_secs(30))
         } else {
             // comme le relais Node : pas de redirection suivie, 60 s max
             b.redirect(redirect::Policy::none()).timeout(Duration::from_secs(60)).danger_accept_invalid_certs(insecure)
         };
         b.build().expect("client HTTP")
     })
+}
+
+/// Adresse du réseau local ou de ce PC (box, NAS, imprimante, service local…).
+pub fn adresse_locale(u: &reqwest::Url) -> bool {
+    use std::net::IpAddr;
+    match u.host() {
+        Some(url::Host::Ipv4(ip)) => local_ip(IpAddr::V4(ip)),
+        Some(url::Host::Ipv6(ip)) => local_ip(IpAddr::V6(ip)),
+        Some(url::Host::Domain(d)) => {
+            let d = d.trim_end_matches('.').to_ascii_lowercase();
+            !d.contains('.') || d == "localhost" || [".localhost", ".local", ".lan", ".home", ".internal", ".home.arpa"].iter().any(|s| d.ends_with(s))
+        }
+        None => true,
+    }
+}
+
+fn local_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v) => v.is_private() || v.is_loopback() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || v.octets()[0] == 100 && (64..128).contains(&v.octets()[1]),
+        IpAddr::V6(v) => v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80 || v.to_ipv4_mapped().is_some_and(|m| local_ip(IpAddr::V4(m))),
+    }
+}
+
+/// Clipper : 5 redirections au plus ; une page publique ne peut pas rediriger vers le réseau local
+/// (audit : elle ferait lire à Trame l'interface d'une box ou d'un NAS, recopiée dans la note).
+fn politique_clip(a: redirect::Attempt) -> redirect::Action {
+    if a.previous().len() >= 5 {
+        return a.error("Trop de redirections");
+    }
+    let depart_public = a.previous().first().is_some_and(|u| !adresse_locale(u));
+    if depart_public && adresse_locale(a.url()) {
+        return a.error("redirection vers le réseau local refusée");
+    }
+    a.follow()
 }
 
 /// Message d'erreur réseau compris par la page (src/sync/webdav.ts, src/clip/web.ts).
@@ -191,6 +226,17 @@ pub async fn relais(request: Request<'_>) -> Result<Response, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adresses_locales() {
+        let l = |u: &str| adresse_locale(&reqwest::Url::parse(u).unwrap());
+        for u in ["http://127.0.0.1/", "http://192.168.1.1/", "http://10.0.0.5:5000/", "http://[::1]/", "http://localhost:8080/", "http://nas/", "http://diskstation.local/", "http://172.16.3.4/", "http://169.254.1.1/", "http://[::ffff:192.168.1.1]/"] {
+            assert!(l(u), "{u}");
+        }
+        for u in ["https://exemple.fr/", "http://93.184.216.34/", "https://[2a00:1450::1]/"] {
+            assert!(!l(u), "{u}");
+        }
+    }
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
 

@@ -1,12 +1,12 @@
 // Essai : lecture d'un partage par lien chiffré (lire.html). node e2e/lien.mjs
-import { chromium } from '@playwright/test'
 import { createServer } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-process.env.VITE_PUBLIC_URL = 'http://localhost:5199/'
-const srv = await createServer({ root: '/home/user/trame', server: { port: 5199, strictPort: true }, logLevel: 'error' })
+process.env.VITE_PUBLIC_URL = `http://localhost:${PORT}/`
+const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true }, logLevel: 'error' })
 await srv.listen()
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const browser = await launch()
 const bctx = await browser.newContext({ viewport: { width: 1200, height: 800 } })
 const page = await bctx.newPage()
 const errors = []
@@ -14,7 +14,7 @@ page.on('pageerror', (e) => errors.push('pageerror: ' + e.message))
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
 const shot = (n) => page.screenshot({ path: `e2e/out-lien-${n}.png` })
 try {
-  await page.goto('http://localhost:5199/lire.html')
+  await page.goto(`http://localhost:${PORT}/lire.html`)
   // fabrique une page partagée (2 notes liées) et la scelle, dans le navigateur
   const { link, data, bad } = await page.evaluate(async () => {
     const L = await import('/src/share/link.ts')
@@ -44,7 +44,7 @@ try {
   ok((await fr.locator('section:target h1').textContent()) === 'Trunk', 'lien [[ ]] cliquable dans le lien partagé')
   const sandbox = await page.getAttribute('iframe', 'sandbox')
   ok(!sandbox.includes('allow-scripts'), 'contenu isolé : aucun script')
-  await page.goto('http://localhost:5199/lire.html#1.xx'); await page.reload()
+  await page.goto(`http://localhost:${PORT}/lire.html#1.xx`); await page.reload()
   ok((await page.textContent('h1')) === 'Lien incomplet', 'lien abîmé : message clair')
   await page.goto('about:blank'); await page.goto(bad)
   await page.waitForSelector('h1:has-text("Lien incorrect")')
@@ -68,7 +68,7 @@ try {
     return b ? r.fulfill({ status: 200, body: b, headers: { 'access-control-allow-origin': '*' } }) : r.fulfill({ status: 404, body: '' })
   }
   await page.context().route('https://stockage.exemple/**', handler)
-  await page.goto('http://localhost:5199/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   await page.waitForSelector('#shareBtn')
   await page.evaluate(async () => {
@@ -88,7 +88,7 @@ try {
   await page.click('.dlg:has-text("Durée du lien") .btn.primary')
   await page.waitForSelector('.dlg:has-text("Lien prêt")')
   const url2 = await page.inputValue('.dlg:has-text("Lien prêt") input')
-  ok(url2.startsWith('http://localhost:5199/lire.html#1.u'), 'lien créé depuis l’appli')
+  ok(url2.startsWith(`http://localhost:${PORT}/lire.html#1.u`), 'lien créé depuis l’appli')
   ok(![...store.values()].some((b) => b.toString('latin1').includes('secret')), 'fichier déposé : chiffré')
   await page.click('.dlg:has-text("Lien prêt") .btn.primary')
   await page.waitForTimeout(300)

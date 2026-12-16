@@ -25,12 +25,21 @@ async function install(app: Host, info: UpdateInfo) {
   })
   if (!ok) return
   toast('Mise à jour : téléchargement…', 60000)
+  // plus rien ne peut être tapé pendant le téléchargement : Trame se ferme juste après, sans repasser par la fermeture
+  const veil = h('div', { class: 'maj-veil', role: 'status', textContent: 'Mise à jour de Trame en cours… (tout est enregistré)' })
+  const frozen = [...document.body.children].filter((x) => x !== veil)
+  ;(document.activeElement as HTMLElement | null)?.blur?.()
+  frozen.forEach((x) => x.setAttribute('inert', ''))
+  document.body.append(veil)
   try {
     app.commitEditor()
     await app.store.flush()
     await app.sync.syncNow()
+    app.commitEditor()
+    await app.store.flush()
     await installUpdate(info.url!)
   } catch (e) {
+    frozen.forEach((x) => x.removeAttribute('inert')); veil.remove()
     await dialog({ title: 'Mise à jour impossible', body: String(e) + '. Rien n’a changé : ta version actuelle est intacte.', cancel: false })
   }
 }

@@ -1,0 +1,38 @@
+# Mises à jour des dépendances, chaque semaine, regroupées pour limiter le nombre de PR.
+# Les montées de version majeure restent dans des PR séparées (à relire de près).
+# « cooldown » : une version n'est proposée qu'après quelques jours (paquets compromis vite retirés).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: Europe/Paris }
+    open-pull-requests-limit: 5
+    cooldown: { default-days: 7 }
+    groups:
+      npm:
+        update-types: [minor, patch]
+  # outils de lint (ESLint, typescript-eslint, Prettier), à part de l'appli : voir tools/lint/package.json
+  - package-ecosystem: npm
+    directory: /tools/lint
+    schedule: { interval: weekly, day: monday, timezone: Europe/Paris }
+    open-pull-requests-limit: 2
+    cooldown: { default-days: 7 }
+    groups:
+      lint:
+        update-types: [minor, patch]
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule: { interval: weekly, day: monday, timezone: Europe/Paris }
+    open-pull-requests-limit: 5
+    cooldown: { default-days: 7 }
+    groups:
+      cargo:
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, timezone: Europe/Paris }
+    open-pull-requests-limit: 3
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ['*']

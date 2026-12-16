@@ -1,18 +1,18 @@
 // Essai de bout en bout : recherche dans les notes (syntaxe, classement, corbeille, surlignage)
 // et barre « chercher / remplacer dans la note ». node e2e/recherche.mjs (après npm run build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: process.cwd(), preview: { port: 4179, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
 const page = await (await browser.newContext({ viewport: { width: 1400, height: 860 } })).newPage()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 const titles = () => page.$$eval('#notes > .note-item .t', (l) => l.map((e) => e.textContent.trim()))
 try {
-  await page.goto('http://localhost:4179/')
+  await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
   await page.evaluate(async () => {
     const s = window.trame.store

@@ -1,6 +1,6 @@
 /** Raccourcis : on lit la lettre tapée (AZERTY compris) ; saisie rapide façon Obsidian. */
 import { describe, it, expect } from 'vitest'
-import { letter, ctrlKey, altKey } from '../src/ui/keys'
+import { letter, ctrlKey, altKey, headingKey } from '../src/ui/keys'
 import { calloutKind, tableCells, MARKDOWN_LINK } from '../src/editor/markdown'
 
 const ev = (key: string, code: string, m: Partial<KeyboardEventInit> = {}) => new KeyboardEvent('keydown', { key, code, ...m })
@@ -24,6 +24,24 @@ describe('lettre du raccourci', () => {
     const e = ev('€', 'KeyE', { ctrlKey: true, altKey: true })
     expect(ctrlKey(e, 'e')).toBe(false)
     expect(altKey(e, 'e')).toBe(false)
+  })
+})
+
+describe('titres au clavier (Ctrl+Maj+chiffre)', () => {
+  it('AZERTY : Ctrl+Maj+touche 1 (e.key « 1 ») donne le titre 1, Ctrl+Maj+touche 0 le texte normal', () => {
+    expect(headingKey(ev('1', 'Digit1', { ctrlKey: true, shiftKey: true }))).toBe(1)
+    expect(headingKey(ev('4', 'Digit4', { ctrlKey: true, shiftKey: true }))).toBe(4)
+    expect(headingKey(ev('0', 'Digit0', { ctrlKey: true, shiftKey: true }))).toBe(0)
+  })
+  it('QWERTY : Ctrl+Maj+1 (e.key « ! ») marche aussi, par la place de la touche', () => {
+    expect(headingKey(ev('!', 'Digit1', { ctrlKey: true, shiftKey: true }))).toBe(1)
+    expect(headingKey(ev('#', 'Digit3', { metaKey: true, shiftKey: true }))).toBe(3)
+  })
+  it('ni sans Maj, ni avec AltGr, ni pour 5…9 (7, 8, 9 : listes)', () => {
+    expect(headingKey(ev('&', 'Digit1', { ctrlKey: true }))).toBeNull()
+    expect(headingKey(ev('#', 'Digit3', { ctrlKey: true, altKey: true, shiftKey: true }))).toBeNull()
+    expect(headingKey(ev('8', 'Digit8', { ctrlKey: true, shiftKey: true }))).toBeNull()
+    expect(headingKey(ev('1', 'Digit1', { shiftKey: true }))).toBeNull()
   })
 })
 

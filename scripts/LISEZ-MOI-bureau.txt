@@ -14,6 +14,11 @@ Si « Trame-donnees » a disparu, Trame te propose d'ouvrir le coffre de la clé
 
 Retire la clé seulement après avoir fermé Trame (il range tes dernières modifications en fermant).
 
+Mises à jour : Trame vérifie l'empreinte (et la signature) de chaque nouvelle version avant de l'installer.
+Après une mise à jour, l'ancienne version est gardée à côté (« Trame.exe.old ») jusqu'à ce que la nouvelle
+ait tourné une minute. Si la nouvelle ne démarre pas, renomme « Trame.exe.old » en « Trame.exe »
+pour revenir à l'ancienne.
+
 Ouvrir un partage reçu (fichier .trame) : clic droit dessus › Ouvrir avec › Trame.exe,
 ou glisse-le sur la fenêtre de Trame. Trame demande alors le mot de passe du partage.
 (Avec Trame-setup.exe, un simple double-clic sur un .trame suffit.)

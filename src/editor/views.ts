@@ -2,6 +2,7 @@
  * Affichage interactif des objets dans l'éditeur (images, dessins, vidéos, liens de notes…).
  * Le document ne stocke que des attributs ; ici on les rend visibles et manipulables.
  */
+import { cleanHtml, safeUrl } from '../sanitize'
 import type { NodeViewRendererProps, NodeViewRenderer } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { ctx, linkPainters } from './context'
@@ -156,6 +157,14 @@ export const videoView: NodeViewRenderer = (p) => {
   }
 }
 
+/** Adresse YouTube reconstruite depuis l'identifiant (jamais l'adresse reçue telle quelle : elle pourrait être javascript:). */
+export function ytUrl(url: string | null | undefined): string | null {
+  const id = ytId(String(url || ''))
+  if (!id) return null
+  const start = ytStart(String(url))
+  return `https://www.youtube.com/watch?v=${id}${start ? `&t=${start}` : ''}`
+}
+
 export function ytId(url: string): string | null {
   const m = /(?:youtu\.be\/|v=|\/embed\/|\/shorts\/)([\w-]{11})/.exec(url || '')
   return m ? m[1] : null
@@ -191,7 +200,7 @@ export const youtubeView: NodeViewRenderer = (p) => {
     frame.referrerPolicy = 'strict-origin-when-cross-origin'
     box.classList.add('playing')
   }
-  const open = () => { if (node.attrs.href) window.open(node.attrs.href, '_blank', 'noopener') }
+  const open = () => { const u = ytUrl(node.attrs.href); if (u) window.open(u, '_blank', 'noopener') }
   const img = el('img', '', box)
   img.alt = ''
   const btn = el('button', 'play', box)
@@ -209,7 +218,7 @@ export const youtubeView: NodeViewRenderer = (p) => {
   shut.textContent = '✕'
   const paint = () => {
     const id = ytId(node.attrs.href)
-    ext.href = node.attrs.href || '#'
+    ext.href = ytUrl(node.attrs.href) || '#'
     img.src = id ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : ''
     dom.style.width = node.attrs.width || ''
   }
@@ -247,8 +256,11 @@ export const pdfView: NodeViewRenderer = (p) => {
   paint()
   dom.addEventListener('click', async (e) => {
     e.preventDefault()
-    const u = await ctx.displayUrl(node.attrs.href || '')
-    if (!u) return
+    // seulement un fichier du coffre (asset:) ou une adresse sûre ; jamais javascript:
+    const href = String(node.attrs.href || '')
+    if (!href.startsWith('asset:') && !safeUrl(href)) return
+    const u = await ctx.displayUrl(href)
+    if (!u || !safeUrl(u)) return
     if (opens()) { window.open(u, '_blank', 'noopener'); return }
     const a = document.createElement('a')
     a.href = u; a.download = String(node.attrs.name || 'fichier')
@@ -293,14 +305,7 @@ export const rawView: NodeViewRenderer = (p) => {
   return { dom, ignoreMutation: () => true }
 }
 
-/** Retire tout ce qui peut exécuter du code. */
+/** Retire tout ce qui peut exécuter du code ou charger quelque chose de l'extérieur (voir src/sanitize.ts). */
 export function sanitize(html: string): string {
-  const d = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
-  d.querySelectorAll('script,iframe,object,embed,link,meta,base,form').forEach((x) => x.remove())
-  d.querySelectorAll('*').forEach((x) => {
-    for (const a of [...x.attributes]) {
-      if (/^on/i.test(a.name) || /^\s*javascript:/i.test(a.value)) x.removeAttribute(a.name)
-    }
-  })
-  return d.body.innerHTML
+  return cleanHtml(html)
 }

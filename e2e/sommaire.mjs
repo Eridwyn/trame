@@ -1,9 +1,9 @@
 // Sommaire de la note (titres H1-H3) : node e2e/sommaire.mjs (après build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4182, strictPort: true } })
-const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+import { ROOT, PORT, launch } from './env.mjs'
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const b = await launch()
 const p = await b.newPage({ viewport: { width: 1500, height: 850 } })
 const errors = []
 p.on('pageerror', (e) => errors.push(e.message))
@@ -17,7 +17,7 @@ const paste = (html) => p.evaluate((html) => {
 const items = (sel) => p.$$eval(sel + ' .toc-a', (a) => a.map((x) => x.textContent))
 const active = (sel) => p.$eval(sel, (n) => n.querySelector('.toc-i.on .toc-a')?.textContent ?? null)
 try {
-  await p.goto('http://localhost:4182/'); await ouvrirCoffre(p)
+  await p.goto(`http://localhost:${PORT}/`); await ouvrirCoffre(p)
   await p.click('#newNote')
   await p.fill('#title', 'Essai sommaire')
   await p.click('.editor')

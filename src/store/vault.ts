@@ -40,6 +40,11 @@ export class Vault {
   private master: Uint8Array | null = null
   /** pour les tests : Argon2 plus léger */
   kdfParams = K.KDF_DEFAULT
+  /**
+   * Argon2 plus lourd pour le PIN (Trame.exe sur clé USB : la clé volée permet d'essayer les 10⁶ PIN
+   * ailleurs ; chaque essai coûte alors plus cher). Réglé par l'écran du PIN.
+   */
+  pinKdf: Partial<K.Kdf> | null = null
 
   get exists() { return !!this.header }
   get unlocked() { return !!this.master }
@@ -62,6 +67,7 @@ export class Vault {
     this.header = { format: 'trame-vault', v: 1, id, created: Date.now(), kdf, pw: { iv: '', ct: '' }, rec: { iv: '', ct: '' } }
     this.header.pw = await K.wrap(await K.passwordKey(password, kdf), master, this.aad('pw'))
     this.header.rec = await K.wrap(await K.recoveryKey(code, id), master, this.aad('rec'))
+    this.header = await K.sealHeader(this.header, master)
     // l'en-tête d'abord : si tout s'arrête ensuite, le mot de passe ouvre déjà le coffre
     await db.put('meta', this.header, 'vault')
     await this.open(master, false)
@@ -132,14 +138,38 @@ export class Vault {
     if (!check) return false
     const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
     const h = { ...this.header, kdf, changed: Date.now(), pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
-    await db.put('meta', h, 'vault')
-    this.header = h
+    await this.saveHeader(h)
     return true
   }
 
-  /** En-tête mis à jour ailleurs (même coffre, même clé maître) : nouveau mot de passe, nouvelle clé de secours. */
+  /** Range l'en-tête, scellé avec la clé maître. */
+  private async saveHeader(h: K.VaultHeader) {
+    if (!this.master) throw new db.LockedError()
+    const sealed = await K.sealHeader(h, this.master)
+    await db.put('meta', sealed, 'vault')
+    this.header = sealed
+  }
+
+  /** L'en-tête d'ici n'a pas encore de sceau (coffre créé avant le 16/12) : on le scelle. */
+  async ensureSealed(): Promise<boolean> {
+    if (!this.header || !this.master || (await K.headerSealed(this.header, this.master))) return false
+    await this.saveHeader(this.header)
+    return true
+  }
+
+  /** L'en-tête vient-il de quelqu'un qui a la clé maître de CE coffre ? */
+  async isAuthentic(h: K.VaultHeader): Promise<boolean> {
+    return !!this.master && K.kdfOk(h.kdf) && (await K.headerSealed(h, this.master))
+  }
+
+  /**
+   * En-tête mis à jour ailleurs (même coffre, même clé maître) : nouveau mot de passe, nouvelle clé de secours.
+   * Refusé s'il n'est pas scellé avec la clé maître (audit : quelqu'un qui peut écrire dans le stockage
+   * rendrait sinon le coffre impossible à ouvrir).
+   */
   async adoptHeader(h: K.VaultHeader) {
     if (!this.header || h.id !== this.header.id) throw new Error('Autre coffre')
+    if (!(await this.isAuthentic(h))) throw new Error('En-tête du coffre non authentifié')
     await db.put('meta', h, 'vault')
     this.header = h
   }
@@ -150,8 +180,12 @@ export class Vault {
    * les notes d'ici seront ajoutées au coffre rejoint à la synchro.
    */
   async join(h: K.VaultHeader, secret: string): Promise<boolean> {
+    if (!K.kdfOk(h.kdf)) return false
     const m = await masterOf(h, secret)
     if (!m) return false
+    // en-tête scellé : il doit l'être par CE coffre ; ancien en-tête sans sceau : scellé maintenant
+    if (h.mac && !(await K.headerSealed(h, m))) return false
+    if (!h.mac) h = await K.sealHeader(h, m)
     if (this.header && !this.master) throw new db.LockedError()
     const content: { store: db.StoreName; key: IDBValidKey; value: unknown }[] = []
     for (const s of ['meta', 'notes', 'versions', 'assets'] as db.StoreName[]) {
@@ -188,8 +222,7 @@ export class Vault {
     if (!this.header || !this.master) throw new db.LockedError()
     const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
     const h = { ...this.header, kdf, changed: Date.now(), pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
-    await db.put('meta', h, 'vault')
-    this.header = h
+    await this.saveHeader(h)
   }
 
   /** Nouvelle clé de secours : l'ancienne ne marche plus. */
@@ -197,8 +230,7 @@ export class Vault {
     if (!this.header || !this.master) throw new db.LockedError()
     const code = random(K.RECOVERY_BYTES)
     const h = { ...this.header, changed: Date.now(), rec: await K.wrap(await K.recoveryKey(code, this.header.id), this.master, this.aad('rec')) }
-    await db.put('meta', h, 'vault')
-    this.header = h
+    await this.saveHeader(h)
     return K.formatRecovery(code)
   }
 
@@ -208,7 +240,7 @@ export class Vault {
   async setPin(pin: string) {
     if (!this.header || !this.master) throw new db.LockedError()
     if (!/^\d{6}$/.test(pin)) throw new Error('Le PIN doit faire 6 chiffres')
-    const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
+    const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams, ...(this.pinKdf ?? {}) }
     const inner = await K.wrap(await K.passwordKey(pin, kdf), this.master, this.aad('pin'))
     const rec: PinRecord = { kdf, w: inner, tries: 0 }
     try {

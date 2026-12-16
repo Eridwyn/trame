@@ -1,13 +1,13 @@
 // Synchro par dossier dans Chromium : node e2e/synchro.mjs (après npm run build)
 // Le « dossier » est simulé par le stockage privé du navigateur (OPFS), qui a la même interface.
 // Deux appareils = deux origines (ports) ; on recopie les fichiers de l'un à l'autre comme le ferait SynologyDrive.
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre, MDP } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const s1 = await preview({ root: process.cwd(), preview: { port: 4191, strictPort: true } })
-const s2 = await preview({ root: process.cwd(), preview: { port: 4192, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const s1 = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const s2 = await preview({ root: ROOT, preview: { port: PORT + 1, strictPort: true } })
+const browser = await launch()
 const errors = []
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 const shim = () => {
@@ -46,7 +46,7 @@ const syncAndWait = async (p) => { await p.evaluate(() => window.trame.sync.sync
 
 try {
   // ---- PC 1 : coffre + une note + choix du dossier
-  const A = await device(4191)
+  const A = await device(PORT)
   await ouvrirCoffre(A)
   await A.click('#newNote'); await A.fill('#title', 'Cours VLAN'); await A.click('.editor'); await A.keyboard.type('trunk 802.1Q natif 99')
   await A.waitForTimeout(1000)
@@ -60,7 +60,7 @@ try {
   ok(!JSON.stringify(Object.values(files).map((b) => String.fromCharCode(...b.slice(0, 4000)))).includes('802.1Q'), 'rien de lisible dans le dossier')
 
   // ---- PC 2 : premier lancement, « j'ai déjà un coffre dans un dossier »
-  const B = await device(4192)
+  const B = await device(PORT + 1)
   await load(B, files)
   await B.waitForSelector('#lockScreen')
   await B.click('#lockScreen button:has-text("Un dossier")') // accueil : retrouver ses notes d'abord

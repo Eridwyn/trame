@@ -7,6 +7,10 @@ import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './pla
 import { watchUpdates } from './ui/update'
 import { askPersist } from './store/persist'
 import { wireFileOpening } from './share/open-file'
+import { installErrorNet } from './ui/errors'
+
+// filet global : erreurs et promesses rejetées sans catch → journal + bandeau discret
+installErrorNet()
 
 // demande au navigateur de ne pas effacer le coffre tout seul (état visible dans ☁ Synchronisation)
 void askPersist()

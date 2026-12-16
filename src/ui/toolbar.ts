@@ -12,7 +12,7 @@ import { openTools } from '../tools/panel'
 import { alignCells, cellsAlign } from '../editor/table-align'
 import { isOn, onModules, type ModuleId } from '../modules/modules'
 import { openCommandes } from '../modules/ui'
-import { letter, ctrlKey } from './keys'
+import { letter, ctrlKey, headingKey } from './keys'
 import { openShortcuts } from './shortcuts'
 import { closeAI } from '../ai/panel'
 
@@ -26,7 +26,8 @@ type Item = Btn | '|' | HTMLElement
 const c = (e: Editor) => e.chain().focus()
 
 function blockSelect(editor: Editor) {
-  const s = h('select', { class: 'tb-select', title: 'Style du paragraphe' })
+  const s = h('select', { class: 'tb-select', title: 'Style du paragraphe (Ctrl+Maj+1 … 4, Ctrl+Maj+0)' })
+  s.setAttribute('aria-label', 'Style du paragraphe')
   const opts: [string, string][] = [['p', 'Texte'], ['h1', 'Titre 1'], ['h2', 'Titre 2'], ['h3', 'Titre 3'], ['h4', 'Titre 4'], ['code', 'Code']]
   for (const [v, t] of opts) s.append(h('option', { value: v, textContent: t }))
   s.onchange = () => {
@@ -209,7 +210,9 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
       if (it === '|') { bar.append(h('span', { class: 'sep' })); continue }
       if (it instanceof HTMLElement) { bar.append(it); continue }
       const b = h('button', { type: 'button', innerHTML: it.label, title: it.title, class: it.cls ?? '' })
-      b.setAttribute('aria-label', it.title)
+      // le nom lu doit contenir le texte visible (x², 1.…) : sinon la commande vocale « clique x² » échoue
+      const txt = b.textContent ?? '', vis = txt.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
+      b.setAttribute('aria-label', txt.length > 1 && vis && !new RegExp(`(^|[^\\p{L}\\p{N}])${vis}($|[^\\p{L}\\p{N}])`, 'iu').test(it.title.replace(/\([^)]*\)/g, '')) ? `${it.title} ${txt}` : it.title)
       b.addEventListener('mousedown', (e) => e.preventDefault()) // garde la sélection dans la note
       b.addEventListener('click', () => { void it.run(editor) })
       if (it.mod) b.dataset.mod = it.mod
@@ -254,6 +257,13 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   // raccourcis clavier en plus de ceux de Tiptap
   editor.view.dom.addEventListener('keydown', (e) => {
     if (ctrlKey(e, 'k')) { e.preventDefault(); void askLink(editor) }
+    // titres : Ctrl+Maj+1…4, Ctrl+Maj+0 (en plus de Ctrl+Alt+chiffre, souvent pris par AltGr sous Windows)
+    const lv = headingKey(e)
+    if (lv !== null && editor.isEditable) {
+      e.preventDefault()
+      if (lv === 0) c(editor).setParagraph().run()
+      else c(editor).toggleHeading({ level: lv as 1 | 2 | 3 | 4 }).run()
+    }
   })
   document.addEventListener('keydown', (e) => {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !editor.isEditable || document.querySelector('.overlay')) return

@@ -1,6 +1,5 @@
 // Synchro avec un « NAS » WebDAV en HTTPS à certificat auto-signé, comme un Synology en IP locale :
 // node e2e/nas.mjs (après npm run build). Passe par le relais du serveur local (vite preview).
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import https from 'node:https'
 import { execSync } from 'node:child_process'
@@ -9,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FakeDav } from '../tests/fake-webdav.ts'
 import { ouvrirCoffre, MDP } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
 const dir = mkdtempSync(join(tmpdir(), 'nas-'))
 execSync(`openssl req -x509 -newkey rsa:2048 -nodes -keyout ${dir}/k.pem -out ${dir}/c.pem -days 1 -subj /CN=192.168.1.10 2>/dev/null`)
@@ -24,9 +24,9 @@ const nas = https.createServer({ key: readFileSync(`${dir}/k.pem`), cert: readFi
 await new Promise((r) => nas.listen(5106, '127.0.0.1', r))
 const NAS = 'https://127.0.0.1:5106/home/Trame'
 
-const s1 = await preview({ root: process.cwd(), preview: { port: 4193, strictPort: true } })
-const s2 = await preview({ root: process.cwd(), preview: { port: 4194, strictPort: true } })
-const browser = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const s1 = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const s2 = await preview({ root: ROOT, preview: { port: PORT + 1, strictPort: true } })
+const browser = await launch()
 const errors = []
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 const page = async (port) => { const p = await (await browser.newContext({ viewport: { width: 1300, height: 850 } })).newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.goto(`http://localhost:${port}/`); return p }
@@ -39,7 +39,7 @@ async function remplir(p, { pass = 'nas-pw', insecure = true } = {}) {
   await f.locator('.btn.primary').click()
 }
 try {
-  const A = await page(4193)
+  const A = await page(PORT)
   await ouvrirCoffre(A)
   await A.click('#newNote'); await A.fill('#title', 'Plan d’adressage'); await A.click('.editor'); await A.keyboard.type('LAN 192.168.10.0/24 passerelle .254')
   await A.waitForTimeout(900)
@@ -57,7 +57,7 @@ try {
   ok(dav.files.has('/home/Trame/coffre.json') && [...dav.files.keys()].some((k) => k.includes('/n/')), `NAS rempli (${dav.files.size} fichiers)`)
   ok(![...dav.files.values()].some((f) => Buffer.from(f.data).toString('latin1').includes('192.168.10.0')), 'rien de lisible sur le NAS')
 
-  const B = await page(4194)
+  const B = await page(PORT + 1)
   await B.waitForSelector('#lockScreen')
   await B.click('#lockScreen button:has-text("Mon NAS")') // accueil : retrouver ses notes d'abord
   await B.waitForSelector('.dlg input[placeholder^="https://"]')

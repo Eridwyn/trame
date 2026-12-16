@@ -89,25 +89,81 @@ export class Search {
 
   /** Met l'index à jour (notes actives ET corbeille) ; seules les notes modifiées sont relues. */
   sync(notes: Note[]) {
-    const seen = new Set<string>()
-    for (const n of notes) {
-      seen.add(n.id)
-      this.updated.set(n.id, n.updated)
-      if (n.pinned) this.pinned.add(n.id); else this.pinned.delete(n.id)
-      const stamp = `${n.updated}:${n.title}:${n.folder}:${n.trashed ? 1 : 0}`
-      const c = this.cache.get(n.id)
-      if (c && c.stamp === stamp && this.ms.has(n.id)) continue
-      const body = docText(n.doc).replace(/\s+/g, ' ').trim()
-      const extra = drawingText(n.doc).replace(/\s+/g, ' ').trim()
-      const text = body + (extra ? ' · ' + extra : '')
-      const tags = tagsOf(body)
-      const row: Row = { id: n.id, title: n.title || '', heads: headings(n.doc), tags: tags.join(' '), folder: n.folder || '', body: text }
-      if (this.ms.has(n.id)) this.ms.replace(row)
-      else this.ms.add(row)
-      this.cache.set(n.id, { stamp, text, full: F((n.title || '') + ' \n ' + text).replace(/\s+/g, ' '), tags, trashed: !!n.trashed, title: n.title || '', folder: n.folder || '', words: text ? text.split(' ').length : 0 })
-      this.gen++
+    // un indexage par lots était en route : il est fini ici, et son rendu promis a lieu quand même
+    const j = this.job
+    this.stopJob()
+    let changed = false
+    for (const n of notes) if (this.one(n)) changed = true
+    if (this.drop(new Set(notes.map((n) => n.id)))) changed = true
+    if (j && (changed || j.changed)) setTimeout(j.done, 0)
+  }
+
+  /**
+   * Même chose, mais par lots de ~12 ms entre deux images (au démarrage, 600 notes bloquaient
+   * l'écran 350 ms d'un coup). `done` est appelé à la fin si quelque chose a changé. Une recherche
+   * tapée entre-temps appelle sync() : ses résultats sont toujours complets.
+   */
+  syncSoon(notes: Note[], done: () => void) {
+    this.stopJob()
+    const job = { notes, i: 0, changed: false, done }
+    this.job = job
+    const step = () => {
+      this.jobTimer = 0
+      if (this.job !== job) return
+      const end = performance.now() + 12
+      while (job.i < notes.length && performance.now() < end) if (this.one(notes[job.i++])) job.changed = true
+      if (job.i < notes.length) { this.later(step); return }
+      if (this.drop(new Set(notes.map((n) => n.id)))) job.changed = true
+      this.job = null
+      if (job.changed) done()
     }
-    for (const id of [...this.cache.keys()]) if (!seen.has(id)) { if (this.ms.has(id)) this.ms.discard(id); this.cache.delete(id); this.updated.delete(id); this.gen++ }
+    step()
+  }
+
+  /** l'index est-il à jour (aucun lot en attente) ? */
+  get ready() { return !this.job }
+
+  private job: { notes: Note[]; i: number; changed: boolean; done: () => void } | null = null
+  private jobTimer = 0
+  private idle = false
+  private later(f: () => void) {
+    const ric = (globalThis as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+    if (ric) { this.idle = true; this.jobTimer = ric(f, { timeout: 200 }) }
+    else { this.idle = false; this.jobTimer = setTimeout(f, 0) as unknown as number }
+  }
+  private stopJob() {
+    if (this.jobTimer) {
+      const cic = (globalThis as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback
+      if (this.idle && cic) cic(this.jobTimer); else clearTimeout(this.jobTimer)
+    }
+    this.jobTimer = 0
+    this.job = null
+  }
+
+  /** Indexe une note si elle a changé ; vrai si l'index a bougé. */
+  private one(n: Note): boolean {
+    this.updated.set(n.id, n.updated)
+    if (n.pinned) this.pinned.add(n.id); else this.pinned.delete(n.id)
+    const stamp = `${n.updated}:${n.title}:${n.folder}:${n.trashed ? 1 : 0}`
+    const c = this.cache.get(n.id)
+    if (c && c.stamp === stamp && this.ms.has(n.id)) return false
+    const body = docText(n.doc).replace(/\s+/g, ' ').trim()
+    const extra = drawingText(n.doc).replace(/\s+/g, ' ').trim()
+    const text = body + (extra ? ' · ' + extra : '')
+    const tags = tagsOf(body)
+    const row: Row = { id: n.id, title: n.title || '', heads: headings(n.doc), tags: tags.join(' '), folder: n.folder || '', body: text }
+    if (this.ms.has(n.id)) this.ms.replace(row)
+    else this.ms.add(row)
+    this.cache.set(n.id, { stamp, text, full: F((n.title || '') + ' \n ' + text).replace(/\s+/g, ' '), tags, trashed: !!n.trashed, title: n.title || '', folder: n.folder || '', words: text ? text.split(' ').length : 0 })
+    this.gen++
+    return true
+  }
+
+  /** Oublie les notes qui ne sont plus là. */
+  private drop(seen: Set<string>): boolean {
+    let changed = false
+    for (const id of [...this.cache.keys()]) if (!seen.has(id)) { if (this.ms.has(id)) this.ms.discard(id); this.cache.delete(id); this.updated.delete(id); this.gen++; changed = true }
+    return changed
   }
 
   /** texte brut indexé d'une note (aperçus) */

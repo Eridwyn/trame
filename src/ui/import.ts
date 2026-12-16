@@ -1,7 +1,7 @@
 import type { App } from './app'
 import { convertBackup, isLegacyBackup, type NoteReport } from '../migration/legacy'
 import { pickFiles } from '../editor/editor'
-import { h, dialog, toast } from './dom'
+import { h, dialog, toast, modal } from './dom'
 import * as db from '../store/db'
 import { importPackage } from '../share/ui'
 import { isPackage } from '../share/package'
@@ -20,7 +20,7 @@ export async function openImport(app: App) {
     if (!ok) return
     app.commitEditor(); await app.store.flush()
     try { await restoreBackup(data) } catch (e) { await dialog({ title: 'Restauration impossible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
-    await app.store.load(); app.renderSide(); toast('Sauvegarde restaurée ✅')
+    await app.refreshAfterSync(app.current ? [app.current.id] : [], true); toast('Sauvegarde restaurée ✅') // recharge aussi la note affichée
     return
   }
   if (!isLegacyBackup(data)) { await dialog({ title: 'Fichier non reconnu', body: "Je ne trouve pas de liste de notes dans ce fichier. Choisis la sauvegarde de l'ancien carnet (carnet-tssr-…json ou le fichier de sauvegarde automatique).", cancel: false }); return }
@@ -29,17 +29,17 @@ export async function openImport(app: App) {
   await app.store.flush()
   const bar = h('progress', { max: data.notes.length, value: 0, class: 'imp-bar' })
   const info = h('p', { textContent: `Conversion de ${data.notes.length} notes…` })
-  const ov = h('div', { class: 'overlay' }, h('div', { class: 'dlg' }, h('h3', { textContent: "Import de l'ancien carnet" }), info, bar))
-  document.body.append(ov)
+  const pbox = h('div', { class: 'dlg' }, h('h3', { textContent: "Import de l'ancien carnet" }), info, bar)
+  const release = modal(h('div', { class: 'overlay' }, pbox), pbox, () => {}) // pas d'annulation pendant la conversion
   let res
   try {
     res = await convertBackup(data, { existing: app.store.notes, onProgress: (d) => { bar.value = d } })
   } catch (e) {
-    ov.remove()
+    release()
     await dialog({ title: 'Conversion impossible', body: String(e instanceof Error ? e.message : e), cancel: false })
     return
   }
-  ov.remove()
+  release()
 
   const bad = res.reports.filter((r) => !r.ok)
   const kept = data.notes.length - (data.deleted?.length ?? 0) - res.notes.length
@@ -103,5 +103,5 @@ async function restoreZip(app: App, file: File) {
   if (!ok) return
   app.commitEditor(); await app.store.flush()
   try { await restoreVaultContent(r) } catch (e) { await dialog({ title: 'Restauration impossible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
-  await app.store.load(); app.renderSide(); toast('Sauvegarde restaurée ✅')
+  await app.refreshAfterSync(app.current ? [app.current.id] : [], true); toast('Sauvegarde restaurée ✅') // recharge aussi la note affichée
 }

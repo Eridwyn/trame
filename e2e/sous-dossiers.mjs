@@ -1,10 +1,10 @@
 // Sous-dossiers : création (bouton, clic droit, « A/B » tapé à la main), glisser-déposer d'un dossier : node e2e/sous-dossiers.mjs (après build)
-import { chromium } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
 
-const srv = await preview({ root: '/home/user/trame', preview: { port: 4178, strictPort: true } })
-const b = await chromium.launch(process.env.CHROME ? { channel: 'chrome' } : { executablePath: '/opt/pw-browsers/chromium' })
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const b = await launch()
 const p = await b.newPage({ viewport: { width: 1300, height: 850 } })
 const errs = []; p.on('pageerror', (e) => errs.push(e.message))
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
@@ -12,7 +12,7 @@ const rows = () => p.$$eval('#folders .folder', (a) => a.map((x) => [x.querySele
 const row = (name) => p.locator('#folders .folder', { has: p.locator('.fname', { hasText: new RegExp('^📁 ' + name + '$') }) })
 const nouveau = async (name) => { await p.fill('.dlg-in', name); await p.click('.dlg .btn.primary'); await p.waitForTimeout(300) }
 try {
-  await p.goto('http://localhost:4178/')
+  await p.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(p)
   await p.click('#addFolder'); await nouveau('réseau')
   await p.click('#addFolder'); await nouveau('Linux')

@@ -10,7 +10,7 @@ import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
 import { manualUpdateCheck } from './update'
-import { openDesktopDownload } from './desktop-download'
+import { openDesktopDownload, REPO } from './desktop-download'
 
 const AUTOLOCK_KEY = 'trame-autolock'
 export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUTOLOCK_KEY)); return Number.isFinite(v) && localStorage.getItem(AUTOLOCK_KEY) !== null ? v : 15 }
@@ -22,7 +22,7 @@ function screen(...kids: (Node | string | null | false)[]) {
   const legal = h('p', { class: 'lock-legal' },
     h('a', { href: 'confidentialite', target: '_blank', rel: 'noopener', textContent: 'Confidentialité' }), ' · ',
     h('a', { href: 'conditions', target: '_blank', rel: 'noopener', textContent: 'Conditions d’utilisation' }),
-    isDesktop() ? null : ' · ', isDesktop() ? null : h('a', { href: '#', textContent: 'Version Windows', onclick: (e: Event) => { e.preventDefault(); openDesktopDownload() } }))
+    isDesktop() ? null : ' · ', isDesktop() ? null : h('a', { href: `${REPO}/releases/latest`, target: '_blank', rel: 'noopener', textContent: 'Version Windows', onclick: (e: Event) => { e.preventDefault(); openDesktopDownload() } }))
   const s = h('div', { id: 'lockScreen', class: 'lock-screen' }, card, legal)
   document.body.append(s)
   return card
@@ -180,6 +180,7 @@ function pinOffer(v: Vault): Promise<void> {
       h('p', { textContent: `Pour rouvrir vite après un verrouillage automatique : 6 chiffres, valables seulement dans ce navigateur. Après ${PIN_TRIES} erreurs, le PIN est effacé et il faut le mot de passe.` }),
       field('PIN (6 chiffres)', p), m, h('div', { class: 'lock-btns' }, skip, go),
     )
+    void portablePin(v).then((w) => { if (w) p.closest('.lock-box, #lockScreen')?.querySelector('h2')?.after(h('p', { class: 'muted small', textContent: w })) })
     p.focus()
     const submit = async () => {
       if (!/^\d{6}$/.test(p.value)) { m.textContent = 'Il faut exactement 6 chiffres.'; return }
@@ -218,7 +219,12 @@ async function unlockFlow(v: Vault) {
         links.append(h('button', { class: 'link', type: 'button', textContent: '← Retour', onclick: () => { mode = 'pw'; void render() } }))
       }
       input.focus()
+      // une seule ouverture à la fois : 6e chiffre (validation automatique) puis Entrée ne coûte qu'un essai
+      let pending = false
       const submit = async () => {
+        if (pending) return
+        if (mode === 'pin' && !/^\d{6}$/.test(input.value)) { if (input.value) m.textContent = 'Le PIN fait 6 chiffres.'; return } // Entrée sur un champ vidé : rien
+        pending = true
         m.textContent = ''
         busy(go, true, 'Ouverture…')
         try {
@@ -239,6 +245,7 @@ async function unlockFlow(v: Vault) {
         } catch (e) {
           m.textContent = 'Erreur : ' + (e instanceof Error ? e.message : String(e))
         }
+        pending = false
         busy(go, false, 'Ouvrir')
         input.focus()
       }
@@ -352,11 +359,25 @@ async function changePasswordDialog(v: Vault) {
 
 async function pinDialog(v: Vault) {
   const p = pinInput(), m = msg()
-  const body = h('div', {}, h('p', { textContent: 'Valable seulement dans ce navigateur.' }), field('PIN (6 chiffres)', p), m)
+  const warn = await portablePin(v)
+  const body = h('div', {}, h('p', { textContent: 'Valable seulement dans ce navigateur.' }), warn ? h('p', { class: 'muted small', textContent: warn }) : null, field('PIN (6 chiffres)', p), m)
   for (;;) {
     const ok = await dialog({ title: 'PIN', body, ok: 'Enregistrer' })
     if (!ok) return
     if (!/^\d{6}$/.test(p.value)) { m.textContent = 'Il faut exactement 6 chiffres.'; continue }
     await v.setPin(p.value); toast('PIN enregistré ✅'); return
   }
+}
+
+/**
+ * Trame.exe sur clé USB : la copie de travail (et donc le PIN) voyage avec la clé. Quelqu'un qui la vole
+ * peut essayer les PIN sur un autre PC, sans limite d'essais : on le dit, et chaque essai coûte plus cher.
+ */
+async function portablePin(v: Vault): Promise<string | null> {
+  if (!isDesktop()) return null
+  try {
+    if (!(await lieux()).portable) return null
+  } catch { return null }
+  v.pinKdf = { m: 128 * 1024, t: 4, p: 1 }
+  return '⚠ Trame est sur une clé USB : si on te la vole, le PIN peut être deviné sur un autre PC (le mot de passe, lui, non). Si la clé sort de chez toi, garde plutôt le mot de passe.'
 }
