@@ -4,6 +4,7 @@ import { Placeholder } from '@tiptap/extensions'
 import { schemaExtensions } from './schema'
 import { NoteLinkSuggest } from './notelink-suggest'
 import { FindHighlight } from './find'
+import { MarkdownExtras } from './markdown'
 import * as assets from '../store/assets'
 import { ctx } from './context'
 import { importPdfLegacy } from '../drawing/bridge'
@@ -15,9 +16,10 @@ export function createEditor(el: HTMLElement, onChange: () => void): Editor {
     element: el,
     extensions: [
       ...schemaExtensions(),
-      Placeholder.configure({ placeholder: 'Commence à écrire… « # » titre, « - » liste, « [] » tâche, « [[ » lien vers une note, Ctrl+V pour coller une capture' }),
+      Placeholder.configure({ placeholder: 'Commence à écrire… « # » titre, « - » liste, « [] » tâche, « ``` » code, « [[ » lien vers une note, F1 pour tous les raccourcis' }),
       NoteLinkSuggest,
       FindHighlight,
+      MarkdownExtras,
     ],
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
     editorProps: {

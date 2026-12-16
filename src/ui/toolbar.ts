@@ -12,6 +12,9 @@ import { openTools } from '../tools/panel'
 import { alignCells, cellsAlign } from '../editor/table-align'
 import { isOn, onModules, type ModuleId } from '../modules/modules'
 import { openCommandes } from '../modules/ui'
+import { letter, ctrlKey } from './keys'
+import { openShortcuts } from './shortcuts'
+import { closeAI } from '../ai/panel'
 
 export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
 export const FG_COLORS = ['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
@@ -198,6 +201,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   const tableBar = h('div', { class: 'tb-row' })
   const mediaBar = h('div', { class: 'tb-row' })
   const hint = h('div', { class: 'tb-hint', innerHTML: 'Astuces : <kbd>[[</kbd> lien vers une note · <span data-mod="dessin"><kbd>Alt+D</kbd> dessin · </span><span data-mod="commandes"><kbd>Alt+M</kbd> commandes · </span> <kbd>Ctrl+K</kbd> lien web · colle une capture avec <kbd>Ctrl+V</kbd> · clic dans un tableau pour ses outils' })
+  hint.prepend(h('a', { href: '#', class: 'tb-allkeys', textContent: '⌨ Raccourcis (F1)', title: 'Tous les raccourcis clavier et la saisie rapide', onclick: (e: Event) => { e.preventDefault(); openShortcuts() } }), ' · ')
   const ctxRow = h('div', { class: 'tb-ctx' }, tableBar, mediaBar, hint)
   const syncs: (() => void)[] = [bs.sync]
   const fill = (bar: HTMLElement, items: Item[]) => {
@@ -249,14 +253,15 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
 
   // raccourcis clavier en plus de ceux de Tiptap
   editor.view.dom.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); void askLink(editor) }
+    if (ctrlKey(e, 'k')) { e.preventDefault(); void askLink(editor) }
   })
   document.addEventListener('keydown', (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey || !editor.isEditable || document.querySelector('.overlay')) return
-    if (e.code === 'KeyO' && isOn('reseau')) { e.preventDefault(); openTools(editor) }
-    if (e.code === 'KeyI' && isOn('ia')) { e.preventDefault(); ctx.openAI() }
-    if (e.code === 'KeyM' && isOn('commandes')) { e.preventDefault(); void openCommandes(editor) }
-    if (e.code === 'KeyD' && isOn('dessin')) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => { c(editor).insertDrawing(src).run(); if (plan) c(editor).insertContent(plan).run() }) }
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !editor.isEditable || document.querySelector('.overlay')) return
+    const l = letter(e) // la lettre, pas la place de la touche : Alt+M marche aussi en AZERTY
+    if (l === 'o' && isOn('reseau')) { e.preventDefault(); openTools(editor) }
+    if (l === 'i' && isOn('ia')) { e.preventDefault(); if (document.body.classList.contains('ai-open')) { closeAI(); editor.commands.focus() } else ctx.openAI() } // 2e fois : referme
+    if (l === 'm' && isOn('commandes')) { e.preventDefault(); void openCommandes(editor) }
+    if (l === 'd' && isOn('dessin')) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => { c(editor).insertDrawing(src).run(); if (plan) c(editor).insertContent(plan).run() }) }
   })
 }
 

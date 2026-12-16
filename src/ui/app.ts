@@ -29,6 +29,8 @@ import { forgetTemplates } from '../modules/commandes'
 import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
+import { wireShortcuts } from './shortcuts'
+import { letter, ctrlKey } from './keys'
 import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
 
 const ALL = '__all', TRASH = '__trash'
@@ -54,7 +56,10 @@ export class App {
   /** téléphone : la note s'ouvre en lecture, ✏️ passe en modification */
   editing = false
   private editTimer: ReturnType<typeof setTimeout> | null = null
+  /** Notes ouvertes avant / après celle-ci (précédent / suivant, comme Notion). */
   private history: string[] = []
+  private fwd: string[] = []
+  private navigating = false
 
   async start(clip: Pending | null = null) {
     // rien n'est lu avant l'ouverture du coffre (création au premier lancement)
@@ -166,7 +171,7 @@ export class App {
     <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
     <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
     <div class="search"><span>⌕</span><input id="q" type="search" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot" autocomplete="off"></div>
-    <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Ctrl+Maj+E)">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF">📥</button></div>
+    <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Alt+E)">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF">📥</button></div>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
     <div class="section-title" id="listTitle">Notes</div>
@@ -184,7 +189,7 @@ export class App {
     <div id="banners"></div>
     <div class="topbar">
       <button class="iconbtn phone-only" id="listBtn" title="Liste des notes">☰</button>
-      <button class="iconbtn" id="backBtn" title="Revenir à la note précédente" hidden>← Retour</button>
+      <button class="iconbtn navbtn" id="backBtn" title="Note précédente (Alt+←, bouton Précédent de la souris)" disabled>←</button><button class="iconbtn navbtn desk-only" id="fwdBtn" title="Note suivante (Alt+→, bouton Suivant de la souris)" disabled>→</button>
       <select id="noteFolder" title="Dossier de la note"></select>
       <button class="iconbtn" id="pinBtn" title="Épingler en haut de la liste">📌</button>
       <button class="iconbtn" id="findBtn" title="Chercher dans la note (Ctrl+F), remplacer (Ctrl+H)">🔎</button>
@@ -228,6 +233,7 @@ export class App {
     $('#clipBtn').onclick = () => void openClipper(this)
     $('#xpBtn').onclick = () => openExplorer(this)
     wireSide(this)
+    wireShortcuts()
     $('#syncBtn').onclick = () => void this.sync.openPanel()
     $('#vaultBtn').onclick = () => void openVaultSettings(this, this.vault)
     $('#lockBtn').onclick = () => void lockNow(this, this.vault)
@@ -241,7 +247,7 @@ export class App {
     $('#findBtn').onclick = () => { if (this.current) this.find.open() }
     document.addEventListener('keydown', (e) => {
       const mod = e.ctrlKey || e.metaKey
-      const k = e.key.toLowerCase()
+      const k = letter(e)
       if (mod && k === 'f' && !e.altKey) {
         e.preventDefault()
         // Ctrl+F : dans la note ; Ctrl+Maj+F, ou Ctrl+F une 2e fois : dans toutes les notes
@@ -249,9 +255,9 @@ export class App {
         if (e.shiftKey || inFind || !this.current || (isPhone() && view() === 'list')) { q.focus(); q.select() } else this.find.open()
       }
       if (mod && k === 'h' && !e.shiftKey && !e.altKey && this.current) { e.preventDefault(); this.find.open(true) }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.commitEditor(); void this.store.flush() }
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'l') { e.preventDefault(); void lockNow(this, this.vault) }
-      if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'n') { e.preventDefault(); this.newNote() }
+      if (mod && !e.altKey && k === 's') { e.preventDefault(); this.commitEditor(); void this.store.flush() }
+      if (ctrlKey(e, 'l')) { e.preventDefault(); void lockNow(this, this.vault) }
+      if (mod && e.altKey && !e.shiftKey && k === 'n') { e.preventDefault(); this.newNote() }
     })
     const title = $('#title') as HTMLInputElement
     title.oninput = () => { if (this.current && !this.readOnly) { this.store.update(this.current.id, { title: title.value }); repaintNoteLinks() } }
@@ -261,7 +267,18 @@ export class App {
     $('#shareBtn').onclick = () => openShare(this)
     $('#delBtn').onclick = () => void this.trashCurrent()
     $('#versionsBtn').onclick = () => { if (this.current) { this.commitEditor(); void openVersions(this, this.current) } }
-    $('#backBtn').onclick = () => { const id = this.history.pop(); if (id) this.open(id); $('#backBtn').hidden = !this.history.length }
+    $('#backBtn').onclick = () => this.go(-1)
+    $('#fwdBtn').onclick = () => this.go(1)
+    // Alt+← / Alt+→, Ctrl+[ / Ctrl+] (place des touches : ^ et $ en AZERTY), boutons Précédent / Suivant de la souris
+    document.addEventListener('keydown', (e) => {
+      const alt = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !/Mac|iPhone|iPad/.test(navigator.platform) // sur Mac, Option+← saute un mot
+      const ctl = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey
+      const dir = (alt && e.key === 'ArrowLeft') || (ctl && e.code === 'BracketLeft') ? -1 : (alt && e.key === 'ArrowRight') || (ctl && e.code === 'BracketRight') ? 1 : 0
+      if (!dir || document.querySelector('.overlay')) return
+      e.preventDefault(); this.go(dir)
+    })
+    const mouse = (e: MouseEvent) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); if (e.type === 'mouseup' && !document.querySelector('.overlay')) this.go(e.button === 3 ? -1 : 1) } }
+    addEventListener('mousedown', mouse); addEventListener('mouseup', mouse) // empêche le navigateur de quitter Trame
   }
 
   banner(msg: string, kind: 'warn' | 'error', id?: string) {
@@ -282,7 +299,12 @@ export class App {
     if (!n) { toast('Note introuvable'); return }
     if (this.current?.id === id) { this.showNoteView(); if (this.query.trim()) this.searchMarksInNote(); return }
     this.commitEditor()
-    if (fromLink && this.current) { this.history.push(this.current.id); $('#backBtn').hidden = false }
+    if (this.current && !this.navigating) { // ouverture normale : la note quittée devient « précédente »
+      if (this.history[this.history.length - 1] !== this.current.id) this.history.push(this.current.id)
+      if (this.history.length > 100) this.history.shift()
+      this.fwd = []
+    }
+    void fromLink
     if (n.trashed && !fromLink) { /* consultation depuis la corbeille */ }
     this.current = n
     localStorage.setItem('trame-last', id)
@@ -297,8 +319,26 @@ export class App {
     this.showNoteView()
     this.renderTop()
     this.renderSide()
+    this.renderNav()
     $('#scroll').scrollTop = 0
     if (!n.title && !isPhone()) ($('#title') as HTMLInputElement).focus()
+  }
+
+  /** Note précédente (-1) ou suivante (1) ; saute les notes supprimées entre-temps. */
+  go(dir: -1 | 1) {
+    const from = dir < 0 ? this.history : this.fwd, to = dir < 0 ? this.fwd : this.history
+    let id: string | undefined
+    while ((id = from.pop()) !== undefined && (!this.store.get(id) || id === this.current?.id)) { /* note disparue */ }
+    if (id === undefined) { this.renderNav(); return }
+    if (this.current) to.push(this.current.id)
+    this.navigating = true
+    try { this.open(id) } finally { this.navigating = false }
+    this.renderNav()
+  }
+
+  renderNav() {
+    ;($('#backBtn') as HTMLButtonElement).disabled = !this.history.length
+    ;($('#fwdBtn') as HTMLButtonElement).disabled = !this.fwd.length
   }
 
   /** Modifiable ? Sur téléphone, seulement après ✏️ (pas de clavier qui surgit à la lecture). */
