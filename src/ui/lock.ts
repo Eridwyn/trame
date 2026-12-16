@@ -10,7 +10,7 @@ import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
 import { manualUpdateCheck } from './update'
-import { openDesktopDownload } from './desktop-download'
+import { openDesktopDownload, REPO } from './desktop-download'
 
 const AUTOLOCK_KEY = 'trame-autolock'
 export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUTOLOCK_KEY)); return Number.isFinite(v) && localStorage.getItem(AUTOLOCK_KEY) !== null ? v : 15 }
@@ -22,7 +22,7 @@ function screen(...kids: (Node | string | null | false)[]) {
   const legal = h('p', { class: 'lock-legal' },
     h('a', { href: 'confidentialite', target: '_blank', rel: 'noopener', textContent: 'Confidentialité' }), ' · ',
     h('a', { href: 'conditions', target: '_blank', rel: 'noopener', textContent: 'Conditions d’utilisation' }),
-    isDesktop() ? null : ' · ', isDesktop() ? null : h('a', { href: '#', textContent: 'Version Windows', onclick: (e: Event) => { e.preventDefault(); openDesktopDownload() } }))
+    isDesktop() ? null : ' · ', isDesktop() ? null : h('a', { href: `${REPO}/releases/latest`, target: '_blank', rel: 'noopener', textContent: 'Version Windows', onclick: (e: Event) => { e.preventDefault(); openDesktopDownload() } }))
   const s = h('div', { id: 'lockScreen', class: 'lock-screen' }, card, legal)
   document.body.append(s)
   return card
@@ -218,7 +218,12 @@ async function unlockFlow(v: Vault) {
         links.append(h('button', { class: 'link', type: 'button', textContent: '← Retour', onclick: () => { mode = 'pw'; void render() } }))
       }
       input.focus()
+      // une seule ouverture à la fois : 6e chiffre (validation automatique) puis Entrée ne coûte qu'un essai
+      let pending = false
       const submit = async () => {
+        if (pending) return
+        if (mode === 'pin' && !/^\d{6}$/.test(input.value)) { if (input.value) m.textContent = 'Le PIN fait 6 chiffres.'; return } // Entrée sur un champ vidé : rien
+        pending = true
         m.textContent = ''
         busy(go, true, 'Ouverture…')
         try {
@@ -239,6 +244,7 @@ async function unlockFlow(v: Vault) {
         } catch (e) {
           m.textContent = 'Erreur : ' + (e instanceof Error ? e.message : String(e))
         }
+        pending = false
         busy(go, false, 'Ouvrir')
         input.focus()
       }

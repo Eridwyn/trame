@@ -1,6 +1,6 @@
 /** Fenêtre « Outils réseau » : calcul IP + découpage, VLSM, mémo (ports, OSI, CIDR). Insère le résultat dans la note. */
 import type { Editor } from '@tiptap/core'
-import { h, esc, toast } from '../ui/dom'
+import { h, esc, toast, modal } from '../ui/dom'
 import { parseIp, calcNet, i2ip, ipClass, ipType, binTxt, maskOf, splitEqual, vlsm, parseNeeds, PORTS, OSI, type SubnetRow } from './reseau'
 
 type Tab = 'ip' | 'vlsm' | 'ports' | 'osi' | 'cidr'
@@ -105,12 +105,11 @@ export function openTools(editor: Editor, start?: Tab) {
   ins.onclick = () => {
     if (!result) { toast('Rien à insérer'); return }
     editor.chain().focus().setTextSelection(sel.from).insertContent(`<h3>${result.title}</h3>${result.html}<p></p>`).run()
-    ov.remove()
+    done()
     toast('Inséré dans la note ✅')
   }
-  close.onclick = () => ov.remove()
-  ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove() })
-  ov.addEventListener('mousedown', (e) => { if (e.target === ov) ov.remove() })
-  document.body.append(ov)
+  const done: () => void = modal(ov, box, () => done())
+  close.onclick = () => done()
   build()
+  body.querySelector<HTMLElement>('input,select,textarea')?.focus()
 }

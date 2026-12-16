@@ -1,19 +1,13 @@
 /** Fenêtres des modules : réglage des modules/profils, et commandes à variables. */
 import type { Editor } from '@tiptap/core'
-import { h, toast, dialog } from '../ui/dom'
+import { h, toast, dialog, modal } from '../ui/dom'
 import { MODULES, PROFILES, current, saveModules, profileOf, type ModuleId } from './modules'
 import { loadTemplates, saveTemplate, deleteTemplate, visible, newTemplate, parseVars, fill, type Template } from './commandes'
 
 function overlay(box: HTMLElement) {
   const ov = h('div', { class: 'overlay' }, box)
-  const close = () => { ov.remove(); document.removeEventListener('keydown', esc, true) }
-  const esc = (e: KeyboardEvent) => {
-    const all = document.querySelectorAll('.overlay')
-    if (e.key === 'Escape' && all[all.length - 1] === ov) { e.preventDefault(); close() } // une petite fenêtre ouverte par-dessus se ferme d'abord
-  }
-  ov.addEventListener('mousedown', (e) => { if (e.target === ov) close() })
-  document.addEventListener('keydown', esc, true)
-  document.body.append(ov)
+  // modale : focus gardé dedans, Échap (la fenêtre du dessus d'abord), focus rendu, voile sans perte de saisie
+  const close: () => void = modal(ov, box, () => close())
   return close
 }
 

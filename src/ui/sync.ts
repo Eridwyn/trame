@@ -195,6 +195,14 @@ export class SyncManager {
     else if (!this.local) lines.push(line(s, ''))
     else lines.push('Pas de copie ailleurs (☁ pour ajouter Google Drive, ton NAS ou un dossier)')
     b.title = lines.join('\n')
+    // navigateur sans aucune synchro : le coffre n'existe qu'ici, on le rappelle discrètement
+    const alone = !isDesktop() && !this.local && !this.storage
+    let pill = document.getElementById('oneCopy')
+    if (alone && !pill) {
+      pill = h('button', { id: 'oneCopy', class: 'one-copy', type: 'button', textContent: 'Une seule copie : ce navigateur', title: 'Tes notes ne sont rangées que dans ce navigateur. Clique pour choisir une copie ailleurs (Google Drive, NAS, dossier).' })
+      pill.onclick = () => void this.openPanel()
+      b.closest('.brand')?.after(pill)
+    } else if (!alone) pill?.remove()
   }
 
   /** Nom de l'endroit en plus, pour les messages. */
@@ -640,7 +648,7 @@ function choice(title: string, options: [string, string][], close = 'Annuler', i
     let picked: string | null = null
     const btns = h('div', { class: 'lock-btns left choice' }, ...options.map(([k, label]) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { picked = k; (document.querySelector('.overlay .dlg-btns .btn') as HTMLButtonElement)?.click() } })))
     const body = intro ? h('div', {}, h('p', { class: 'muted', textContent: intro }), btns) : btns
-    void dialog({ title, body, ok: close, cancel: false }).then(() => res(picked))
+    void dialog({ title, body, ok: close, cancel: false, plain: true }).then(() => res(picked)) // « Plus tard » : bouton neutre, pas l'action mise en avant
   })
 }
 

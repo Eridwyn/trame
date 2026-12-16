@@ -18,3 +18,14 @@ export const ctrlKey = (e: KeyboardEvent, l: string, shift = false) =>
 /** Alt seul avec cette lettre (pas AltGr). */
 export const altKey = (e: KeyboardEvent, l: string) =>
   e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && letter(e) === l
+
+/**
+ * Ctrl+Maj+0…4 (titres) : lu sur la PLACE de la touche (e.code Digit0…4), donc pareil en AZERTY
+ * (où la touche donne & é " ' à sans Maj) et en QWERTY. Complète Ctrl+Alt+chiffre, que Windows
+ * prend pour AltGr (AltGr+3 = #, AltGr+0 = @ en AZERTY). Renvoie 0 (texte normal) à 4, ou null.
+ */
+export function headingKey(e: KeyboardEvent): number | null {
+  if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey) return null
+  const m = /^(?:Digit|Numpad)([0-4])$/.exec(e.code)
+  return m ? Number(m[1]) : null
+}

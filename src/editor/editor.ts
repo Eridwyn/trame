@@ -23,7 +23,7 @@ export function createEditor(el: HTMLElement, onChange: () => void): Editor {
     ],
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
     editorProps: {
-      attributes: { class: 'editor', spellcheck: 'true', lang: 'fr' },
+      attributes: { class: 'editor', spellcheck: 'true', lang: 'fr', 'aria-label': 'Contenu de la note' },
       handlePaste: (_view, e) => insertFiles(editor, [...(e.clipboardData?.files ?? [])]),
       handleDrop: (view, e) => {
         const files = [...((e as DragEvent).dataTransfer?.files ?? [])]

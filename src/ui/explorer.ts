@@ -115,7 +115,7 @@ class Explorer {
     this.sortSel.value = this.sort
     this.tree = h('nav', { class: 'xp-tree' })
     this.main = h('div', { class: 'xp-main', tabIndex: 0 })
-    this.prev = h('aside', { class: 'xp-prev' })
+    this.prev = h('aside', { class: 'xp-prev' }); this.prev.setAttribute('aria-label', 'Aperçu de la note')
     this.body = h('div', { class: 'xp-body' }, this.tree, this.main, this.prev)
     const grid = btn('xpGrid', '▦', 'Vue en cartes'), list = btn('xpList', '☰', 'Vue en liste')
     const pvB = btn('xpPv', '👁 Aperçu', 'Afficher / masquer l’aperçu'), newF = btn('xpNewF', '＋ Dossier', 'Nouveau dossier')
@@ -317,6 +317,7 @@ class Explorer {
     if (!n) { b.replaceChildren(); return }
     const act = (a: string, text: string, cls = 'xbtn') => h('button', { class: cls, type: 'button', textContent: text, data: { act: a } })
     const move = h('select', { data: { act: 'move' } }, h('option', { value: '', textContent: '📂 Déplacer vers…' }), ...this.folders().map((f) => h('option', { value: f, textContent: f })), h('option', { value: '__new', textContent: '＋ Nouveau dossier…' }))
+    move.setAttribute('aria-label', 'Déplacer la sélection vers un dossier')
     const none = act('none', 'Désélectionner'); none.style.marginLeft = 'auto'
     b.replaceChildren(h('b', { textContent: `${n} sélectionnée${plural(n)}` }), n === 1 ? act('open', '↗ Ouvrir', 'xbtn pri') : '', move, act('pin', '📌 Épingler / désépingler'), act('del', '🗑 Corbeille', 'xbtn danger'), none)
   }
