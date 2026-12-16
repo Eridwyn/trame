@@ -76,6 +76,7 @@ button:disabled{opacity:.4;cursor:default}
 .iconbtn.danger:hover:not(:disabled){border-color:var(--danger);color:var(--danger)}
 .banner{padding:10px 24px;font-size:13.5px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
 .banner.warn{background:var(--warn);border-color:var(--warn-b)}
+.warn-text{background:var(--warn);border-left:3px solid var(--warn-b);padding:6px 10px;border-radius:6px}
 .banner.error{background:#fde2e2;color:#7f1d1d;border-color:var(--danger);font-weight:600}
 [data-theme="dark"] .banner.error{background:#451a1a;color:#fecaca}
 
@@ -305,6 +306,7 @@ button.link{background:none;border:none;color:var(--accent);cursor:pointer;font:
 button.link:hover{text-decoration:underline}
 code.recovery{display:block;padding:14px;border-radius:10px;background:var(--accent-soft);color:var(--text);font-size:16px;line-height:1.6;word-break:break-all;text-align:center;letter-spacing:.04em;user-select:all;margin:8px 0}
 .vault-settings .lock-btns{justify-content:flex-start}
+.vault-settings .lock-btns + h3{margin-top:20px}
 .brand-tools{margin-left:auto;display:flex;gap:4px}
 .brand-tools button{border:1px solid transparent;background:none;border-radius:8px;padding:4px 6px;font-size:14px;cursor:pointer;opacity:.75}
 .brand-tools button:hover{opacity:1;border-color:var(--border);background:var(--panel)}

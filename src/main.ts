@@ -5,8 +5,10 @@ import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
 import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './platform/desktop'
 import { dailyUpdateCheck } from './ui/update'
+import { askPersist } from './store/persist'
 
-if (navigator.storage?.persist) void navigator.storage.persist()
+// demande au navigateur de ne pas effacer le coffre tout seul (état visible dans ☁ Synchronisation)
+void askPersist()
 if (isDesktop()) { await setupDesktopRelay(); routeExternalLinks() }
 const app = new App()
 // favori « Envoyer à Trame » : si Trame est déjà ouverte ailleurs, la page lui est passée et cet onglet se ferme
