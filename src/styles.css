@@ -43,6 +43,13 @@ button:disabled{opacity:.4;cursor:default}
 .folder .fact:hover{color:var(--accent)}
 .folder .ftwist{border:none;background:none;color:var(--muted);padding:0;width:14px;flex:none;font-size:11px;cursor:pointer}
 .folder .ftwist.none{visibility:hidden}
+.folder.dragging{opacity:.45}
+.folder.drop{outline:2px dashed var(--accent);outline-offset:-2px;background:var(--accent-soft)}
+.ctxmenu{position:fixed;z-index:1000;min-width:200px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:4px;display:flex;flex-direction:column}
+.ctxmenu button{border:none;background:none;color:inherit;text-align:left;padding:7px 12px;border-radius:6px;font:inherit;font-size:14px;cursor:pointer}
+.ctxmenu button:hover,.ctxmenu button:focus{background:var(--hover);outline:none}
+.ctxmenu button.danger{color:#c0392b}
+.ctxmenu hr{border:none;border-top:1px solid var(--border);margin:4px 2px}
 .notes{flex:1;overflow:auto;padding:0 8px 12px}
 .note-item{padding:9px 12px;border-radius:10px;cursor:pointer;margin-bottom:2px;border:1px solid transparent}
 .note-item:hover{background:var(--hover)}
@@ -565,3 +572,29 @@ body.ai-open .main{margin-right:440px}
 .dl-desk-btns a.btn{text-decoration:none;display:inline-flex;align-items:center}
 .dl-desk-btns a.btn:not(.primary){color:inherit}
 .dl-desk .muted{font-size:13px}
+
+/* barre latérale étroite : en-tête, boutons et pied s'adaptent à la largeur choisie */
+.side{container-type:inline-size;container-name:side}
+.brand{min-width:0}
+.brand>span:not(.brand-tools){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brand img{flex:none}
+.brand-tools{flex:none}
+.newrow,.side-foot{min-width:0}
+.newrow .newbtn{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side-foot button{min-width:0;overflow:hidden;text-overflow:ellipsis}
+@container side (max-width:370px){
+  .brand{padding:14px 10px 8px 12px;gap:6px;font-size:17px}
+  .brand .beta{display:none}
+  .brand-tools{gap:0}
+  .brand-tools button{padding:4px 4px}
+  .search,.newrow{margin-left:10px;margin-right:10px}
+  .newrow .clipbtn{width:38px}
+  .side-foot{padding:8px 10px;gap:4px}
+  .side-foot .lbl{display:none}
+  .side-foot button{flex:1 1 0!important;padding:6px 4px;font-size:15px}
+}
+@container side (max-width:245px){
+  .brand>span:not(.brand-tools){display:none}
+  .newrow .newbtn .lbl{display:none}
+  .newrow .newbtn{font-size:18px;padding:8px 0}
+}

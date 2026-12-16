@@ -53,3 +53,25 @@ export function fmtDate(t: number) {
   const same = d.toDateString() === now.toDateString()
   return same ? d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })
 }
+
+/** Petit menu contextuel (clic droit) à la position de la souris. */
+export function popMenu(x: number, y: number, items: ({ label: string; act: () => void; danger?: boolean } | null)[]) {
+  document.querySelector('.ctxmenu')?.remove()
+  const m = h('div', { class: 'ctxmenu', role: 'menu' })
+  const close = () => { m.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', esc, true); window.removeEventListener('blur', close) }
+  const out = (e: MouseEvent) => { if (!m.contains(e.target as Node)) close() }
+  const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close() } }
+  for (const it of items) {
+    if (!it) { m.append(h('hr')); continue }
+    const b = h('button', { type: 'button', class: it.danger ? 'danger' : '', textContent: it.label })
+    b.setAttribute('role', 'menuitem')
+    b.onclick = () => { close(); it.act() }
+    m.append(b)
+  }
+  document.body.append(m)
+  const r = m.getBoundingClientRect()
+  m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + 'px'
+  m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + 'px'
+  document.addEventListener('mousedown', out, true); document.addEventListener('keydown', esc, true); window.addEventListener('blur', close)
+  ;(m.querySelector('button') as HTMLButtonElement | null)?.focus()
+}

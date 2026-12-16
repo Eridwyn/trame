@@ -8,7 +8,7 @@ import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
 import { Search, snippet } from './search'
 import { FindBar } from './findbar'
-import { $, h, toast, dialog, fold, fmtDate } from './dom'
+import { $, h, toast, dialog, fold, fmtDate, popMenu } from './dom'
 import { openImport, exportBackup } from './import'
 import { openVersions } from './versions'
 import { openDrawing } from '../drawing/bridge'
@@ -26,7 +26,7 @@ import { forgetTemplates } from '../modules/commandes'
 import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
-import { folderTree, inFolder } from '../clip/folder'
+import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
 
 const ALL = '__all', TRASH = '__trash'
 const OPEN_KEY = 'trame-folders-open'
@@ -152,14 +152,14 @@ export class App {
     <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
     <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)">🔒</button></span></div>
     <div class="search"><span>⌕</span><input id="q" type="search" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot" autocomplete="off"></div>
-    <div class="newrow"><button class="newbtn" id="newNote">＋ Nouvelle note</button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Ctrl+Maj+E)">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF">📥</button></div>
+    <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Ctrl+Maj+E)">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF">📥</button></div>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
     <div class="section-title" id="listTitle">Notes</div>
     <div class="notes" id="notes"></div>
     <div class="side-foot">
-      <button id="importBtn" title="Importer la sauvegarde de l'ancien carnet (.json), ou restaurer une sauvegarde Trame (.zip ou .json)">⇪ Importer</button>
-      <button id="exportBtn" title="Télécharger une sauvegarde complète et chiffrée de Trame (.zip : notes, dessins, images, versions)">💾 Sauvegarder</button>
+      <button id="importBtn" title="Importer la sauvegarde de l'ancien carnet (.json), ou restaurer une sauvegarde Trame (.zip ou .json)">⇪<span class="lbl"> Importer</span></button>
+      <button id="exportBtn" title="Télécharger une sauvegarde complète et chiffrée de Trame (.zip : notes, dessins, images, versions)">💾<span class="lbl"> Sauvegarder</span></button>
       <button id="modulesBtn" title="Modules : choisir les outils affichés (profils)">🧩</button>
       <button id="themeBtn" title="Thème clair / sombre">◐</button>
       <button id="desktopBtn" title="Télécharger la version bureau (Windows)">🖥</button>
@@ -402,31 +402,93 @@ export class App {
   }
 
   // ------------------------------------------------------------------ dossiers
-  async addFolder(): Promise<string | null> {
-    const name = await dialog({ title: 'Nouveau dossier', input: '', placeholder: 'Nom du dossier', ok: 'Créer' })
-    if (!name?.trim()) return null
-    if (this.store.folders.includes(name.trim())) { toast('Ce dossier existe déjà'); return null }
-    await this.store.setFolders([...this.store.folders, name.trim()])
-    this.folder = name.trim(); this.renderSide()
-    return name.trim()
+  /** Nouveau dossier, ou sous-dossier de `parent`. « A / B » tapé à la main crée aussi « A » s'il manque. */
+  async addFolder(parent?: string): Promise<string | null> {
+    const raw = await dialog({
+      title: parent ? `Nouveau sous-dossier dans « ${leafName(parent)} »` : 'Nouveau dossier',
+      body: parent ? undefined : 'Astuce : « Réseau / VLAN » crée VLAN dans Réseau.',
+      input: '', placeholder: 'Nom du dossier', ok: 'Créer',
+    })
+    const leaf = normFolder(raw ?? '')
+    if (!leaf) return null
+    const name = parent ? parent + SEP + leaf : leaf
+    if (this.allFolders().includes(name)) { toast('Ce dossier existe déjà'); return null }
+    await this.store.setFolders(withParents([...this.store.folders, name]))
+    if (parent) { const o = openFolders(); if (!o.has(parent)) toggleFolder(parent) }
+    this.folder = name; this.renderSide(); this.renderTop()
+    return name
+  }
+
+  /** Dossiers connus : ceux enregistrés, ceux des notes, et leurs parents. */
+  allFolders(): string[] {
+    return withParents([...new Set([...this.store.folders, ...this.store.active.map((n) => n.folder)])])
   }
 
   async renameFolder(f: string) {
-    const name = (await dialog({ title: 'Renommer le dossier', input: f, ok: 'Renommer' }))?.trim()
-    if (!name || name === f) return
-    if (this.store.folders.includes(name)) { toast('Ce dossier existe déjà'); return }
-    // les sous-dossiers (« ancien / … ») suivent
-    const moved = (x: string) => (inFolder(x, f) ? name + x.slice(f.length) : x)
-    for (const n of this.store.notes.values()) if (inFolder(n.folder, f)) this.store.update(n.id, { folder: moved(n.folder) })
-    await this.store.setFolders(this.store.folders.map(moved))
-    this.folder = moved(this.folder)
+    const raw = await dialog({ title: 'Renommer le dossier', input: leafName(f), ok: 'Renommer' })
+    const leaf = normFolder(raw ?? '')
+    if (!leaf) return
+    const p = parentName(f)
+    await this.relocateFolder(f, p ? p + SEP + leaf : leaf)
+  }
+
+  /** Déplace `f` (avec ses sous-dossiers et leurs notes) dans `dest`, ou au premier niveau si null. */
+  async moveFolder(f: string, dest: string | null): Promise<string | null> {
+    const r = moveTarget(f, dest, this.allFolders())
+    if ('error' in r) { if (r.error) toast(r.error); return null }
+    if (!(await this.relocateFolder(f, r.to))) return null
+    toast(dest ? `Dossier déplacé dans « ${leafName(dest)} »` : 'Dossier déplacé au premier niveau')
+    return r.to
+  }
+
+  /** Renomme `f` en `to` : ses sous-dossiers (« f / … ») et toutes leurs notes suivent. */
+  private async relocateFolder(f: string, to: string): Promise<boolean> {
+    if (!to || to === f) return false
+    if (this.allFolders().includes(to)) { toast('Ce dossier existe déjà'); return false }
+    const open = openFolders()
+    for (const n of this.store.notes.values()) if (inFolder(n.folder, f)) this.store.update(n.id, { folder: renamedIn(n.folder, f, to) })
+    const known = new Set(this.store.folders)
+    const list = this.allFolders().filter((x) => known.has(x) || inFolder(x, f))
+    await this.store.setFolders(withParents(list.map((x) => renamedIn(x, f, to))))
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...open].map((x) => renamedIn(x, f, to))))
+    const p = parentName(to); if (p && !open.has(p)) toggleFolder(p)
+    this.folder = renamedIn(this.folder, f, to)
     await this.store.flush(); this.renderSide(); this.renderTop()
+    return true
+  }
+
+  folderMenu(f: string, e: MouseEvent) {
+    e.preventDefault()
+    const p = parentName(f)
+    popMenu(e.clientX, e.clientY, [
+      { label: '📁 Nouveau sous-dossier…', act: () => void this.addFolder(f) },
+      { label: '📝 Nouvelle note ici', act: () => { this.folder = f; void this.newNote() } },
+      null,
+      { label: '✎ Renommer…', act: () => void this.renameFolder(f) },
+      { label: '↪ Déplacer dans…', act: () => void this.pickMoveFolder(f) },
+      p ? { label: '⤒ Remonter au premier niveau', act: () => void this.moveFolder(f, null) } : null,
+      null,
+      { label: '× Supprimer (si vide)', act: () => void this.deleteFolder(f), danger: true },
+    ].filter((x, i, a) => x || (i > 0 && a[i - 1])))
+  }
+
+  /** « Déplacer dans… » : choix du dossier d'arrivée dans une liste (alternative au glisser-déposer). */
+  private async pickMoveFolder(f: string) {
+    const sel = h('select', { class: 'dlg-in' })
+    sel.append(h('option', { value: '', textContent: '(premier niveau)' }))
+    for (const r of folderTree(this.allFolders())) {
+      if (inFolder(r.key, f)) continue
+      sel.append(h('option', { value: r.key, textContent: '\u00a0\u00a0'.repeat(r.depth) + '📁 ' + r.label }))
+    }
+    const p = parentName(f); sel.value = p ?? ''
+    const ok = await dialog({ title: `Déplacer « ${leafName(f)} »`, body: h('div', {}, h('p', { textContent: 'Avec ses sous-dossiers et ses notes, dans :' }), sel), ok: 'Déplacer' })
+    if (ok) await this.moveFolder(f, sel.value || null)
   }
 
   async deleteFolder(f: string) {
     const count = this.store.active.filter((n) => n.folder === f).length
     if (count) { toast(`Le dossier contient ${count} note(s) : déplace-les d'abord`); return }
-    if (this.store.folders.some((x) => x !== f && inFolder(x, f))) { toast('Le dossier contient des sous-dossiers : supprime-les d\'abord'); return }
+    if (this.allFolders().some((x) => x !== f && inFolder(x, f))) { toast('Le dossier contient des sous-dossiers : supprime-les d\'abord'); return }
     await this.store.setFolders(this.store.folders.filter((x) => x !== f))
     if (this.folder === f) this.folder = ALL
     this.renderSide()
@@ -446,23 +508,57 @@ export class App {
     return this.sorted(list)
   }
 
+  /** Glisser-déposer d'un dossier sur un autre (ou sur « Toutes les notes » pour le remonter au premier niveau). */
+  private dragFolder: string | null = null
+  private folderDrag(d: HTMLElement, key: string, editable: boolean) {
+    const clear = () => document.querySelectorAll('#folders .drop').forEach((x) => x.classList.remove('drop'))
+    if (editable) {
+      d.draggable = true
+      d.addEventListener('dragstart', (e) => {
+        this.dragFolder = key; d.classList.add('dragging')
+        e.dataTransfer!.effectAllowed = 'move'
+        try { e.dataTransfer!.setData('text/plain', key) } catch { /* rien */ }
+      })
+      d.addEventListener('dragend', () => { this.dragFolder = null; d.classList.remove('dragging'); clear() })
+    }
+    if (key === TRASH) return
+    const dest = key === ALL ? null : key
+    const can = () => { const f = this.dragFolder; return !!f && !(dest !== null && inFolder(dest, f)) && parentName(f) !== dest }
+    d.addEventListener('dragover', (e) => {
+      if (!can()) return
+      e.preventDefault(); e.dataTransfer!.dropEffect = 'move'
+      if (!d.classList.contains('drop')) { clear(); d.classList.add('drop') }
+    })
+    d.addEventListener('dragleave', (e) => { if (!d.contains(e.relatedTarget as Node)) d.classList.remove('drop') })
+    d.addEventListener('drop', (e) => {
+      if (!can()) return
+      e.preventDefault(); clear()
+      const f = this.dragFolder!; this.dragFolder = null
+      void this.moveFolder(f, dest)
+    })
+  }
+
   renderSide() {
     const fBox = $('#folders')
     fBox.innerHTML = ''
     const counts = new Map<string, number>()
     for (const n of this.store.active) counts.set(n.folder, (counts.get(n.folder) ?? 0) + 1)
-    const folders = [...new Set([...this.store.folders, ...counts.keys()])]
+    const folders = this.allFolders()
     const item = (key: string, label: string, count: number, editable: boolean) => {
       const d = h('div', { class: 'folder' + (this.folder === key ? ' active' : '') }, h('span', { class: 'fname', textContent: label }))
       if (editable) {
-        const ren = h('button', { class: 'fact', textContent: '✎', title: 'Renommer' })
+        const sub = h('button', { class: 'fact', textContent: '＋', title: 'Nouveau sous-dossier' })
+        sub.onclick = (e) => { e.stopPropagation(); void this.addFolder(key) }
+        const ren = h('button', { class: 'fact', textContent: '✎', title: 'Renommer (clic droit : plus d\'options)' })
         ren.onclick = (e) => { e.stopPropagation(); void this.renameFolder(key) }
         const del = h('button', { class: 'fact', textContent: '×', title: 'Supprimer le dossier (vide)' })
         del.onclick = (e) => { e.stopPropagation(); void this.deleteFolder(key) }
-        d.append(ren, del)
+        d.append(sub, ren, del)
       }
       d.append(h('span', { class: 'count', textContent: String(count) }))
       d.onclick = () => { this.folder = key; this.renderSide() }
+      if (editable) d.oncontextmenu = (e) => this.folderMenu(key, e)
+      this.folderDrag(d, key, editable)
       fBox.append(d)
     }
     item(ALL, '📚 Toutes les notes', this.store.active.length, false)
