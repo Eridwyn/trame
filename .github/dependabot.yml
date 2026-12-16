@@ -20,6 +20,11 @@ updates:
     groups:
       lint:
         update-types: [minor, patch]
+    # typescript-eslint exige une version de TypeScript précise (< 6.1 aujourd'hui) : les majeures de
+    # TypeScript ici échouent toujours ; on les monte à la main quand typescript-eslint les accepte
+    ignore:
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
   - package-ecosystem: cargo
     directory: /src-tauri
     schedule: { interval: weekly, day: monday, timezone: Europe/Paris }

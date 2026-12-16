@@ -7,7 +7,6 @@ import { ROOT, PORT, launch } from './env.mjs'
 const CID = '1234567890-trame.apps.googleusercontent.com'
 const drive = new FakeDrive()
 drive.token = 'jeton-google'
-let logins = 0
 const GIS = `window.google = { accounts: { oauth2: { initTokenClient(o) { return { requestAccessToken(r) {
   if (o.client_id !== '${CID}') { o.error_callback && o.error_callback({ type: 'unknown', message: 'invalid_client' }); return }
   window.__logins = (window.__logins || 0) + 1
@@ -23,7 +22,7 @@ const errors = []
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 async function device(port, drv = drive) {
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } })
-  await ctx.route('https://accounts.google.com/gsi/client', (r) => { logins++; r.fulfill({ contentType: 'text/javascript', body: GIS }) })
+  await ctx.route('https://accounts.google.com/gsi/client', (r) => { r.fulfill({ contentType: 'text/javascript', body: GIS }) })
   await ctx.route('https://www.googleapis.com/**', async (route) => {
     const q = route.request()
     const body = q.postDataBuffer()

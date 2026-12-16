@@ -25,17 +25,21 @@ npm ci
 npm run dev          # appli en développement (http://localhost:5173)
 npm run typecheck    # TypeScript
 npm test             # tests unitaires
-npm run lint         # ESLint (avertissements seulement pour l'instant)
+npm run lint         # ESLint : aucune erreur et pas plus d'avertissements qu'aujourd'hui (--max-warnings, bloquant en CI)
 npm run format:check # Prettier (seulement sur les fichiers déjà au format, voir .prettierignore)
 ```
 
-Les essais e2e tournent sur le build : `npx vite build`, puis `node e2e/coffre.mjs` (un essai) ou `npm run e2e:ci`
-(le sous-ensemble lancé en CI) ou `npm run e2e` (tous). Variables utiles (voir `e2e/env.mjs`) :
+Les essais e2e tournent sur une fabrication e2e (`VITE_E2E=1` : l'appli est exposée sur `window.trame` pour les
+essais, jamais dans la version publiée). `npm run e2e` fabrique puis lance tous les essais et résume lesquels
+échouent ; `node e2e/run.mjs coffre synchro` n'en lance que certains ; `npm run e2e:ci` lance le sous-ensemble de la
+CI (coffre et synchro y sont bloquants, les autres pas encore) ; `--sans-fabrication` réutilise `dist/`. Un essai
+seul : `VITE_E2E=1 npx vite build` puis `node e2e/coffre.mjs`. Variables utiles (voir `e2e/env.mjs`) :
 `CHROMIUM_PATH` (navigateur à utiliser, sinon celui de Playwright : `npx playwright install chromium`),
 `E2E_PORT` (port du serveur, 5317 par défaut), `CHROME=1` (Chrome du système).
 
 ESLint et Prettier sont installés à part, dans `tools/lint/` (typescript-eslint ne fonctionne pas encore avec
-TypeScript 7) : `npm run lint` les installe la première fois.
+TypeScript 7) : `npm run lint` les installe la première fois. Le lint est un cliquet : quand tu corriges des
+avertissements, baisse le nombre de `--max-warnings` dans `package.json` d'autant.
 
 ## Conventions
 
@@ -50,7 +54,8 @@ TypeScript 7) : `npm run lint` les installe la première fois.
 
 ```sh
 node scripts/version.mjs 0.2.16   # écrit la version dans package.json, package-lock.json et src-tauri/
-node scripts/version.mjs          # vérifie que tout concorde (la CI le fait aussi)
+node scripts/version.mjs          # vérifie que tout concorde (la CI le fait aussi, dès la PR)
 ```
 
-Puis compléter `CHANGELOG.md` (déplacer « Non publié » sous le nouveau numéro).
+Puis compléter `CHANGELOG.md` (déplacer « Non publié » sous le nouveau numéro) et fusionner la PR dans `main` :
+c'est la fusion qui publie la version (pas de tag à pousser).

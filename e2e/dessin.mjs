@@ -1,5 +1,5 @@
 // Vérifie que le module de dessin extrait démarre sans erreur et rend un dessin : node e2e/dessin.mjs
-import { preview, createServer } from 'vite'
+import { createServer } from 'vite'
 import { ROOT, PORT, launch } from './env.mjs'
 const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true } }); await srv.listen()
 const b = await launch()

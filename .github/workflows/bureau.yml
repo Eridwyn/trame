@@ -20,15 +20,18 @@ name: Trame.exe
 # signé en SHA256SUMS.sig (ed25519) si le secret TRAME_UPDATE_KEY existe. La clé publique
 # (variable TRAME_UPDATE_PUBKEY) est compilée dans Trame.exe, qui refuse alors toute mise à jour non
 # signée. Clés : node scripts/cle-maj.mjs generer.
+#
+# Publication : seulement depuis main, quand la version de package.json n'est pas encore publiée
+# (node scripts/version.mjs X.Y.Z dans une PR, puis fusion). Pas de déclencheur sur les tags : un tag
+# poussé à la main ne publie rien (il contournerait la PR et les checks requis de main).
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
-# une PR : le nouveau commit annule la fabrication précédente ; main et les tags : jamais annulés
+# une PR : le nouveau commit annule la fabrication précédente ; main : jamais annulé
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('bureau-pr-{0}', github.event.number) || format('bureau-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -56,7 +59,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          REF_NAME: ${{ github.ref_name }}
           PR: ${{ github.event.pull_request.number }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -66,23 +68,15 @@ jobs:
           set -euo pipefail
           v=$(node -p "require('./package.json').version")
           tag="v$v"
-          releases=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[].tag_name')
+          # brouillons exclus : un brouillon laissé par un envoi interrompu n'est pas une version publiée
+          # (sinon main passerait en aperçu et la version ne serait jamais publiée) ; voir « publier »
+          releases=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft == false) | .tag_name')
           tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
           release_existe() { grep -Fxq "$tag" <<< "$releases"; }
           tag_existe() { grep -Fxq "refs/tags/$tag" <<< "$tags"; }
           mode=aucune
           apercu=
-          if [[ "$REF" == refs/tags/v* ]]; then
-            if [ "$REF_NAME" != "$tag" ]; then
-              echo "::error::Le tag $REF_NAME ne correspond pas à la version de package.json ($v)."
-              exit 1
-            fi
-            if release_existe; then
-              echo "::notice::La version $tag est déjà publiée : rien à publier."
-            else
-              mode=release
-            fi
-          elif [ "$EVENT" != pull_request ] && [ "$REF" = refs/heads/main ]; then
+          if [ "$EVENT" != pull_request ] && [ "$REF" = refs/heads/main ]; then
             if release_existe || tag_existe; then
               mode=apercu; apercu='apercu-main'
             else
@@ -169,8 +163,31 @@ jobs:
       - run: npm ci
       - name: Essais du côté Rust
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      # NSIS (et nsis_tauri_utils.dll) que le bundler de Tauri télécharge dans %LOCALAPPDATA%\tauri s'ils
+      # manquent : gardés en cache (un 504 au téléchargement a déjà fait échouer une publication).
+      # Clé liée à la version de @tauri-apps/cli installée : nouveaux outils quand Tauri change.
+      - name: Version de la CLI Tauri
+        id: tauri-cli
+        shell: bash
+        run: echo "version=$(node -p "require('./node_modules/@tauri-apps/cli/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Outils de Tauri (NSIS) en cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\AppData\Local\tauri
+          key: tauri-outils-windows-cli-${{ steps.tauri-cli.outputs.version }}
       - name: Fabrication
-        run: npx tauri build
+        shell: pwsh
+        # un 2ᵉ essai si la fabrication échoue (téléchargement de NSIS coupé…) : le Rust déjà compilé
+        # n'est pas refait, seul l'empaquetage recommence
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          npx tauri build
+          if ($LASTEXITCODE -ne 0) {
+            Write-Output "::warning::Fabrication en échec (code $LASTEXITCODE) : nouvel essai dans 30 s."
+            Start-Sleep -Seconds 30
+            npx tauri build
+          }
+          exit $LASTEXITCODE
         env:
           # adresse de Trame en ligne : c'est elle qui ouvre les liens de partage créés dans l'exe
           VITE_PUBLIC_URL: ${{ vars.TRAME_URL || 'https://trame.markcha.fr/' }}app/
@@ -206,8 +223,8 @@ jobs:
           key: trame-livraison-${{ github.run_id }}-${{ steps.empreintes.outputs.zip }}-${{ steps.empreintes.outputs.setup }}
           enableCrossOsArchive: true
 
-  # Version publiée : sur main quand la version de package.json n'a ni version GitHub ni tag, ou sur
-  # un tag vX.Y.Z. C'est elle que Trame.exe propose en mise à jour.
+  # Version publiée : sur main quand la version de package.json n'a ni version GitHub ni tag. C'est
+  # elle que Trame.exe propose en mise à jour.
   publier:
     needs: [version, verifs, clippy, windows]
     if: needs.version.outputs.mode == 'release'
@@ -225,7 +242,7 @@ jobs:
       SHA_ZIP: ${{ needs.windows.outputs.sha_zip }}
       SHA_SETUP: ${{ needs.windows.outputs.sha_setup }}
     steps:
-      # code de main ou du tag (pas d'une PR) ; seul scripts/cle-maj.mjs (node:crypto, sans
+      # code de main (pas d'une PR) ; seul scripts/cle-maj.mjs (node:crypto, sans
       # dépendance) est exécuté : ni npm ci, ni cargo ici
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -265,25 +282,36 @@ jobs:
       - name: Publication de la version
         run: |
           set -euo pipefail
-          # revérifié ici : un autre run a pu publier pendant la fabrication
-          releases=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[].tag_name')
+          # revérifié ici : un autre run a pu publier pendant la fabrication (brouillons exclus)
+          releases=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft == false) | .tag_name')
           if grep -Fxq "$TAG" <<< "$releases"; then
             echo "::notice::$TAG a été publiée entre-temps par un autre run : rien à faire."
             exit 0
           fi
           existe=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq "[.[] | select(.ref == \"refs/tags/$TAG\")] | length")
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            cible=(--verify-tag)
-          elif [ "$existe" != 0 ]; then
+          if [ "$existe" != 0 ]; then
             echo "::error::Le tag $TAG existe déjà (créé pendant la fabrication ?) : publication annulée."
             exit 1
-          else
-            cible=(--target "$GITHUB_SHA")
           fi
+          # brouillon $TAG déjà là ? « gh release create » crée d'abord un brouillon, y envoie les fichiers,
+          # puis le publie : un envoi interrompu (504…) laisse un brouillon orphelin. Celui d'un run précédent
+          # de ce workflow (auteur github-actions[bot]) est supprimé (les brouillons n'ont pas de tag, rien
+          # d'autre n'est touché) ; un brouillon écrit par quelqu'un d'autre n'est jamais supprimé : échec visible.
+          brouillons=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq ".[] | select(.draft == true and .tag_name == \"$TAG\") | \"\(.id) \(.author.login)\"")
+          while read -r id auteur; do
+            [ -n "$id" ] || continue
+            if [ "$auteur" = 'github-actions[bot]' ]; then
+              echo "::warning::Brouillon orphelin $TAG (release $id, laissé par un envoi interrompu) : supprimé avant publication."
+              gh api -X DELETE "repos/$GH_REPO/releases/$id" --silent
+            else
+              echo "::error::Un brouillon de release $TAG (release $id, auteur $auteur) existe déjà : publication annulée pour ne pas l'écraser. Publie-le ou supprime-le, puis relance ce run."
+              exit 1
+            fi
+          done <<< "$brouillons"
           fichiers=(livraison/Trame-windows.zip livraison/Trame-setup.exe livraison/SHA256SUMS)
           [ -f livraison/SHA256SUMS.sig ] && fichiers+=(livraison/SHA256SUMS.sig)
           # jamais « latest » d'office : voir l'étape suivante
-          gh release create "$TAG" "${fichiers[@]}" "${cible[@]}" --title "Trame $TAG" --generate-notes --latest=false
+          gh release create "$TAG" "${fichiers[@]}" --target "$GITHUB_SHA" --title "Trame $TAG" --generate-notes --latest=false
       - name: « Latest » seulement si c'est la plus haute version
         run: |
           set -euo pipefail
