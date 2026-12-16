@@ -27,7 +27,7 @@ export const CSP = [
   "media-src 'self' data: blob: https:",
   "font-src 'self' data:",
   // Drive, NAS, fournisseurs d'IA (dont Ollama en local) : l'adresse est choisie par la personne
-  'connect-src \'self\' https: http: ws://localhost:* ws://127.0.0.1:*',
+  'connect-src \'self\' data: blob: https: http: ws://localhost:* ws://127.0.0.1:*',
   "frame-src 'self' blob: https://www.youtube-nocookie.com https://accounts.google.com",
   "worker-src 'self' blob:",
   "object-src 'none'",
