@@ -66,6 +66,8 @@ export class SyncManager {
   private again = false
   /** la relance demandée pendant une synchro n'est qu'automatique (n'insiste pas sur un endroit en pause) */
   private againAuto = true
+  /** Ménage lancé après une synchro, qui continue en fond (les essais l'attendent avant de changer de base). */
+  background: Promise<void> = Promise.resolve()
   private timer: ReturnType<typeof setTimeout> | null = null
 
   constructor(private app: SyncHost) {
@@ -288,7 +290,7 @@ export class SyncManager {
     if (rep.conflicts.length) toast(`Modifiée aussi sur un autre appareil : « ${rep.conflicts.slice(0, 3).join(' », « ')} ». L’autre version est dans l’historique (🕘 Versions).`, 9000)
     if (rep.headerAdopted) toast('Ton mot de passe a été changé sur un autre appareil : c’est le nouveau qu’il faudra saisir ici.', 9000)
     if (rep.rejected.length) this.app.banner(`⚠ ${rep.rejected.length} fichier(s) ${from} sont abîmés ou ne viennent pas de ce coffre : ignorés (rien n’a été modifié ici).`, 'warn', 'syncRejected')
-    void this.dailyCleanup()
+    this.background = this.dailyCleanup()
   }
 
   /** Ménage des fichiers joints orphelins, une fois par jour au plus. */
