@@ -8,6 +8,7 @@ import type { App } from './app'
 import type { Note } from '../model'
 import { h, toast, dialog, fold } from './dom'
 import { isPhone } from './phone'
+import { altKey, ctrlKey } from './keys'
 import { folderTree, inFolder, leafName, parentName, renamedIn, ancestors } from '../clip/folder'
 import * as media from '../store/media'
 import { noteBody } from '../share/render'
@@ -45,9 +46,9 @@ export function wireSide(app: App) {
     }
   }, true)
   addEventListener('resize', () => { if (w > maxW()) applyW() })
-  // Ctrl+Maj+E : explorateur pleine page
+  // Alt+E : explorateur pleine page (Ctrl+Maj+E reste à « Centrer » dans la note)
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyE' && !isPhone()) {
+    if (altKey(e, 'e') && !isPhone() && !document.querySelector('.overlay')) {
       e.preventDefault(); e.stopPropagation()
       if (current?.opened) current.hide(); else openExplorer(app)
     }
@@ -521,7 +522,7 @@ class Explorer {
     const t = e.target as HTMLElement
     const inField = t.matches?.('input,select,textarea')
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (t === this.q && this.q.value) { this.typed.cancel(); this.q.value = ''; this.renderMain() } else this.hide(); return }
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyF') { e.preventDefault(); e.stopPropagation(); this.q.focus(); this.q.select(); return }
+    if (ctrlKey(e, 'f')) { e.preventDefault(); e.stopPropagation(); this.q.focus(); this.q.select(); return }
     if (inField) {
       if (t === this.q && (e.key === 'ArrowDown' || e.key === 'Enter')) this.typed.flush()
       if (t === this.q && e.key === 'ArrowDown') { e.preventDefault(); this.main.focus(); if (!this.sel.size && this.shown[0]) this.pick(this.shown[0].id) }
@@ -529,7 +530,7 @@ class Explorer {
       return
     }
     e.stopPropagation() // l'éditeur caché derrière ne reçoit rien
-    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); this.sel = new Set(this.shown.map((n) => n.id)); this.renderSelBar(); this.renderPrev(); return }
+    if (ctrlKey(e, 'a')) { e.preventDefault(); this.sel = new Set(this.shown.map((n) => n.id)); this.renderSelBar(); this.renderPrev(); return }
     if (e.key === 'Enter' && this.sel.size) { e.preventDefault(); this.openNote(this.anchor && this.sel.has(this.anchor) ? this.anchor : [...this.sel][0]); return }
     if (e.key === 'Delete' && this.sel.size) { e.preventDefault(); void this.trash(this.selIds()); return }
     const st = ({ ArrowDown: this.cols(), ArrowUp: -this.cols(), ArrowRight: this.view === 'grid' ? 1 : 0, ArrowLeft: this.view === 'grid' ? -1 : 0 } as Record<string, number>)[e.key]
