@@ -5,7 +5,7 @@ import { h, toast, dialog } from '../ui/dom'
 import { pickFiles, importPdf } from '../editor/editor'
 import { clipUrl, clipHtml, hasRelay, relayImage, type Clip } from './web'
 import { docxToDoc } from './docs'
-import { openFolderImport } from './folder-ui'
+import { openFolderImport, openZipImport } from './folder-ui'
 
 export const CLIP_FOLDER = 'Web'
 
@@ -55,14 +55,16 @@ export async function openClipper(app: App) {
   const word = h('button', { class: 'btn', textContent: '📝 Document Word (.docx)' })
   const pdf = h('button', { class: 'btn', textContent: '📄 PDF' })
   const dir = h('button', { class: 'btn', textContent: '📁 Un dossier entier' })
+  const zip = h('button', { class: 'btn', textContent: '📦 Un .zip (export Notion…)' })
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const box = h('div', { class: 'dlg wide clipper', role: 'dialog' },
     h('h3', { textContent: '📥 Capturer' }),
     h('div', { class: 'section-label', textContent: 'Une page web' }), h('div', { class: 'clip-row' }, url, go), status,
     h('div', { class: 'section-label', textContent: 'Ou coller une page' }), paste,
     h('p', { class: 'muted small', textContent: 'Pour les sites qui bloquent la capture : la mise en forme et les images sont gardées. Si tu as mis l’adresse au-dessus, elle est notée comme source.' }),
-    h('div', { class: 'section-label', textContent: 'Un document' }), h('div', { class: 'clip-row' }, word, pdf, dir),
+    h('div', { class: 'section-label', textContent: 'Un document' }), h('div', { class: 'clip-row' }, word, pdf, dir, zip),
     h('p', { class: 'muted small', textContent: 'Word : texte, titres, listes, tableaux et images deviennent modifiables. PDF : texte modifiable, ou pages en images à annoter. Dossier : tout son contenu, sous-dossiers compris, avec un résumé avant l’import.' }),
+    h('p', { class: 'muted small', textContent: 'Notion : Paramètres › Général › Exporter « Contenu de l’espace de travail », format « Markdown et CSV », puis choisis ici le .zip reçu (ou son dossier décompressé). Noms, liens entre pages et bases de données sont remis au propre. Pages privées absentes de l’export ? Exporte-les depuis le menu ⋯ de la page › Exporter, en incluant les sous-pages.' }),
     h('div', { class: 'dlg-btns' }, close))
   const ov = h('div', { class: 'overlay' }, box)
   const done = () => ov.remove()
@@ -97,6 +99,7 @@ export async function openClipper(app: App) {
     } catch (e) { await dialog({ title: 'Import Word impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) }
   }
   dir.onclick = () => { done(); void openFolderImport(app) }
+  zip.onclick = () => { done(); void openZipImport(app) }
   pdf.onclick = async () => {
     const [f] = await pickFiles('application/pdf,.pdf', false)
     if (!f) return

@@ -6,8 +6,10 @@ import { docxToDoc } from './docs'
 import { clipHtml } from './web'
 import {
   planImport, Resolver, mdToHtml, htmlToDoc, textToDoc, codeToDoc, groupDoc, groupTitle, makeNote,
-  folderName, originOf, baseName, sizeLabel, type Entry, type InFile, type Plan,
+  folderName, entryOrigin, baseName, sizeLabel, type Entry, type InFile, type Plan,
 } from './folder'
+import { isNotionExport, prepareNotion, csvToHtml, parseCsv } from './notion'
+import { unzipFiles } from './zip'
 import { pdfToDoc, type PdfMode } from './pdf'
 
 /** Ouvre le sélecteur de dossier du système (navigateur et Trame.exe). */
@@ -23,19 +25,53 @@ function pickFolder(): Promise<InFile[]> {
 }
 
 const KIND_LABEL: [keyof Plan['counts'], string][] = [
-  ['pdf', 'PDF'], ['word', 'Word'], ['md', 'Markdown'], ['text', 'texte'], ['code', 'script / config'], ['html', 'page web'],
+  ['pdf', 'PDF'], ['word', 'Word'], ['md', 'Markdown'], ['text', 'texte'], ['code', 'script / config'], ['table', 'tableau CSV'], ['html', 'page web'],
   ['image', 'image'], ['video', 'vidéo'], ['other', 'autre fichier'],
 ]
 
-export async function openFolderImport(app: App) {
+/** Ouvre le sélecteur de fichier pour un .zip (export Notion, dossier compressé…). */
+function pickZip(): Promise<File | null> {
+  return new Promise((res) => {
+    const i = document.createElement('input')
+    i.type = 'file'; i.accept = '.zip,application/zip'
+    i.onchange = () => res(i.files?.[0] ?? null)
+    i.addEventListener('cancel', () => res(null))
+    i.click()
+  })
+}
+
+/** Importe un .zip comme un dossier (un export Notion y est reconnu). */
+export async function openZipImport(app: App) {
   if (app.readOnly) { toast('Lecture seule'); return }
-  const files = await pickFolder()
-  if (!files.length) return
+  const zip = await pickZip()
+  if (!zip) return
+  toast('⏳ Ouverture du .zip…', 60000)
+  let files: InFile[]
+  try { files = await unzipFiles(zip) } catch (e) {
+    await dialog({ title: '📦 Importer un .zip', body: `Impossible d’ouvrir ce .zip : ${e instanceof Error ? e.message : e}`, cancel: false })
+    return
+  }
+  toast('📦 .zip ouvert', 1000)
+  await openFolderImport(app, files, zip.name)
+}
+
+export async function openFolderImport(app: App, picked?: InFile[], zipName?: string) {
+  if (app.readOnly) { toast('Lecture seule'); return }
+  let files = picked ?? await pickFolder()
+  if (!files.length) {
+    if (picked) await dialog({ title: '📦 Importer un .zip', body: 'Ce .zip est vide.', cancel: false })
+    return
+  }
+  // pas de dossier racine (zip à plat) : le nom du zip en tient lieu
+  if (zipName && files.some((f) => !f.rel.includes('/'))) files = files.map((f) => ({ ...f, rel: zipName.replace(/\.zip$/i, '') + '/' + f.rel }))
+  let notion: { bases: number } | null = null
+  if (isNotionExport(files)) { const p = await prepareNotion(files); files = p.files; notion = p }
   const existing = new Set([...app.store.notes.values()].filter((n) => !n.trashed && n.origin).map((n) => n.origin!))
   const plan = planImport(files, existing)
+  const title = notion ? '📥 Importer un export Notion' : picked ? '📦 Importer un .zip' : '📁 Importer un dossier'
   const nNotes = plan.singles.length + plan.groups.length
   if (!nNotes) {
-    await dialog({ title: '📁 Importer un dossier', body: plan.already ? `Tout ce dossier est déjà importé (${plan.already} fichier(s)). Rien de nouveau.` : 'Je ne trouve aucun fichier à importer dans ce dossier.', cancel: false })
+    await dialog({ title, body: plan.already ? `Tout ce dossier est déjà importé (${plan.already} fichier(s)). Rien de nouveau.` : 'Je ne trouve aucun fichier à importer dans ce dossier.', cancel: false })
     return
   }
 
@@ -50,6 +86,7 @@ export async function openFolderImport(app: App) {
   const body = h('div', { class: 'imp-report' },
     h('p', { innerHTML: '' }, h('b', { textContent: plan.root || 'Dossier' }), ` : ${plan.singles.length + plan.groups.reduce((a, g) => a + g.entries.length, 0)} fichier(s) (${sizeLabel(plan.bytes)}), ${plan.folders.length} dossier(s).`),
     h('p', { textContent: counts.join(', ') + '.' }),
+    notion ? h('p', { class: 'ok', textContent: `Export Notion reconnu : les identifiants sont retirés des noms, les liens entre pages deviennent des liens entre notes${notion.bases ? `, et ${notion.bases} base(s) de données deviennent des tableaux` : ''}.` }) : null,
     h('ul', { class: 'imp-list' },
       h('li', { textContent: `${nNotes} note(s) seront créées, rangées dans « ${plan.root} » et ses sous-dossiers.` }),
       plan.counts.image + plan.counts.video ? h('li', { textContent: 'Les images et vidéos d\'un dossier vont dans une note « Images » (celles montrées dans un .md restent dans sa note).' }) : null,
@@ -62,7 +99,7 @@ export async function openFolderImport(app: App) {
       h('ul', { class: 'imp-list' }, ...plan.skipped.slice(0, 50).map((s) => h('li', { textContent: `${s.rel} — ${s.why}` })), plan.skipped.length > 50 ? h('li', { textContent: '…' }) : null)) : null,
     h('p', { class: 'muted', textContent: 'Tes fichiers ne sont pas modifiés. Tu peux continuer à utiliser Trame pendant l’import, et l’arrêter à tout moment (ce qui est déjà importé reste).' }),
   )
-  const ok = await dialog({ title: '📁 Importer un dossier', body, ok: `Importer ${nNotes} note(s)`, wide: true })
+  const ok = await dialog({ title, body, ok: `Importer ${nNotes} note(s)`, wide: true })
   if (!ok) return
   await runImport(app, plan, { mode: (mode.value as PdfMode) || 'pages', withOriginal: orig.checked })
 }
@@ -119,9 +156,13 @@ async function runImport(app: App, plan: Plan, pdf: { mode: PdfMode; withOrigina
           c.doc.content = c.doc.content!.slice(1) // pas d'adresse d'origine : pas d'encadré « Source »
           doc = c.doc
           if (c.title && c.title !== 'about:blank') title = c.title.slice(0, 200)
+        } else if (e.kind === 'table') {
+          const rowsDir = [...e.dir, title]
+          const html = csvToHtml(parseCsv(await e.file.text()), (t) => { const x = r.row(t, rowsDir); return x && { id: x.id, title: baseName(x.name) } })
+          doc = html ? await htmlToDoc(html) : textToDoc('')
         } else if (e.kind === 'code') doc = codeToDoc(await e.file.text(), e.name)
         else doc = textToDoc(await e.file.text())
-        batch.push(makeNote(e.id, title, folder, doc, originOf(e.rel)))
+        batch.push(makeNote(e.id, title, folder, doc, entryOrigin(e)))
       } catch (err) {
         errors.push({ rel: e.rel, why: err instanceof Error ? err.message : String(err) })
       }
