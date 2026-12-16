@@ -9,6 +9,7 @@ import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
 import { manualUpdateCheck } from './update'
+import { openDesktopDownload } from './desktop-download'
 
 const AUTOLOCK_KEY = 'trame-autolock'
 export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUTOLOCK_KEY)); return Number.isFinite(v) && localStorage.getItem(AUTOLOCK_KEY) !== null ? v : 15 }
@@ -19,7 +20,8 @@ function screen(...kids: (Node | string | null | false)[]) {
   // liens publics (exigés par Google pour la connexion) : sur chaque écran d'accueil / de verrouillage
   const legal = h('p', { class: 'lock-legal' },
     h('a', { href: 'confidentialite', target: '_blank', rel: 'noopener', textContent: 'Confidentialité' }), ' · ',
-    h('a', { href: 'conditions', target: '_blank', rel: 'noopener', textContent: 'Conditions d’utilisation' }))
+    h('a', { href: 'conditions', target: '_blank', rel: 'noopener', textContent: 'Conditions d’utilisation' }),
+    isDesktop() ? null : ' · ', isDesktop() ? null : h('a', { href: '#', textContent: 'Version Windows', onclick: (e: Event) => { e.preventDefault(); openDesktopDownload() } }))
   const s = h('div', { id: 'lockScreen', class: 'lock-screen' }, card, legal)
   document.body.append(s)
   return card

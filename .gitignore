@@ -8,3 +8,4 @@ e2e/out-*.png
 e2e/out-*.zip
 Trame-donnees
 Coffre
+dist-app

@@ -1,0 +1,30 @@
+#!/usr/bin/env node
+// Prépare la mise en ligne : la page d'accueil (site/) à la racine, l'appli construite (dist/) sous /app/.
+// À lancer après « vite build » (avec VITE_PUBLIC_URL=https://…/app/). Trame.exe et le kit gardent dist/ tel quel.
+import { cpSync, rmSync, renameSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const dist = join(root, 'dist'), tmp = join(root, 'dist-app')
+if (!existsSync(join(dist, 'index.html'))) { console.error('dist/ absent : lance « vite build » avant.'); process.exit(1) }
+if (existsSync(join(dist, 'app'))) { console.error('dist/app existe déjà : site.mjs a déjà été lancé.'); process.exit(1) }
+
+rmSync(tmp, { recursive: true, force: true })
+renameSync(dist, tmp)
+mkdirSync(dist)
+renameSync(tmp, join(dist, 'app'))
+const app = join(dist, 'app')
+
+// restent à la racine : en-têtes Cloudflare et pages publiques demandées par Google
+for (const f of ['_headers', 'confidentialite.html', 'conditions.html']) renameSync(join(app, f), join(dist, f))
+cpSync(join(app, 'icon.svg'), join(dist, 'icon.svg'))
+
+const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
+cpSync(join(root, 'site'), dist, { recursive: true })
+const index = join(dist, 'index.html')
+writeFileSync(index, readFileSync(index, 'utf8').replaceAll('{{VERSION}}', version))
+
+const headers = join(dist, '_headers')
+writeFileSync(headers, readFileSync(headers, 'utf8').trimEnd() + '\n/app/sw.js\n  Cache-Control: no-cache\n')
+console.log(`Site prêt dans dist/ : accueil à la racine, appli ${version} sous /app/`)

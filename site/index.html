@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trame · le carnet de notes chiffré qui reste chez toi</title>
+<meta name="description" content="Trame : carnet de notes chiffré et local-first. Notes riches, schémas réseau avec adresses IP, outils techniques. Sans compte, gratuit et open source. Pour Windows et dans le navigateur.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#16183f">
+<meta property="og:title" content="Trame · le carnet de notes chiffré qui reste chez toi">
+<meta property="og:description" content="Notes riches, schémas réseau, outils techniques. Chiffré, sans compte, gratuit et open source.">
+<meta property="og:image" content="captures/accueil-clair.webp">
+<script>
+/* Ceux qui utilisent déjà Trame dans ce navigateur vont directement à l'appli (/?accueil pour voir cette page). */
+(function () {
+  var q = location.search
+  if (/[?&]accueil\b/.test(q)) return
+  var d = document.documentElement
+  d.className += ' verif'
+  var go = function () { location.replace('app/' + q + location.hash) }
+  var show = function () { d.className = d.className.replace(' verif', '') }
+  try { for (var i = 0; i < localStorage.length; i++) if (/^trame-/.test(localStorage.key(i) || '')) return go() } catch (e) {}
+  if (window.indexedDB && indexedDB.databases) {
+    var t = setTimeout(show, 800)
+    indexedDB.databases().then(function (l) { clearTimeout(t); if (l.some(function (x) { return x.name === 'trame' })) go(); else show() }, function () { clearTimeout(t); show() })
+  } else show()
+})()
+</script>
+<style>
+:root{--indigo:#4343bf;--indigo2:#7474ec;--nuit:#16183f;--fil:#ff7a3d;--bg:#f8f7f4;--card:#fff;--text:#1d2033;--muted:#5d6280;--border:#e4e3ee;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#111326;--card:#1a1d35;--text:#e8e9f4;--muted:#a3a7c4;--border:#2a2e4d}}
+.verif body{visibility:hidden}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1160px;margin:0 auto;padding:0 24px}
+h1,h2,h3{font-family:"Space Grotesk",Inter,"Segoe UI",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.15;margin:0}
+/* en-tête */
+.top{position:sticky;top:0;z-index:5;background:rgba(22,24,63,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fff}
+.top .wrap{display:flex;align-items:center;gap:22px;height:62px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;text-decoration:none}
+.logo img{width:30px;height:30px}
+.top nav{display:flex;gap:20px;margin-left:auto;font-size:15px}
+.top nav a{text-decoration:none;opacity:.82}.top nav a:hover{opacity:1}
+.btn{display:inline-flex;align-items:center;gap:10px;border-radius:12px;padding:13px 22px;font-weight:650;font-size:16px;text-decoration:none;border:1.5px solid transparent;transition:transform .12s,box-shadow .12s,background .12s;cursor:pointer}
+.btn:hover{transform:translateY(-1px)}
+.btn.main{background:var(--fil);color:#1b1206;box-shadow:0 8px 24px -8px rgba(255,122,61,.7)}
+.btn.main:hover{background:#ff8b55}
+.btn.ghost{border-color:rgba(255,255,255,.35);color:#fff}
+.btn.ghost:hover{border-color:#fff;background:rgba(255,255,255,.06)}
+.btn.small{padding:8px 14px;font-size:14px;border-radius:10px}
+.btn svg{width:20px;height:20px;flex:none}
+/* haut de page */
+.hero{background:radial-gradient(1100px 520px at 78% -10%,rgba(116,116,236,.55),transparent 60%),radial-gradient(700px 400px at 0% 30%,rgba(255,122,61,.16),transparent 60%),var(--nuit);color:#fff;padding:72px 0 0;overflow:hidden}
+.hero .wrap{display:grid;grid-template-columns:1fr;gap:48px}
+.hero h1{font-size:clamp(36px,5.4vw,62px);max-width:15ch}
+.hero h1 em{font-style:normal;color:var(--fil)}
+.lead{font-size:clamp(17px,1.6vw,20px);color:#c9cbee;max-width:640px;margin:20px 0 30px}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.small-print{margin-top:16px;font-size:14px;color:#a9acd8}
+.small-print a{color:#fff}
+.shot{position:relative;margin:0 auto -1px;width:100%;max-width:1080px;border-radius:14px 14px 0 0;overflow:hidden;box-shadow:0 -10px 60px -10px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.14);border-bottom:0;background:#20233f}
+.shot .bar{display:flex;gap:7px;padding:11px 14px;background:#262a4a}
+.shot .bar i{width:11px;height:11px;border-radius:50%;background:#474c78}
+.shot img{display:block;width:100%;height:auto;max-height:560px;object-fit:cover;object-position:top}
+/* sections */
+section{padding:90px 0}
+.kicker{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--indigo)}
+@media (prefers-color-scheme:dark){.kicker{color:var(--indigo2)}}
+.sec-h{max-width:720px;margin-bottom:44px}
+.sec-h h2{font-size:clamp(28px,3.4vw,40px);margin:10px 0 12px}
+.sec-h p{color:var(--muted);margin:0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.feat{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px}
+.feat .ic{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;background:rgba(67,67,191,.1);font-size:21px;margin-bottom:14px}
+.feat h3{font-size:19px;margin-bottom:6px}
+.feat p{margin:0;color:var(--muted);font-size:15.5px}
+/* captures */
+.duo{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center;margin-top:30px}
+.duo + .duo{margin-top:80px}
+.duo.flip{grid-template-columns:.9fr 1.1fr}
+.duo.flip .pic{order:2}
+.pic{border-radius:14px;overflow:hidden;border:1px solid var(--border);box-shadow:0 24px 60px -28px rgba(22,24,63,.45);background:var(--card)}
+.pic img{display:block;width:100%;height:auto}
+.duo h3{font-size:clamp(22px,2.4vw,28px);margin:8px 0 12px}
+.duo p{color:var(--muted);margin:0 0 10px}
+.duo ul{margin:12px 0 0;padding:0;list-style:none}
+.duo li{padding-left:26px;position:relative;margin:7px 0}
+.duo li::before{content:"";position:absolute;left:4px;top:.62em;width:12px;height:3px;border-radius:2px;background:var(--fil)}
+/* téléchargement */
+.dl{background:var(--card);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.ways{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.way{border:1px solid var(--border);border-radius:16px;padding:26px;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
+.way.best{border:2px solid var(--indigo);position:relative}
+.way.best::after{content:"Recommandé";position:absolute;top:-12px;left:22px;background:var(--indigo);color:#fff;font-size:12px;font-weight:700;padding:3px 10px;border-radius:20px}
+.way h3{font-size:21px}
+.way p{margin:0;color:var(--muted);font-size:15.5px;flex:1}
+.way .btn{align-self:flex-start;margin-top:8px}
+.way .btn.primary{background:var(--indigo);color:#fff}
+.way .btn.primary:hover{background:#5252d0}
+.way .btn.line{border-color:var(--border);color:var(--text)}
+.way .btn.line:hover{border-color:var(--indigo)}
+.note{margin-top:22px;font-size:14.5px;color:var(--muted)}
+/* bas */
+.closing{text-align:center}
+.closing h2{font-size:clamp(28px,3.4vw,40px);margin-bottom:14px}
+.closing p{color:var(--muted);max-width:620px;margin:0 auto 28px}
+.closing .btn.main{color:#1b1206}
+footer{border-top:1px solid var(--border);padding:30px 0 40px;font-size:14.5px;color:var(--muted)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center}
+footer .logo{font-size:16px;color:var(--text)}footer .logo img{width:22px;height:22px}
+footer a{text-decoration:none}footer a:hover{color:var(--text)}
+footer .sp{flex:1}
+@media (max-width:900px){.grid,.ways{grid-template-columns:1fr 1fr}.duo,.duo.flip{grid-template-columns:1fr;gap:24px}.duo.flip .pic{order:0}}
+@media (max-width:640px){.grid,.ways{grid-template-columns:1fr}.top nav a:not(.btn){display:none}section{padding:64px 0}.hero{padding-top:48px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="./?accueil"><img src="icon.svg" alt="">Trame</a>
+  <nav>
+    <a href="#fonctions">Fonctions</a>
+    <a href="#telecharger">Télécharger</a>
+    <a href="https://github.com/Eridwyn/trame" rel="noopener">Code source</a>
+    <a class="btn small ghost" href="app/">Ouvrir Trame</a>
+  </nav>
+</div></header>
+
+<div class="hero"><div class="wrap">
+  <div>
+    <h1>Le carnet de notes qui <em>reste chez toi</em>.</h1>
+    <p class="lead">Notes riches, schémas réseau avec leurs adresses IP, outils techniques à portée de main. Tout est chiffré avec ton mot de passe et rangé là où tu veux : ton PC, une clé USB, ton NAS ou ton Google Drive.</p>
+    <div class="ctas">
+      <a class="btn main" href="https://github.com/Eridwyn/trame/releases/latest/download/Trame-setup.exe">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>
+        Télécharger pour Windows
+      </a>
+      <a class="btn ghost" href="app/">Ouvrir dans le navigateur</a>
+    </div>
+    <p class="small-print">Version {{VERSION}} · gratuit, sans compte, open source · <a href="https://github.com/Eridwyn/trame/releases/latest/download/Trame-windows.zip">version portable (.zip)</a></p>
+  </div>
+  <div class="shot">
+    <div class="bar"><i></i><i></i><i></i></div>
+    <picture>
+      <source srcset="captures/accueil-sombre.webp" media="(prefers-color-scheme: dark)">
+      <img src="captures/accueil-clair.webp" width="2720" height="1720" alt="Trame : une note avec un schéma réseau, un encadré et un lien vers une autre note">
+    </picture>
+  </div>
+</div></div>
+
+<section id="fonctions"><div class="wrap">
+  <div class="sec-h">
+    <span class="kicker">Ce que fait Trame</span>
+    <h2>Pensé pour ceux qui documentent leur travail</h2>
+    <p>Cours, procédures, schémas d’infrastructure, comptes rendus : Trame garde tout au même endroit, relié et retrouvable.</p>
+  </div>
+  <div class="grid">
+    <div class="feat"><div class="ic">✍️</div><h3>Un vrai éditeur</h3><p>Titres, tableaux, alignement, encadrés, listes de tâches, blocs de code, images collées depuis une capture.</p></div>
+    <div class="feat"><div class="ic">🔗</div><h3>Notes reliées</h3><p>Tape <b>[[</b> pour lier une note à une autre. Les liens suivent la note si tu la renommes ou la déplaces.</p></div>
+    <div class="feat"><div class="ic">🖧</div><h3>Schémas réseau</h3><p>Équipements avec plusieurs interfaces, adresses et VLAN, vérification des sous-réseaux et plan d’adressage automatique.</p></div>
+    <div class="feat"><div class="ic">🔒</div><h3>Chiffré de bout en bout</h3><p>Mot de passe, clé de secours, code PIN et verrouillage automatique. Personne d’autre ne peut lire tes notes.</p></div>
+    <div class="feat"><div class="ic">☁️</div><h3>Ton stockage, pas le nôtre</h3><p>Un dossier, une clé USB, ton NAS (WebDAV) ou ton Google Drive. Trame n’a aucun serveur de données.</p></div>
+    <div class="feat"><div class="ic">🔎</div><h3>Recherche qui pardonne</h3><p>Les mots dans n’importe quel ordre, les fautes de frappe tolérées, les résultats classés et surlignés.</p></div>
+    <div class="feat"><div class="ic">📥</div><h3>Import facile</h3><p>Pages web, documents Word, PDF annotables, et l’ancien carnet importé fidèlement.</p></div>
+    <div class="feat"><div class="ic">🧩</div><h3>Modules et commandes</h3><p>Calcul d’adresses IP, commandes à variables, outils par profil : n’affiche que ce qui te sert.</p></div>
+    <div class="feat"><div class="ic">📤</div><h3>Partage par lien</h3><p>Une note ou un dossier, liens compris, en page web chiffrée, en paquet ou en PDF.</p></div>
+  </div>
+</div></section>
+
+<section style="padding-top:20px"><div class="wrap">
+  <div class="duo">
+    <div class="pic"><img src="captures/schema.webp" width="2720" height="1640" loading="lazy" alt="L’éditeur de schémas réseau de Trame avec un pare-feu, un switch, un serveur, un poste et une borne Wi-Fi"></div>
+    <div>
+      <span class="kicker">Schémas</span>
+      <h3>Dessine ton réseau, Trame vérifie les adresses</h3>
+      <p>Pose tes équipements, relie leurs interfaces, et le schéma reste dans ta note.</p>
+      <ul>
+        <li>Plusieurs cartes réseau par équipement, ports et VLAN</li>
+        <li>Alerte quand deux machines ne sont pas dans le même sous-réseau</li>
+        <li>Plan d’adressage ajouté sous le schéma en un clic</li>
+      </ul>
+    </div>
+  </div>
+  <div class="duo flip">
+    <div class="pic"><img src="captures/recherche.webp" width="2720" height="1720" loading="lazy" alt="La recherche de Trame retrouve « passerelle » malgré une faute de frappe"></div>
+    <div>
+      <span class="kicker">Recherche</span>
+      <h3>Retrouve une note même avec une faute</h3>
+      <p>« pasrelle » trouve « Passerelle ». Cherche une phrase exacte, exclus un mot, filtre par dossier ou par étiquette.</p>
+    </div>
+  </div>
+  <div class="duo">
+    <div class="pic"><img src="captures/explorateur.webp" width="2720" height="1720" loading="lazy" alt="L’explorateur de notes de Trame en pleine page, avec dossiers, cartes et aperçu"></div>
+    <div>
+      <span class="kicker">Organisation</span>
+      <h3>Tes dossiers en pleine page</h3>
+      <p>L’explorateur montre dossiers et notes en cartes, avec un aperçu. Sélectionne plusieurs notes pour les déplacer, les épingler ou les ranger à la corbeille.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="telecharger" class="dl"><div class="wrap">
+  <div class="sec-h">
+    <span class="kicker">Télécharger</span>
+    <h2>Trois façons d’utiliser Trame</h2>
+    <p>Le même carnet partout : synchronise ton coffre sur ton Drive, ton NAS ou un dossier, et ouvre-le depuis n’importe laquelle de ces versions.</p>
+  </div>
+  <div class="ways">
+    <div class="way best">
+      <h3>Windows</h3>
+      <p>L’application installée, sans navigateur. Elle se met à jour toute seule et n’a pas besoin des droits administrateur.</p>
+      <a class="btn primary" href="https://github.com/Eridwyn/trame/releases/latest/download/Trame-setup.exe">Télécharger l’installateur</a>
+    </div>
+    <div class="way">
+      <h3>Portable</h3>
+      <p>Pour une clé USB : dézippe et lance Trame.exe. L’appli et ton coffre restent sur la clé, rien n’est installé sur le PC.</p>
+      <a class="btn line" href="https://github.com/Eridwyn/trame/releases/latest/download/Trame-windows.zip">Télécharger le .zip</a>
+    </div>
+    <div class="way">
+      <h3>Navigateur</h3>
+      <p>Sur n’importe quel ordinateur ou téléphone, sans rien télécharger. Tu peux l’installer comme une application et l’utiliser hors ligne.</p>
+      <a class="btn line" href="app/">Ouvrir Trame en ligne</a>
+    </div>
+  </div>
+  <p class="note">Version {{VERSION}}. L’application n’est pas signée : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Clique « Informations complémentaires » puis « Exécuter quand même ». <a href="https://github.com/Eridwyn/trame/releases">Toutes les versions</a></p>
+</div></section>
+
+<section class="closing"><div class="wrap">
+  <h2>Libre, gratuit, et à toi</h2>
+  <p>Trame est open source (licence AGPL-3.0). Pas de compte, pas de publicité, pas de pistage : tes notes ne passent jamais par nos serveurs.</p>
+  <div class="ctas" style="justify-content:center">
+    <a class="btn main" href="https://github.com/Eridwyn/trame/releases/latest/download/Trame-setup.exe">Télécharger pour Windows</a>
+    <a class="btn line" style="border-color:var(--border)" href="app/">Ouvrir dans le navigateur</a>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <a class="logo" href="./?accueil"><img src="icon.svg" alt="">Trame</a>
+  <span class="sp"></span>
+  <a href="confidentialite">Confidentialité</a>
+  <a href="conditions">Conditions d’utilisation</a>
+  <a href="https://github.com/Eridwyn/trame" rel="noopener">Code source (GitHub)</a>
+  <a href="https://github.com/Eridwyn/trame/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>
+</div></footer>
+</body>
+</html>
