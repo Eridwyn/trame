@@ -8,6 +8,8 @@ import { makePage } from './render'
 import { makePackage, readPackage, withNewIds } from './package'
 import { sealPage, makeLink, linkHosts, publicBase } from './link'
 import { DriveLinkHost } from './drive-host'
+import { isDesktop } from '../platform/desktop'
+import { DesktopGoogleAuth, DESKTOP_CLIENT, desktopGoogleAvailable } from '../platform/desktop-google'
 import { loadLinks, addLink, revoke, purgeExpired, isActive, DURATIONS, DEFAULT_DURATION } from './links'
 
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
@@ -128,7 +130,7 @@ export function openShare(app: App) {
     if (!host || !base) {
       await dialog({ title: '🔗 Lien à envoyer : bientôt', cancel: false, body: h('div', {},
         h('p', { textContent: 'Le lien chiffré est prêt côté Trame. Il manque encore :' }),
-        h('ul', {}, h('li', { textContent: (host ? '✅' : '⏳') + ' un stockage qui publie le fichier : Google Drive (identifiant Google à régler)' }), h('li', { textContent: (base ? '✅' : '⏳') + ' Trame en ligne (sans aucune donnée) pour ouvrir les liens' })),
+        h('ul', {}, h('li', { textContent: host ? '✅ Google Drive pour déposer le fichier' : '⏳ un stockage qui publie le fichier : Google Drive (identifiant Google à régler)' }), h('li', { textContent: base ? '✅ Trame en ligne pour ouvrir les liens' : '⏳ l’adresse de Trame en ligne, qui ouvre les liens : cette version de Trame a été fabriquée sans' })),
         h('p', { class: 'muted', textContent: 'En attendant : page web (.html) ou paquet chiffré (.trame).' })) })
       return
     }
@@ -171,9 +173,19 @@ export function openShare(app: App) {
 
 const fmt = (t: number) => new Date(t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
+/**
+ * Google Drive pour les liens. Dans Trame.exe, la connexion Google passe par l'exe (jeton permanent) :
+ * la connexion Web (fenêtre Google dans la page) n'y marche pas.
+ */
+async function addDriveHost() {
+  if (linkHosts.some((x) => x.id === 'drive')) return
+  if (!isDesktop()) { linkHosts.push(new DriveLinkHost()); return }
+  if (await desktopGoogleAvailable()) linkHosts.push(new DriveLinkHost({ auth: new DesktopGoogleAuth(), clientId: () => DESKTOP_CLIENT }))
+}
+
 /** Purge des liens expirés : au démarrage puis toutes les heures. */
 export function startLinkPurge() {
-  if (!linkHosts.some((x) => x.id === 'drive')) linkHosts.push(new DriveLinkHost())
+  void addDriveHost()
   const run = () => void purgeExpired(linkHosts).then((r) => { if (r.purged) toast(`${r.purged} lien${r.purged > 1 ? 's' : ''} de partage expiré${r.purged > 1 ? 's' : ''} : fichier${r.purged > 1 ? 's' : ''} supprimé${r.purged > 1 ? 's' : ''} de ton stockage`) }).catch((e) => console.warn('Trame : purge des partages', e))
   setTimeout(run, 20_000)
   setInterval(run, 3600_000)

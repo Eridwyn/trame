@@ -64,7 +64,7 @@ class Pc {
     this.sync.storage = plus ? new NativeFolderStorage(plus) : null
     return this
   }
-  async run() { await this.use(); await this.store.flush(); await this.sync.syncNow(); await this.store.load() }
+  async run() { await this.use(); await this.store.flush(); await this.sync.syncNow(); await this.sync.background; await this.store.load() }
 }
 
 let exe: FakeExe
