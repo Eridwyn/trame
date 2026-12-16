@@ -50,6 +50,26 @@ pub fn nom_valable(nom: &str) -> bool {
     }
 }
 
+/// Copie « en conflit » laissée par un outil de synchro (`n/<32 hex> (conflicted copy …)`, `n/<32 hex> (1)`,
+/// `n/<32 hex>_Conflict_PC…`) : on la LIT (son contenu va dans l'historique) et on la SUPPRIME ensuite,
+/// jamais on n'écrit un tel nom (voir `nom_ecrivable`). Espaces, parenthèses, apostrophes et lettres
+/// accentuées admis ; jamais de séparateur de chemin, de `..`, de `:` ni de caractère de contrôle.
+pub fn nom_conflit(nom: &str) -> bool {
+    let Some(f) = nom.strip_prefix("n/") else { return false };
+    let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
+    f.len() > 32
+        && f.is_char_boundary(32)
+        && f[..32].chars().all(hex)
+        && !f.contains("..")
+        && f.trim_end() == f
+        && f.chars().all(|c| c.is_alphanumeric() || " ._-()[]'+,~".contains(c))
+}
+
+/// Nom qu'on peut LIRE ou SUPPRIMER : ceux du coffre, et les copies « en conflit ».
+pub fn nom_lisible(nom: &str) -> bool {
+    nom_valable(nom) || nom_conflit(nom)
+}
+
 /// Nom qu'on peut ÉCRIRE : seulement ceux que fabrique la synchro (`coffre.json`, `n/<32 hex>`…),
 /// jamais un nom avec extension (audit : un « x.bat » écrit dans le dossier Démarrage s'exécuterait).
 pub fn nom_ecrivable(nom: &str) -> bool {
@@ -68,12 +88,20 @@ fn empreinte(p: &Path) -> std::io::Result<String> {
     Ok(format!("{}:{}", t, m.len()))
 }
 
+/// Les fichiers du coffre. Un sous-dossier ABSENT (alors que la racine existe) est signalé par une
+/// entrée `n/` d'empreinte `absent` : la page y voit un stockage incomplet, pas un dossier vide.
 pub fn lister(racine: &Path) -> std::io::Result<Vec<Fichier>> {
     let mut out = Vec::new();
+    let racine_la = racine.is_dir();
     let mut ajouter = |prefixe: &str, d: &Path| -> std::io::Result<()> {
         let it = match std::fs::read_dir(d) {
             Ok(it) => it,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if racine_la && !prefixe.is_empty() {
+                    out.push(Fichier { name: prefixe.to_string(), fp: "absent".into() });
+                }
+                return Ok(());
+            }
             Err(e) => return Err(e),
         };
         for e in it {
@@ -82,7 +110,7 @@ pub fn lister(racine: &Path) -> std::io::Result<Vec<Fichier>> {
                 continue;
             }
             let nom = e.file_name().to_string_lossy().into_owned();
-            if nom.starts_with('.') || !nom_valable(&nom) {
+            if nom.starts_with('.') || !nom_lisible(&format!("{prefixe}{nom}")) {
                 continue;
             }
             out.push(Fichier { name: format!("{prefixe}{nom}"), fp: empreinte(&e.path())? });
@@ -147,7 +175,7 @@ pub fn decoder(s: &str) -> String {
 }
 
 fn cible(lieux: &Lieux, racine: &str, nom: &str) -> Result<PathBuf, String> {
-    if !nom_valable(nom) {
+    if !nom_lisible(nom) {
         return Err(format!("Nom de fichier refusé : {nom}"));
     }
     Ok(lieux.resoudre(racine)?.join(nom))
@@ -237,6 +265,15 @@ mod tests {
         assert!(!nom_valable("n/a/b"));
         assert!(!nom_valable(".cache"));
         assert!(!nom_valable("n\\x"));
+        // copies « en conflit » : lisibles et supprimables, jamais écrivables
+        let h = "0123456789abcdef0123456789abcdef";
+        for c in [format!("n/{h} (conflicted copy 2026-12-14)"), format!("n/{h} (1)"), format!("n/{h}_Conflict_PC-BUREAU_2026-12-14"), format!("n/{h} (copie en conflit d'Éri)")] {
+            assert!(nom_lisible(&c), "{c}");
+            assert!(!nom_ecrivable(&c), "{c}");
+        }
+        for c in [format!("n/{h} (x)/../y"), format!("n/{h}\\..\\x"), format!("n/{h}:flux"), format!("a/{h} (1)"), format!("n/{h}"), "n/abc (1)".to_string(), format!("n/{h} ")] {
+            assert!(!nom_conflit(&c), "{c}");
+        }
     }
 
     #[test]
@@ -249,10 +286,17 @@ mod tests {
         assert_eq!(std::fs::read(d.path().join("n/abc")).unwrap(), b"deux!");
         // un temporaire oublié n'apparaît pas
         std::fs::write(d.path().join("n/.abc.1-2.tmp"), b"x").unwrap();
-        let mut l: Vec<_> = lister(d.path()).unwrap().into_iter().map(|f| f.name).collect();
+        let mut l: Vec<_> = lister(d.path()).unwrap().into_iter().filter(|f| f.fp != "absent").map(|f| f.name).collect();
         l.sort();
         assert_eq!(l, vec!["coffre.json", "n/abc"]);
         assert!(lister(&d.path().join("absent")).unwrap().is_empty());
+        // sous-dossiers absents signalés (v, a, m n'ont jamais été créés ici)
+        let absents: Vec<_> = lister(d.path()).unwrap().into_iter().filter(|f| f.fp == "absent").map(|f| f.name).collect();
+        assert_eq!(absents, vec!["v/", "a/", "m/"]);
+        // copie en conflit listée
+        let h = "0123456789abcdef0123456789abcdef";
+        std::fs::write(d.path().join(format!("n/{h} (conflicted copy)")), b"c").unwrap();
+        assert!(lister(d.path()).unwrap().iter().any(|f| f.name == format!("n/{h} (conflicted copy)")));
     }
 
     #[test]

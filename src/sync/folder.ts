@@ -35,6 +35,9 @@ export class FolderStorage implements Storage {
   readonly kind = 'folder'
   constructor(readonly dir: FileSystemDirectoryHandle) {}
   get label() { return this.dir.name }
+  /** le nom seul ne prouve rien : choisir le même dossier se vérifie aussi avec isSameEntry (ui/sync.ts) */
+  async placeId() { return `dossier:${this.dir.name}` }
+  missing: string[] = []
 
   private async sub(name: string, create: boolean): Promise<[FileSystemDirectoryHandle, string]> {
     const i = name.indexOf('/')
@@ -52,11 +55,18 @@ export class FolderStorage implements Storage {
       }
     }
     await add('', this.dir)
+    const missing: string[] = []
     for (const s of DIRS) {
       let d: FileSystemDirectoryHandle
-      try { d = await this.dir.getDirectoryHandle(s) } catch { continue }
+      try { d = await this.dir.getDirectoryHandle(s) } catch (e) {
+        // absent (ou remplacé par un fichier) : noté, la synchro décide ; une autre erreur remonte
+        const n = (e as DOMException)?.name
+        if (n === 'NotFoundError' || n === 'TypeMismatchError') { missing.push(s); continue }
+        throw e
+      }
       await add(s + '/', d)
     }
+    this.missing = missing
     return out
   }
 

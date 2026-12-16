@@ -38,7 +38,14 @@ export class NativeFolderStorage implements Storage {
   readonly kind = 'folder'
   constructor(readonly root: string) {}
   get label() { return labelOf(this.root) }
-  list(): Promise<RemoteFile[]> { return invoke<RemoteFile[]>('coffre_lister', { racine: this.root }) }
+  async placeId() { return `natif:${this.root.replace(/\\/g, '/').replace(/\/+$/, '')}` }
+  missing: string[] = []
+  async list(): Promise<RemoteFile[]> {
+    const all = await invoke<RemoteFile[]>('coffre_lister', { racine: this.root })
+    // l'exe signale un sous-dossier ABSENT par une entrée « n/ » (pas un fichier) : stockage incomplet
+    this.missing = all.filter((f) => f.name.endsWith('/') && f.fp === 'absent').map((f) => f.name.slice(0, -1))
+    return all.filter((f) => !f.name.endsWith('/'))
+  }
   async read(name: string): Promise<Uint8Array | null> {
     try { return new Uint8Array(await invoke<ArrayBuffer>('coffre_lire', { racine: this.root, nom: name })) } catch (e) {
       if (e === 'absent') return null

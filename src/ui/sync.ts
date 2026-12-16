@@ -6,7 +6,7 @@
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
 import { storageInfo, askPersist, describe as describeStorage } from '../store/persist'
-import { syncOnce, forgetState, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
+import { syncOnce, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
 import type { Storage } from '../sync/storage'
@@ -227,14 +227,22 @@ export class SyncManager {
     return this.running
   }
 
-  /** `busy` : appelé quand un fichier part ou arrive vraiment ; un passage où rien ne bouge ne fait pas tourner ⟳ */
-  /** suppressions en masse confirmées par la personne (une fois, pour le passage qui suit) */
-  private allowDel: { count: number; where: string } | null = null
+  /**
+   * Suppressions en masse confirmées par la personne, par endroit (clé de son état) : l'accord ne sert
+   * qu'au passage qui l'utilise (une synchro déjà en cours ne l'efface pas), et pas plus de 10 minutes.
+   */
+  private allowDel = new Map<string, { count: number; where: string; until: number }>()
 
-  private hooks(busy: () => void) {
+  /** `busy` : appelé quand un fichier part ou arrive vraiment ; un passage où rien ne bouge ne fait pas tourner ⟳ */
+  private hooks(busy: () => void, stateKey: string) {
     return {
       busy,
-      allowMassDeletion: (n: number, where: string) => !!this.allowDel && this.allowDel.where === where && n <= this.allowDel.count,
+      allowMassDeletion: (n: number, where: string) => {
+        const a = this.allowDel.get(stateKey)
+        if (!a || a.where !== where || n > a.count || Date.now() > a.until) return false
+        this.allowDel.delete(stateKey)
+        return true
+      },
       isDirty: (id: string) => this.app.store.isDirty(id) || this.app.isEditing(id),
       usedAssets: () => usedAssets([...this.app.store.notes.values()]),
       progress: (done: number, total: number) => this.progress(done, total),
@@ -257,15 +265,28 @@ export class SyncManager {
     } catch (e) {
       // rien ne doit passer inaperçu (enregistrement impossible avant la synchro…)
       this.setStatus({ kind: 'error', msg: e instanceof Error ? e.message : String(e) })
-    } finally { this.allowDel = null }
+    }
+  }
+
+  /** Accord « Supprimer ces N fichiers » donné pour un endroit. */
+  private allow(stateKey: string, count: number, where: 'ici' | 'là-bas') {
+    const until = Date.now() + 10 * 60_000
+    this.allowDel.set(stateKey, { count, where, until })
+    // Trame.exe : supprimer ICI ce qui a disparu d'un endroit, c'est aussi le supprimer de l'autre au
+    // passage suivant : l'accord vaut pour lui aussi (pas de seconde confirmation)
+    const other = !this.local ? null : stateKey === LOCAL_STATE_KEY ? (this.storage ? STATE_KEY : null) : LOCAL_STATE_KEY
+    if (where === 'ici' && other && !this.allowDel.has(other)) this.allowDel.set(other, { count, where: 'là-bas', until })
   }
 
   /** Arrêt de sécurité (stockage vidé, suppressions en masse) : bandeau avec la décision à prendre. */
   private safetyStop(e: StorageEmptied | MassDeletion, label: string, stateKey: string) {
-    const b = this.app.banner('', 'error', 'syncSafety')
+    // un bandeau par endroit : l'arrêt du coffre local et celui de l'endroit en plus ne s'écrasent pas
+    const b = this.app.banner('', 'error', stateKey === LOCAL_STATE_KEY ? 'syncSafetyLocal' : 'syncSafety')
     b.textContent = ''
     if (e instanceof StorageEmptied) {
-      b.append(`⚠ Synchro arrêtée : ton coffre a disparu de « ${label} » (dossier vidé, déplacé, ou lecteur non branché ?). Rien n’a été supprimé ici. Vérifie l’endroit puis réessaie ; s’il est vide exprès, recopie ton coffre dedans. `)
+      b.append(e.dir
+        ? `⚠ Synchro arrêtée : une partie de ton coffre (sous-dossier « ${e.dir} ») a disparu de « ${label} » (dossier déplacé, copie incomplète, lecteur mal monté ?). Rien n’a été supprimé ici. Vérifie l’endroit puis réessaie ; s’il est incomplet exprès, recopie ton coffre dedans. `
+        : `⚠ Synchro arrêtée : ton coffre a disparu de « ${label} » (dossier vidé, déplacé, ou lecteur non branché ?). Rien n’a été supprimé ici. Vérifie l’endroit puis réessaie ; s’il est vide exprès, recopie ton coffre dedans. `)
       const again = h('button', { class: 'btn small', type: 'button', textContent: 'Réessayer' })
       again.onclick = () => { b.remove(); void this.syncNow() }
       const copy = h('button', { class: 'btn small', type: 'button', textContent: 'Recopier mon coffre ici' })
@@ -276,7 +297,7 @@ export class SyncManager {
       const again = h('button', { class: 'btn small', type: 'button', textContent: 'Réessayer' })
       again.onclick = () => { b.remove(); void this.syncNow() }
       const go = h('button', { class: 'btn small danger', type: 'button', textContent: `Supprimer ces ${e.count} fichiers` })
-      go.onclick = () => { b.remove(); this.allowDel = { count: e.count, where: e.where }; void this.syncNow() }
+      go.onclick = () => { b.remove(); this.allow(stateKey, e.count, e.where); void this.syncNow() }
       b.append(again, ' ', go)
     }
   }
@@ -288,9 +309,10 @@ export class SyncManager {
     if (auto && this.status.kind === 'reconnect') return false
     let rep: SyncReport
     try {
-      rep = await syncOnce(this.app.vault, st, this.hooks(() => this.setStatus({ kind: 'busy' })), STATE_KEY)
+      rep = await syncOnce(this.app.vault, st, this.hooks(() => this.setStatus({ kind: 'busy' }), STATE_KEY), STATE_KEY)
     } catch (e) {
       this.progress(0, 0)
+      await this.showPartial(e)
       if (e instanceof StorageEmptied || e instanceof MassDeletion) { this.setStatus({ kind: 'error', msg: e.message }); this.safetyStop(e, this.placeName(), STATE_KEY); return false }
       if (e instanceof VaultMismatch) { this.setStatus({ kind: 'error', msg: 'autre coffre à cet endroit' }); void this.offerJoin(e.remote); return false }
       const msg = e instanceof Error ? e.message : String(e)
@@ -303,6 +325,7 @@ export class SyncManager {
     this.progress(0, 0)
     this.setStatus({ kind: 'ok', at: Date.now() })
     document.getElementById('syncBanner')?.remove()
+    document.getElementById('syncSafety')?.remove() // l'arrêt de sécurité est réglé
     await this.after(rep, this.local ? `de ${this.placeName()}` : 'du dossier de synchro')
     return true
   }
@@ -312,9 +335,10 @@ export class SyncManager {
     const st = this.local!
     let rep: SyncReport
     try {
-      rep = await syncOnce(this.app.vault, st, this.hooks(() => { this.localStatus = { kind: 'busy' }; this.render() }), LOCAL_STATE_KEY)
+      rep = await syncOnce(this.app.vault, st, this.hooks(() => { this.localStatus = { kind: 'busy' }; this.render() }, LOCAL_STATE_KEY), LOCAL_STATE_KEY)
     } catch (e) {
       this.progress(0, 0)
+      await this.showPartial(e)
       if (e instanceof VaultMismatch && !retried && this.app.vault.header) {
         // le dossier local contient un AUTRE coffre (on vient d'en rejoindre un ailleurs) : on n'y touche
         // pas, le coffre local va à côté, dans son propre dossier
@@ -332,6 +356,7 @@ export class SyncManager {
     }
     this.progress(0, 0)
     this.localStatus = { kind: 'ok', at: Date.now() }; this.render()
+    document.getElementById('syncSafetyLocal')?.remove()
     await this.after(rep, 'du coffre local')
     return true
   }
@@ -344,6 +369,15 @@ export class SyncManager {
     const ids = [...new Set(rep.changedNotes.slice(from))]
     this.shown.set(rep, rep.changedNotes.length)
     if (ids.length) await this.app.refreshAfterSync(ids)
+  }
+
+  /**
+   * Synchro interrompue (réseau coupé, arrêt de sécurité…) : ce qui a déjà été reçu ou supprimé ici
+   * est montré quand même (sinon on éditerait un texte périmé, qui repartirait vers les autres appareils).
+   */
+  private async showPartial(e: unknown) {
+    const part = reportOf(e)
+    if (part) await this.refreshChanged(part).catch((err) => console.warn('Trame : rafraîchissement après synchro interrompue', err))
   }
 
   /** Ce qui suit une synchro réussie : rafraîchir, prévenir des conflits, ménage. */
@@ -366,8 +400,13 @@ export class SyncManager {
   }
 
   // ------------------------------------------------------------------ réglages
-  private async use(st: Storage, what: string) {
-    await forgetState(STATE_KEY)
+  /**
+   * `sameEntry` (dossier du navigateur) : le dossier choisi est-il le même que l'ancien (isSameEntry) ?
+   * Revenir au MÊME endroit garde la base de la synchro : rien n'est relu, et ce qui a été supprimé
+   * ailleurs entre-temps ne revient pas. Un autre endroit repart de zéro.
+   */
+  private async use(st: Storage, what: string, sameEntry = true) {
+    if (!sameEntry || !(await samePlace(st, STATE_KEY))) await forgetState(STATE_KEY)
     this.storage = st
     this.setStatus({ kind: 'wait' })
     document.getElementById('syncBanner')?.remove()
@@ -425,15 +464,18 @@ export class SyncManager {
     if (!folderSupported()) { await dialog({ title: 'Synchro par dossier', body: 'Ce navigateur ne sait pas écrire dans un dossier. Utilise Chrome ou Edge.', cancel: false }); return }
     let dir: FileSystemDirectoryHandle
     try { dir = await pickFolder() } catch { return }
+    const old = await db.get<FileSystemDirectoryHandle>('meta', FOLDER_KEY).catch(() => undefined)
+    const same = !!old && (await old.isSameEntry(dir).catch(() => false))
     await db.put('meta', dir, FOLDER_KEY)
     await db.del('meta', [WEBDAV_KEY, GDRIVE_KEY])
-    await this.use(new FolderStorage(dir), `Dossier « ${dir.name} »`)
+    await this.use(new FolderStorage(dir), `Dossier « ${dir.name} »`, same)
   }
 
   /** Arrête la synchro avec l'endroit en plus (Trame.exe : le coffre local continue). */
   async disconnect() {
+    // la base de la synchro est gardée (elle dit de quel endroit elle vient) : revenir au même endroit
+    // plus tard ne relit rien et ne fait pas revenir ce qui a été supprimé ailleurs entre-temps
     await db.del('meta', [FOLDER_KEY, WEBDAV_KEY, GDRIVE_KEY, 'sync:gtoken', NATIVE_PLUS_KEY])
-    await forgetState(STATE_KEY)
     this.storage = null
     this.auth = null
     document.getElementById('syncBanner')?.remove()

@@ -30,6 +30,27 @@ export class DriveError extends Error {
 const toDrive = (name: string) => name.replace(/^([nvam])\//, '$1_')
 const fromDrive = (name: string) => name.replace(/^([nvam])_/, '$1/')
 
+/**
+ * Nombre de requêtes menées en même temps, adaptatif : il monte doucement (+1 après une série de
+ * réponses sans refus) jusqu'à `max`, et il est divisé par deux dès que Google freine (429, 403 rateLimit).
+ */
+export class Gate {
+  active = 0
+  private ok = 0
+  private queue: (() => void)[] = []
+  constructor(public cur: number, readonly max: number, readonly min = 2) {}
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    while (this.active >= this.cur) await new Promise<void>((r) => this.queue.push(r))
+    this.active++
+    try { return await fn() } finally {
+      this.active--
+      if (++this.ok >= 2 * this.cur && this.cur < this.max) { this.cur++; this.ok = 0; this.queue.shift()?.() }
+      this.queue.shift()?.()
+    }
+  }
+  slowDown() { this.cur = Math.max(this.min, Math.floor(this.cur / 2)); this.ok = 0 }
+}
+
 interface DFile { id: string; name: string; md5Checksum?: string; modifiedTime?: string; size?: string; parents?: string[]; trashed?: boolean }
 interface DChange { fileId: string; removed?: boolean; file?: DFile }
 interface DChanges { changes: DChange[]; nextPageToken?: string; newStartPageToken?: string }
@@ -43,6 +64,12 @@ export class DriveStorage implements Storage {
   private watch: { token: string; own: Map<string, string> } | null = null
   /** point à partir duquel rien d'autre que nos écritures n'a changé (null : on ne sait pas) */
   private clean: string | null = null
+  /** point repris de l'état rangé (au lancement) : valable seulement pour ce dossier-là */
+  private resumed: { token: string; folder: string } | null = null
+  /** lectures : jusqu'à 12 à la fois ; écritures : 6 (Google limite davantage les écritures) */
+  readonly parallel = 12
+  readonly reads = new Gate(8, 12)
+  readonly writes = new Gate(6, 6)
 
   constructor(private auth: TokenProvider, private doFetch: typeof fetch = (...a) => fetch(...a), private wait = (ms: number) => new Promise((r) => setTimeout(r, ms))) {}
 
@@ -54,6 +81,7 @@ export class DriveStorage implements Storage {
     } catch { throw new DriveError('Google Drive injoignable (connexion internet ?)') }
     if (r.status === 401 && attempt === 0) { this.auth.invalidate(); return this.api(url, init, 1) }
     if ((r.status === 429 || r.status >= 500 || (r.status === 403 && /rateLimit/i.test(await r.clone().text()))) && attempt < 4) {
+      if (r.status === 429 || r.status === 403) { this.reads.slowDown(); this.writes.slowDown() }
       await this.wait(500 * 2 ** attempt)
       return this.api(url, init, attempt + 1)
     }
@@ -78,6 +106,7 @@ export class DriveStorage implements Storage {
   }
 
   async check() { await this.folder() }
+  async placeId() { return `drive:${await this.folder()}` }
 
   async list(): Promise<RemoteFile[]> {
     const parent = await this.folder()
@@ -97,7 +126,8 @@ export class DriveStorage implements Storage {
     return [...byName.values()].map((f) => {
       const name = fromDrive(f.name)
       this.ids.set(name, f.id)
-      return { name, fp: f.md5Checksum ? `${f.md5Checksum}:${f.size}` : String(f.modifiedTime) }
+      const size = f.size !== undefined && /^\d+$/.test(f.size) ? Number(f.size) : undefined
+      return { name, fp: f.md5Checksum ? `${f.md5Checksum}:${f.size}` : String(f.modifiedTime), ...(f.md5Checksum ? { md5: f.md5Checksum } : {}), ...(size !== undefined ? { size } : {}) }
     })
   }
 
@@ -109,13 +139,17 @@ export class DriveStorage implements Storage {
   async read(name: string): Promise<Uint8Array | null> {
     const id = await this.idOf(name)
     if (!id) return null
-    const r = await this.api(`${API}/${id}?alt=media`)
-    if (r.status === 404) { this.ids.delete(name); return null }
-    if (!r.ok) throw new DriveError(`Lecture de ${name} impossible (${r.status})`, r.status)
-    return new Uint8Array(await r.arrayBuffer())
+    return this.reads.run(async () => {
+      const r = await this.api(`${API}/${id}?alt=media`)
+      if (r.status === 404) { this.ids.delete(name); return null }
+      if (!r.ok) throw new DriveError(`Lecture de ${name} impossible (${r.status})`, r.status)
+      return new Uint8Array(await r.arrayBuffer())
+    })
   }
 
-  async write(name: string, data: Uint8Array): Promise<string> {
+  write(name: string, data: Uint8Array): Promise<string> { return this.writes.run(() => this.put(name, data)) }
+
+  private async put(name: string, data: Uint8Array): Promise<string> {
     const parent = await this.folder()
     const id = this.ids.get(name)
     let f: DFile
@@ -136,7 +170,9 @@ export class DriveStorage implements Storage {
     return `${f.md5Checksum}:${f.size}`
   }
 
-  async remove(name: string): Promise<void> {
+  remove(name: string): Promise<void> { return this.writes.run(() => this.trash(name)) }
+
+  private async trash(name: string): Promise<void> {
     const id = await this.idOf(name)
     if (!id) return
     // corbeille du Drive plutôt que suppression définitive : récupérable 30 jours
@@ -159,6 +195,8 @@ export class DriveStorage implements Storage {
   /** Les changements depuis `token` : tous les nôtres ? Rend le nouveau point, ou null si autre chose a bougé. */
   private async onlyOurs(token: string, own: Map<string, string>, maxPages: number): Promise<string | null> {
     const folder = this.folderId
+    // ids connus (après un listage) ; au lancement on ne les connaît pas : toute suppression compte
+    const known = this.ids.size ? new Set(this.ids.values()) : null
     for (let page = token, n = 0; n < maxPages; n++) {
       const r = await this.json<DChanges>(`${CHANGES}?pageToken=${encodeURIComponent(page)}&pageSize=1000&spaces=drive&includeRemoved=true&fields=nextPageToken,newStartPageToken,changes(fileId,removed,file(id,parents,md5Checksum,trashed))`)
       for (const c of r.changes) {
@@ -168,7 +206,7 @@ export class DriveStorage implements Storage {
         // un fichier hors du coffre (un partage par lien, par exemple) ne nous concerne pas
         const inVault = c.file?.parents ? c.file.parents.includes(folder ?? '') : true
         if (!inVault && !c.removed) continue
-        if (c.removed && ![...this.ids.values()].includes(c.fileId) && c.fileId !== folder) continue
+        if (c.removed && known && !known.has(c.fileId) && c.fileId !== folder) continue
         return null
       }
       if (r.newStartPageToken) return r.newStartPageToken
@@ -186,7 +224,19 @@ export class DriveStorage implements Storage {
     try { this.clean = await this.onlyOurs(w.token, w.own, 20) } catch { this.clean = null }
   }
 
+  /** rangé dans l'état de la synchro : au prochain lancement, une requête suffit si rien n'a bougé */
+  cleanPoint() { return this.clean && this.folderId ? JSON.stringify({ token: this.clean, folder: this.folderId }) : null }
+  resumeFrom(point: string) {
+    try { const p = JSON.parse(point); if (typeof p?.token === 'string' && typeof p?.folder === 'string') this.resumed = p } catch { /* illisible : passage complet */ }
+  }
+
   async unchanged(): Promise<boolean> {
+    if (!this.clean && this.resumed && !this.watch) {
+      // repris de l'état : seulement si c'est bien le même dossier du coffre
+      const r = this.resumed
+      this.resumed = null
+      try { if ((await this.folder()) === r.folder) this.clean = r.token } catch { return false }
+    }
     if (!this.clean || this.watch) return false
     try {
       const next = await this.onlyOurs(this.clean, new Map(), 1)
