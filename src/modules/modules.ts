@@ -6,7 +6,7 @@
  */
 import * as db from '../store/db'
 
-export type ModuleId = 'reseau' | 'dessin' | 'pdf' | 'video' | 'commandes' | 'web'
+export type ModuleId = 'reseau' | 'dessin' | 'pdf' | 'video' | 'commandes' | 'web' | 'ia'
 
 export interface ModuleInfo { id: ModuleId; icon: string; name: string; desc: string }
 
@@ -16,6 +16,7 @@ export const MODULES: ModuleInfo[] = [
   { id: 'dessin', icon: '✏️', name: 'Dessins et schémas', desc: 'Dessin, schémas réseau avec interfaces, annotation des images (Alt+D).' },
   { id: 'pdf', icon: '📄', name: 'PDF et pièces jointes', desc: 'Insérer un PDF (pages, texte) ou joindre un fichier.' },
   { id: 'web', icon: '📥', name: 'Capture web et documents', desc: 'Page web (par adresse ou favori « Envoyer à Trame »), Word et PDF transformés en notes modifiables.' },
+  { id: 'ia', icon: '✨', name: 'Assistant IA', desc: 'Rédiger, résumer, schémas, tutos depuis tes captures, questions à tes notes, avec ta propre clé (Claude, OpenAI) ou Ollama en local (Alt+I).' },
   { id: 'video', icon: '🎬', name: 'Vidéos YouTube', desc: 'Insérer une vidéo YouTube dans une note.' },
 ]
 
@@ -23,7 +24,7 @@ export interface Profile { id: string; name: string; desc: string; on: ModuleId[
 
 export const PROFILES: Profile[] = [
   { id: 'tssr', name: 'Technicien réseau (TSSR)', desc: 'Tous les outils.', on: MODULES.map((m) => m.id) },
-  { id: 'cours', name: 'Prise de notes de cours', desc: 'Dessins, PDF, capture web et vidéos, sans les outils réseau.', on: ['dessin', 'pdf', 'web', 'video'] },
+  { id: 'cours', name: 'Prise de notes de cours', desc: 'Dessins, PDF, capture web, vidéos et IA, sans les outils réseau.', on: ['dessin', 'pdf', 'web', 'video', 'ia'] },
   { id: 'simple', name: 'Notes simples', desc: 'Texte, tableaux, images et liens seulement.', on: [] },
 ]
 
