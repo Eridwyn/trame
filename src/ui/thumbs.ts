@@ -26,19 +26,32 @@ async function slot<T>(f: () => Promise<T>): Promise<T> {
   try { return await f() } finally { running--; queue.shift()?.() }
 }
 
-const shown = (u: string) => { try { return !!document.querySelector(`img[src="${u}"]`) } catch { return true } }
+/** URL des images affichées en ce moment : un seul parcours des <img> (et non un querySelector par vignette). */
+const shownNow = () => {
+  const s = new Set<string>(), imgs = document.getElementsByTagName('img')
+  for (let i = 0; i < imgs.length; i++) s.add(imgs[i].getAttribute('src') || '')
+  return s
+}
 
-function keep(src: string, u: string) {
+/**
+ * Range la nouvelle vignette `src` ; au-delà de MAX, rend les plus anciennes, sauf celles qu'une carte
+ * affiche encore et sauf la nouvelle (pas encore posée dans la carte : la rendre casserait l'image).
+ * Si tout est affiché, le cache dépasse MAX le temps que des cartes disparaissent.
+ */
+export function keep(src: string, u: string) {
   thumbs.set(src, u)
-  // les plus anciennes sont rendues, sauf si une carte les affiche encore
-  for (const [k, v] of thumbs) {
+  if (thumbs.size <= MAX) return
+  const live = shownNow()
+  for (const [k, v] of [...thumbs]) {
     if (thumbs.size <= MAX) break
+    if (k === src || live.has(v)) continue
     thumbs.delete(k)
-    if (shown(v)) thumbs.set(k, v)
-    else URL.revokeObjectURL(v)
-    if (k === src) break
+    URL.revokeObjectURL(v)
   }
 }
+
+/** Pour les tests. */
+export const _cache = thumbs
 
 /** `own` : vignette créée ici (à rendre un jour) ; sinon URL d'affichage, qui appartient à son propre cache. */
 type Made = { url: string; own: boolean }

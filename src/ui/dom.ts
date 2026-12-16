@@ -1,3 +1,4 @@
+import { ctrlKey } from './keys'
 export const $ = <T extends HTMLElement = HTMLElement>(s: string, root: ParentNode = document) => root.querySelector(s) as T
 export const $$ = <T extends HTMLElement = HTMLElement>(s: string, root: ParentNode = document) => [...root.querySelectorAll(s)] as T[]
 
@@ -14,16 +15,30 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null
-/** Message bref en bas de l'écran ; avec `action`, un bouton (ex. « Annuler ») et plus de temps pour cliquer. */
+let toastKey: ((e: KeyboardEvent) => void) | null = null
+/** Focus dans une zone de saisie (champ, éditeur) : Ctrl+Z y garde son sens habituel. */
+const typing = (el: Element | null) => !!el && (el.matches('input,textarea,select') || (el as HTMLElement).isContentEditable)
+/**
+ * Message bref en bas de l'écran ; avec `action`, un bouton (ex. « Annuler ») et plus de temps pour cliquer.
+ * Au clavier, le bouton répond aussi à Ctrl+Z (hors zone de saisie) tant que le message est affiché.
+ */
 export function toast(msg: string, ms = 3500, action?: { label: string; run: () => void }) {
   let t = $('#toast')
   if (!t) { t = h('div', { id: 'toast', role: 'status' }); document.body.append(t) }
   t.textContent = msg
-  const hide = () => t.classList.remove('on')
+  if (toastKey) { document.removeEventListener('keydown', toastKey, true); toastKey = null }
+  const hide = () => { t.classList.remove('on'); if (toastKey) { document.removeEventListener('keydown', toastKey, true); toastKey = null } }
   if (action) {
-    const b = h('button', { type: 'button', class: 'toast-act', textContent: action.label })
+    const b = h('button', { type: 'button', class: 'toast-act', textContent: action.label + ' (Ctrl+Z)' })
+    b.setAttribute('aria-keyshortcuts', 'Control+Z')
     b.onclick = () => { hide(); action.run() }
     t.append(' ', b)
+    toastKey = (e) => {
+      if (!ctrlKey(e, 'z')) return
+      if (typing(document.activeElement) || modals.length) return
+      e.preventDefault(); e.stopPropagation(); b.click()
+    }
+    document.addEventListener('keydown', toastKey, true)
   }
   t.classList.add('on')
   if (toastTimer) clearTimeout(toastTimer)

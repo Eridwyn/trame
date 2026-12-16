@@ -23,7 +23,7 @@ function screen(...kids: (Node | string | null | false)[]) {
     h('a', { href: 'confidentialite', target: '_blank', rel: 'noopener', textContent: 'Confidentialité' }), ' · ',
     h('a', { href: 'conditions', target: '_blank', rel: 'noopener', textContent: 'Conditions d’utilisation' }),
     isDesktop() ? null : ' · ', isDesktop() ? null : h('a', { href: `${REPO}/releases/latest`, target: '_blank', rel: 'noopener', textContent: 'Version Windows', onclick: (e: Event) => { e.preventDefault(); openDesktopDownload() } }))
-  const s = h('div', { id: 'lockScreen', class: 'lock-screen' }, card, legal)
+  const s = h('main', { id: 'lockScreen', class: 'lock-screen' }, card, legal) // repère principal (lecteurs d'écran)
   document.body.append(s)
   return card
 }

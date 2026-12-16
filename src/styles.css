@@ -4,6 +4,7 @@
   --border:#dfe2ee; --accent:#4343bf; --accent-soft:#e8e8fc; --hover:#e3e6f2;
   --code-bg:#1e2130; --code-text:#e6e8f2; --info:#e7f0ff; --info-b:#4c8bf5;
   --warn:#fff4e0; --warn-b:#f0a020; --ok:#e6f8ee; --ok-b:#2fb36b; --danger:#e5484d;
+  --danger-fill:#c62828; /* fond des boutons rouges (texte blanc) : contraste 5,6 ; --danger (3,9) reste pour bordures et texte */
   --shadow:0 2px 10px rgba(20,25,60,.06); --sel:#c7d2fe;
   --accent-fill:#4343bf; /* fond des boutons pleins (texte blanc) */
 }
@@ -81,7 +82,7 @@ button:disabled{opacity:.4;cursor:default}
 .iconbtn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
 .iconbtn.on{background:var(--accent-soft);border-color:var(--accent)}
 .iconbtn.danger:hover:not(:disabled){border-color:var(--danger);color:var(--danger)}
-.banner{padding:10px 24px;font-size:13.5px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px}
+.banner{padding:10px 24px;font-size:13.5px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px} /* wrap : texte au-dessus des boutons sur téléphone */
 .banner.warn{background:var(--warn);border-color:var(--warn-b)}
 .warn-text{background:var(--warn);border-left:3px solid var(--warn-b);padding:6px 10px;border-radius:6px}
 .banner.error{background:#fde2e2;color:#7f1d1d;border-color:var(--danger);font-weight:600}
@@ -106,7 +107,8 @@ button:disabled{opacity:.4;cursor:default}
 .tb-pal{position:relative;display:inline-flex}
 .tb-pal .fg{color:#dc2626;font-weight:700;border-bottom:3px solid #dc2626;line-height:1}
 .tb-pal .hl{background:#fde68a;color:#1d2033;border-radius:3px;padding:0 3px}
-.pal{display:none;position:absolute;top:100%;left:0;z-index:30;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:6px;gap:4px;box-shadow:0 6px 20px rgba(0,0,0,.18);white-space:nowrap;align-items:center}
+/* fixed (placée par toolbar.ts) : la rangée d'outils défile sur téléphone, une palette absolute y serait coupée */
+.pal{display:none;position:fixed;top:0;left:0;z-index:40;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:6px;gap:4px;box-shadow:0 6px 20px rgba(0,0,0,.18);white-space:nowrap;align-items:center}
 .pal.open{display:flex}
 .pal button{width:24px;height:24px;min-width:24px!important;padding:0!important;border-radius:50%!important;border:2px solid var(--border)!important}
 .pal input[type=color]{width:28px;height:26px;border:none;background:none;padding:0;cursor:pointer}
@@ -219,7 +221,7 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .dlg-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .btn{border:1px solid var(--border);background:var(--hover);border-radius:9px;padding:8px 14px;font-weight:600;font-size:14px}
 .btn.primary{background:var(--accent-fill);color:#fff;border-color:var(--accent-fill)}
-.btn.danger{background:var(--danger);border-color:var(--danger)}
+.btn.danger{background:var(--danger-fill);border-color:var(--danger-fill);color:#fff}
 .btn.small{padding:3px 10px;font-size:12.5px;margin-top:4px}
 .imp-bar{width:100%}
 .imp-report .warn{color:#b45309;font-weight:600}.imp-report .ok{color:var(--ok-b);font-weight:600}
@@ -288,6 +290,9 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
   .toolbar{padding:4px 6px}
   .toolbar .tb-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   .toolbar .tb-row button,.toolbar .tb-pal>button{min-width:44px;min-height:44px;flex:none}
+  .toolbar .pal{gap:6px}
+  .toolbar .pal button{width:36px;height:36px;min-width:36px!important;min-height:36px}
+  .banner{padding:10px 12px}
   .toolbar .tb-select{min-height:44px;flex:none}
   .toolbar .tb-ctx{min-height:0;margin-top:0;padding-top:0;border-top:none}
   .toolbar .tb-row:not([hidden])+.tb-row:not([hidden]),.toolbar .tb-ctx .tb-row:not([hidden]){margin-top:4px;padding-top:4px;border-top:1px dashed var(--border)}
@@ -399,6 +404,7 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 .editor .cmt{background:rgba(250,204,21,.22);border-bottom:2px dotted #d97706;cursor:help}
 .editor .cmt::after{content:"💬";font-size:10px;vertical-align:super;margin-left:1px}
 /* partage */
+.share label.section-label{display:block}
 .share .section-label{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:14px 0 6px;font-weight:600}
 .share .muted.small{font-size:12.5px;margin:6px 0 0}
 .sh-modes{display:flex;flex-direction:column;gap:4px;font-size:14px}
