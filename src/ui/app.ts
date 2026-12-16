@@ -7,6 +7,7 @@ import { createEditor, loadDoc } from '../editor/editor'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
 import { Search, snippet } from './search'
+import { AfterPaint, appendInChunks } from './later'
 import { FindBar } from './findbar'
 import { $, h, toast, dialog, fold, fmtDate, popMenu } from './dom'
 import { openImport, exportBackup } from './import'
@@ -39,6 +40,9 @@ export class App {
   vault = new Vault()
   sync = new SyncManager(this)
   search = new Search()
+  /** rendu de la liste après une frappe dans la recherche (différé d'une image) */
+  private typed = new AfterPaint(() => { this.renderSide(); if (this.find.el.classList.contains('from-search')) this.searchMarksInNote() })
+  private stopList: (() => void) | null = null
   find!: FindBar
   editor!: Editor
   current: Note | null = null
@@ -217,10 +221,11 @@ export class App {
     $('#vaultBtn').onclick = () => void openVaultSettings(this, this.vault)
     $('#lockBtn').onclick = () => void lockNow(this, this.vault)
     const q = $('#q') as HTMLInputElement
-    q.oninput = () => { this.query = q.value; this.renderSide(); if (this.find.el.classList.contains('from-search')) this.searchMarksInNote() }
+    // la lettre tapée s'affiche d'abord ; la liste suit juste après (la dernière frappe gagne)
+    q.oninput = () => { this.query = q.value; this.typed.schedule() }
     q.onkeydown = (e) => {
-      if (e.key === 'Escape' && q.value) { e.preventDefault(); q.value = ''; this.query = ''; this.renderSide(); this.searchMarksInNote() }
-      else if (e.key === 'Enter') { e.preventDefault(); const first = this.visibleNotes()[0]; if (first) this.open(first.id); else this.searchMarksInNote() }
+      if (e.key === 'Escape' && q.value) { e.preventDefault(); this.typed.cancel(); q.value = ''; this.query = ''; this.renderSide(); this.searchMarksInNote() }
+      else if (e.key === 'Enter') { e.preventDefault(); this.typed.flush(); const first = this.visibleNotes()[0]; if (first) this.open(first.id); else this.searchMarksInNote() }
     }
     $('#findBtn').onclick = () => { if (this.current) this.find.open() }
     document.addEventListener('keydown', (e) => {
@@ -610,18 +615,24 @@ export class App {
       it.onclick = () => this.open(n.id)
       return it
     }
-    for (const n of list.slice(0, 400)) nBox.append(noteItem(n))
     if (!list.length) nBox.append(h('div', { class: 'none', textContent: searching ? 'Aucun résultat' : 'Aucune note' }))
-    // la corbeille n'est jamais mélangée aux résultats, mais on dit qu'elle contient quelque chose
-    if (res && this.folder !== TRASH) {
-      const tr = res.hits.filter((x) => x.trashed)
-      if (tr.length) {
-        const more = h('details', { class: 'trash-hits' }, h('summary', { textContent: `🗑 Aussi dans la corbeille (${tr.length})` }))
-        for (const x of tr.slice(0, 50)) { const n = this.store.get(x.id); if (n) more.append(noteItem(n)) }
-        nBox.append(more)
-      }
-    }
-    if (searching && list.length > 400) nBox.append(h('div', { class: 'none', textContent: `… et ${list.length - 400} autres : précise ta recherche` }))
+    // les premières notes tout de suite, la suite par morceaux (la saisie n'attend jamais la liste entière)
+    this.stopList?.()
+    this.stopList = appendInChunks(nBox, list.slice(0, 400), noteItem, {
+      done: () => {
+        this.stopList = null
+        // la corbeille n'est jamais mélangée aux résultats, mais on dit qu'elle contient quelque chose
+        if (res && this.folder !== TRASH) {
+          const tr = res.hits.filter((x) => x.trashed)
+          if (tr.length) {
+            const more = h('details', { class: 'trash-hits' }, h('summary', { textContent: `🗑 Aussi dans la corbeille (${tr.length})` }))
+            for (const x of tr.slice(0, 50)) { const n = this.store.get(x.id); if (n) more.append(noteItem(n)) }
+            nBox.append(more)
+          }
+        }
+        if (searching && list.length > 400) nBox.append(h('div', { class: 'none', textContent: `… et ${list.length - 400} autres : précise ta recherche` }))
+      },
+    })
   }
 
   /** Surligne dans la note ouverte les mots de la recherche (ou retire le surlignage). */

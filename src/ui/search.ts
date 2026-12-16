@@ -32,7 +32,7 @@ const fuzzy = (t: string) => (t.length >= 8 ? 2 : t.length >= 5 ? 1 : false)
 const DAY = 864e5
 
 interface Row { id: string; title: string; heads: string; tags: string; folder: string; body: string }
-interface Cached { stamp: string; text: string; full: string; tags: string[]; trashed: boolean; title: string; folder: string }
+interface Cached { stamp: string; text: string; full: string; tags: string[]; trashed: boolean; title: string; folder: string; words: number }
 
 export interface Parsed { words: string[]; phrases: string[]; not: string[]; notPh: string[]; tags: string[]; notTags: string[]; dirs: string[]; titles: string[] }
 export interface Hit { id: string; score: number; terms: string[]; trashed: boolean }
@@ -104,7 +104,7 @@ export class Search {
       const row: Row = { id: n.id, title: n.title || '', heads: headings(n.doc), tags: tags.join(' '), folder: n.folder || '', body: text }
       if (this.ms.has(n.id)) this.ms.replace(row)
       else this.ms.add(row)
-      this.cache.set(n.id, { stamp, text, full: F((n.title || '') + ' \n ' + text).replace(/\s+/g, ' '), tags, trashed: !!n.trashed, title: n.title || '', folder: n.folder || '' })
+      this.cache.set(n.id, { stamp, text, full: F((n.title || '') + ' \n ' + text).replace(/\s+/g, ' '), tags, trashed: !!n.trashed, title: n.title || '', folder: n.folder || '', words: text ? text.split(' ').length : 0 })
       this.gen++
     }
     for (const id of [...this.cache.keys()]) if (!seen.has(id)) { if (this.ms.has(id)) this.ms.discard(id); this.cache.delete(id); this.updated.delete(id); this.gen++ }
@@ -112,6 +112,9 @@ export class Search {
 
   /** texte brut indexé d'une note (aperçus) */
   text(id: string) { return this.cache.get(id)?.text ?? '' }
+
+  /** nombre de mots du texte indexé (calculé une fois par version de la note) */
+  words(id: string) { return this.cache.get(id)?.words ?? 0 }
 
   /** Résultats classés, du plus pertinent au moins pertinent (corbeille comprise, marquée trashed). */
   run(raw: string): Result | null {
@@ -180,15 +183,21 @@ export class Search {
 
 // ------------------------------------------------------------------ surlignage (liste et note)
 
+/** Pliage d'un caractère hors ASCII (mémorisé : normalize() est lent). */
+const foldChar = new Map<string, string>()
+const fc = (c: string) => { let f = foldChar.get(c); if (f === undefined) { f = F(c); foldChar.set(c, f) } return f }
+
 /** Texte « plié » (sans accents, minuscules) + correspondance position pliée → position d'origine. */
 export function foldMap(t: string): { out: string; map: number[] } {
-  let out = ''
+  const parts: string[] = []
   const map: number[] = []
   for (let i = 0; i < t.length; i++) {
-    const f = F(t[i])
-    for (let k = 0; k < f.length; k++) { out += f[k]; map.push(i) }
+    const code = t.charCodeAt(i)
+    if (code < 128) { parts.push(code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : t[i]); map.push(i); continue }
+    const f = fc(t[i])
+    for (let k = 0; k < f.length; k++) { parts.push(f[k]); map.push(i) }
   }
-  return { out, map }
+  return { out: parts.join(''), map }
 }
 
 const isW = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c)
@@ -220,6 +229,25 @@ export function rawSpans(text: string, m: Marks): [number, number][] {
 export function snippet(text: string, m: Marks, len = 150): [string, boolean][] {
   const t = text.replace(/\s+/g, ' ').trim()
   if (!t) return []
+  // repère grossier de la 1re correspondance (texte plié, mêmes positions à quelques lettres près),
+  // puis surlignage exact sur une fenêtre seulement : les longues notes ne sont pas pliées en entier
+  if (t.length > 1200) {
+    const ft = F(t)
+    let at = -1
+    const first = (x: string, start: boolean) => {
+      for (let i = ft.indexOf(x); i > -1; i = ft.indexOf(x, i + 1)) if (!start || !isW(ft[i - 1])) return i
+      return -1
+    }
+    for (const [x, start] of [...m.phrases.map((p) => [p, false] as const), ...m.terms.map((p) => [p, true] as const)]) {
+      const i = first(x, start); if (i > -1 && (at < 0 || i < at)) at = i
+    }
+    const from = Math.max(0, (at < 0 ? 0 : at) - 200)
+    const cut = t.slice(from, from + 800)
+    const parts = snippet(cut, m, len)
+    if (from && parts.length && parts[0][0] !== '…') parts.unshift(['…', false])
+    if (from + 800 < t.length && parts.length && !parts[parts.length - 1][0].endsWith('…')) parts[parts.length - 1][0] += '…'
+    return parts
+  }
   const sp = rawSpans(t, m)
   if (!sp.length) return [[t.slice(0, 110) + (t.length > 110 ? '…' : ''), false]]
   let s = Math.max(0, sp[0][0] - 30)
