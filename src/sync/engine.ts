@@ -39,7 +39,8 @@ const PARALLEL = 6
 const NAME_RE = /^[nvam]\/[0-9a-f]{32}$/
 const CONFLICT_RE = /^n\/([0-9a-f]{32}).+$/
 
-interface Base { l: string; r: string }
+/** `p` (notes) : empreintes des contenus déjà vus ici, pour reconnaître une version ANCIENNE remise en place */
+interface Base { l: string; r: string; p?: string[] }
 interface State {
   vault: string
   files: Record<string, Base>
@@ -72,6 +73,25 @@ export interface SyncReport {
   quick: boolean
 }
 
+/**
+ * Le stockage ne contient plus l'en-tête du coffre alors qu'il l'avait : dossier vidé, NAS ou lecteur
+ * non monté, dossier Drive déplacé… Continuer effacerait tout ici : on s'arrête.
+ */
+export class StorageEmptied extends Error {
+  constructor() { super('le coffre a disparu de ce stockage (dossier vidé, déplacé ou non monté ?)'); this.name = 'StorageEmptied' }
+}
+/** Trop de suppressions d'un coup : on demande avant (un stockage à moitié vide ressemble à des suppressions). */
+export class MassDeletion extends Error {
+  constructor(readonly count: number, readonly where: 'ici' | 'là-bas') {
+    super(`la synchro voudrait supprimer ${count} fichiers ${where === 'ici' ? 'sur cet appareil' : 'dans le stockage'}`)
+    this.name = 'MassDeletion'
+  }
+}
+/** Au-delà, des suppressions demandent confirmation : 20 fichiers ET 20 % de ceux du côté concerné. */
+const MASS_MIN = 20, MASS_SHARE = 0.2
+/** Empreintes anciennes gardées par note (reconnaître un retour en arrière fait par un outil de synchro). */
+const PREV_KEEP = 8
+
 export class VaultMismatch extends Error {
   constructor(readonly remote: K.VaultHeader) { super('Ce stockage contient un autre coffre'); this.name = 'VaultMismatch' }
 }
@@ -87,6 +107,8 @@ export interface SyncHooks {
   storeDone?(store: db.StoreName, rep: SyncReport): Promise<void> | void
   /** un premier fichier part ou arrive vraiment (pour n'afficher ⟳ que dans ce cas) */
   busy?(): void
+  /** beaucoup de suppressions d'un coup : la personne les a-t-elle confirmées ? (sinon : MassDeletion) */
+  allowMassDeletion?(count: number, where: 'ici' | 'là-bas'): boolean
 }
 
 const sha = async (b: Uint8Array) => toB64(new Uint8Array(await crypto.subtle.digest('SHA-256', buf(b)))).slice(0, 22)
@@ -194,6 +216,8 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     const lh = await sha(localHeader)
     const hb = state.files[HEADER_FILE]
     if (!remote.has(HEADER_FILE)) {
+      // il y était au dernier passage : le stockage a été vidé, remplacé ou n'est pas monté → on ne touche à rien
+      if (hb) throw new StorageEmptied()
       hooks.busy?.()
       state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader) }
     } else if (hb && hb.l === lh && hb.r === remote.get(HEADER_FILE)) {
@@ -266,11 +290,21 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         : { id: key, [db.ENC]: env }
       return db.putRaw(store, [{ key, rec: raw }])
     }
+    /** Nouvelle base d'un fichier ; pour une note, l'ancienne empreinte rejoint celles déjà vues. */
+    const setBase = (name: string, l: string, r: string) => {
+      const old = state.files[name]
+      const b: Base = { l, r }
+      if (name.startsWith('n/')) {
+        const p = old ? [...(old.l !== l ? [old.l] : []), ...(old.p ?? [])].filter((x) => x !== l).slice(0, PREV_KEEP) : []
+        if (p.length) b.p = p
+      }
+      state.files[name] = b
+    }
     const upload = async (name: string, L: Local) => {
       const got = await envOf(L)
       if (!got) return // effacé ici entre-temps : vu au prochain passage
       hooks.busy?.()
-      state.files[name] = { l: got.hash, r: await st.write(name, got.env) }
+      setBase(name, got.hash, await st.write(name, got.env))
       rep.up++
     }
     const download = async (name: string): Promise<boolean> => {
@@ -280,7 +314,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       if (store === 'notes' && hooks.isDirty(rec.k)) { rep.postponed++; return false }
       hooks.busy?.()
       await storeRaw(store, rec.k, data, rec.v)
-      state.files[name] = { l: await sha(data), r: remote.get(name)! }
+      setBase(name, await sha(data), remote.get(name)!)
       if (store === 'notes') rep.changedNotes.push(rec.k)
       else if (store === 'meta') rep.changedNotes.push('') // dossiers, modules, modèles : l'écran doit les relire
       rep.down++
@@ -290,6 +324,17 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
 
     const all = new Set([...local.keys(), ...[...remote.keys()].filter((n) => n !== HEADER_FILE), ...Object.keys(state.files).filter((n) => n !== HEADER_FILE)])
     const sorted = [...all].sort((a, b) => ORDER.indexOf(STORE[a[0]]) - ORDER.indexOf(STORE[b[0]]))
+    // ---------- garde-fou : beaucoup de suppressions d'un coup = stockage à moitié vide, pas une vraie intention
+    let delHere = 0, delThere = 0
+    for (const name of sorted) {
+      const L = local.get(name), R = remote.get(name), B = state.files[name]
+      if (L && !R && B && L.hash === B.l) delHere++
+      else if (!L && R && B && R === B.r) delThere++
+    }
+    const tooMany = (n: number, of: number) => n > MASS_MIN && n > of * MASS_SHARE
+    if (tooMany(delHere, local.size) && !hooks.allowMassDeletion?.(delHere, 'ici')) throw new MassDeletion(delHere, 'ici')
+    if (tooMany(delThere, remote.size) && !hooks.allowMassDeletion?.(delThere, 'là-bas')) throw new MassDeletion(delThere, 'là-bas')
+
     let ops = 0
     const step = async (name: string): Promise<void> => {
       const L = local.get(name), R = remote.get(name), B = state.files[name]
@@ -309,7 +354,15 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           rep.deleted++
         } else await upload(name, L)
       } else if (!L && R) {
-        if (B && R === B.r) { hooks.busy?.(); await st.remove(name); delete state.files[name]; rep.deleted++ }
+        if (B && R === B.r) {
+          // supprimé ici, inchangé là-bas → supprimé là-bas… sauf un fichier joint qu'une note d'ici utilise encore
+          if (name.startsWith('a/')) {
+            used ??= await hooks.usedAssets()
+            const got = await fetchRemote(name)
+            if (got && used.has(got.rec.k)) { await download(name); return }
+          }
+          hooks.busy?.(); await st.remove(name); delete state.files[name]; rep.deleted++
+        }
         else { hooks.busy?.(); await download(name) }
       } else if (L && R) {
         const lc = !B || L.hash !== B.l, rc = !B || R !== B.r
@@ -423,15 +476,21 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         state.files[name] = { l: L.hash, r: remote.get(name)! }
         return false
       }
-      if (theirs.updated > mine.updated && L.hash === state.files[name]?.l) {
-        // simple mise à jour venue d'ailleurs (rien n'avait changé ici)
+      const base = state.files[name]
+      const dh = await sha(data)
+      if (base && L.hash === base.l) {
+        // rien n'a changé ici : c'est une mise à jour venue d'ailleurs, quelle que soit l'heure des appareils
+        // (une horloge en avance ailleurs ne doit pas faire revenir une note en arrière)… sauf si ce contenu
+        // est un ANCIEN déjà vu ici : un outil de synchro a remis en place une vieille copie → on renvoie la nôtre
+        if (base.p?.includes(dh)) { await upload(name, L); return false }
         await storeRaw('notes', id, data, theirs)
-        state.files[name] = { l: await sha(data), r: remote.get(name)! }
+        setBase(name, dh, remote.get(name)!)
         rep.changedNotes.push(id)
         rep.down++
         return false
       }
-      const theirsWins = theirs.updated > mine.updated
+      // modifiée des deux côtés : la plus récente gagne ; à égalité, la même règle sur chaque appareil (empreinte)
+      const theirsWins = theirs.updated !== mine.updated ? theirs.updated > mine.updated : dh > L.hash
       const loser = theirsWins ? mine : theirs
       await db.put('versions', {
         noteId: id, t: await freeT(id, loser.updated), title: loser.title, doc: loser.doc,
@@ -440,7 +499,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       rep.conflicts.push(mine.title || theirs.title || 'Sans titre')
       if (theirsWins) {
         await storeRaw('notes', id, data, theirs)
-        state.files[name] = { l: await sha(data), r: remote.get(name)! }
+        setBase(name, dh, remote.get(name)!)
         rep.changedNotes.push(id)
         rep.down++
       } else await upload(name, L)

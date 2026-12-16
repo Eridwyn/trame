@@ -650,3 +650,4 @@ button.toc-tw:hover{color:var(--accent)}
 .navbtn:disabled{opacity:.35;cursor:default}
 @media (max-width:760px){.navbtn:disabled{display:none}}
 .note-item.dragging{opacity:.45}
+.maj-veil{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);color:#fff;font-size:1.1rem}

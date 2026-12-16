@@ -43,6 +43,12 @@ export class NoteStore {
   private timer: ReturnType<typeof setTimeout> | null = null
   private writing: Promise<void> = Promise.resolve()
   private lastSnap = new Map<string, number>()
+  /**
+   * `updated` de chaque note telle que la base la contenait au dernier chargement / enregistrement d'ici.
+   * Si la base a changé entre-temps (la synchro a apporté une version d'un autre appareil pendant qu'on
+   * tapait), cette version est versée dans l'historique avant d'être recouverte : jamais perdue.
+   */
+  private known = new Map<string, number>()
   private listeners = new Set<Listener>()
   private stateListeners = new Set<Listener>()
 
@@ -56,6 +62,7 @@ export class NoteStore {
     const fresh = new Map(all.map((n) => [n.id, n]))
     // garantie 2 : une note non enregistrée garde sa version mémoire
     for (const id of this.dirty) { const m = this.notes.get(id); if (m) fresh.set(id, m) }
+    for (const n of all) if (!this.dirty.has(n.id)) this.known.set(n.id, n.updated)
     this.notes = fresh
     this.folders = (await db.get<string[]>('meta', 'folders')) ?? ['Général']
     await this.replayJournal()
@@ -122,6 +129,15 @@ export class NoteStore {
       const sink: Sink = new Map()
       for (const c of copies) c.doc = await externalizeDoc(c.doc, sink)
       for (const v of snaps) v.doc = await externalizeDoc(v.doc, sink)
+      // une version arrivée d'ailleurs pendant la frappe (base changée depuis notre dernière lecture) → historique
+      for (const c of copies) {
+        const k = this.known.get(c.id)
+        if (k === undefined) continue
+        const there = await db.get<Note>('notes', c.id).catch(() => undefined)
+        if (there && there.updated !== k && JSON.stringify(there.doc) !== JSON.stringify(c.doc)) {
+          snaps.push({ noteId: c.id, t: there.updated === c.updated ? there.updated - 1 : there.updated, title: there.title, doc: there.doc, why: 'Modifiée sur un autre appareil pendant que tu tapais' })
+        }
+      }
       await db.putMany([
         ...[...sink.values()].map((a) => ({ store: 'assets' as const, value: a })),
         ...copies.map((n) => ({ store: 'notes' as const, value: n })),
@@ -134,6 +150,7 @@ export class NoteStore {
       }
       snaps.forEach((v) => this.pendingSnaps.delete(v.noteId))
       for (const c of copies) {
+        this.known.set(c.id, c.updated)
         this.failed.delete(c.id)
         if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id)) this.dirty.delete(c.id)
       }
@@ -197,6 +214,10 @@ export class NoteStore {
     for (const n of Object.values(j)) {
       const cur = this.notes.get(n.id)
       if (!cur || n.updated >= cur.updated) { this.notes.set(n.id, n); this.dirty.add(n.id); k++ }
+      else if (JSON.stringify(n.doc) !== JSON.stringify(cur.doc) || n.title !== cur.title) {
+        // journal plus ancien que la base : rien n'est jeté, il rejoint l'historique de la note
+        await db.put('versions', { noteId: n.id, t: n.updated, title: n.title, doc: n.doc, why: 'Journal de secours (plus ancien que la note)' } satisfies Version).catch(() => {})
+      }
     }
     if (k) await this.flush()
     else await this.saveJournal({}).catch(() => {})
@@ -262,11 +283,15 @@ export class NoteStore {
     this.emit()
   }
 
-  /** On garde les 30 dernières versions + la dernière de chaque jour pendant 90 jours. */
+  /**
+   * On garde les 30 dernières versions + la dernière de chaque jour pendant 90 jours ; les versions
+   * « de sauvetage » (conflit, restauration, sauvegarde, journal) pendant un an, quel que soit leur nombre.
+   */
   private async prune(ids: string[]) {
     for (const id of new Set(ids)) {
       const list = await this.versions(id)
       const keep = new Set(list.slice(0, 30))
+      for (const v of list) if (isRescue(v) && Date.now() - v.t < 365 * 864e5) keep.add(v)
       const days = new Map<string, Version>()
       for (const v of [...list].reverse()) if (Date.now() - v.t < 90 * 864e5) days.set(new Date(v.t).toDateString(), v)
       days.forEach((v) => keep.add(v))
@@ -295,4 +320,9 @@ export class NoteStore {
 export function isEmptyDoc(d: JSONContent | undefined): boolean {
   if (!d || !d.content || !d.content.length) return true
   return d.content.length === 1 && d.content[0].type === 'paragraph' && !d.content[0].content?.length
+}
+
+/** Version créée pour SAUVER un contenu (jamais purgée avant un an). */
+export function isRescue(v: Version): boolean {
+  return /^(Conflit|Copie en conflit|Avant restauration|Depuis une sauvegarde|Modifiée sur un autre appareil|Journal de secours)/.test(v.why ?? '')
 }
