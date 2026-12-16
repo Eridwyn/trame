@@ -571,6 +571,7 @@ export class App {
 
   /** Glisser-déposer d'un dossier sur un autre (ou sur « Toutes les notes » pour le remonter au premier niveau). */
   private dragFolder: string | null = null
+  private dragNote: string | null = null
   private folderDrag(d: HTMLElement, key: string, editable: boolean) {
     const clear = () => document.querySelectorAll('#folders .drop').forEach((x) => x.classList.remove('drop'))
     if (editable) {
@@ -584,7 +585,9 @@ export class App {
     }
     if (key === TRASH) return
     const dest = key === ALL ? null : key
-    const can = () => { const f = this.dragFolder; return !!f && !(dest !== null && inFolder(dest, f)) && parentName(f) !== dest }
+    // une note de la liste se dépose sur un vrai dossier (pas sur « Toutes les notes »)
+    const noteOk = () => { const n = this.dragNote ? this.store.get(this.dragNote) : null; return !!n && dest !== null && n.folder !== dest }
+    const can = () => { if (this.dragNote) return noteOk(); const f = this.dragFolder; return !!f && !(dest !== null && inFolder(dest, f)) && parentName(f) !== dest }
     d.addEventListener('dragover', (e) => {
       if (!can()) return
       e.preventDefault(); e.dataTransfer!.dropEffect = 'move'
@@ -594,6 +597,13 @@ export class App {
     d.addEventListener('drop', (e) => {
       if (!can()) return
       e.preventDefault(); clear()
+      if (this.dragNote) {
+        const id = this.dragNote; this.dragNote = null
+        this.store.update(id, { folder: dest! })
+        void this.store.flush(); this.renderSide(); this.renderTop()
+        toast(`Note déplacée dans « ${leafName(dest!)} »`)
+        return
+      }
       const f = this.dragFolder!; this.dragFolder = null
       void this.moveFolder(f, dest)
     })
@@ -665,6 +675,15 @@ export class App {
         it.append(r)
       }
       it.onclick = () => this.open(n.id)
+      if (!n.trashed && !this.readOnly) {
+        it.draggable = true
+        it.addEventListener('dragstart', (e) => {
+          this.dragNote = n.id; it.classList.add('dragging')
+          e.dataTransfer!.effectAllowed = 'move'
+          try { e.dataTransfer!.setData('text/plain', n.title || 'Sans titre') } catch { /* rien */ }
+        })
+        it.addEventListener('dragend', () => { this.dragNote = null; it.classList.remove('dragging'); document.querySelectorAll('#folders .drop').forEach((x) => x.classList.remove('drop')) })
+      }
       return it
     }
     if (!list.length) nBox.append(h('div', { class: 'none', textContent: searching ? 'Aucun résultat' : 'Aucune note' }))
