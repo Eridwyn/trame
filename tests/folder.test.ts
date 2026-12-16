@@ -90,3 +90,32 @@ describe('import d’un dossier', () => {
     expect(rows.find((r) => r.key === 'TSSR')!.hasChildren).toBe(true)
   })
 })
+
+describe('créer et déplacer des sous-dossiers', async () => {
+  const { normFolder, leafName, parentName, withParents, moveTarget, renamedIn, folderTree: tree } = await import('../src/clip/folder')
+  it('nettoie les noms tapés à la main', () => {
+    expect(normFolder('réseau/VLAN')).toBe('réseau / VLAN')
+    expect(normFolder('  réseau   /  VLAN  10 / ')).toBe('réseau / VLAN 10')
+    expect(normFolder('réseau / VLAN')).toBe('réseau / VLAN') // é décomposé (macOS, copier-coller)
+    expect(normFolder(' / ')).toBe('')
+  })
+  it('parent, nom court, parents manquants', () => {
+    expect(leafName('A / B / C')).toBe('C'); expect(leafName('A')).toBe('A')
+    expect(parentName('A / B / C')).toBe('A / B'); expect(parentName('A')).toBeNull()
+    expect(withParents(['X', 'A / B / C'])).toEqual(['X', 'A / B / C', 'A', 'A / B'])
+  })
+  it('un sous-dossier créé à la main s\'affiche sous son parent', () => {
+    const rows = tree(withParents(['réseau', normFolder('réseau/VLAN')]))
+    expect(rows.map((r) => [r.label, r.depth])).toEqual([['réseau', 0], ['VLAN', 1]])
+  })
+  it('déplacer un dossier avec ses enfants', () => {
+    const fs = ['réseau', 'Linux', 'Linux / VLAN', 'Linux / VLAN / TP']
+    expect(moveTarget('Linux / VLAN', 'réseau', fs)).toEqual({ to: 'réseau / VLAN' })
+    expect(moveTarget('Linux / VLAN', null, fs)).toEqual({ to: 'VLAN' })
+    expect(moveTarget('Linux', 'Linux / VLAN', fs)).toHaveProperty('error')
+    expect(moveTarget('Linux / VLAN', 'Linux', fs)).toEqual({ error: '' })
+    expect(moveTarget('Linux / VLAN', null, [...fs, 'VLAN'])).toHaveProperty('error')
+    expect(fs.map((x) => renamedIn(x, 'Linux / VLAN', 'réseau / VLAN'))).toEqual(['réseau', 'Linux', 'réseau / VLAN', 'réseau / VLAN / TP'])
+    expect(renamedIn('Linux / VLANX', 'Linux / VLAN', 'Z')).toBe('Linux / VLANX')
+  })
+})

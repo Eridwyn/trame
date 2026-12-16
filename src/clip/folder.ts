@@ -273,3 +273,39 @@ export function folderTree(folders: string[]): FolderRow[] {
 
 /** Dossier et tous ses sous-dossiers ? */
 export const inFolder = (f: string, root: string) => f === root || f.startsWith(root + SEP)
+
+// ------------------------------------------------------------------ créer, renommer, déplacer des dossiers « A / B / C »
+
+/** Nom de dossier propre : « réseau/VLAN », « réseau  /  VLAN » → « réseau / VLAN » (morceaux vides retirés). */
+export const normFolder = (name: string) => name.normalize('NFC').split('/').map((s) => s.trim().replace(/\s+/g, ' ')).filter(Boolean).join(SEP)
+
+/** Dernier morceau du nom (« VLAN » pour « réseau / VLAN »). */
+export const leafName = (f: string) => f.slice(f.lastIndexOf(SEP) >= 0 ? f.lastIndexOf(SEP) + SEP.length : 0)
+
+/** Dossier parent (« réseau » pour « réseau / VLAN »), null au premier niveau. */
+export const parentName = (f: string) => (f.lastIndexOf(SEP) >= 0 ? f.slice(0, f.lastIndexOf(SEP)) : null)
+
+/** Tous les dossiers parents d'un nom, du plus haut au plus proche (« A », « A / B » pour « A / B / C »). */
+export const ancestors = (f: string) => { const p = f.split(SEP); return p.slice(1).map((_, i) => p.slice(0, i + 1).join(SEP)) }
+
+/** Ajoute les dossiers parents manquants (pour que « A / B » s'affiche bien sous « A »). */
+export function withParents(folders: string[]): string[] {
+  const out = [...folders], set = new Set(out)
+  for (const f of folders) for (const a of ancestors(f)) if (!set.has(a)) { set.add(a); out.push(a) }
+  return out
+}
+
+/** Nouveau nom d'un dossier (ou d'un de ses sous-dossiers) quand `from` devient `to`. */
+export const renamedIn = (x: string, from: string, to: string) => (inFolder(x, from) ? to + x.slice(from.length) : x)
+
+/**
+ * Nom que prend `src` déplacé dans `dest` (null = au premier niveau), ou un message d'erreur.
+ * On ne peut pas mettre un dossier dans lui-même ni dans un de ses sous-dossiers.
+ */
+export function moveTarget(src: string, dest: string | null, folders: string[]): { to: string } | { error: string } {
+  if (dest !== null && inFolder(dest, src)) return { error: 'Impossible de mettre un dossier dans lui-même' }
+  const to = dest ? dest + SEP + leafName(src) : leafName(src)
+  if (to === src) return { error: '' }
+  if (folders.includes(to)) return { error: `« ${to} » existe déjà` }
+  return { to }
+}

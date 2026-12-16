@@ -8,6 +8,7 @@ import type { App } from './app'
 import type { Note } from '../model'
 import { h, toast, dialog, fold } from './dom'
 import { isPhone } from './phone'
+import { folderTree, inFolder, leafName, parentName, renamedIn, ancestors } from '../clip/folder'
 import * as media from '../store/media'
 import { noteBody } from '../share/render'
 
@@ -90,6 +91,7 @@ class Explorer {
   private shown: Note[] = []
   private isOpen = false
   private dragIds: string[] | null = null
+  private dragFolder: string | null = null
   private root: HTMLElement
   private tree: HTMLElement
   private main: HTMLElement
@@ -131,11 +133,16 @@ class Explorer {
     newN.onclick = () => this.newHere()
     this.tree.onclick = (e) => {
       const t = e.target as HTMLElement
-      const act = t.closest<HTMLElement>('[data-fren],[data-fdel]')
+      const act = t.closest<HTMLElement>('[data-fsub],[data-fren],[data-fdel]')
       if (act) { e.stopPropagation(); void this.folderAction(act); return }
       const f = t.closest<HTMLElement>('[data-xf]'); if (f) this.go(f.dataset.xf!)
     }
     this.body.addEventListener('click', (e) => this.onClick(e))
+    this.body.addEventListener('contextmenu', (e) => {
+      const f = (e.target as HTMLElement).closest<HTMLElement>('[data-fdrag], .xfold[data-xf]')
+      const k = f?.dataset.fdrag ?? f?.dataset.xf
+      if (k && !k.startsWith('__')) this.app.folderMenu(k, e)
+    })
     this.body.addEventListener('change', (e) => {
       const s = e.target as HTMLSelectElement
       if (s.matches('select[data-act="move"]') && s.value) void this.moveTo(this.selIds(), s.value)
@@ -159,10 +166,7 @@ class Explorer {
   get opened() { return this.isOpen }
 
   private notes() { return this.app.store.active }
-  private folders() {
-    const fromNotes = this.notes().map((n) => n.folder)
-    return [...new Set([...this.app.store.folders, ...fromNotes])]
-  }
+  private folders() { return folderTree(this.app.allFolders()).map((r) => r.key) }
   private words(n: Note) { return (this.app.search.text(n.id).match(/\S+/g) ?? []).length }
 
   private list(): { l: Note[]; q: string } {
@@ -186,10 +190,15 @@ class Explorer {
     return { l, q: qRaw }
   }
 
-  private render() { if (!this.isOpen) return; this.renderTree(); this.renderMain() }
+  private render() {
+    if (!this.isOpen) return
+    if (!this.xf.startsWith('__') && !this.app.allFolders().includes(this.xf)) this.xf = this.app.folder.startsWith('__') ? ALL : this.app.folder
+    this.renderTree(); this.renderMain()
+  }
 
   private folderActs(f: string) {
     return h('span', { class: 'xfa' },
+      h('button', { type: 'button', textContent: '＋', title: 'Nouveau sous-dossier', data: { fsub: f } }),
       h('button', { type: 'button', textContent: '✎', title: 'Renommer le dossier', data: { fren: f } }),
       h('button', { type: 'button', textContent: '×', title: 'Supprimer le dossier (vide)', data: { fdel: f } }))
   }
@@ -197,16 +206,17 @@ class Explorer {
   private renderTree() {
     const counts = new Map<string, number>()
     for (const n of this.notes()) counts.set(n.folder, (counts.get(n.folder) ?? 0) + 1)
-    const item = (f: string, c: number) => {
-      const d = h('div', { class: 'xf' + (this.xf === f ? ' active' : '') }, h('span', { class: 'n', textContent: label(f) }), h('span', { class: 'c', textContent: String(c) }))
+    const item = (f: string, c: number, depth = 0) => {
+      const d = h('div', { class: 'xf' + (this.xf === f ? ' active' : '') }, h('span', { class: 'n', textContent: depth ? '📁 ' + leafName(f) : label(f) }), h('span', { class: 'c', textContent: String(c) }))
       d.dataset.xf = f
+      if (depth) d.style.paddingLeft = 10 + depth * 14 + 'px'
       if (f !== ALL && f !== RECENT) d.dataset.drop = '1'
-      if (!f.startsWith('__')) d.append(this.folderActs(f))
+      if (!f.startsWith('__')) { d.append(this.folderActs(f)); d.title = f + ' · clic droit : options · glisse-le sur un autre dossier pour l’y ranger'; d.draggable = true; d.dataset.fdrag = f }
       return d
     }
     const notes = this.notes()
     this.tree.replaceChildren(item(ALL, notes.length), item(RECENT, notes.filter(recent).length), item(PIN, notes.filter((n) => n.pinned).length), h('hr'),
-      ...this.folders().map((f) => item(f, counts.get(f) ?? 0)))
+      ...folderTree(this.app.allFolders()).map((r) => item(r.key, counts.get(r.key) ?? 0, r.depth)))
     this.msel.replaceChildren(...[ALL, RECENT, PIN, ...this.folders()].map((f) => h('option', { value: f, textContent: label(f), selected: f === this.xf })))
   }
 
@@ -219,23 +229,29 @@ class Explorer {
     const out: Node[] = []
     const crumb = h('div', { class: 'xp-crumb' })
     if (this.xf === ALL) crumb.append(h('b', { textContent: '📚 Toutes les notes' }))
-    else crumb.append(h('a', { textContent: '📚 Toutes', data: { go: ALL } }), ' › ', h('b', { textContent: label(this.xf) }))
+    else {
+      crumb.append(h('a', { textContent: '📚 Toutes', data: { go: ALL } }))
+      if (!this.xf.startsWith('__')) for (const a of ancestors(this.xf)) crumb.append(' › ', h('a', { textContent: leafName(a), data: { go: a } }))
+      crumb.append(' › ', h('b', { textContent: this.xf.startsWith('__') ? label(this.xf) : '📁 ' + leafName(this.xf) }))
+    }
     crumb.append(` · ${l.length} note${plural(l.length)}${q ? ' trouvée' + plural(l.length) : ''}`)
     out.push(crumb, h('div', { class: 'xp-sel', id: 'xpSel' }))
-    if (this.xf === ALL && !q) {
-      out.push(h('div', { class: 'xp-h', textContent: 'Dossiers' }))
-      out.push(h('div', { class: 'xp-folders' }, ...this.folders().map((f) => {
+    // dossiers du niveau affiché : ceux du premier niveau sur « Toutes les notes », les sous-dossiers dans un dossier
+    const kids = q || (this.xf.startsWith('__') && this.xf !== ALL) ? [] : this.folders().filter((f) => parentName(f) === (this.xf === ALL ? null : this.xf))
+    if (kids.length) {
+      out.push(h('div', { class: 'xp-h', textContent: this.xf === ALL ? 'Dossiers' : 'Sous-dossiers' }))
+      out.push(h('div', { class: 'xp-folders' }, ...kids.map((f) => {
         const k = counts.get(f) ?? 0
         const d = h('div', { class: 'xfold', title: 'Ouvrir le dossier · glisse une note ici pour l’y déplacer' },
-          h('span', { class: 'ic', textContent: '📁' }), h('div', { class: 'fx' }, h('div', { class: 'nm', textContent: f }), h('div', { class: 'ct', textContent: `${k} note${plural(k)}` })), this.folderActs(f))
-        d.dataset.xf = f; d.dataset.drop = '1'
+          h('span', { class: 'ic', textContent: '📁' }), h('div', { class: 'fx' }, h('div', { class: 'nm', textContent: leafName(f) }), h('div', { class: 'ct', textContent: `${k} note${plural(k)}` })), this.folderActs(f))
+        d.dataset.xf = f; d.dataset.drop = '1'; d.dataset.fdrag = f; d.draggable = true
         return d
       })))
       out.push(h('div', { class: 'xp-h', textContent: 'Notes' }))
     }
     const showFolder = this.xf.startsWith('__')
     if (!l.length) {
-      out.push(h('div', { class: 'xp-empty' }, q ? `Aucune note ne correspond à « ${q} »` : 'Ce dossier est vide.',
+      out.push(h('div', { class: 'xp-empty' }, q ? `Aucune note ne correspond à « ${q} »` : kids.length ? 'Aucune note directement dans ce dossier.' : 'Ce dossier est vide.',
         q ? null : h('div', {}, h('button', { class: 'xbtn pri', type: 'button', textContent: '＋ Créer une note ici', data: { act: 'new' } }))))
     } else if (this.view === 'grid') {
       out.push(h('div', { class: 'xp-grid' }, ...l.map((n) => {
@@ -370,7 +386,10 @@ class Explorer {
   }
 
   private async folderAction(el: HTMLElement) {
-    if (el.dataset.fren !== undefined) {
+    if (el.dataset.fsub !== undefined) {
+      const nf = await this.app.addFolder(el.dataset.fsub)
+      if (nf) { this.go(nf); return }
+    } else if (el.dataset.fren !== undefined) {
       const f = el.dataset.fren, before = new Set(this.app.store.folders)
       await this.app.renameFolder(f)
       const added = this.app.store.folders.find((x) => !before.has(x))
@@ -403,7 +422,7 @@ class Explorer {
       return
     }
     if (t.closest('.xp-prev') || t.closest('.xp-tree')) return
-    const fa = t.closest<HTMLElement>('[data-fren],[data-fdel]')
+    const fa = t.closest<HTMLElement>('[data-fsub],[data-fren],[data-fdel]')
     if (fa) { e.stopPropagation(); void this.folderAction(fa); return }
     const g = t.closest<HTMLElement>('[data-go]'); if (g) { this.go(g.dataset.go!); return }
     const th = t.closest<HTMLElement>('th[data-sort]')
@@ -416,6 +435,13 @@ class Explorer {
   private wireDrag() {
     const clear = () => this.root.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'))
     this.body.addEventListener('dragstart', (e) => {
+      const fd = (e.target as HTMLElement).closest<HTMLElement>('[data-fdrag]')
+      if (fd) {
+        this.dragFolder = fd.dataset.fdrag!
+        e.dataTransfer!.effectAllowed = 'move'
+        try { e.dataTransfer!.setData('text/plain', this.dragFolder) } catch { /* rien */ }
+        return
+      }
       const it = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')
       if (!it) return
       if (!this.sel.has(it.dataset.id!)) { this.sel = new Set([it.dataset.id!]); this.anchor = it.dataset.id!; this.renderSelBar(); this.renderPrev() }
@@ -423,15 +449,43 @@ class Explorer {
       e.dataTransfer!.effectAllowed = 'move'
       try { e.dataTransfer!.setData('text/plain', this.dragIds.length + ' note(s)') } catch { /* rien */ }
     })
-    this.body.addEventListener('dragend', () => { this.dragIds = null; clear() })
+    this.body.addEventListener('dragend', () => { this.dragIds = null; this.dragFolder = null; clear() })
+    // un dossier se dépose sur un autre dossier (ou sur « Toutes les notes » = premier niveau)
+    const folderDest = (e: DragEvent): string | null | undefined => {
+      const f = this.dragFolder
+      const t = (e.target as HTMLElement).closest<HTMLElement>('[data-xf]')
+      if (!f || !t) return undefined
+      const k = t.dataset.xf!
+      if (k === ALL) return parentName(f) ? null : undefined
+      if (k.startsWith('__') || inFolder(k, f) || parentName(f) === k) return undefined
+      return k
+    }
     this.body.addEventListener('dragover', (e) => {
+      if (this.dragFolder) {
+        const d = folderDest(e)
+        if (d === undefined) { clear(); return }
+        e.preventDefault(); e.dataTransfer!.dropEffect = 'move'
+        const t = (e.target as HTMLElement).closest<HTMLElement>('[data-xf]')!
+        if (!t.classList.contains('drop')) { clear(); t.classList.add('drop') }
+        return
+      }
       if (!this.dragIds) return
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-drop]')
       if (!t) { clear(); return }
       e.preventDefault(); e.dataTransfer!.dropEffect = 'move'
       if (!t.classList.contains('drop')) { clear(); t.classList.add('drop') }
     })
-    this.body.addEventListener('drop', (e) => {
+    this.body.addEventListener('drop', async (e) => {
+      if (this.dragFolder) {
+        const d = folderDest(e), f = this.dragFolder
+        this.dragFolder = null; clear()
+        if (d === undefined) return
+        e.preventDefault()
+        const to = await this.app.moveFolder(f, d)
+        if (to && inFolder(this.xf, f)) { this.xf = renamedIn(this.xf, f, to); save('trame-xpf', this.xf) }
+        this.render()
+        return
+      }
       const t = (e.target as HTMLElement).closest<HTMLElement>('[data-drop]')
       if (!this.dragIds || !t) return
       e.preventDefault(); clear()
