@@ -79,11 +79,33 @@ describe('Google Agenda', () => {
 })
 
 describe('corrections de l’audit', () => {
-  it('« dd/mm » sans année : la date la plus proche (retard gardé, janvier prochain)', async () => {
+  it('« dd/mm » sans année : retard gardé, janvier prochain', async () => {
     const { dueOf } = await import('../src/calendar/dates')
     expect(dueOf('x 📅 05/01', new Date(2026, 11, 20))?.due).toBe('2027-01-05')
     expect(dueOf('x 📅 20/12', new Date(2027, 0, 10))?.due).toBe('2026-12-20')
     expect(dueOf('x 📅 05/01', new Date(2026, 2, 10))?.due).toBe('2026-01-05')
+  })
+  it('« dd/mm » sans année : règle fixe (M1) : année civile en cours, pont autour du jour de l’an', () => {
+    // écrit en mars, relu en décembre : toujours en retard, jamais « juin prochain »
+    expect(dueOf('x 📅 20/06', new Date(2026, 2, 10))?.due).toBe('2026-06-20')
+    expect(dueOf('x 📅 20/06', new Date(2026, 11, 25))?.due).toBe('2026-06-20')
+    expect(dueLabel(dueOf('x 📅 20/06', new Date(2026, 11, 25))!.due, new Date(2026, 11, 25)).late).toBe(true)
+    // pont : janvier-février lus en novembre-décembre = l'an prochain ; l'inverse = l'an passé
+    expect(dueOf('x 📅 15/02', new Date(2026, 10, 1))?.due).toBe('2027-02-15')
+    expect(dueOf('x 📅 15/11', new Date(2027, 1, 28))?.due).toBe('2026-11-15')
+    expect(dueOf('x 📅 15/03', new Date(2026, 11, 20))?.due).toBe('2026-03-15')
+    // une même tâche ne change pas d'année d'un jour sur l'autre en cours d'année
+    const seen = new Set<string>()
+    for (let m = 2; m <= 11; m++) seen.add(dueOf('x 📅 20/06', new Date(2026, m, 1))!.due)
+    expect([...seen]).toEqual(['2026-06-20'])
+  })
+  it('« 29/02 » garde son échéance ; année à 3 chiffres refusée', () => {
+    expect(dueOf('x 📅 29/02', new Date(2026, 11, 17))?.due).toBe('2028-02-29')
+    expect(dueOf('x 📅 29/02', new Date(2029, 0, 10))?.due).toBe('2028-02-29')
+    expect(dueOf('x 📅 29/02', new Date(2028, 5, 1))?.due).toBe('2028-02-29')
+    expect(dueOf('x 📅 29/02/2026', new Date(2026, 0, 1))).toBeNull() // date écrite en entier et fausse
+    expect(dueOf('x 📅 20/12/202', new Date(2026, 0, 1))).toBeNull()
+    expect(dueOf('x 📅 20/12/26', new Date(2026, 0, 1))?.due).toBe('2026-12-20')
   })
   it('modification : champs vidés et passage journée ↔ heure effacés', async () => {
     const { toApi } = await import('../src/calendar/gcal')
