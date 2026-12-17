@@ -6,6 +6,7 @@ import { toast, h } from '../src/ui/dom'
 import { wireSideKeys, rekeyFocus } from '../src/ui/sidekeys'
 import { keep, _cache } from '../src/ui/thumbs'
 import { newNoteFolder } from '../src/ui/newfolder'
+import { ACCENTS, BG_COLORS, accentVars, contrast, hexRgb } from '../src/ui/themes'
 
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
@@ -182,4 +183,22 @@ describe('« Nouvelle note » : jamais dans « Modèles » par défaut', () => {
   it('note ordinaire ouverte : son dossier', () => { expect(newNoteFolder(null, 'Cours', folders)).toBe('Cours') })
   it('« Modèles » choisi dans la barre latérale : respecté', () => { expect(newNoteFolder('Modèles', 'Cours', folders)).toBe('Modèles') })
   it('aucun dossier ordinaire : « Général »', () => { expect(newNoteFolder(null, 'Modèles', ['Modèles'])).toBe('Général') })
+})
+
+describe('liens lisibles dans chaque thème de couleur', () => {
+  it('accent calculé : ≥ 4,5:1 sur le fond, les fenêtres, l’accent pâle, les boutons et les bandeaux', () => {
+    for (const t of Object.values(BG_COLORS)) {
+      for (const [, , hex] of [...ACCENTS, ['x', 'x', '#facc15'], ['y', 'y', '#22d3ee']] as [string, string, string][]) {
+        const v = accentVars(hex, t.base === 'dark', t.bg, t.panel, t.more)
+        for (const surf of [t.bg, t.panel, v['--accent-soft'], ...t.more]) {
+          expect(contrast(hexRgb(v['--link']), hexRgb(surf))).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    }
+  })
+  it('indigo d’origine (couleurs écrites dans styles.css) : idem', () => {
+    // clair : #4343bf ; sombre : --link #9393f6 sur fond, panneau, survol, accent pâle #2a2b4a, bandeaux
+    for (const s of [BG_COLORS.light.bg, BG_COLORS.light.panel, '#e8e8fc', ...BG_COLORS.light.more]) expect(contrast(hexRgb('#4343bf'), hexRgb(s))).toBeGreaterThanOrEqual(4.5)
+    for (const s of [BG_COLORS.dark.bg, BG_COLORS.dark.panel, '#2a2b4a', ...BG_COLORS.dark.more]) expect(contrast(hexRgb('#9393f6'), hexRgb(s))).toBeGreaterThanOrEqual(4.5)
+  })
 })

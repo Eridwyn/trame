@@ -8,6 +8,7 @@
   --danger-fill:#c62828; /* fond des boutons rouges (texte blanc) : contraste 5,6 */
   --shadow:0 2px 10px rgba(20,25,60,.06); --sel:#c7d2fe;
   --accent-fill:#4343bf; /* fond des boutons pleins (texte blanc) */
+  --link:#4343bf; /* liens : ≥ 4,5:1 sur le fond, les fenêtres, les boutons et les bandeaux (thèmes.ts calcule les autres) */
   /* couleurs du code (fond --code-bg sombre dans tous les thèmes) */
   --hl-key:#c792ea; --hl-fn:#82aaff; --hl-str:#c3e88d; --hl-num:#f78c6c; --hl-com:#8a93b2; --hl-meta:#89ddff; --hl-title:#ffcb6b; --hl-var:#f07178;
 }
@@ -19,6 +20,7 @@
   --danger:#f87171; /* rouge clair sur fond sombre : contraste ≥ 6 */
   --shadow:0 2px 10px rgba(0,0,0,.3); --sel:#3b3f75;
   --accent-fill:#5b5bd6; /* #8b8bf5 avec du texte blanc : contraste 2,9 seulement */
+  --link:#9393f6; /* #8b8bf5 : 4,49 sur le bandeau « attention » */
 }
 [data-bg="sepia"]{--bg:#f4efe4; --panel:#fbf8f1; --side:#ece5d6; --text:#2b2620; --muted:#6b6256; --border:#e0d6c4; --hover:#e5dcc9; --info:#e9efe9; --shadow:0 2px 10px rgba(60,45,20,.08)}
 [data-bg="black"]{--bg:#000; --panel:#0b0b0f; --side:#050507; --border:#1d1d26; --hover:#15151c; --code-bg:#0b0b12; --shadow:0 2px 10px rgba(0,0,0,.6)}
@@ -28,6 +30,9 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-size:15px}
 button{font:inherit;color:inherit;cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
+/* liens lisibles dans tous les thèmes (sans règle, le bleu du navigateur : 1,55:1 en sombre) ; un lien-bouton a la couleur du bouton */
+a{color:var(--link)}
+a.btn{color:var(--text);text-decoration:none}
 /* focus clavier toujours visible (la souris ne le montre pas) */
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .folder:focus-visible,.note-item:focus-visible{outline-offset:-2px}
@@ -101,7 +106,7 @@ button:disabled{opacity:.4;cursor:default}
 .tb-ctx{min-height:34px;margin-top:4px;padding-top:4px;border-top:1px dashed var(--border);display:flex;align-items:center}
 .tb-hint{font-size:12px;color:var(--muted);padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tb-hint[hidden]{display:none}
-.tb-hint a{color:var(--accent)}
+.tb-hint a{color:var(--link)}
 .tb-hint kbd{border:1px solid var(--border);border-radius:4px;padding:0 4px;font-size:11px;background:var(--bg)}
 .tb-row[hidden]{display:none}
 .tb-row button{border:none;background:none;border-radius:7px;padding:5px 8px;min-width:30px;font-size:14px;line-height:1.2;display:inline-flex;align-items:center;justify-content:center;gap:2px}
@@ -138,7 +143,7 @@ button:disabled{opacity:.4;cursor:default}
 .editor h3{font-size:17px;margin:18px 0 4px;color:var(--accent)}
 .editor h4{font-size:15.5px;margin:14px 0 4px}
 .editor p{margin:6px 0}
-.editor a{color:var(--accent);text-decoration:underline;cursor:pointer}
+.editor a{color:var(--link);text-decoration:underline;cursor:pointer}
 .editor code{background:var(--accent-soft);color:var(--accent);padding:1px 6px;border-radius:5px;font-family:Consolas,"Cascadia Code",monospace;font-size:.92em}
 .editor kbd{border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-family:Consolas,monospace;font-size:.88em;background:var(--panel)}
 .editor pre{background:var(--code-bg);color:var(--code-text);padding:14px 16px;border-radius:10px;overflow:auto;font-family:Consolas,"Cascadia Code",monospace;font-size:13.5px;line-height:1.5}

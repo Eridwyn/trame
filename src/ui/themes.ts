@@ -40,34 +40,43 @@ export const lum = (c: RGB) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 
 export const contrast = (a: RGB, b: RGB) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
 const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t) as RGB
 /** Rapproche `c` de `to` (blanc ou noir) jusqu'au contraste voulu contre `bg`. */
-function until(c: RGB, to: RGB, bg: RGB, want: number): RGB {
-  for (let t = 0; t <= 1; t += 0.04) { const x = mix(c, to, t); if (contrast(x, bg) >= want) return x }
+function until(c: RGB, to: RGB, bg: RGB | RGB[], want: number): RGB {
+  const all = Array.isArray(bg[0]) ? bg as RGB[] : [bg as RGB]
+  for (let t = 0; t <= 1; t += 0.04) { const x = mix(c, to, t); if (all.every((b) => contrast(x, b) >= want)) return x }
   return to
 }
 const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0]
 
-/** Variables CSS d'un accent sur un fond donné : texte et liens lisibles (4,5:1), boutons pleins lisibles en blanc. */
-export function accentVars(hex: string, darkBase: boolean, bg: string, panel: string): Record<string, string> {
+/**
+ * Variables CSS d'un accent sur un fond donné : texte et liens lisibles (4,5:1) sur le fond, les panneaux
+ * (fenêtres), le fond pâle de l'accent et les autres surfaces passées (`more` : survol, bandeaux) ;
+ * boutons pleins lisibles en blanc.
+ */
+export function accentVars(hex: string, darkBase: boolean, bg: string, panel: string, more: string[] = []): Record<string, string> {
   const c = hexRgb(hex), B = hexRgb(bg), P = hexRgb(panel)
-  const accent = darkBase ? until(c, WHITE, B, 4.5) : until(c, BLACK, B, 4.5)
+  const soft = mix(P, c, darkBase ? 0.22 : 0.11)
+  const on = [B, P, soft, ...more.map(hexRgb)]
+  const accent = darkBase ? until(c, WHITE, on, 4.5) : until(c, BLACK, on, 4.5)
   const fill = until(c, BLACK, WHITE, 4.5) // texte blanc dessus
   return {
     '--accent': rgbHex(accent),
+    '--link': rgbHex(accent),
     '--accent-fill': rgbHex(fill),
-    '--accent-soft': rgbHex(mix(P, c, darkBase ? 0.22 : 0.11)),
+    '--accent-soft': rgbHex(soft),
     '--sel': rgbHex(mix(P, c, darkBase ? 0.42 : 0.26)),
   }
 }
 
 /** Fonds : base claire ou sombre (les règles [data-theme="dark"] existantes s'appliquent), puis teinte du fond. */
-const BG_COLORS: Record<Exclude<Bg, 'auto'>, { base: 'light' | 'dark'; bg: string; panel: string; meta: string }> = {
-  light: { base: 'light', bg: '#f6f7fb', panel: '#ffffff', meta: '#4343bf' },
-  dark: { base: 'dark', bg: '#14161f', panel: '#1b1e2a', meta: '#14161f' },
-  sepia: { base: 'light', bg: '#f4efe4', panel: '#fbf8f1', meta: '#efe7d6' },
-  black: { base: 'dark', bg: '#000000', panel: '#0b0b0f', meta: '#000000' },
+/** `more` : survol (fond des boutons), bandeaux « attention » et « info » (mêmes valeurs que styles.css). */
+export const BG_COLORS: Record<Exclude<Bg, 'auto'>, { base: 'light' | 'dark'; bg: string; panel: string; more: string[]; meta: string }> = {
+  light: { base: 'light', bg: '#f6f7fb', panel: '#ffffff', more: ['#e3e6f2', '#fff4e0', '#e7f0ff'], meta: '#4343bf' },
+  dark: { base: 'dark', bg: '#14161f', panel: '#1b1e2a', more: ['#242838', '#3a2e17', '#1b2a44'], meta: '#14161f' },
+  sepia: { base: 'light', bg: '#f4efe4', panel: '#fbf8f1', more: ['#e5dcc9', '#fff4e0', '#e9efe9'], meta: '#efe7d6' },
+  black: { base: 'dark', bg: '#000000', panel: '#0b0b0f', more: ['#15151c', '#3a2e17', '#1b2a44'], meta: '#000000' },
 }
 
-const VARS = ['--accent', '--accent-fill', '--accent-soft', '--sel']
+const VARS = ['--accent', '--link', '--accent-fill', '--accent-soft', '--sel']
 const listeners = new Set<() => void>()
 export const onTheme = (f: () => void) => { listeners.add(f); return () => listeners.delete(f) }
 
@@ -83,7 +92,7 @@ export function applyTheme(bg: Bg = savedBg(), accent: string = savedAccent()) {
   for (const v of VARS) root.style.removeProperty(v)
   // accent d'origine sur fond d'origine : les couleurs dessinées à la main dans la feuille de style
   if (hex && !(accent === 'indigo' && (eff === 'light' || eff === 'dark'))) {
-    for (const [k, v] of Object.entries(accentVars(hex, t.base === 'dark', t.bg, t.panel))) root.style.setProperty(k, v)
+    for (const [k, v] of Object.entries(accentVars(hex, t.base === 'dark', t.bg, t.panel, t.more))) root.style.setProperty(k, v)
   }
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', accent === 'indigo' || t.base === 'dark' || eff === 'sepia' ? t.meta : hex ?? t.meta)
   listeners.forEach((f) => f())
