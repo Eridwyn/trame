@@ -79,6 +79,7 @@ export class App {
   folder = ALL
   query = ''
   readOnly = false
+  private roToast = 0
   /** téléphone : la note s'ouvre en lecture, ✏️ passe en modification */
   editing = false
   private editTimer: ReturnType<typeof setTimeout> | null = null
@@ -102,6 +103,12 @@ export class App {
     this.wireSpace()
     this.store.onOrphan = () => this.banner('⚠ Un journal de secours n’a pas pu être lu (il vient d’un autre coffre, ou il est abîmé). Il est gardé à part dans ce navigateur (« trame-journal-orphelin ») : rien n’est effacé.', 'warn', 'journalOrphan')
     this.readOnly = !(await this.takeWriterLock())
+    this.store.readOnly = this.readOnly
+    this.store.onReadOnly = () => {
+      if (Date.now() - this.roToast < 3000) return
+      this.roToast = Date.now()
+      toast('Lecture seule : Trame est déjà ouverte dans un autre onglet')
+    }
     // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
     if (!this.readOnly) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
     await this.store.load()
@@ -209,9 +216,12 @@ export class App {
 
   /** L'onglet qui écrivait s'est fermé : celui-ci relit tout depuis la base, puis devient modifiable. */
   private async becomeWriter() {
+    // l'écriture est à nous : la relecture complète rejoue aussi le journal de secours laissé par l'autre onglet
+    this.store.readOnly = false
     try {
       await this.refreshAfterSync(this.current ? [this.current.id] : [], true)
     } catch (e) {
+      this.store.readOnly = true
       console.warn('Trame : reprise de l’écriture', e)
       this.banner('L’autre onglet de Trame est fermé, mais celui-ci n’a pas pu relire tes notes : recharge la page pour les modifier.', 'warn', 'readOnlyTab', { label: 'Recharger', run: () => location.reload() })
       return
@@ -745,6 +755,7 @@ export class App {
 
   /** Stockage plein : rien de nouveau n'est écrit (la fenêtre explique pourquoi). Vrai si on peut écrire. */
   roomToWrite(): boolean {
+    if (this.readOnly) { this.store.onReadOnly?.(); return false }
     if (!this.space.full) return true
     void openSpace(this, 'typing')
     return false
@@ -815,6 +826,7 @@ export class App {
   // ------------------------------------------------------------------ dossiers
   /** Nouveau dossier, ou sous-dossier de `parent`. « A / B » tapé à la main crée aussi « A » s'il manque. */
   async addFolder(parent?: string, typed = ''): Promise<string | null> {
+    if (this.store.readOnly) { this.store.onReadOnly?.(); return null }
     const raw = await dialog({
       title: parent ? `Nouveau sous-dossier dans « ${leafName(parent)} »` : 'Nouveau dossier',
       body: parent ? undefined : 'Astuce : « Réseau / VLAN » crée VLAN dans Réseau.',
@@ -836,6 +848,7 @@ export class App {
   }
 
   async renameFolder(f: string) {
+    if (this.store.readOnly) { this.store.onReadOnly?.(); return }
     const raw = await dialog({ title: 'Renommer le dossier', input: leafName(f), ok: 'Renommer' })
     const leaf = normFolder(raw ?? '')
     if (!leaf) return
@@ -845,6 +858,7 @@ export class App {
 
   /** Déplace `f` (avec ses sous-dossiers et leurs notes) dans `dest`, ou au premier niveau si null. */
   async moveFolder(f: string, dest: string | null): Promise<string | null> {
+    if (this.store.readOnly) { this.store.onReadOnly?.(); return null }
     const r = moveTarget(f, dest, this.allFolders())
     if ('error' in r) { if (r.error) toast(r.error); return null }
     if (!(await this.relocateFolder(f, r.to))) return null
@@ -888,6 +902,7 @@ export class App {
 
   /** « Déplacer dans… » : choix du dossier d'arrivée dans une liste (alternative au glisser-déposer). */
   private async pickMoveFolder(f: string) {
+    if (this.store.readOnly) { this.store.onReadOnly?.(); return }
     const sel = h('select', { class: 'dlg-in' })
     sel.append(h('option', { value: '', textContent: '(premier niveau)' }))
     for (const r of folderTree(this.allFolders())) {
@@ -900,6 +915,7 @@ export class App {
   }
 
   async deleteFolder(f: string) {
+    if (this.store.readOnly) { this.store.onReadOnly?.(); return }
     const count = this.store.active.filter((n) => n.folder === f).length
     if (count) { toast(`Le dossier contient ${count} note(s) : déplace-les d'abord`); return }
     if (this.allFolders().some((x) => x !== f && inFolder(x, f))) { toast('Le dossier contient des sous-dossiers : supprime-les d\'abord'); return }

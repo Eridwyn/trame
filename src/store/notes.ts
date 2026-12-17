@@ -82,6 +82,21 @@ export class NoteStore {
   unreadable: ((doc: JSONContent) => boolean) | null = null
   /** Appelé quand un journal de secours illisible a été mis de côté (l'interface le signale). */
   onOrphan: (() => void) | null = null
+  /**
+   * Onglet en lecture seule (un autre onglet de Trame écrit) : ce magasin n'écrit RIEN, ni note, ni dossier,
+   * ni journal de secours. Sinon il enregistrerait sa copie périmée par-dessus le travail de l'autre onglet.
+   */
+  readOnly = false
+  /** Appelé quand une modification est refusée parce que l'onglet est en lecture seule. */
+  onReadOnly: (() => void) | null = null
+  private refuse(): boolean {
+    if (!this.readOnly) return false
+    this.onReadOnly?.()
+    return true
+  }
+  private assertWritable() {
+    if (this.refuse()) throw new Error('Lecture seule : Trame est ouverte dans un autre onglet')
+  }
   /** Journal chiffré gardé prêt, pour l'écrire SANS attendre à la fermeture (le chiffrement est asynchrone). */
   private prepared: string | null = null
   private preparing = false
@@ -102,7 +117,8 @@ export class NoteStore {
     for (const n of all) if (!this.dirty.has(n.id)) this.see(n)
     this.notes = fresh
     this.folders = (await db.get<string[]>('meta', 'folders')) ?? ['Général']
-    await this.replayJournal()
+    // le journal de secours appartient à l'onglet qui écrit : l'onglet en lecture seule ne le rejoue pas
+    if (!this.readOnly) await this.replayJournal()
     this.emit()
   }
 
@@ -143,6 +159,7 @@ export class NoteStore {
 
   /** Crée la note tout de suite en mémoire (utilisable immédiatement) ; l'écriture suit. */
   create(folder: string, title = '', doc: JSONContent = EMPTY_DOC): Note {
+    this.assertWritable()
     const now = Date.now()
     const n: Note = { id: uid(), title, folder, doc, created: now, updated: now, pinned: false }
     this.notes.set(n.id, n)
@@ -156,6 +173,7 @@ export class NoteStore {
   update(id: string, patch: Partial<Omit<Note, 'id'>>) {
     const n = this.notes.get(id)
     if (!n) return
+    if (this.refuse()) return
     if (patch.doc && isEmptyDoc(patch.doc) && !isEmptyDoc(n.doc) && this.unreadable?.(n.doc)) {
       // garde-fou : une note venue d'une version plus récente de Trame n'est jamais remplacée par un texte vide
       console.warn('Trame : document vide refusé par-dessus une note illisible ici', id)
@@ -207,6 +225,7 @@ export class NoteStore {
   }
 
   private async writeDirty() {
+    if (this.readOnly) return
     if (!this.dirty.size && !this.pendingSnaps.size) return
     if (this.paused()) {
       // garantie 6 : stockage plein, on ne tente rien (l'échec serait sûr) ; le journal garde tout
@@ -267,7 +286,9 @@ export class NoteStore {
         if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id)) this.dirty.delete(c.id)
       }
       if (metaChanged) this.emit()
-      await this.clearJournal(copies.map((c) => c.id))
+      // seulement ce qui est vraiment écrit : une note retapée pendant l'écriture reste dans le journal
+      // (sinon, page tuée juste après, la dernière frappe serait perdue)
+      await this.clearJournal(copies.map((c) => c.id).filter((id) => !this.dirty.has(id)))
       if (this.dirty.size) this.prepareJournal(); else this.prepared = null
       if (snaps.length) void this.prune(snaps.map((s) => s.noteId))
       this.setState(this.failed.size ? this.errorState() : { kind: 'saved' })
@@ -343,7 +364,7 @@ export class NoteStore {
   }
   /** Rend une promesse : coffre ouvert, le chiffrement est asynchrone. */
   async writeJournal(): Promise<boolean> {
-    if (!this.dirty.size) return true
+    if (!this.dirty.size || this.readOnly) return true
     try {
       await this.saveJournal(await this.journalWithDirty())
       return true
@@ -376,7 +397,7 @@ export class NoteStore {
    * writeJournal(), lancée juste après, les ajoute si la page vit encore).
    */
   writeJournalNow(): boolean {
-    if (!this.dirty.size) return true
+    if (!this.dirty.size || this.readOnly) return true
     try {
       if (!this.crypt) {
         let j: Record<string, Note> = {}
@@ -438,6 +459,7 @@ export class NoteStore {
 
   /** Suppression définitive (depuis la corbeille) : la note et ses versions. */
   async purge(id: string) {
+    this.assertWritable()
     await this.flush()
     const vs = await this.versions(id)
     await db.del('versions', vs.map((v) => [v.noteId, v.t]))
@@ -454,6 +476,7 @@ export class NoteStore {
    * dossiers : un dossier supprimé ici ne revient pas d'un autre appareil.
    */
   async setFolders(f: string[]) {
+    if (this.refuse()) return
     const shown = this.folders
     const [stored, log] = await Promise.all([db.get<string[]>('meta', 'folders'), db.get<FolderLog>('meta', LOG_KEY)])
     const gone = new Set(shown.filter((x) => !f.includes(x)))
@@ -477,6 +500,7 @@ export class NoteStore {
   }
 
   async snapshot(noteId: string, why: string) {
+    this.assertWritable()
     const n = this.notes.get(noteId)
     if (!n) return
     await this.flush()
@@ -489,6 +513,7 @@ export class NoteStore {
   }
 
   async restore(v: Version) {
+    this.assertWritable()
     await this.snapshot(v.noteId, 'Avant restauration')
     this.update(v.noteId, { title: v.title, doc: structuredClone(v.doc) })
     this.lastSnap.set(v.noteId, Date.now())
@@ -506,6 +531,7 @@ export class NoteStore {
 
   // ---------- import en masse (migration) ----------
   async importMany(notes: Note[], versions: Version[], folders: string[], assets: unknown[] = []) {
+    this.assertWritable()
     const sink: Sink = new Map()
     notes = await Promise.all(notes.map(async (n) => ({ ...n, doc: await externalizeDoc(n.doc, sink) })))
     versions = await Promise.all(versions.map(async (v) => ({ ...v, doc: await externalizeDoc(v.doc, sink) })))

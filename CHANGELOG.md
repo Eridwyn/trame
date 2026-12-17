@@ -4,6 +4,17 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.3.1
+
+### En bref
+
+- **Correctif de sécurité des données** : deux cas rares où une modification pouvait être perdue ou écrasée sont corrigés.
+
+### Détails
+
+- Journal de secours : une écriture plus ancienne qui se terminait retirait du journal une note retapée entre-temps ; si la page était tuée juste après (téléphone mis en arrière-plan, fermeture brutale), la toute dernière frappe était perdue. La note reste maintenant dans le journal tant qu'elle n'est pas écrite.
+- Même coffre ouvert dans deux onglets : l'onglet en lecture seule n'écrit plus rien (nouvelle note, dossiers, déplacement, épingle, corbeille, journal de secours). Avant, renommer un dossier depuis cet onglet pouvait remplacer le texte récent d'une note par sa copie périmée (le texte récent partait dans l'historique). Il rejoue le journal de l'autre onglet seulement quand il devient celui qui écrit.
+
 ## 0.3.0
 
 ### En bref
