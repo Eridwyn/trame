@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.2.23
+
+- **Même note ouverte dans deux onglets** : l'onglet en lecture seule montre aussitôt (moins d'une demi-seconde) ce qui est enregistré dans l'onglet qui écrit : texte, titre, nouvelles notes, dossiers, et aussi ce que la synchro y apporte. La lecture reste à sa place. Cet onglet n'écrit jamais rien, il ne peut donc rien écraser. Quand l'onglet qui écrivait se ferme, l'autre relit tout puis devient modifiable tout seul.
+- **Synchro plus rapide entre appareils** (Trame.exe et le site, deux PC…) : envoi environ 1 s après l'enregistrement (au lieu de 4 s, sans attendre la fin d'une longue frappe), et relecture de l'endroit toutes les 10 s quand une note est affichée dans une fenêtre visible (au lieu de 60 s ; passage éclair d'une requête si rien n'a bougé). Toujours : dernier gagne, l'autre version part dans l'historique, une note en cours de frappe n'est jamais remplacée.
+
 ## 0.2.22
 
 - **Dessin indisponible dans Trame.exe** (« Cannot read properties of undefined (reading 'open') », depuis 0.2.18) : les empreintes qui autorisent les scripts du dessin étaient calculées sur le fichier en fins de ligne Windows (Trame.exe est fabriqué sous Windows), alors que le navigateur les lit en fins de ligne Unix : tous les scripts du dessin étaient bloqués. Empreintes calculées sur le texte tel que le navigateur le lit. Si le dessin ne démarre pas, le message le dit clairement et le prochain essai recharge le module.

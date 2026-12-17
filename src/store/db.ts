@@ -37,6 +37,39 @@ function bump(changes: { store: StoreName; key?: IDBValidKey }[]) {
   if (!stores.size) return
   for (const s of stores) setMark(`${MARK_KEY}:${s}`)
   setMark(MARK_KEY)
+  announce(changes)
+}
+
+// ---------------------------------------------------------------- autres onglets
+/**
+ * Chaque écriture terminée est annoncée aux autres onglets de Trame (même navigateur, même base) :
+ * les notes changées, et `''` si les dossiers ou réglages ont bougé. Un onglet en lecture seule s'en
+ * sert pour montrer tout de suite ce que l'onglet qui écrit vient d'enregistrer.
+ */
+const TABS_CHANNEL = 'trame-db'
+let tabs: BroadcastChannel | null | undefined
+function tabsChannel(): BroadcastChannel | null {
+  if (tabs === undefined) {
+    try { tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(TABS_CHANNEL) } catch { tabs = null }
+  }
+  return tabs
+}
+function announce(changes: { store: StoreName; key?: IDBValidKey }[]) {
+  const ids = new Set<string>()
+  for (const c of changes) {
+    if (c.store === 'notes' && c.key !== undefined) ids.add(String(c.key))
+    else if (c.store === 'meta' && !quiet(c.store, c.key)) ids.add('')
+  }
+  if (!ids.size) return
+  try { tabsChannel()?.postMessage({ ids: [...ids] }) } catch { /* canal fermé : les autres onglets verront au prochain chargement */ }
+}
+/** Écoute les écritures faites par un AUTRE onglet (jamais celles de cet onglet-ci). */
+export function onOtherTabWrite(fn: (ids: string[]) => void): () => void {
+  const ch = tabsChannel()
+  if (!ch) return () => {}
+  const on = (e: MessageEvent) => { const ids = (e.data as { ids?: unknown })?.ids; if (Array.isArray(ids)) fn(ids.map(String)) }
+  ch.addEventListener('message', on)
+  return () => ch.removeEventListener('message', on)
 }
 function readMark(k: string): string {
   memMarks[k] ??= newMark()
@@ -238,7 +271,8 @@ export async function putMany(items: { store: StoreName; value: unknown; key?: I
     p.catch(() => { /* l'erreur qui compte est celle levée ci-dessous */ })
     throw failed(e)
   }
-  return p.finally(() => bump(items))
+  // notes : la clé est dans l'objet (son id), il faut la donner pour l'annoncer aux autres onglets
+  return p.finally(() => bump(items.map((i) => ({ store: i.store, key: i.key ?? (i.store === 'notes' ? (i.value as { id?: string })?.id : undefined) }))))
 }
 
 export async function put(store: StoreName, value: unknown, key?: IDBValidKey): Promise<void> {

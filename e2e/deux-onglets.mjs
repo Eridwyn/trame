@@ -1,0 +1,92 @@
+// La même note ouverte dans deux onglets : node e2e/deux-onglets.mjs (après une fabrication e2e, voir e2e/run.mjs)
+// L'onglet qui écrit enregistre ; l'onglet en lecture seule montre la modif aussitôt, sans jamais rien écrire
+// (ni la note, ni son historique). Quand l'onglet qui écrit se ferme, l'autre prend le relais et peut modifier.
+import { preview } from 'vite'
+import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ROOT, PORT, launch } from './env.mjs'
+
+const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
+const browser = await launch()
+const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } })
+const errors = []
+const watch = (p, nom) => p.on('pageerror', (e) => errors.push(`${nom} pageerror: ${e.message}`))
+const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
+const texte = (p) => p.evaluate(() => document.querySelector('.ProseMirror').textContent)
+/** attend que l'onglet montre ce texte ; rend le délai en ms */
+async function attendre(p, bout, max = 3000) {
+  const t0 = Date.now()
+  await p.waitForFunction((b) => document.querySelector('.ProseMirror')?.textContent.includes(b), bout, { timeout: max, polling: 20 })
+  return Date.now() - t0
+}
+const a = await ctx.newPage(); watch(a, 'A')
+let b = null
+try {
+  await a.goto(`http://localhost:${PORT}/`)
+  await ouvrirCoffre(a)
+  // une note avec un peu de texte, enregistrée
+  const id = await a.evaluate(async () => {
+    const t = window.trame
+    t.newNote('Note partagée')
+    await t.store.flush()
+    return t.current.id
+  })
+  await a.click('.editor')
+  await a.keyboard.type('Début de la note.')
+  await a.evaluate(() => { window.trame.commitEditor(); return window.trame.store.flush() })
+
+  // deuxième onglet, même note : lecture seule
+  b = await ctx.newPage(); watch(b, 'B')
+  await b.goto(`http://localhost:${PORT}/#note=${encodeURIComponent(id)}`)
+  await ouvrirCoffre(b, { reprendre: false })
+  await b.waitForSelector('#readOnlyTab')
+  await b.evaluate((x) => window.trame.open(x), id)
+  ok(await b.evaluate(() => window.trame.readOnly), 'le 2e onglet est en lecture seule')
+  ok((await texte(b)).includes('Début de la note.'), 'le 2e onglet montre la note')
+  const versionsAvant = await b.evaluate((x) => window.trame.store.versions(x).then((v) => v.length), id)
+  const majAvant = await b.evaluate((x) => window.trame.store.get(x).updated, id)
+
+  // frappe dans l'onglet qui écrit : visible dans l'autre presque tout de suite
+  await a.bringToFront()
+  await a.click('.editor')
+  await a.keyboard.press('Control+End')
+  await a.keyboard.type(' Ajout depuis A.')
+  const ms = await attendre(b, 'Ajout depuis A.')
+  ok(ms < 1500, `la modif apparaît dans l'autre onglet en ${ms} ms`)
+  ok(!(await b.evaluate(() => window.trame.store.isDirty())), "l'onglet en lecture seule n'a rien à enregistrer")
+
+  // titre et nouvelle note suivent aussi
+  await a.fill('#title', 'Note partagée (renommée)')
+  await b.waitForFunction(() => document.querySelector('#title').value === 'Note partagée (renommée)', null, { timeout: 3000 })
+  ok(true, 'le titre suit')
+  await a.evaluate(async () => { const t = window.trame; const cur = t.current.id; t.newNote('Autre note'); await t.store.flush(); t.open(cur) })
+  await b.waitForFunction(() => [...window.trame.store.notes.values()].some((n) => n.title === 'Autre note'), null, { timeout: 3000 })
+  ok(true, "une note créée dans l'onglet qui écrit apparaît dans la liste de l'autre")
+
+  // l'onglet en lecture seule n'a jamais écrit : ni note plus récente que celle de A, ni version en plus
+  await a.evaluate(() => { window.trame.commitEditor(); return window.trame.store.flush() })
+  const depuisA = await a.evaluate((x) => window.trame.store.get(x).updated, id)
+  const enBase = await b.evaluate((x) => window.trame.store.get(x).updated, id)
+  ok(enBase === depuisA && enBase > majAvant, "l'onglet en lecture seule a la même version que l'onglet qui écrit")
+
+  // A se ferme : B prend le relais et peut modifier
+  await a.close()
+  await b.waitForFunction(() => !window.trame.readOnly, null, { timeout: 5000 })
+  ok(!(await b.$('#readOnlyTab')), 'le bandeau « lecture seule » disparaît quand l’autre onglet se ferme')
+  ok((await texte(b)).includes('Ajout depuis A.'), "B garde la dernière modif de A")
+  await b.bringToFront()
+  await b.click('.editor')
+  await b.keyboard.press('Control+End')
+  await b.keyboard.type(' Puis B.')
+  await b.evaluate(() => { window.trame.commitEditor(); return window.trame.store.flush() })
+  const fin = await b.evaluate(async (x) => { const t = window.trame; await t.store.load(); return { txt: JSON.stringify(t.store.get(x).doc), v: (await t.store.versions(x)).length } }, id)
+  ok(fin.txt.includes('Ajout depuis A.') && fin.txt.includes('Puis B.'), 'la note enregistrée contient la modif de A puis celle de B')
+  ok(fin.v >= versionsAvant, "l'historique est gardé")
+  ok(!errors.length, 'aucune erreur dans les pages' + (errors.length ? ' : ' + errors.join(' | ') : ''))
+} catch (e) {
+  console.error(e)
+  await (b ?? a).screenshot({ path: 'e2e/out-deux-onglets.png' }).catch(() => {})
+  process.exitCode = 1
+} finally {
+  await browser.close()
+  await srv.close()
+}

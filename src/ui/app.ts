@@ -24,7 +24,7 @@ import { startThemes } from './themes'
 import { isDesktop } from '../platform/desktop'
 import { fmtBytes } from '../store/persist'
 import { Space } from '../store/space'
-import { onQuota } from '../store/db'
+import { onQuota, onOtherTabWrite } from '../store/db'
 import { openSpace } from './space'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
@@ -116,7 +116,10 @@ export class App {
     $('#findHost').append(this.find.el)
     this.editor.setEditable(!this.readOnly, false)
     this.wirePhone()
-    if (this.readOnly) this.banner('Trame est déjà ouverte dans un autre onglet : celui-ci est en lecture seule pour éviter d’écraser tes notes.', 'warn')
+    if (this.readOnly) {
+      this.banner('Trame est déjà ouverte dans un autre onglet : celui-ci est en lecture seule pour éviter d’écraser tes notes. Ce que tu modifies là-bas s’affiche ici tout de suite.', 'warn', 'readOnlyTab')
+      this.followWriterTab()
+    }
 
     this.store.onChange(() => {
       // frappe dans le titre : seul l'élément de la liste change tout de suite, la liste entière un peu après
@@ -157,14 +160,67 @@ export class App {
     if (!this.readOnly) watchClips(this, clip)
     else if (clip) toast('Trame est déjà ouverte dans un autre onglet : la capture se fait là-bas')
     startAutoLock(this, this.vault)
-    if (!this.readOnly) {
-      void this.sync.start().then(() => {
-        // coffre tout neuf : proposer tout de suite où le ranger (Drive, NAS, dossier)
-        if (localStorage.getItem(OFFER_SYNC)) { localStorage.removeItem(OFFER_SYNC); void this.sync.offerFirstSync() }
-      })
-      startLinkPurge()
-    }
+    if (!this.readOnly) this.startWriting()
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
+  }
+
+  /** Ce que seul l'onglet qui écrit fait : synchro, ménage des liens partagés. */
+  private startWriting() {
+    void this.sync.start().then(() => {
+      // coffre tout neuf : proposer tout de suite où le ranger (Drive, NAS, dossier)
+      if (localStorage.getItem(OFFER_SYNC)) { localStorage.removeItem(OFFER_SYNC); void this.sync.offerFirstSync() }
+    })
+    startLinkPurge()
+  }
+
+  /**
+   * Onglet en lecture seule : il suit l'onglet qui écrit. Chaque enregistrement fait là-bas (frappe,
+   * synchro venue d'un autre appareil, dossiers…) est relu ici aussitôt. Cet onglet n'écrit jamais :
+   * il ne peut rien écraser. Quand l'onglet qui écrivait se ferme, celui-ci prend le relais.
+   */
+  private followWriterTab() {
+    const pending = new Set<string>()
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let busy: Promise<void> = Promise.resolve()
+    const stop = onOtherTabWrite((ids) => {
+      for (const id of ids) pending.add(id)
+      // plusieurs enregistrements rapprochés (frappe continue) : une seule relecture
+      timer ??= setTimeout(() => {
+        timer = null
+        const ids = [...pending]; pending.clear()
+        busy = busy.then(() => this.refreshAfterSync(ids)).catch((e) => console.warn('Trame : relecture après un autre onglet', e))
+      }, 60)
+    })
+    if (!navigator.locks) return
+    // en file d'attente : le verrou arrive quand l'onglet qui écrit se ferme (ou se recharge)
+    void navigator.locks.request('trame-writer', async () => {
+      stop()
+      if (timer) { clearTimeout(timer); timer = null }
+      await busy
+      await this.becomeWriter()
+      return new Promise<void>(() => {}) // garde le verrou tant que l'onglet vit
+    })
+  }
+
+  /** L'onglet qui écrivait s'est fermé : celui-ci relit tout depuis la base, puis devient modifiable. */
+  private async becomeWriter() {
+    try {
+      await this.refreshAfterSync(this.current ? [this.current.id] : [], true)
+    } catch (e) {
+      console.warn('Trame : reprise de l’écriture', e)
+      this.banner('L’autre onglet de Trame est fermé, mais celui-ci n’a pas pu relire tes notes : recharge la page pour les modifier.', 'warn', 'readOnlyTab', { label: 'Recharger', run: () => location.reload() })
+      return
+    }
+    this.readOnly = false
+    document.getElementById('readOnlyTab')?.remove()
+    setGraphPrefsWritable(true)
+    await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
+    this.applyEditable()
+    this.renderTop()
+    this.renderStatus()
+    watchClips(this, null)
+    this.startWriting()
+    toast('L’autre onglet de Trame est fermé : celui-ci peut maintenant modifier tes notes.')
   }
 
   /** Un seul onglet écrit à la fois (sinon deux onglets s'écrasent l'un l'autre). */
@@ -627,6 +683,9 @@ export class App {
     this.renderStatus('…')
   }
 
+  /** Une note est affichée (la synchro relit alors l'endroit plus souvent). */
+  noteOpen() { return !!this.current && !this.atHome }
+
   /** La note est-elle en train d'être tapée (pas encore copiée dans la mémoire) ? */
   isEditing(id: string) { return !!this.editTimer && this.current?.id === id }
 
@@ -653,7 +712,10 @@ export class App {
     this.current = fresh
     if (ids.includes(cur.id) && !this.isEditing(cur.id) && !this.store.isDirty(cur.id)) {
       ;($('#title') as HTMLInputElement).value = fresh.title
+      // la lecture reste où elle en était (la note change sous les yeux, la page ne saute pas en haut)
+      const sc = $('#scroll'), top = sc.scrollTop
       this.showDoc(fresh.doc)
+      sc.scrollTop = top
       this.applyEditable()
       this.renderTop()
     }

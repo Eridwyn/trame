@@ -32,8 +32,12 @@ export const NATIVE_KEY = 'sync:native'
 export const NATIVE_PLUS_KEY = 'sync:native-plus'
 /** état de synchro du coffre local de Trame.exe (celui de l'endroit en plus garde `sync:state`) */
 export const LOCAL_STATE_KEY = 'sync:state:local'
+/** relecture de l'endroit : toutes les minutes… */
 const EVERY = 60_000
-const AFTER_SAVE = 4_000
+/** … et toutes les 10 s quand une note est ouverte dans une fenêtre visible (passage éclair : une requête si rien n'a bougé) */
+const WATCH_EVERY = 10_000
+/** envoi juste après l'enregistrement (une frappe continue ne fait partir qu'un envoi par seconde environ) */
+const AFTER_SAVE = 1_000
 /** renouvellement du jeton Google au prochain clic, 5 min avant l'échéance */
 const RENEW_BEFORE = 5 * 60_000
 
@@ -47,6 +51,8 @@ export interface SyncHost {
   /** « Libérer de la place » (stockage du navigateur presque plein ou plein). */
   freeSpace?(): void
   spaceLevel?(): 'ok' | 'near' | 'full'
+  /** Une note est-elle affichée (on relit alors l'endroit plus souvent, pour voir vite les modifs d'ailleurs) ? */
+  noteOpen?(): boolean
 }
 
 type Status = { kind: 'off' } | { kind: 'wait' } | { kind: 'busy' } | { kind: 'ok'; at: number } | { kind: 'error'; msg: string } | { kind: 'reconnect' }
@@ -72,6 +78,8 @@ export class SyncManager {
   /** Ménage lancé après une synchro, qui continue en fond (les essais l'attendent avant de changer de base). */
   background: Promise<void> = Promise.resolve()
   private timer: ReturnType<typeof setTimeout> | null = null
+  /** début du dernier passage (relecture régulière) */
+  private lastStart = 0
 
   constructor(private app: SyncHost) {
     if (typeof document !== 'undefined') document.addEventListener('click', (e) => this.renewOnClick(e), true)
@@ -137,11 +145,15 @@ export class SyncManager {
     }
     if (this.local || this.storage) void this.syncNow(true)
     else void this.dailyCleanup()
-    setInterval(() => void this.syncNow(true), EVERY)
+    setInterval(() => {
+      const watching = document.visibilityState === 'visible' && !!this.app.noteOpen?.()
+      if (watching || Date.now() - this.lastStart >= EVERY - 1000) void this.syncNow(true)
+    }, WATCH_EVERY)
     this.app.store.onState(() => {
       if (this.app.store.state.kind !== 'saved' || !this.active()) return
-      if (this.timer) clearTimeout(this.timer)
-      this.timer = setTimeout(() => void this.syncNow(true), AFTER_SAVE)
+      // déjà prévu : on ne repousse pas (pendant une frappe continue, un envoi part quand même chaque seconde)
+      if (this.timer) return
+      this.timer = setTimeout(() => { this.timer = null; void this.syncNow(true) }, AFTER_SAVE)
     })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void this.syncNow(true) })
     this.render()
@@ -244,6 +256,7 @@ export class SyncManager {
     if (!this.active(auto)) return Promise.resolve()
     // une synchro tourne déjà : on attend aussi celle qui la suit (à la fermeture, la dernière modif doit partir)
     if (this.running) { this.again = true; this.againAuto &&= auto; return this.running.then(() => this.running ?? undefined) }
+    this.lastStart = Date.now()
     this.running = this.run(auto).finally(() => {
       this.running = null
       if (this.again) { const a = this.againAuto; this.again = false; this.againAuto = true; void this.syncNow(a) }
