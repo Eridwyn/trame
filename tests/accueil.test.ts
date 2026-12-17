@@ -93,10 +93,20 @@ describe('tableau de bord', () => {
   })
   it('disposition abîmée ou inconnue : jamais d’écran vide', () => {
     expect(loadDash('{pas du json').boards[0].widgets.length).toBe(defaultBoard().widgets.length)
-    const s = loadDash(JSON.stringify({ boards: [{ id: 'x', name: 'Cours', widgets: [{ id: '1', type: 'inconnu' }, { id: '2', type: 'ip', w: 99, h: -3 }] }], cur: 'zz', start: 'last' }))
+    const s = loadDash(JSON.stringify({ boards: [{ id: 'x', name: 'Cours', widgets: [{ id: '1', type: 'inconnu' }, { id: '2', type: 'ip', w: 99, h: -3 }] }], cur: 'zz', start: 'last', v: 2 }))
     expect(s.boards[0].widgets).toEqual([{ id: '2', type: 'ip', w: 4, h: 1 }])
     expect(s.cur).toBe('x')
     expect(s.start).toBe('last')
+  })
+  it('disposition d’avant la 0.3.0 : le calendrier est ajouté une seule fois, après « À faire »', () => {
+    const old = JSON.stringify({ boards: [{ id: 'a', name: 'Accueil', widgets: [{ id: '1', type: 'taches' }, { id: '2', type: 'ip' }] }, { id: 'b', name: 'Cours', widgets: [] }], cur: 'a' })
+    const s = loadDash(old)
+    expect(s.boards[0].widgets.map((w) => w.type)).toEqual(['taches', 'calendrier', 'ip'])
+    expect(s.boards[1].widgets).toEqual([])
+    expect(s.v).toBe(2)
+    // retiré ensuite par la personne : il ne revient pas
+    const again = loadDash(JSON.stringify({ ...JSON.parse(old), v: 2 }))
+    expect(again.boards[0].widgets.map((w) => w.type)).toEqual(['taches', 'ip'])
   })
   it('titre de la note du jour, triable', () => {
     expect(dayTitle(new Date(2026, 11, 17))).toMatch(/^2026-12-17 · jeudi 17 décembre$/)
