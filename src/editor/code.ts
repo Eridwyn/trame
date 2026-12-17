@@ -104,7 +104,7 @@ export function langId(raw: unknown): string | null {
 /** Au-delà, pas de couleur (un journal collé de plusieurs Mo ne doit pas ralentir la frappe). */
 export const MAX_COLOR = 60_000
 /** Au-delà, la devinette du langage (qui essaie tous les langages) est coupée : texte brut. */
-export const MAX_AUTO = 8_000
+export const MAX_AUTO = 3_000
 /** Langages essayés en auto (les autres se trompent trop souvent sur une sortie de commande). */
 const AUTO_SUBSET = ['powershell', 'cisco', 'bash', 'dos', 'python', 'sql', 'json', 'yaml', 'xml', 'javascript']
 
@@ -139,10 +139,12 @@ export function colorize(text: string, language: unknown): { spans: Span[]; lang
   } catch { return { spans: [], lang: null } }
 }
 
-/** Mémoire des derniers blocs colorés (clé : langage + texte). */
+/** Mémoire des derniers petits textes colorés (clé : langage + texte), pour la page partagée et les essais. */
 const memo = new Map<string, { spans: Span[]; lang: string | null }>()
-const MEMO_MAX = 300
+const MEMO_MAX = 50
+const MEMO_TEXT = 4_000
 export function colorizeCached(text: string, language: unknown) {
+  if (text.length > MEMO_TEXT) return colorize(text, language) // pas de gros textes en mémoire
   const key = String(language ?? '') + '\u0000' + text
   let r = memo.get(key)
   if (r) { memo.delete(key); memo.set(key, r); return r } // récemment utilisé : passe en fin de file
@@ -154,35 +156,116 @@ export function colorizeCached(text: string, language: unknown) {
 
 /** Langage deviné du dernier rendu d'un bloc en mode auto (affiché dans le menu : « Auto (PowerShell) »). */
 export const guessed = new WeakMap<PMNode, string | null>()
+/**
+ * Couleurs de chaque bloc, par nœud : ProseMirror réutilise les nœuds qui n'ont pas changé,
+ * donc un bloc intact ne coûte rien, et la mémoire est rendue toute seule quand le nœud disparaît.
+ */
+const byNode = new WeakMap<PMNode, Span[]>()
+/** Blocs colorés « au plus vite » pendant la frappe : vraie coloration (ou devinette) un peu après, au repos. */
+const provisional = new WeakSet<PMNode>()
+/** En dessous, la coloration pendant la frappe est immédiate (quelques ms) ; au-dessus, elle attend le repos. */
+export const LIVE_MAX = 5_000
+/** Délai de repos avant la vraie coloration. */
+export const IDLE_MS = 500
+
+function full(node: PMNode): Span[] {
+  let spans = byNode.get(node)
+  if (!spans) {
+    const r = colorize(node.textContent, node.attrs.language)
+    spans = r.spans
+    byNode.set(node, spans)
+    guessed.set(node, r.lang)
+    provisional.delete(node)
+  }
+  return spans
+}
+
+/** Pendant la frappe : rien de coûteux. null = garder les couleurs d'avant (décalées) jusqu'au repos. */
+function live(node: PMNode, old: PMNode | null): Span[] | null {
+  const text = node.textContent
+  if (langId(node.attrs.language)) {
+    if (text.length <= LIVE_MAX) return full(node)
+    provisional.add(node)
+    return null
+  }
+  // auto : on garde le langage deviné avant la frappe, la devinette (qui essaie 10 langages) attend le repos
+  const prev = old ? guessed.get(old) : undefined
+  if (prev === undefined) return full(node) // bloc neuf (collé, chargé) : tout de suite
+  guessed.set(node, prev)
+  provisional.add(node)
+  if (!prev || text.length > LIVE_MAX) return null
+  const spans = colorize(text, prev).spans
+  return spans
+}
+
+function decoFor(spans: Span[], pos: number) {
+  return spans.map(([a, b, cls]) => Decoration.inline(pos + 1 + a, pos + 1 + b, { class: cls }))
+}
 
 function decorate(doc: PMNode, name: string): DecorationSet {
   const decos: Decoration[] = []
   doc.descendants((node, pos) => {
     if (node.type.name !== name) return true
-    const { spans, lang } = colorizeCached(node.textContent, node.attrs.language)
-    guessed.set(node, lang)
-    for (const [a, b, cls] of spans) decos.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: cls }))
+    decos.push(...decoFor(full(node), pos))
     return false
   })
   return DecorationSet.create(doc, decos)
 }
 
-export const colorKey = new PluginKey<DecorationSet>('trame-code-colors')
+interface ColorState { set: DecorationSet; pending: boolean }
 
-/** Plugin de couleurs : recalcule à chaque changement du document, mais chaque bloc inchangé sort de la mémoire. */
+export const colorKey = new PluginKey<ColorState>('trame-code-colors')
+
+/**
+ * Plugin de couleurs. À chaque changement, seuls les blocs modifiés sont recolorés (les autres gardent leurs
+ * décorations, simplement décalées) ; les gros blocs et la devinette du langage attendent 500 ms de repos.
+ */
 export function codeColors(name: string) {
-  return new Plugin<DecorationSet>({
+  return new Plugin<ColorState>({
     key: colorKey,
     state: {
-      init: (_, { doc }) => decorate(doc, name),
+      init: (_, { doc }) => ({ set: decorate(doc, name), pending: false }),
       apply: (tr, old) => {
-        if (!tr.docChanged) return old
+        const idle = tr.getMeta(colorKey) === 'idle'
+        if (!tr.docChanged && !idle) return old
         // un document sans bloc de code (avant comme après) ne coûte qu'un parcours rapide
-        if (!hasCode(tr.doc, name) && !hasCode(tr.before, name)) return old.map(tr.mapping, tr.doc)
-        return decorate(tr.doc, name)
+        if (!idle && !hasCode(tr.doc, name) && !hasCode(tr.before, name)) return { set: old.set.map(tr.mapping, tr.doc), pending: false }
+        let set = tr.docChanged ? old.set.map(tr.mapping, tr.doc) : old.set
+        let pending = false
+        const inv = tr.docChanged ? tr.mapping.invert() : null
+        tr.doc.descendants((node, pos) => {
+          if (node.type.name !== name) return true
+          const end = pos + node.nodeSize - 1
+          const replace = (spans: Span[]) => { set = set.remove(set.find(pos + 1, end)).add(tr.doc, decoFor(spans, pos)) }
+          if (idle) { if (provisional.has(node)) replace(full(node)); return false }
+          const done = byNode.get(node)
+          if (done) {
+            // bloc intact : ses couleurs ont suivi ; si elles ont disparu (annulation qui remet un ancien bloc), on les remet
+            if (done.length && !set.find(pos + 1, end).length) replace(done)
+          } else if (provisional.has(node)) pending = true
+          else {
+            const o = inv ? tr.before.nodeAt(inv.map(pos, 1)) : null
+            const spans = live(node, o && o.type === node.type ? o : null)
+            if (spans) replace(spans)
+            if (provisional.has(node)) pending = true
+          }
+          return false
+        })
+        return { set, pending }
       },
     },
-    props: { decorations: (state) => colorKey.getState(state) },
+    props: { decorations: (state) => colorKey.getState(state)?.set },
+    view: () => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      return {
+        update(view) {
+          if (!colorKey.getState(view.state)?.pending) return
+          clearTimeout(timer)
+          timer = setTimeout(() => { if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(colorKey, 'idle').setMeta('addToHistory', false)) }, IDLE_MS)
+        },
+        destroy() { clearTimeout(timer) },
+      }
+    },
   })
 }
 
@@ -242,7 +325,6 @@ export function codeBlockView(opts: { toast: (m: string) => void }) {
       sel.value = id ?? ''
       code.className = id ? 'language-' + id : ''
       pre.classList.toggle('pkeep', !!cur.attrs.keep)
-      sel.disabled = !editor.isEditable
     }
     paint()
 

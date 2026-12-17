@@ -1,7 +1,7 @@
 // Essai de bout en bout : affichage téléphone (liste / note, lecture, ✏️). node e2e/mobile.mjs (après npm run build)
 import { devices } from '@playwright/test'
 import { preview } from 'vite'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ouvrirCoffre, reprendreNote } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
@@ -58,8 +58,9 @@ try {
   await shot('3-recherche')
   // rechargement : arrive sur la liste
   await page.reload()
-  await ouvrirCoffre(page)
+  await ouvrirCoffre(page, { reprendre: false })
   ok(await vis('.side') && !(await vis('.main')), 'au démarrage : la liste')
+  await reprendreNote(page)
   // grand écran : rien ne change
   await page.setViewportSize({ width: 1300, height: 800 })
   await page.waitForTimeout(200)

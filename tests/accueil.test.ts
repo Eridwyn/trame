@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildGraph, filterGraph, colorOf, folderIndex, equipmentOfSvg, factsOf, DEFAULT_FILTERS } from '../src/graph/data'
-import { openTasks, checkTask, loadDash, defaultBoard, dayTitle } from '../src/ui/dashboard'
-import { matchCommands, type Command } from '../src/ui/palette'
+import { openTasks, checkTask, uncheckTask, loadDash, defaultBoard, dayTitle } from '../src/ui/dashboard'
+import { matchCommands, cmdMode, setCommands, type Command } from '../src/ui/palette'
 import { accentVars, contrast, hexRgb } from '../src/ui/themes'
 import type { Note } from '../src/model'
 import type { JSONContent } from '@tiptap/core'
@@ -53,6 +53,7 @@ describe('graphe des liens', () => {
     expect(equipmentOfSvg(svg)).toEqual(['SW-Core', 'R1', '<img src=x>'])
     expect(equipmentOfSvg('<svg></svg>')).toEqual([])
     expect(equipmentOfSvg("<svg><metadata id='inkdata'>{abîmé</metadata></svg>")).toEqual([])
+    expect(equipmentOfSvg('<metadata x'.repeat(5000) + svg)).toEqual(['SW-Core', 'R1', '<img src=x>'])
   })
   it('couleurs : groupes d’abord, sinon couleur du dossier de premier niveau (différente par dossier)', () => {
     const g = buildGraph(src, { showTags: false, attachments: false, equipment: false })
@@ -85,6 +86,10 @@ describe('tableau de bord', () => {
     expect(openTasks(doc).length).toBe(2) // l'original n'a pas bougé
     expect(checkTask(doc, a.path, 'Autre texte')).toBeNull()
     expect(checkTask(doc, [9, 9], 'Faire A')).toBeNull()
+    // « Annuler » : seulement la même case, toujours cochée
+    expect(openTasks(uncheckTask(out, a.path, a.text)!).length).toBe(2)
+    expect(uncheckTask(out, a.path, 'Autre texte')).toBeNull()
+    expect(uncheckTask(doc, a.path, a.text)).toBeNull() // pas cochée
   })
   it('disposition abîmée ou inconnue : jamais d’écran vide', () => {
     expect(loadDash('{pas du json').boards[0].widgets.length).toBe(defaultBoard().widgets.length)
@@ -111,6 +116,17 @@ describe('palette', () => {
     expect(matchCommands(cmds, 'thème').map((c) => c.name)).toEqual(['theme'])
     expect(matchCommands(cmds, 'liens').map((c) => c.name)).toEqual(['graphe'])
     expect(matchCommands(cmds, '').length).toBe(3)
+  })
+  it('« / » + commande ; un chemin reste une recherche', () => {
+    setCommands(cmds)
+    const app = {} as never
+    expect(cmdMode(app, '/')).toBe(true)
+    expect(cmdMode(app, '/th')).toBe(true)
+    expect(cmdMode(app, '/theme sombre')).toBe(true)
+    expect(cmdMode(app, '/etc/hosts')).toBe(false)
+    expect(cmdMode(app, '/var/log')).toBe(false)
+    expect(cmdMode(app, '/zzz')).toBe(false)
+    expect(cmdMode(app, 'theme')).toBe(false)
   })
 })
 

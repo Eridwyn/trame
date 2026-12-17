@@ -189,6 +189,11 @@ export function folderIndex(nodes: GNode[]): Map<string, number> {
 
 /** Noms des équipements d'un dessin (SVG du dessin, métadonnées « inkdata »). */
 export function equipmentOfSvg(svg: string): string[] {
+  if (svg.length > 5_000_000) return [] // garde-fou : un dessin n'est jamais aussi gros
+  const at = svg.indexOf('inkdata')
+  if (at < 0) return []
+  // la recherche part de la balise <metadata> qui précède « inkdata » (pas de retour en arrière sur tout le fichier)
+  svg = svg.slice(Math.max(0, svg.lastIndexOf('<metadata', at)))
   const m = /<metadata[^>]*id=['"]inkdata['"][^>]*>([\s\S]*?)<\/metadata>/.exec(svg)
   if (!m) return []
   const txt = m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&apos;/g, "'").replace(/&amp;/g, '&')

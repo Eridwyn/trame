@@ -41,22 +41,34 @@ export function matchCommands(list: Command[], q: string): Command[] {
   return [...starts, ...inside]
 }
 
+/** Mode commande : « / » seul, ou « / » + un mot qui correspond à une commande (sinon c'est une recherche, ex. /etc/hosts). */
+export function cmdMode(app: App, v: string): boolean {
+  if (!v.startsWith('/')) return false
+  const word = v.slice(1).split(' ')[0]
+  if (!word) return true
+  if (/[/\\.:]/.test(word)) return false
+  return matchCommands(available(app), word).length > 0
+}
+
 /**
  * Logique commune : un champ, une liste. `notes` : chercher aussi dans les notes (sinon, sans « / », rien n'est proposé).
  * Renvoie une fonction de nettoyage.
  */
-export function attachPalette(app: App, input: HTMLInputElement, list: HTMLElement, opts: { notes: boolean; done?: () => void; limit?: number }): { refresh: () => void; active: () => boolean; destroy: () => void } {
+export function attachPalette(app: App, input: HTMLInputElement, list: HTMLElement, opts: { notes: boolean; done?: () => void; limit?: number; recent?: boolean }): { refresh: () => void; active: () => boolean; destroy: () => void } {
   let items: Item[] = []
   let sel = 0
   const id = (list.id ||= 'pal-' + Math.random().toString(36).slice(2, 8))
   list.setAttribute('role', 'listbox')
   input.setAttribute('aria-controls', id)
   input.setAttribute('aria-autocomplete', 'list')
-  const isCmd = () => input.value.startsWith('/')
+  input.setAttribute('role', 'combobox')
+  input.setAttribute('aria-expanded', 'false')
+  // « / » + un mot qui ressemble à une commande ; « /etc/hosts », « /var/log » restent des recherches
+  const isCmd = () => cmdMode(app, input.value)
 
   const compute = (): Item[] => {
     const v = input.value
-    if (v.startsWith('/')) {
+    if (cmdMode(app, v)) {
       const [word, ...rest] = v.slice(1).split(' ')
       const arg = rest.join(' ')
       const all = available(app)
@@ -78,6 +90,7 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
     const q = v.trim()
     const limit = opts.limit ?? 8
     if (!q) {
+      if (opts.recent === false) return []
       return [...app.store.active].sort((a, b) => b.updated - a.updated).slice(0, limit).map((n) => ({
         kind: 'note', icon: n.pinned ? '📌' : '📝', label: n.title || 'Sans titre', sub: `${n.folder} · ${fmtDate(n.updated)}`, run: () => app.open(n.id),
       }))
@@ -93,6 +106,7 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
   const render = () => {
     list.replaceChildren()
     list.hidden = !items.length
+    input.setAttribute('aria-expanded', String(!!items.length))
     items.forEach((it, i) => {
       const row = h('div', { class: 'pal-item' + (i === sel ? ' on' : '') + ' ' + it.kind, id: `${id}-${i}` })
       row.setAttribute('role', 'option')
@@ -106,7 +120,8 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
     else input.removeAttribute('aria-activedescendant')
     list.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' })
   }
-  const refresh = () => { items = compute(); sel = 0; render() }
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const refresh = () => { if (timer) { clearTimeout(timer); timer = null } items = compute(); sel = 0; render() }
   const go = () => {
     const it = items[sel]
     if (!it) return
@@ -117,7 +132,12 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
     opts.done?.()
     it.run()
   }
-  const onInput = () => refresh()
+  // recherche dans les notes : un court délai pendant la frappe (commandes : tout de suite)
+  const onInput = () => {
+    if (!opts.notes || isCmd() || !input.value.trim()) { refresh(); return }
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(refresh, 80)
+  }
   const onKey = (e: KeyboardEvent) => {
     if (!opts.notes && !isCmd()) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -130,6 +150,7 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
       input.value = items[sel].complete!
       refresh()
     } else if (e.key === 'Enter') {
+      if (timer) refresh() // Entrée tapée avant la fin du délai : résultats à jour
       if (!items.length) return
       e.preventDefault(); e.stopPropagation()
       go()
@@ -149,7 +170,7 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
   return {
     refresh,
     active: isCmd,
-    destroy: () => { input.removeEventListener('input', onInput); input.removeEventListener('keydown', onKey); input.removeEventListener('blur', blur); input.removeEventListener('focus', focus) },
+    destroy: () => { if (timer) clearTimeout(timer); input.removeEventListener('input', onInput); input.removeEventListener('keydown', onKey); input.removeEventListener('blur', blur); input.removeEventListener('focus', focus) },
   }
 }
 
@@ -183,7 +204,8 @@ export function wirePalette(app: App) {
     if (k !== 'k' && k !== 'p') return
     const ed = app.editor?.view.dom
     if (k === 'k' && ed && ed.contains(e.target as Node)) return
-    if (document.querySelector('.overlay:not(.pal-ov)')) return
+    // une autre fenêtre est ouverte : pas de palette, mais pas non plus l'impression du navigateur
+    if (document.querySelector('.overlay:not(.pal-ov)')) { if (k === 'p') e.preventDefault(); return }
     e.preventDefault(); e.stopPropagation()
     openPalette(app)
   }, true)

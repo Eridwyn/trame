@@ -51,7 +51,7 @@ export function loadDash(raw = localStorage.getItem(KEY)): DashState {
     const s = JSON.parse(raw || 'null') as Partial<DashState> | null
     const boards = (Array.isArray(s?.boards) ? s!.boards : []).filter((b) => b && typeof b.id === 'string' && Array.isArray(b.widgets)).map((b) => ({
       id: b.id, name: String(b.name || 'Tableau').slice(0, 40),
-      widgets: b.widgets.filter((w) => w && w.type in WIDGETS).map((w) => ({ id: String(w.id || wid()), type: w.type, w: clamp(w.w, 1, 4), h: clamp(w.h, 1, 3) })),
+      widgets: b.widgets.filter((w) => w && typeof w.type === 'string' && Object.hasOwn(WIDGETS, w.type)).map((w) => ({ id: String(w.id || wid()), type: w.type, w: clamp(w.w, 1, 4), h: clamp(w.h, 1, 3) })),
     }))
     if (!boards.length) boards.push(defaultBoard())
     const cur = boards.some((b) => b.id === s?.cur) ? s!.cur! : boards[0].id
@@ -105,7 +105,7 @@ export class Dashboard {
   private dragId: string | null = null
   private timer: ReturnType<typeof setTimeout> | null = null
 
-  constructor(private app: App) { this.el.hidden = true; this.el.setAttribute('aria-label', 'Tableau de bord') }
+  constructor(private app: App) { this.el.hidden = true; this.el.setAttribute('role', 'region'); this.el.setAttribute('aria-label', 'Tableau de bord') }
 
   get startOnHome() { return this.state.start === 'home' }
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.state)) } catch { /* plein */ } }
@@ -116,6 +116,15 @@ export class Dashboard {
     if (this.el.hidden || this.editing) return
     if (this.timer) clearTimeout(this.timer)
     this.timer = setTimeout(() => { this.timer = null; if (!this.el.hidden && !this.editing && !this.el.contains(document.activeElement)) this.render() }, 400)
+  }
+
+  /** Synchro : seul le widget « État » change, sur place (le reste, dont le mini-graphe, ne bouge pas). */
+  refreshState() {
+    if (this.el.hidden || this.editing) return
+    for (const body of this.el.querySelectorAll<HTMLElement>('.w-etat .w-body')) {
+      body.replaceChildren()
+      try { stateWidget(this.app, body) } catch (e) { console.warn('Trame : widget état', e) }
+    }
   }
 
   /** Caché, le tableau est vidé (rien ne reste dans la page, ni ses identifiants). */
@@ -146,10 +155,11 @@ export class Dashboard {
       if (this.editing && x.id === b.id) t.ondblclick = () => void this.renameBoard()
       tabs.append(t)
     }
+    const tabsRow = h('div', { class: 'home-tabrow' }, tabs)
     if (this.editing) {
       const add = h('button', { type: 'button', class: 'home-tab add', textContent: '＋ Tableau', title: 'Nouveau tableau (vide ou copie de celui-ci)' })
       add.onclick = () => void this.addBoard()
-      tabs.append(add)
+      tabsRow.append(add)
     }
     const greet = h('div', { class: 'home-greet' }, h('h1', { textContent: greeting() }), h('p', { class: 'muted', textContent: new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) }))
     const tools = h('div', { class: 'home-tools' })
@@ -171,14 +181,17 @@ export class Dashboard {
     }
     head.append(greet, tools)
     const grid = h('div', { class: 'home-grid' + (this.editing ? ' editing' : '') })
+    let settings = false
     for (const w of b.widgets) {
       const def = WIDGETS[w.type]
       if (def.mod && !isOn(def.mod)) continue
+      // un seul bloc « Réglages et outils » (ses boutons ont des identifiants)
+      if (w.type === 'reglages') { if (settings) continue; settings = true }
       grid.append(this.widget(w, b))
     }
     if (this.editing) grid.append(this.adder(b))
     else if (!b.widgets.length) grid.append(h('p', { class: 'muted home-emptyb', textContent: 'Ce tableau est vide : « ✎ Modifier » pour y ajouter des widgets.' }))
-    this.el.replaceChildren(head, this.state.boards.length > 1 || this.editing ? tabs : '', grid)
+    this.el.replaceChildren(head, this.state.boards.length > 1 || this.editing ? tabsRow : '', grid)
   }
 
   private widget(w: Widget, b: Board): HTMLElement {
@@ -186,6 +199,7 @@ export class Dashboard {
     const body = h('div', { class: 'w-body' })
     const box = h('section', { class: `widget w-${w.type} ww${w.w} wh${w.h}` }, h('h2', { class: 'w-title' }, h('span', { textContent: def.icon }), ' ' + def.name), body)
     box.setAttribute('aria-label', def.name)
+    box.dataset.wid = w.id
     if (this.editing) {
       box.draggable = true
       box.classList.add('edit')
@@ -195,11 +209,17 @@ export class Dashboard {
       bar.append(
         btn('◀', 'Avancer', () => this.move(b, i, -1), i === 0),
         btn('▶', 'Reculer', () => this.move(b, i, 1), i === b.widgets.length - 1),
-        btn('↔−', 'Moins large', () => this.size(w, -1, 0), w.w <= 1),
-        btn('↔+', 'Plus large', () => this.size(w, 1, 0), w.w >= 4),
-        btn('↕−', 'Moins haut', () => this.size(w, 0, -1), w.h <= 1),
-        btn('↕+', 'Plus haut', () => this.size(w, 0, 1), w.h >= 3),
-        btn('✕', 'Masquer', () => { b.widgets.splice(b.widgets.indexOf(w), 1); this.save(); this.render() }),
+        btn('↔−', 'Moins large', () => this.size(w, -1, 0, 'Moins large'), w.w <= 1),
+        btn('↔+', 'Plus large', () => this.size(w, 1, 0, 'Plus large'), w.w >= 4),
+        btn('↕−', 'Moins haut', () => this.size(w, 0, -1, 'Moins haut'), w.h <= 1),
+        btn('↕+', 'Plus haut', () => this.size(w, 0, 1, 'Plus haut'), w.h >= 3),
+        btn('✕', 'Masquer', () => {
+          const k = b.widgets.indexOf(w)
+          b.widgets.splice(k, 1); this.save(); this.render()
+          // le focus passe au widget suivant (ou à « Ajouter un widget »)
+          const next = b.widgets[k] ?? b.widgets[k - 1]
+          ;(next ? this.el.querySelector<HTMLElement>(`[data-wid="${CSS.escape(next.id)}"] .w-edit button[title="Masquer"]`) : this.el.querySelector<HTMLElement>('.w-add button'))?.focus()
+        }),
       )
       box.insertBefore(bar, body)
       box.addEventListener('dragstart', (e) => { this.dragId = w.id; box.classList.add('dragging'); e.dataTransfer!.effectAllowed = 'move'; try { e.dataTransfer!.setData('text/plain', def.name) } catch { /* rien */ } })
@@ -227,7 +247,11 @@ export class Dashboard {
     this.save(); this.render()
     this.el.querySelectorAll<HTMLElement>('.widget')[j]?.querySelector<HTMLElement>(`button[title="${d < 0 ? 'Avancer' : 'Reculer'}"]:not(:disabled)`)?.focus()
   }
-  private size(w: Widget, dw: number, dh: number) { w.w = clamp(w.w + dw, 1, 4); w.h = clamp(w.h + dh, 1, 3); this.save(); this.render() }
+  private size(w: Widget, dw: number, dh: number, title: string) {
+    w.w = clamp(w.w + dw, 1, 4); w.h = clamp(w.h + dh, 1, 3); this.save(); this.render()
+    const bar = this.el.querySelector<HTMLElement>(`[data-wid="${CSS.escape(w.id)}"] .w-edit`)
+    ;(bar?.querySelector<HTMLElement>(`button[title="${title}"]:not(:disabled)`) ?? bar?.querySelector<HTMLElement>('button:not(:disabled)'))?.focus()
+  }
 
   private adder(b: Board): HTMLElement {
     const box = h('section', { class: 'widget w-add ww2 wh1' }, h('h2', { class: 'w-title', textContent: '＋ Ajouter un widget' }))
@@ -235,6 +259,7 @@ export class Dashboard {
     for (const [type, def] of Object.entries(WIDGETS) as [WType, WDef][]) {
       if (def.mod && !isOn(def.mod)) continue
       const there = b.widgets.some((x) => x.type === type)
+      if (there && type === 'reglages') continue // un seul exemplaire
       const btn = h('button', { type: 'button', class: 'btn small' + (there ? '' : ' primary'), textContent: `${def.icon} ${def.name}`, title: def.desc + (there ? ' (déjà sur ce tableau : en ajouter un autre)' : '') })
       btn.onclick = () => { b.widgets.push(W(type)); this.save(); this.render() }
       list.append(btn)
@@ -277,14 +302,11 @@ export class Dashboard {
     const empty = (t: string) => h('p', { class: 'muted small w-empty', textContent: t })
     switch (type) {
       case 'recherche': {
-        const input = h('input', { type: 'search', class: 'dlg-in', placeholder: 'Chercher une note… ou / pour une commande', autocomplete: 'off' })
+        const input = h('input', { type: 'search', class: 'w-in', placeholder: 'Chercher une note… ou / pour une commande', autocomplete: 'off' })
         input.setAttribute('aria-label', 'Chercher une note ou lancer une commande')
         const list = h('div', { class: 'pal-list w-pal' })
-        const p = attachPalette(app, input, list, { notes: true, limit: 6 })
         // rien n'est proposé tant qu'on n'a rien tapé (le widget « Reprendre » montre déjà les récentes)
-        input.addEventListener('input', () => { if (!input.value) list.hidden = true })
-        list.hidden = true
-        input.addEventListener('focus', () => { if (!input.value) list.hidden = true })
+        const p = attachPalette(app, input, list, { notes: true, limit: 6, recent: false })
         body.append(input, list, h('p', { class: 'muted small', textContent: 'Ctrl+K depuis n’importe où.' }))
         this.cleanups.push(p.destroy)
         break
@@ -338,12 +360,12 @@ export class Dashboard {
         break
       }
       case 'ip': {
-        const input = h('input', { class: 'dlg-in', placeholder: '192.168.1.10/24', autocomplete: 'off', spellcheck: false, value: localStorage.getItem('trame-w-ip') ?? '' })
+        const input = h('input', { class: 'w-in', placeholder: '192.168.1.10/24', autocomplete: 'off', spellcheck: false, value: lastIp })
         input.setAttribute('aria-label', 'Adresse IP avec masque')
         const out = h('div', { class: 'w-ipout' })
         out.setAttribute('aria-live', 'polite')
         const calc = () => {
-          localStorage.setItem('trame-w-ip', input.value)
+          lastIp = input.value // en mémoire seulement : un adressage client ne reste pas en clair sur le disque
           out.replaceChildren()
           if (!input.value.trim()) { out.append(empty('Adresse/masque : 10.0.0.5/8, ou 172.16.3.1 255.255.240.0')); return }
           const p = parseIp(input.value)
@@ -360,14 +382,15 @@ export class Dashboard {
         break
       }
       case 'commandes': {
-        const favs = new Set<string>(JSON.parse(localStorage.getItem('trame-cmd-fav') || '[]') as string[])
+        const favs = loadFavs()
         void loadTemplates().then((s) => {
           const list = visibleTemplates(s).sort((a, b) => Number(favs.has(b.id)) - Number(favs.has(a.id)))
           if (!list.length) body.append(empty('Aucune commande : crée tes modèles avec 🧩 (Alt+M dans une note).'))
           for (const t of list.slice(0, 12)) {
             const star = h('button', { type: 'button', class: 'w-star' + (favs.has(t.id) ? ' on' : ''), textContent: favs.has(t.id) ? '★' : '☆', title: favs.has(t.id) ? 'Retirer des favorites' : 'Mettre en favorite (en haut de la liste)' })
             star.setAttribute('aria-label', `${star.title} : ${t.name}`)
-            star.onclick = () => { if (favs.has(t.id)) favs.delete(t.id); else favs.add(t.id); localStorage.setItem('trame-cmd-fav', JSON.stringify([...favs])); this.render() }
+            star.dataset.id = t.id
+            star.onclick = () => { if (favs.has(t.id)) favs.delete(t.id); else favs.add(t.id); saveFavs(favs); this.render(); this.el.querySelector<HTMLElement>(`.w-star[data-id="${CSS.escape(t.id)}"]`)?.focus() }
             const go = h('button', { type: 'button', class: 'w-note' }, h('span', { class: 'w-t', textContent: t.name || 'Sans nom' }))
             go.onclick = () => app.run('commandes', t.id)
             body.append(h('div', { class: 'w-cmd' }, star, go))
@@ -408,11 +431,15 @@ function tasksWidget(app: App, body: HTMLElement, box: HTMLElement) {
         const doc = note && checkTask(note.doc, t.path, t.text)
         if (!doc) { cb.checked = false; toast('La note a changé : ouvre-la pour cocher'); return }
         app.store.update(n.id, { doc })
-        toast('Tâche cochée', 6000, { label: 'Annuler', run: () => uncheck(app, n.id, t.path) })
+        // la ligne reste (barrée) jusqu'au prochain affichage : pas de liste qui saute sous le doigt
+        cb.disabled = true
+        row.classList.add('done')
+        toast('Tâche cochée', 6000, { label: 'Annuler', run: () => { if (uncheck(app, n.id, t.path, t.text)) { cb.checked = false; cb.disabled = false; row.classList.remove('done') } } })
       }
       const go = h('button', { type: 'button', class: 'w-task-t', textContent: t.text, title: `Ouvrir « ${n.title || 'Sans titre'} »` })
       go.onclick = () => app.open(n.id)
-      rows.push(h('div', { class: 'w-task' }, cb, h('div', {}, go, h('small', { class: 'muted', textContent: n.title || 'Sans titre' }))))
+      const row = h('div', { class: 'w-task' }, cb, h('div', {}, go, h('small', { class: 'muted', textContent: n.title || 'Sans titre' })))
+      rows.push(row)
     }
   }
   if (!total) body.append(emptyMsg('Rien à faire : toutes les cases sont cochées. « [] » en début de ligne crée une case.'))
@@ -420,17 +447,33 @@ function tasksWidget(app: App, body: HTMLElement, box: HTMLElement) {
   box.querySelector('.w-title')?.append(total ? h('span', { class: 'w-badge', textContent: String(total) }) : '')
 }
 
-/** « Annuler » après avoir coché depuis le tableau de bord. */
-function uncheck(app: App, id: string, path: number[]) {
-  const cur = app.store.get(id)
-  if (!cur) return
-  const back = structuredClone(cur.doc)
+/** « Annuler » après avoir coché depuis le tableau de bord : seulement si c'est bien la même case, toujours cochée. */
+export function uncheckTask(doc: JSONContent, path: number[], text: string): JSONContent | null {
+  const back = structuredClone(doc)
   let x: JSONContent | undefined = back
   for (const i of path) x = x?.content?.[i]
-  if (x?.type !== 'taskItem') return
+  if (!x || x.type !== 'taskItem' || !x.attrs?.checked) return null
+  const own = (x.content ?? []).filter((c) => c.type !== 'taskList').map((c) => docText(c)).join(' ').replace(/\s+/g, ' ').trim()
+  if (own !== text) return null
   x.attrs = { ...x.attrs, checked: false }
-  app.store.update(id, { doc: back })
+  return back
 }
+function uncheck(app: App, id: string, path: number[], text: string): boolean {
+  const cur = app.store.get(id)
+  // note ouverte entre-temps : l'éditeur a la main (sinon il réécrirait la version cochée)
+  const back = cur && app.current?.id !== id ? uncheckTask(cur.doc, path, text) : null
+  if (!back) { toast('Impossible d’annuler ici : ouvre la note pour décocher'); return false }
+  app.store.update(id, { doc: back })
+  return true
+}
+
+/** Modèles de commandes favoris (identifiants seulement). */
+function loadFavs(): Set<string> {
+  try { const v = JSON.parse(localStorage.getItem('trame-cmd-fav') || '[]'); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []) } catch { return new Set() }
+}
+function saveFavs(f: Set<string>) { try { localStorage.setItem('trame-cmd-fav', JSON.stringify([...f])) } catch { /* plein */ } }
+/** Dernière adresse du widget « Calcul IP » : en mémoire seulement, oubliée au verrouillage. */
+let lastIp = ''
 
 /** Enregistrement, synchro, place, version. */
 function stateWidget(app: App, body: HTMLElement) {

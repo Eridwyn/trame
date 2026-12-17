@@ -44,6 +44,9 @@ export class GraphView {
   private w = 0; private hgt = 0; private dpr = 1
   private hover: P | null = null
   private drag: { node: P | null; x0: number; y0: number; tx0: number; ty0: number; moved: boolean; id: number } | null = null
+  /** Doigts posés (pincement pour zoomer). */
+  private pts = new Map<number, { x: number; y: number }>()
+  private pinch: { d: number } | null = null
   private colors = { text: '#222', muted: '#888', line: '#999', accent: '#4343bf', bg: '#fff', fallback: '#888' }
   private ro: ResizeObserver
   private offTheme: () => void
@@ -203,9 +206,18 @@ export class GraphView {
   private wire() {
     const c = this.canvas
     const pos = (e: MouseEvent) => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
+    const spread = () => { const [a, b] = [...this.pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+    const release = () => { const d = this.drag; this.drag = null; if (d?.node) { d.node.fx = d.node.fy = undefined; this.heat(0.1) } }
     c.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return
       const { x, y } = pos(e)
+      this.pts.set(e.pointerId, { x, y })
+      if (this.pts.size >= 2) {
+        // deuxième doigt : on lâche le nœud ou le déplacement, et on pince pour zoomer
+        release()
+        if (this.pts.size === 2) { this.pinch = { d: spread().d }; c.setPointerCapture(e.pointerId) }
+        return
+      }
       const node = this.at(x, y)
       this.drag = { node, x0: x, y0: y, tx0: this.tx, ty0: this.ty, moved: false, id: e.pointerId }
       c.setPointerCapture(e.pointerId)
@@ -213,10 +225,19 @@ export class GraphView {
     })
     c.addEventListener('pointermove', (e) => {
       const { x, y } = pos(e)
+      if (this.pts.has(e.pointerId)) this.pts.set(e.pointerId, { x, y })
+      if (this.pinch && this.pts.size === 2) {
+        const s = spread()
+        this.zoom(s.d / this.pinch.d, s.x, s.y)
+        this.pinch.d = s.d
+        return
+      }
       const d = this.drag
       if (d && d.id === e.pointerId) {
         if (Math.abs(x - d.x0) + Math.abs(y - d.y0) > 4) d.moved = true
         if (!d.moved) return
+        // au doigt, dans le tableau de bord : le glissé fait défiler la page (un toucher ouvre la note)
+        if (this.mini && e.pointerType === 'touch') return
         if (d.node) { const w = this.toWorld(x, y); d.node.fx = w.x; d.node.fy = w.y; this.heat(0.25) }
         else { this.tx = d.tx0 + x - d.x0; this.ty = d.ty0 + y - d.y0; this.draw() }
         return
@@ -225,6 +246,8 @@ export class GraphView {
       if (h !== this.hover) { this.hover = h; c.style.cursor = h ? 'pointer' : 'grab'; c.title = h ? h.label + (h.folder && h.kind === 'note' ? ' — ' + h.folder : '') : ''; this.draw() }
     })
     const up = (e: PointerEvent) => {
+      this.pts.delete(e.pointerId)
+      if (this.pinch) { if (this.pts.size < 2) this.pinch = null; if (!this.pts.size) this.drag = null; return }
       const d = this.drag
       if (!d || d.id !== e.pointerId) return
       this.drag = null

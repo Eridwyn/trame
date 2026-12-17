@@ -28,6 +28,8 @@ export async function ouvrirCoffre(page, { pin = null, reprendre = true } = {}) 
     await page.click('#lockScreen .btn.primary')
   }
   await page.waitForSelector('#homeBtn', { timeout: 60000 })
+  // la barre apparaît avant la fin du démarrage : on attend l'éditeur (créé juste avant l'écran d'arrivée)
+  await page.waitForSelector('.ProseMirror', { state: 'attached', timeout: 60000 })
   if (reprendre) await reprendreNote(page)
   // coffre neuf : Trame propose où le ranger ; les essais répondent « Plus tard »
   const offre = neuf && await page.waitForSelector('.dlg:has-text("Où ranger ton coffre")', { timeout: 2500 }).catch(() => null)

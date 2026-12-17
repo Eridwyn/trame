@@ -69,7 +69,7 @@ export function appCommands(): Command[] {
     { name: 'epingler', icon: '📌', label: 'Épingler / désépingler la note', when: note, run: click('#pinBtn') },
     { name: 'versions', icon: '🕘', label: 'Versions précédentes de la note', also: ['historique'], when: note, run: click('#versionsBtn') },
     { name: 'partager', icon: '📤', label: 'Partager la note (page, paquet chiffré, PDF)', also: ['pdf', 'imprimer'], when: note, run: click('#shareBtn') },
-    { name: 'corbeille', icon: '🗑', label: 'Mettre la note à la corbeille', also: ['supprimer'], when: note, run: click('#delBtn') },
+    { name: 'corbeille', icon: '🗑', label: 'Mettre la note à la corbeille', also: ['supprimer'], when: (a) => note(a) && !a.current?.trashed, run: click('#delBtn') },
     { name: 'chercher', icon: '🔎', label: 'Chercher dans la note (Ctrl+F)', also: ['remplacer'], when: note, run: (a) => a.find.open() },
     { name: 'raccourcis', icon: '⌨', label: 'Raccourcis clavier (F1)', also: ['aide', 'clavier'], run: () => openShortcuts() },
     { name: 'reglages', icon: '⚙', label: 'Réglages et outils', also: ['parametres', 'options'], run: (a) => a.openSettings() },

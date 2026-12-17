@@ -287,6 +287,7 @@ function build(app: App): HTMLElement {
     if (sc === 'sel') {
       const rep = h('button', { class: 'btn primary', textContent: 'Remplacer la sélection' })
       rep.onclick = () => {
+        if (!app.canEdit()) { toast('Ouvre une note modifiable'); return }
         if (!stillThere()) { toast('La note a changé entre-temps : relance la demande'); return }
         ed.chain().focus().insertContentAt({ from, to }, inlineOnly() ? nodes[0].content ?? [] : nodes).run()
         toast('Sélection remplacée (Ctrl+Z pour annuler)'); out.innerHTML = ''
@@ -296,6 +297,7 @@ function build(app: App): HTMLElement {
     const ins = h('button', { class: sc === 'sel' ? 'btn' : 'btn primary', textContent: sc === 'sel' ? 'Insérer après' : 'Insérer au curseur' })
     ins.onclick = () => {
       if (app.current?.id === undefined) return
+      if (!app.canEdit()) { toast('Ouvre une note modifiable'); return }
       const $t = ed.state.doc.resolve(Math.min(to, ed.state.doc.content.size))
       const at = sc === 'sel' ? ($t.depth >= 1 ? $t.after(1) : to) : ed.state.selection.to
       ed.chain().focus().insertContentAt(Math.min(at, ed.state.doc.content.size), nodes).run()
@@ -303,7 +305,7 @@ function build(app: App): HTMLElement {
     }
     btns.push(ins)
     const top = h('button', { class: 'btn', textContent: 'Insérer en haut' })
-    top.onclick = () => { ed.chain().focus().insertContentAt(0, nodes).run(); toast('Inséré en haut de la note'); out.innerHTML = '' }
+    top.onclick = () => { if (!app.canEdit()) { toast('Ouvre une note modifiable'); return } ed.chain().focus().insertContentAt(0, nodes).run(); toast('Inséré en haut de la note'); out.innerHTML = '' }
     if (sc === 'new') btns.push(top)
     out.append(h('div', { class: 'ai-row' }, ...btns))
   }

@@ -113,7 +113,7 @@ export class App {
       this.renderSide(); repaintNoteLinks()
       this.home.refreshSoon()
     })
-    this.sync.onRender = () => this.home.refreshSoon()
+    this.sync.onRender = () => this.home.refreshState()
     onModules(() => { if (this.atHome) { if (isOn('tableau')) this.home.render(); else this.showEmpty() } })
     this.store.onState(() => this.renderStatus())
     this.renderSide()
@@ -453,10 +453,12 @@ export class App {
   // ------------------------------------------------------------------ accueil
   /** Tableau de bord : la note ouverte est enregistrée et devient « précédente » (← y revient). */
   showHome() {
+    if (!this.editor) return // démarrage pas fini (clic sur « Trame » pendant le chargement)
     if (!isOn('tableau')) { if (!this.current) this.showEmpty(); return }
     this.commitEditor()
-    if (this.current) {
+    if (this.current && !this.current.trashed) {
       if (this.history[this.history.length - 1] !== this.current.id) this.history.push(this.current.id)
+      if (this.history.length > 100) this.history.shift()
       this.fwd = []
     }
     this.current = null
@@ -466,6 +468,7 @@ export class App {
     $('#empty').hidden = true
     this.atHome = true
     document.body.classList.add('at-home')
+    $('#homeBtn').setAttribute('aria-current', 'page')
     if (this.find?.isOpen) this.find.close()
     this.toc?.refresh(true)
     this.applyEditable()
@@ -481,6 +484,7 @@ export class App {
     if (!this.atHome) return
     this.atHome = false
     document.body.classList.remove('at-home')
+    $('#homeBtn').removeAttribute('aria-current')
     this.home.hide()
   }
 
@@ -507,7 +511,7 @@ export class App {
     const n = this.store.active.find((x) => x.title === title)
     if (n) { this.open(n.id); return }
     if (this.readOnly) { toast('Lecture seule'); return }
-    if (!this.store.folders.includes(JOURNAL)) void this.store.setFolders([...this.store.folders, JOURNAL])
+    if (!this.store.folders.includes(JOURNAL)) void this.store.setFolders([...this.store.folders, JOURNAL]).catch((e) => console.warn('Trame : dossier Journal', e))
     this.commitEditor()
     const created = this.store.create(JOURNAL, title)
     this.open(created.id)

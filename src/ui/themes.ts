@@ -115,6 +115,8 @@ export function toggleDark() {
 export function themePicker(): HTMLElement {
   const box = h('div', { class: 'theme-pick' })
   const render = () => {
+    // le focus reste sur la pastille cliquée (même titre) après le nouveau rendu
+    const had = box.contains(document.activeElement) ? (document.activeElement as HTMLElement).title : null
     box.replaceChildren()
     const bg = savedBg(), acc = savedAccent()
     const bgRow = h('div', { class: 'tp-row', role: 'radiogroup' })
@@ -146,6 +148,7 @@ export function themePicker(): HTMLElement {
     custom.onchange = () => render()
     accRow.append(custom)
     box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow)
+    if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
   }
   render()
   return box
@@ -153,6 +156,7 @@ export function themePicker(): HTMLElement {
 
 /** Fenêtre « Thème » (depuis la palette ou les réglages). */
 export function openThemes() {
-  if (document.querySelector('.theme-pick')) return
+  // une seule fenêtre « Thème » (le sélecteur replié du tableau de bord, lui, ne compte pas)
+  if (document.querySelector('.dlg .theme-pick')) return
   void dialog({ title: '🎨 Thème', body: themePicker(), ok: 'Fermer', cancel: false })
 }

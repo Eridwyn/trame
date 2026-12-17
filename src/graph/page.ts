@@ -30,7 +30,9 @@ export function loadGraphPrefs(): Stored {
     return { s, views: Array.isArray(raw?.views) ? raw!.views.filter((v) => v && typeof v.name === 'string').map((v) => ({ name: v.name, s: { ...DEFAULTS, ...v.s } })) : [], panel: !!raw?.panel }
   } catch { return { s: { ...DEFAULTS }, views: [], panel: false } }
 }
-const savePrefs = (p: Stored) => { try { localStorage.setItem(KEY, JSON.stringify(p)) } catch { /* plein : tant pis */ } }
+// le texte tapé dans le filtre n'est pas gardé (un mot recherché ne reste pas en clair sur le disque) ;
+// une vue enregistrée, elle, garde le sien : c'est un choix explicite
+const savePrefs = (p: Stored) => { try { localStorage.setItem(KEY, JSON.stringify({ ...p, s: { ...p.s, search: '' } })) } catch { /* plein : tant pis */ } }
 
 // ------------------------------------------------------------------ équipements des schémas (lus une fois)
 const eqCache = new Map<string, string[]>()
@@ -97,6 +99,9 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
   viewSel.setAttribute('aria-label', 'Vue enregistrée')
   const fitB = h('button', { type: 'button', class: 'iconbtn', textContent: '⤢', title: 'Recadrer (0, ou double-clic dans le vide)' })
   fitB.setAttribute('aria-label', 'Recadrer')
+  const zIn = h('button', { type: 'button', class: 'iconbtn', textContent: '＋', title: 'Zoomer (+)' })
+  const zOut = h('button', { type: 'button', class: 'iconbtn', textContent: '－', title: 'Dézoomer (−)' })
+  zIn.setAttribute('aria-label', 'Zoomer'); zOut.setAttribute('aria-label', 'Dézoomer')
   const setB = h('button', { type: 'button', class: 'iconbtn', textContent: '⚙', title: 'Réglages du graphe' })
   setB.setAttribute('aria-label', 'Réglages du graphe')
   setB.setAttribute('aria-expanded', String(prefs.panel))
@@ -106,7 +111,7 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
   panel.hidden = !prefs.panel
   const help = h('p', { class: 'gp-help', textContent: isPhone() ? 'Touche un point pour ouvrir la note.' : 'Clic : ouvrir · glisser : déplacer · molette : zoomer · survol : voisins' })
   const box = h('div', { class: 'graph-page' },
-    h('div', { class: 'gp-top' }, h('h2', { textContent: '🕸 Graphe des liens' }), scope, search, viewSel, count, h('span', { class: 'gp-sp' }), fitB, setB, closeB),
+    h('div', { class: 'gp-top' }, h('h2', { textContent: '🕸 Graphe des liens' }), scope, search, viewSel, count, h('span', { class: 'gp-sp' }), zOut, zIn, fitB, setB, closeB),
     h('div', { class: 'gp-body' }, h('div', { class: 'gp-main' }, canvasHost, help), panel))
   const ov = h('div', { class: 'overlay gp-ov' }, box)
   const release = modal(ov, box, () => close())
@@ -116,6 +121,8 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
   page = { close }
   closeB.onclick = close
   fitB.onclick = () => view.fit()
+  zIn.onclick = () => view.zoom(1.3)
+  zOut.onclick = () => view.zoom(1 / 1.3)
   setB.onclick = () => { panel.hidden = !panel.hidden; prefs.panel = !panel.hidden; setB.setAttribute('aria-expanded', String(prefs.panel)); savePrefs(prefs) }
   view.onOpen = (n) => openNode(app, n, close)
 

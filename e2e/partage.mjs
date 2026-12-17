@@ -25,7 +25,7 @@ async function newNote(title, typing) {
 try {
   await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
-  await page.waitForSelector('#shareBtn')
+  await page.waitForSelector('#shareBtn', { state: 'attached' })
   await newNote('STP', ['Protocole anti-boucle.'])
   await newNote('Trunk 802.1Q', ['Voir ', { link: 'STP' }, ' pour les boucles.'])
   await newNote('Cours VLAN', ['Les VLAN, puis ', { link: 'Trunk' }, '. '])
