@@ -46,7 +46,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.2",
     "@tauri-apps/cli": "^2.13.1",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.11",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
     "pdfjs-dist": "^4.10.38",
