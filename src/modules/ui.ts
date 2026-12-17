@@ -209,11 +209,20 @@ export async function openCodeToCommand(code: string, from: { noteId?: string; t
     msg.textContent = problem()
     out.textContent = toTemplate(code, cands.filter((c) => on.has(c)), defaults.checked)
   }
+  const nameOf = new Map<Candidate, HTMLInputElement>()
+  /** Le champ de nom de la variable fautive (nom invalide, ou le second de deux noms identiques). */
+  const badField = (): HTMLElement | null => {
+    const chosen = cands.filter((c) => on.has(c))
+    const bad = chosen.find((c) => !validName(c.name)) ??
+      chosen.find((c, i) => chosen.some((d, j) => j < i && d.name.toLowerCase() === c.name.toLowerCase() && d.value !== c.value))
+    return (bad && nameOf.get(bad)) ?? null
+  }
   for (const c of cands) {
     const cb = h('input', { type: 'checkbox', checked: true })
-    cb.setAttribute('aria-label', `Variable pour ${c.value}`)
+    cb.setAttribute('aria-label', `Variable pour ${c.value} (${KIND_LABEL[c.kind]})`)
     const nm = h('input', { class: 'c2c-name', value: c.name, spellcheck: false })
-    nm.setAttribute('aria-label', `Nom de la variable pour ${c.value}`)
+    nm.setAttribute('aria-label', `Nom de la variable pour ${c.value} (${KIND_LABEL[c.kind]})`)
+    nameOf.set(c, nm as HTMLInputElement)
     cb.onchange = () => { if (cb.checked) on.add(c); else on.delete(c); nm.disabled = !cb.checked; render() }
     nm.oninput = () => { c.name = nm.value.trim(); render() }
     rows.append(h('label', { class: 'c2c-row' }, cb, h('code', { textContent: c.value }), h('small', { class: 'muted', textContent: KIND_LABEL[c.kind] + (c.spans.length > 1 ? ` · ${c.spans.length} fois` : '') }), h('span', { textContent: '→ {' }), nm, h('span', { textContent: '}' })))
@@ -230,13 +239,16 @@ export async function openCodeToCommand(code: string, from: { noteId?: string; t
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Nom' }), name),
     h('label', { class: 'cm-opt' }, fav, ' ★ en favorite (en haut du widget « Commandes »)'),
     msg)
-  setTimeout(() => name.focus(), 0)
+  // champ à corriger : la fenêtre se rouvre avec le focus dessus (pas sur le bouton)
+  let focusOn: HTMLElement | null = name
   for (;;) {
-    const ok = await dialog({ title: '⚡ Faire une commande de ce bloc', body, ok: 'Ajouter à mes commandes', wide: true })
+    const p = dialog({ title: '⚡ Faire une commande de ce bloc', body, ok: 'Ajouter à mes commandes', wide: true })
+    focusOn?.focus(); focusOn = null
+    const ok = await p
     if (!ok) return
     msg.textContent = problem()
-    if (msg.textContent) continue
-    if (!name.value.trim()) { msg.textContent = 'Donne un nom à la commande.'; name.focus(); continue }
+    if (msg.textContent) { focusOn = badField(); continue }
+    if (!name.value.trim()) { msg.textContent = 'Donne un nom à la commande.'; focusOn = name; continue }
     break
   }
   const t: Template = { ...newTemplate(name.value.trim(), out.textContent ?? ''), ...(from.noteId ? { noteId: from.noteId } : {}) }
