@@ -1,7 +1,7 @@
 // Essai de bout en bout : partage (page web, paquet chiffré, PDF). node e2e/partage.mjs (après npm run build)
 import { preview } from 'vite'
 import { readFileSync } from 'node:fs'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ouvrirCoffre, reglage } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
@@ -83,7 +83,7 @@ try {
   ok(!readFileSync(pkgPath).toString('latin1').includes('Trunk'), 'paquet .trame : rien en clair')
   await page.click('.dlg.share .btn:has-text("Fermer")')
 
-  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#importBtn')])
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), reglage(page, '#importBtn')])
   await fc.setFiles({ name: 'Cours VLAN.trame', mimeType: 'application/octet-stream', buffer: readFileSync(pkgPath) })
   await page.fill('.dlg input[type=password]', 'faux-mot-de-passe'); await page.click('.dlg .btn.primary')
   await page.waitForTimeout(300)

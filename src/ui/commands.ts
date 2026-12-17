@@ -1,0 +1,88 @@
+/** Commandes de Trame (palette « / », boutons du tableau de bord). */
+import type { App } from './app'
+import type { Command } from './palette'
+import { h, toast, dialog } from './dom'
+import { openImport, exportBackup } from './import'
+import { openVaultSettings, lockNow } from './lock'
+import { openModules, openCommandes } from '../modules/ui'
+import { openDesktopDownload, REPO } from './desktop-download'
+import { openThemes, saveTheme, savedAccent, savedBg, BGS, ACCENTS, type Bg } from './themes'
+import { openShortcuts } from './shortcuts'
+import { openClipper } from '../clip/ui'
+import { openExplorer } from './explorer'
+import { openAI } from '../ai/panel'
+import { openTools } from '../tools/panel'
+import { openGraph } from '../graph/page'
+import { ctx } from '../editor/context'
+import { isPhone } from './phone'
+import { isDesktop } from '../platform/desktop'
+import { fold } from './dom'
+import { version } from '../../package.json'
+
+const BG_ARGS: Record<string, Bg> = { systeme: 'auto', auto: 'auto', clair: 'light', sombre: 'dark', papier: 'sepia', nuit: 'black' }
+const note = (app: App) => !!app.current && !app.atHome
+const click = (sel: string) => () => (document.querySelector(sel) as HTMLButtonElement | null)?.click()
+
+/** Une note où écrire : celle qui est ouverte, sinon une nouvelle. */
+function noteToWrite(app: App): boolean {
+  if (app.readOnly) { toast('Lecture seule'); return false }
+  if (!note(app) || !app.canEdit()) { if (note(app) && isPhone()) app.setEditing(true); else app.newNote() }
+  return app.canEdit()
+}
+
+let list: Command[] | null = null
+export function appCommands(): Command[] {
+  return (list ??= [
+    { name: 'nouvelle', icon: '＋', label: 'Nouvelle note (Ctrl+Alt+N)', also: ['note', 'creer'], when: (a) => !a.readOnly, run: (a, arg) => a.newNote(arg) },
+    { name: 'jour', icon: '📅', label: 'Note du jour', also: ['journal', 'aujourdhui'], run: (a) => a.dailyNote() },
+    { name: 'accueil', icon: '🏠', label: 'Tableau de bord (clic sur « Trame »)', also: ['tableau', 'home'], mod: 'tableau', run: (a) => a.showHome() },
+    { name: 'graphe', icon: '🕸', label: 'Graphe des liens (Alt+G)', also: ['carte', 'liens'], mod: 'graphe', run: (a) => openGraph(a) },
+    { name: 'graphe-local', icon: '🕸', label: 'Graphe autour de la note ouverte', mod: 'graphe', when: (a) => !!a.lastNoteId(), run: (a) => openGraph(a, { local: true }) },
+    { name: 'synchro', icon: '☁', label: 'Synchronisation : Drive, NAS, dossier', also: ['sync', 'drive', 'nas'], run: (a) => void a.sync.openPanel() },
+    { name: 'coffre', icon: '🛡', label: 'Coffre et sécurité : mot de passe, PIN, clé de secours', also: ['securite', 'pin', 'mot-de-passe'], run: (a) => void openVaultSettings(a, a.vault) },
+    { name: 'verrouiller', icon: '🔒', label: 'Verrouiller maintenant (Ctrl+L)', also: ['lock'], run: (a) => void lockNow(a, a.vault) },
+    { name: 'modules', icon: '🧩', label: 'Modules : outils affichés', also: ['profil'], run: () => openModules() },
+    {
+      name: 'theme', icon: '🎨', label: 'Thème : fond et couleur', also: ['couleur', 'sombre', 'clair'],
+      args: [...BGS.map(([b, l]) => ({ name: Object.keys(BG_ARGS).find((k) => BG_ARGS[k] === b && k !== 'auto')!, label: 'Fond : ' + l })), ...ACCENTS.map(([id, l]) => ({ name: id, label: 'Couleur : ' + l }))],
+      run: (_a, arg) => {
+        const k = fold(arg)
+        if (!k) { openThemes(); return }
+        if (BG_ARGS[k]) { saveTheme(BG_ARGS[k], savedAccent()); toast('Thème : ' + arg); return }
+        const acc = ACCENTS.find(([id, l]) => id === k || fold(l) === k)
+        if (acc) { saveTheme(savedBg(), acc[0]); toast('Couleur : ' + acc[1]); return }
+        openThemes()
+      },
+    },
+    { name: 'importer', icon: '⇪', label: 'Importer : sauvegarde, Notion, Obsidian, dossier', also: ['restaurer'], when: (a) => !a.readOnly, run: (a) => void openImport(a) },
+    { name: 'sauvegarder', icon: '💾', label: 'Télécharger une sauvegarde chiffrée (.zip)', also: ['export', 'backup'], run: (a) => void exportBackup(a) },
+    { name: 'capturer', icon: '📥', label: 'Capturer une page web, un Word ou un PDF', also: ['web', 'clip'], mod: 'web', when: (a) => !a.readOnly, run: (a) => void openClipper(a) },
+    {
+      name: 'dessin', icon: '✏️', label: 'Nouveau dessin ou schéma (Alt+D)', also: ['schema'], mod: 'dessin', when: (a) => !a.readOnly,
+      run: (a) => { if (!noteToWrite(a)) return; ctx.editDrawing(null, (src, plan) => { a.editor.chain().focus().insertDrawing(src).run(); if (plan) a.editor.chain().focus().insertContent(plan).run() }) },
+    },
+    { name: 'calcul-ip', icon: '🧮', label: 'Outils réseau : calcul IP, VLSM, ports, OSI (Alt+O)', also: ['ip', 'vlsm', 'reseau', 'masque'], mod: 'reseau', run: (a) => openTools(a.editor) },
+    { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['modele', 'config'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
+    { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
+    { name: 'ia', icon: '✨', label: 'Assistant IA (Alt+I)', also: ['assistant', 'claude'], mod: 'ia', run: (a) => openAI(a) },
+    { name: 'dossier', icon: '📁', label: 'Nouveau dossier', when: (a) => !a.readOnly, run: (a, arg) => void a.addFolder(undefined, arg || undefined) },
+    { name: 'epingler', icon: '📌', label: 'Épingler / désépingler la note', when: note, run: click('#pinBtn') },
+    { name: 'versions', icon: '🕘', label: 'Versions précédentes de la note', also: ['historique'], when: note, run: click('#versionsBtn') },
+    { name: 'partager', icon: '📤', label: 'Partager la note (page, paquet chiffré, PDF)', also: ['pdf', 'imprimer'], when: note, run: click('#shareBtn') },
+    { name: 'corbeille', icon: '🗑', label: 'Mettre la note à la corbeille', also: ['supprimer'], when: note, run: click('#delBtn') },
+    { name: 'chercher', icon: '🔎', label: 'Chercher dans la note (Ctrl+F)', also: ['remplacer'], when: note, run: (a) => a.find.open() },
+    { name: 'raccourcis', icon: '⌨', label: 'Raccourcis clavier (F1)', also: ['aide', 'clavier'], run: () => openShortcuts() },
+    { name: 'reglages', icon: '⚙', label: 'Réglages et outils', also: ['parametres', 'options'], run: (a) => a.openSettings() },
+    { name: 'version-bureau', icon: '🖥', label: 'Télécharger Trame pour Windows', also: ['windows', 'exe'], run: () => openDesktopDownload() },
+    { name: 'a-propos', icon: 'ℹ', label: 'À propos de Trame', also: ['version', 'licence'], run: () => openAbout() },
+  ])
+}
+
+export function openAbout() {
+  const body = h('div', { class: 'about' },
+    h('p', {}, h('b', { textContent: `Trame ${version}` }), isDesktop() ? ' · version bureau' : ' · version web'),
+    h('p', { textContent: 'Carnet de notes chiffré, local d’abord : tes notes restent chez toi (ce navigateur, ton PC, ton Drive ou ton NAS), personne d’autre ne peut les lire.' }),
+    h('p', {}, 'Logiciel libre sous licence AGPL-3.0. Code source : ', h('a', { href: REPO, target: '_blank', rel: 'noopener noreferrer', textContent: 'github.com/Eridwyn/trame' })),
+  )
+  void dialog({ title: 'ℹ À propos', body, ok: 'Fermer', cancel: false })
+}

@@ -1,0 +1,158 @@
+/**
+ * Thèmes de couleur : un fond (clair, sombre, papier, nuit noire, ou celui du système) et une couleur d'accent
+ * (boutons, liens, sélection). Réglage propre à chaque appareil (localStorage), comme avant.
+ * L'accent par défaut (indigo) garde exactement les couleurs d'origine : rien n'est forcé tant qu'on n'a rien choisi.
+ */
+import { h, dialog } from './dom'
+
+export type Bg = 'auto' | 'light' | 'dark' | 'sepia' | 'black'
+export const BGS: [Bg, string][] = [
+  ['auto', 'Comme le système'],
+  ['light', 'Clair'],
+  ['dark', 'Sombre'],
+  ['sepia', 'Papier'],
+  ['black', 'Nuit noire'],
+]
+/** Couleurs d'accent toutes prêtes (la première = celle d'origine). */
+export const ACCENTS: [id: string, label: string, hex: string][] = [
+  ['indigo', 'Indigo', '#4343bf'],
+  ['violet', 'Violet', '#7c3aed'],
+  ['bleu', 'Bleu', '#2563eb'],
+  ['canard', 'Bleu canard', '#0e7490'],
+  ['vert', 'Vert', '#15803d'],
+  ['orange', 'Orange', '#c2410c'],
+  ['rose', 'Rose', '#be185d'],
+  ['rouge', 'Rouge', '#b91c1c'],
+  ['ardoise', 'Ardoise', '#475569'],
+]
+const BG_KEY = 'trame-theme', ACC_KEY = 'trame-accent'
+
+const dark = () => matchMedia('(prefers-color-scheme: dark)').matches
+export const savedBg = (): Bg => { const v = localStorage.getItem(BG_KEY); return BGS.some(([b]) => b === v) ? v as Bg : 'auto' }
+export const savedAccent = (): string => { const v = localStorage.getItem(ACC_KEY) ?? 'indigo'; return ACCENTS.some(([a]) => a === v) || /^#[0-9a-f]{6}$/i.test(v) ? v : 'indigo' }
+
+// ------------------------------------------------------------------ couleurs
+type RGB = [number, number, number]
+export const hexRgb = (hex: string): RGB => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as RGB
+export const rgbHex = (c: RGB) => '#' + c.map((x) => Math.round(Math.min(255, Math.max(0, x))).toString(16).padStart(2, '0')).join('')
+const lin = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
+export const lum = (c: RGB) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+export const contrast = (a: RGB, b: RGB) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t) as RGB
+/** Rapproche `c` de `to` (blanc ou noir) jusqu'au contraste voulu contre `bg`. */
+function until(c: RGB, to: RGB, bg: RGB, want: number): RGB {
+  for (let t = 0; t <= 1; t += 0.04) { const x = mix(c, to, t); if (contrast(x, bg) >= want) return x }
+  return to
+}
+const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0]
+
+/** Variables CSS d'un accent sur un fond donné : texte et liens lisibles (4,5:1), boutons pleins lisibles en blanc. */
+export function accentVars(hex: string, darkBase: boolean, bg: string, panel: string): Record<string, string> {
+  const c = hexRgb(hex), B = hexRgb(bg), P = hexRgb(panel)
+  const accent = darkBase ? until(c, WHITE, B, 4.5) : until(c, BLACK, B, 4.5)
+  const fill = until(c, BLACK, WHITE, 4.5) // texte blanc dessus
+  return {
+    '--accent': rgbHex(accent),
+    '--accent-fill': rgbHex(fill),
+    '--accent-soft': rgbHex(mix(P, c, darkBase ? 0.22 : 0.11)),
+    '--sel': rgbHex(mix(P, c, darkBase ? 0.42 : 0.26)),
+  }
+}
+
+/** Fonds : base claire ou sombre (les règles [data-theme="dark"] existantes s'appliquent), puis teinte du fond. */
+const BG_COLORS: Record<Exclude<Bg, 'auto'>, { base: 'light' | 'dark'; bg: string; panel: string; meta: string }> = {
+  light: { base: 'light', bg: '#f6f7fb', panel: '#ffffff', meta: '#4343bf' },
+  dark: { base: 'dark', bg: '#14161f', panel: '#1b1e2a', meta: '#14161f' },
+  sepia: { base: 'light', bg: '#f4efe4', panel: '#fbf8f1', meta: '#efe7d6' },
+  black: { base: 'dark', bg: '#000000', panel: '#0b0b0f', meta: '#000000' },
+}
+
+const VARS = ['--accent', '--accent-fill', '--accent-soft', '--sel']
+const listeners = new Set<() => void>()
+export const onTheme = (f: () => void) => { listeners.add(f); return () => listeners.delete(f) }
+
+/** Applique le thème enregistré (ou celui passé, pour l'aperçu). */
+export function applyTheme(bg: Bg = savedBg(), accent: string = savedAccent()) {
+  const root = document.documentElement
+  const eff = bg === 'auto' ? (dark() ? 'dark' : 'light') : bg
+  const t = BG_COLORS[eff]
+  root.dataset.theme = t.base
+  if (eff === 'sepia' || eff === 'black') root.dataset.bg = eff
+  else delete root.dataset.bg
+  const hex = ACCENTS.find(([a]) => a === accent)?.[2] ?? (/^#[0-9a-f]{6}$/i.test(accent) ? accent : null)
+  for (const v of VARS) root.style.removeProperty(v)
+  // accent d'origine sur fond d'origine : les couleurs dessinées à la main dans la feuille de style
+  if (hex && !(accent === 'indigo' && (eff === 'light' || eff === 'dark'))) {
+    for (const [k, v] of Object.entries(accentVars(hex, t.base === 'dark', t.bg, t.panel))) root.style.setProperty(k, v)
+  }
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', accent === 'indigo' || t.base === 'dark' || eff === 'sepia' ? t.meta : hex ?? t.meta)
+  listeners.forEach((f) => f())
+}
+
+export function saveTheme(bg: Bg, accent: string) {
+  localStorage.setItem(BG_KEY, bg)
+  localStorage.setItem(ACC_KEY, accent)
+  applyTheme(bg, accent)
+}
+
+let watching = false
+/** Au démarrage : applique, puis suit le système quand le fond est « Comme le système ». */
+export function startThemes() {
+  applyTheme()
+  if (watching) return
+  watching = true
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (savedBg() === 'auto') applyTheme() })
+}
+
+/** Bascule rapide clair ↔ sombre (garde l'accent). */
+export function toggleDark() {
+  const isDark = document.documentElement.dataset.theme === 'dark'
+  saveTheme(isDark ? 'light' : 'dark', savedAccent())
+}
+
+// ------------------------------------------------------------------ choix
+/** Le choix du thème, sur place : un clic = aperçu immédiat, « Fermer » garde. */
+export function themePicker(): HTMLElement {
+  const box = h('div', { class: 'theme-pick' })
+  const render = () => {
+    box.replaceChildren()
+    const bg = savedBg(), acc = savedAccent()
+    const bgRow = h('div', { class: 'tp-row', role: 'radiogroup' })
+    bgRow.setAttribute('aria-label', 'Fond')
+    for (const [b, label] of BGS) {
+      const eff = b === 'auto' ? (dark() ? 'dark' : 'light') : b
+      const sw = h('button', { type: 'button', class: 'tp-bg' + (b === bg ? ' on' : ''), title: label })
+      sw.setAttribute('role', 'radio'); sw.setAttribute('aria-checked', String(b === bg))
+      const c = BG_COLORS[eff]
+      const chip = h('span', { class: 'tp-chip' + (b === 'auto' ? ' auto' : '') })
+      chip.style.background = c.bg
+      sw.append(chip, h('span', { textContent: label }))
+      sw.onclick = () => { saveTheme(b, acc); render() }
+      bgRow.append(sw)
+    }
+    const accRow = h('div', { class: 'tp-row tp-acc', role: 'radiogroup' })
+    accRow.setAttribute('aria-label', 'Couleur d’accent')
+    for (const [a, label, hex] of ACCENTS) {
+      const dot = h('button', { type: 'button', class: 'tp-dot' + (a === acc ? ' on' : ''), title: label })
+      dot.style.background = hex
+      dot.setAttribute('role', 'radio'); dot.setAttribute('aria-checked', String(a === acc)); dot.setAttribute('aria-label', label)
+      dot.onclick = () => { saveTheme(bg, a); render() }
+      accRow.append(dot)
+    }
+    const custom = h('input', { type: 'color', class: 'tp-custom', title: 'Autre couleur…', value: /^#/.test(acc) ? acc : '#4343bf' })
+    custom.setAttribute('aria-label', 'Autre couleur d’accent')
+    if (/^#/.test(acc)) custom.classList.add('on')
+    custom.oninput = () => saveTheme(bg, custom.value.toLowerCase())
+    custom.onchange = () => render()
+    accRow.append(custom)
+    box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow)
+  }
+  render()
+  return box
+}
+
+/** Fenêtre « Thème » (depuis la palette ou les réglages). */
+export function openThemes() {
+  if (document.querySelector('.theme-pick')) return
+  void dialog({ title: '🎨 Thème', body: themePicker(), ok: 'Fermer', cancel: false })
+}

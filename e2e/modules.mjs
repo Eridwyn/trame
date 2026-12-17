@@ -1,6 +1,6 @@
 // Essai de bout en bout : modules par profil + commandes à variables. node e2e/modules.mjs (après npm run build)
 import { preview } from 'vite'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ouvrirCoffre, reglage } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
@@ -21,7 +21,7 @@ try {
   ok(await visibleBtn('reseau') && await visibleBtn('commandes'), 'profil TSSR par défaut : tout est là')
 
   // profil « Notes simples »
-  await page.click('#modulesBtn')
+  await reglage(page, '#modulesBtn')
   await page.click('.md-prof:has-text("Notes simples")')
   await shot('1-modules')
   await page.click('.mods .btn.primary')
@@ -35,7 +35,7 @@ try {
   ok(!(await visibleBtn('reseau')), 'choix gardé après rechargement')
 
   // personnalisé : seulement commandes
-  await page.click('#modulesBtn')
+  await reglage(page, '#modulesBtn')
   await page.click('.md-item:has-text("Commandes à variables") input')
   ok((await page.textContent('.md-prof.on')).includes('Personnalisé'), 'cocher à la main → profil personnalisé')
   await page.click('.mods .btn.primary')

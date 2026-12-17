@@ -1,0 +1,190 @@
+/**
+ * Palette (Ctrl+K) : un seul champ.
+ * - du texte : recherche dans les notes (Entrée ouvre la première, ou crée la note si rien ne correspond) ;
+ * - « / » en tête : les commandes de Trame (/synchro, /theme sombre, /graphe…), proposées sous le champ pendant la frappe :
+ *   Tab complète, ↑ ↓ choisissent, Entrée lance, Échap ferme.
+ * Le même comportement sert au champ de recherche de la barre latérale (commandes seulement : la liste des notes
+ * y fait déjà office de résultats) et au widget « Recherche » du tableau de bord.
+ */
+import type { App } from './app'
+import { h, fold, fmtDate, modal } from './dom'
+import { isOn, type ModuleId } from '../modules/modules'
+import { isDesktop } from '../platform/desktop'
+
+export interface Command {
+  name: string
+  icon: string
+  label: string
+  /** autres mots qui la trouvent */
+  also?: string[]
+  /** réglages proposés après un espace (ex. /theme sombre) */
+  args?: { name: string; label: string }[]
+  mod?: ModuleId
+  /** visible seulement si… */
+  when?: (app: App) => boolean
+  run: (app: App, arg: string) => void
+}
+
+let commands: Command[] = []
+/** Les commandes sont fournies par l'appli (évite que la palette importe tout Trame). */
+export function setCommands(list: Command[]) { commands = list }
+export const available = (app: App) => commands.filter((c) => (!c.mod || isOn(c.mod)) && (!c.when || c.when(app)) && !(c.name === 'version-bureau' && isDesktop()))
+
+interface Item { kind: 'cmd' | 'arg' | 'note' | 'new'; label: string; sub?: string; icon: string; complete?: string; run: () => void }
+
+/** Commandes qui correspondent à ce qui suit le « / » : début du nom d'abord, puis n'importe où (nom, libellé, synonymes). */
+export function matchCommands(list: Command[], q: string): Command[] {
+  const k = fold(q.trim())
+  if (!k) return list
+  const starts = list.filter((c) => fold(c.name).startsWith(k) || (c.also ?? []).some((a) => fold(a).startsWith(k)))
+  const inside = list.filter((c) => !starts.includes(c) && (fold(c.name).includes(k) || fold(c.label).includes(k) || (c.also ?? []).some((a) => fold(a).includes(k))))
+  return [...starts, ...inside]
+}
+
+/**
+ * Logique commune : un champ, une liste. `notes` : chercher aussi dans les notes (sinon, sans « / », rien n'est proposé).
+ * Renvoie une fonction de nettoyage.
+ */
+export function attachPalette(app: App, input: HTMLInputElement, list: HTMLElement, opts: { notes: boolean; done?: () => void; limit?: number }): { refresh: () => void; active: () => boolean; destroy: () => void } {
+  let items: Item[] = []
+  let sel = 0
+  const id = (list.id ||= 'pal-' + Math.random().toString(36).slice(2, 8))
+  list.setAttribute('role', 'listbox')
+  input.setAttribute('aria-controls', id)
+  input.setAttribute('aria-autocomplete', 'list')
+  const isCmd = () => input.value.startsWith('/')
+
+  const compute = (): Item[] => {
+    const v = input.value
+    if (v.startsWith('/')) {
+      const [word, ...rest] = v.slice(1).split(' ')
+      const arg = rest.join(' ')
+      const all = available(app)
+      const exact = all.find((c) => fold(c.name) === fold(word) || (c.also ?? []).some((a) => fold(a) === fold(word)))
+      // « /theme » + espace : on passe aux réglages de la commande
+      if (exact?.args && v.includes(' ')) {
+        const k = fold(arg.trim())
+        return exact.args.filter((a) => !k || fold(a.name).startsWith(k) || fold(a.label).includes(k)).map((a) => ({
+          kind: 'arg', icon: exact.icon, label: `/${exact.name} ${a.name}`, sub: a.label, complete: `/${exact.name} ${a.name}`,
+          run: () => exact.run(app, a.name),
+        }))
+      }
+      return matchCommands(all, word).slice(0, opts.limit ?? 12).map((c) => ({
+        kind: 'cmd', icon: c.icon, label: '/' + c.name, sub: c.label, complete: '/' + c.name + (c.args ? ' ' : ''),
+        run: () => c.run(app, c === exact ? arg.trim() : ''),
+      }))
+    }
+    if (!opts.notes) return []
+    const q = v.trim()
+    const limit = opts.limit ?? 8
+    if (!q) {
+      return [...app.store.active].sort((a, b) => b.updated - a.updated).slice(0, limit).map((n) => ({
+        kind: 'note', icon: n.pinned ? '📌' : '📝', label: n.title || 'Sans titre', sub: `${n.folder} · ${fmtDate(n.updated)}`, run: () => app.open(n.id),
+      }))
+    }
+    app.search.sync([...app.store.notes.values()])
+    const hits = (app.search.run(q)?.hits ?? []).filter((x) => !x.trashed).slice(0, limit)
+    const out: Item[] = hits.map((x) => { const n = app.store.get(x.id)!; return { kind: 'note' as const, icon: '📝', label: n.title || 'Sans titre', sub: n.folder, run: () => app.open(n.id) } }).filter((x) => x.label)
+    if (!app.readOnly && !/^[-"#]|:/.test(q)) out.push({ kind: 'new', icon: '＋', label: `Créer la note « ${q} »`, run: () => app.newNote(q) })
+    if (!hits.length && 'commande'.startsWith(fold(q))) out.unshift({ kind: 'cmd', icon: '/', label: 'Tape / pour les commandes', run: () => { input.value = '/'; refresh() } })
+    return out
+  }
+
+  const render = () => {
+    list.replaceChildren()
+    list.hidden = !items.length
+    items.forEach((it, i) => {
+      const row = h('div', { class: 'pal-item' + (i === sel ? ' on' : '') + ' ' + it.kind, id: `${id}-${i}` })
+      row.setAttribute('role', 'option')
+      row.setAttribute('aria-selected', String(i === sel))
+      row.append(h('span', { class: 'pal-ic', textContent: it.icon }), h('span', { class: 'pal-l', textContent: it.label }), it.sub ? h('span', { class: 'pal-s', textContent: it.sub }) : '')
+      row.onmousedown = (e) => e.preventDefault() // le champ garde le focus
+      row.onclick = () => { sel = i; go() }
+      list.append(row)
+    })
+    if (items.length) input.setAttribute('aria-activedescendant', `${id}-${sel}`)
+    else input.removeAttribute('aria-activedescendant')
+    list.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' })
+  }
+  const refresh = () => { items = compute(); sel = 0; render() }
+  const go = () => {
+    const it = items[sel]
+    if (!it) return
+    // commande à réglages tapée sans réglage : on propose les réglages au lieu de lancer
+    if (it.kind === 'cmd' && it.complete?.endsWith(' ') && !input.value.includes(' ')) { input.value = it.complete; refresh(); return }
+    input.value = ''
+    items = []; render()
+    opts.done?.()
+    it.run()
+  }
+  const onInput = () => refresh()
+  const onKey = (e: KeyboardEvent) => {
+    if (!opts.notes && !isCmd()) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!items.length) return
+      e.preventDefault()
+      sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+      render()
+    } else if (e.key === 'Tab' && !e.shiftKey && items[sel]?.complete && input.value !== items[sel].complete) {
+      e.preventDefault()
+      input.value = items[sel].complete!
+      refresh()
+    } else if (e.key === 'Enter') {
+      if (!items.length) return
+      e.preventDefault(); e.stopPropagation()
+      go()
+    } else if (e.key === 'Escape' && isCmd() && !opts.done) {
+      e.preventDefault(); e.stopPropagation()
+      input.value = ''; items = []; render()
+      input.dispatchEvent(new Event('input'))
+    }
+  }
+  input.addEventListener('input', onInput)
+  input.addEventListener('keydown', onKey)
+  const blur = () => { if (!opts.done && isCmd()) setTimeout(() => { if (document.activeElement !== input) { items = []; render() } }, 150) }
+  const focus = () => { if (isCmd()) refresh() }
+  input.addEventListener('blur', blur)
+  input.addEventListener('focus', focus)
+  list.hidden = true
+  return {
+    refresh,
+    active: isCmd,
+    destroy: () => { input.removeEventListener('input', onInput); input.removeEventListener('keydown', onKey); input.removeEventListener('blur', blur); input.removeEventListener('focus', focus) },
+  }
+}
+
+// ------------------------------------------------------------------ fenêtre Ctrl+K
+let openPal: (() => void) | null = null
+export function openPalette(app: App, start = '') {
+  if (openPal) { openPal(); return }
+  const input = h('input', { type: 'text', class: 'pal-in', placeholder: 'Chercher une note… ou / pour une commande', autocomplete: 'off', spellcheck: false })
+  input.setAttribute('aria-label', 'Chercher une note ou lancer une commande')
+  const list = h('div', { class: 'pal-list' })
+  const hint = h('div', { class: 'pal-hint', textContent: '↑ ↓ choisir · Tab compléter · Entrée ouvrir ou lancer · Échap fermer' })
+  const box = h('div', { class: 'cmdpal' }, h('h2', { class: 'sr-only', textContent: 'Palette' }), input, list, hint)
+  const ov = h('div', { class: 'overlay pal-ov' }, box)
+  const done = () => { p.destroy(); release(); openPal = null }
+  const release = modal(ov, box, done)
+  const p = attachPalette(app, input, list, { notes: true, done })
+  openPal = done
+  input.value = start
+  p.refresh()
+  input.focus()
+}
+
+/**
+ * Ctrl+K hors du texte de la note (dans la note, Ctrl+K reste « lien web »), et Ctrl+P partout
+ * (comme Obsidian et VS Code ; pour imprimer : 📤 Partager › PDF).
+ */
+export function wirePalette(app: App) {
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+    const k = e.key.toLowerCase()
+    if (k !== 'k' && k !== 'p') return
+    const ed = app.editor?.view.dom
+    if (k === 'k' && ed && ed.contains(e.target as Node)) return
+    if (document.querySelector('.overlay:not(.pal-ov)')) return
+    e.preventDefault(); e.stopPropagation()
+    openPalette(app)
+  }, true)
+}

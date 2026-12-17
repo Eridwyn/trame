@@ -1,7 +1,7 @@
 // Images et fonds de dessins chargés à la demande, dans Chrome, sur une vraie sauvegarde :
 // npm run build && REAL=chemin node e2e/images-ui.mjs
 import { preview } from 'vite'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ouvrirCoffre, reglage } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
 const b = await launch()
@@ -11,7 +11,7 @@ let ok = true
 try {
   await p.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(p)
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#importBtn')])
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), reglage(p, '#importBtn')])
   await fc.setFiles(process.env.REAL)
   await p.waitForSelector('.dlg.wide', { timeout: 120000 })
   await p.click('.dlg.wide .btn.primary')

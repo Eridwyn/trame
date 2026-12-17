@@ -51,11 +51,11 @@ export function openModules() {
 // ------------------------------------------------------------------ commandes à variables
 const lastValues: Record<string, string> = {} // gardées pendant la session seulement (jamais écrites en clair)
 
-export async function openCommandes(editor: Editor) {
+export async function openCommandes(editor: Editor, startId?: string) {
   const store = await loadTemplates()
   const sel = editor.state.selection
   const selText = sel.empty ? '' : editor.state.doc.textBetween(sel.from, sel.to, '\n')
-  let chosen: Template | null = visible(store)[0] ?? null
+  let chosen: Template | null = visible(store).find((t) => t.id === startId) ?? visible(store)[0] ?? null
   let values: Record<string, string> = {}
 
   const filter = h('input', { class: 'dlg-in', type: 'search', placeholder: 'Filtrer les modèles…' })

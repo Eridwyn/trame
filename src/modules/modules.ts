@@ -6,7 +6,7 @@
  */
 import * as db from '../store/db'
 
-export type ModuleId = 'reseau' | 'dessin' | 'pdf' | 'video' | 'commandes' | 'web' | 'ia'
+export type ModuleId = 'reseau' | 'dessin' | 'pdf' | 'video' | 'commandes' | 'web' | 'ia' | 'tableau' | 'graphe'
 
 export interface ModuleInfo { id: ModuleId; icon: string; name: string; desc: string }
 
@@ -18,14 +18,16 @@ export const MODULES: ModuleInfo[] = [
   { id: 'web', icon: '📥', name: 'Capture web et documents', desc: 'Page web (par adresse ou favori « Envoyer à Trame »), Word et PDF transformés en notes modifiables.' },
   { id: 'ia', icon: '✨', name: 'Assistant IA', desc: 'Rédiger, résumer, schémas, tutos depuis tes captures, questions à tes notes, avec ta propre clé (Claude, OpenAI) ou Ollama en local (Alt+I).' },
   { id: 'video', icon: '🎬', name: 'Vidéos YouTube', desc: 'Insérer une vidéo YouTube dans une note.' },
+  { id: 'tableau', icon: '🏠', name: 'Tableau de bord', desc: 'Page d’accueil à widgets (reprendre, épinglées, tâches, note du jour, calcul IP…), à ton goût. Clic sur « Trame » en haut à gauche pour y revenir.' },
+  { id: 'graphe', icon: '🕸', name: 'Graphe des liens', desc: 'Tes notes et leurs liens [[ ]] en carte, avec les équipements de tes schémas (Alt+G).' },
 ]
 
 export interface Profile { id: string; name: string; desc: string; on: ModuleId[] }
 
 export const PROFILES: Profile[] = [
   { id: 'tssr', name: 'Technicien réseau (TSSR)', desc: 'Tous les outils.', on: MODULES.map((m) => m.id) },
-  { id: 'cours', name: 'Prise de notes de cours', desc: 'Dessins, PDF, capture web, vidéos et IA, sans les outils réseau.', on: ['dessin', 'pdf', 'web', 'video', 'ia'] },
-  { id: 'simple', name: 'Notes simples', desc: 'Texte, tableaux, images et liens seulement.', on: [] },
+  { id: 'cours', name: 'Prise de notes de cours', desc: 'Dessins, PDF, capture web, vidéos, IA, tableau de bord et graphe, sans les outils réseau.', on: ['dessin', 'pdf', 'web', 'video', 'ia', 'tableau', 'graphe'] },
+  { id: 'simple', name: 'Notes simples', desc: 'Texte, tableaux, images et liens, avec le tableau de bord.', on: ['tableau'] },
 ]
 
 /** Ce qui est rangé dans le coffre. `t` = date du choix (le plus récent gagne à la synchro). */

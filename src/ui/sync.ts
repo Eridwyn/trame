@@ -183,6 +183,16 @@ export class SyncManager {
 
   private setStatus(s: Status) { this.status = s; this.render() }
 
+  private lines: { text: string; warn: boolean } | null = null
+  /** appelé après chaque changement d'état (tableau de bord) */
+  onRender: (() => void) | null = null
+  /** État en une phrase, pour le tableau de bord. */
+  summary(): { text: string; warn: boolean } {
+    if (!this.lines) this.render()
+    const l = this.lines ?? { text: '', warn: false }
+    return { text: l.text.replace(/ \(clic pour régler\)/, '').replace('Synchro : ', '') || 'pas de synchro', warn: l.warn }
+  }
+
   render() {
     const b = document.getElementById('syncBtn')
     if (!b) return
@@ -204,6 +214,8 @@ export class SyncManager {
     else if (!this.local) lines.push(line(s, ''))
     else lines.push('Pas de copie ailleurs (☁ pour ajouter Google Drive, ton NAS ou un dossier)')
     b.title = lines.join('\n')
+    this.lines = { text: lines.join('\n'), warn: bad(s) || bad(l) }
+    this.onRender?.()
     // navigateur sans aucune synchro : le coffre n'existe qu'ici, on le rappelle discrètement
     const alone = !isDesktop() && !this.local && !this.storage
     let pill = document.getElementById('oneCopy')

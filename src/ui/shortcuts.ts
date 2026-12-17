@@ -7,11 +7,14 @@ type Row = [keys: string, what: string, mod?: ModuleId]
 const SECTIONS: [string, Row[]][] = [
   ['Partout', [
     ['F1 · Ctrl+/', 'Cette liste des raccourcis'],
+    ['Ctrl+K · Ctrl+P', 'Palette : chercher une note, ou « / » pour une commande (/synchro, /theme sombre, /graphe…). Dans le texte d’une note, Ctrl+K reste « lien web »'],
     ['Ctrl+Alt+N', 'Nouvelle note'],
     ['Alt+← · Alt+→', 'Note précédente · suivante (aussi les boutons ← → en haut et les boutons latéraux de la souris)'],
     ['Ctrl+^ · Ctrl+$', 'Pareil (Ctrl+[ · Ctrl+] sur un clavier QWERTY, comme Notion)'],
     ['Ctrl+Maj+F', 'Rechercher dans toutes les notes'],
     ['Alt+E', 'Explorateur pleine page (ouvrir / fermer)'],
+    ['Alt+G', 'Graphe des liens (ouvrir / fermer)', 'graphe'],
+    ['Clic sur « Trame »', 'Tableau de bord (accueil)', 'tableau'],
     ['Ctrl+²', 'Masquer / montrer la barre latérale'],
     ['Ctrl+S', 'Enregistrer tout de suite (Trame enregistre déjà tout seul)'],
     ['Ctrl+L', 'Verrouiller le coffre'],

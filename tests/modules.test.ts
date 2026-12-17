@@ -34,7 +34,8 @@ describe('commandes à variables', () => {
 describe('modules et profils', () => {
   it('reconnaît un profil quel que soit l’ordre, sinon « perso »', () => {
     expect(profileOf([...PROFILES[0].on].reverse())).toBe('tssr')
-    expect(profileOf([])).toBe('simple')
+    expect(profileOf(['tableau'])).toBe('simple')
+    expect(profileOf([])).toBe('perso')
     expect(profileOf(['reseau'])).toBe('perso')
   })
   it('synchro : le choix le plus récent gagne', () => {
@@ -50,11 +51,12 @@ import { resolve } from '../src/modules/modules'
 describe('nouveau module après un choix déjà enregistré', () => {
   it('profil tout prêt : suit la liste actuelle du profil (le nouveau module apparaît)', () => {
     expect(resolve({ profile: 'tssr', on: ['reseau', 'commandes', 'dessin', 'pdf', 'video'], t: 1 })).toContain('web')
-    expect(resolve({ profile: 'simple', on: [], t: 1 })).toEqual([])
+    expect(resolve({ profile: 'simple', on: [], t: 1 })).toEqual(['tableau'])
   })
   it('choix personnalisé : ce qui était coché + les modules apparus depuis', () => {
-    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1 }).sort()).toEqual(['ia', 'reseau', 'web'])
-    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web'] })).toEqual(['reseau', 'ia'])
-    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia'] })).toEqual(['reseau'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1 }).sort()).toEqual(['graphe', 'ia', 'reseau', 'tableau', 'web'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web'] })).toEqual(['reseau', 'ia', 'tableau', 'graphe'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia'] })).toEqual(['reseau', 'tableau', 'graphe'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia', 'tableau', 'graphe'] })).toEqual(['reseau'])
   })
 })
