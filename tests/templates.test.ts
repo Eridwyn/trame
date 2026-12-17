@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { BUILTINS, templateVars, fillText, fillDoc, instantiate, initialValues, isoWeek, autoValues, userTemplates, isTemplateFolder, noteTitle } from '../src/templates/templates'
+import { BUILTINS } from '../src/templates/builtins'
+import { templateVars, fillText, fillDoc, instantiate, initialValues, isoWeek, autoValues, userTemplates, isTemplateFolder, noteTitle } from '../src/templates/templates'
 import type { Note } from '../src/model'
 import type { App } from '../src/ui/app'
 

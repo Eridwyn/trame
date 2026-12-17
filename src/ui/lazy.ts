@@ -1,0 +1,27 @@
+/**
+ * Fonctions chargées au premier usage (audit 0.3.0, M9) : modèles et rangement par l'IA ne pèsent plus sur le
+ * démarrage. Mêmes noms et mêmes paramètres que les originaux : les appelants n'ont changé que leur import.
+ */
+import type { App } from './app'
+import { isTemplateFolder } from '../templates/templates'
+
+type Organize = typeof import('../ai/organize')
+let organize: Organize | null = null
+const loadOrganize = async () => (organize ??= await import('../ai/organize'))
+
+export async function openOrganize(...a: Parameters<Organize['openOrganize']>) { return (await loadOrganize()).openOrganize(...a) }
+export async function undoOrganize(...a: Parameters<Organize['undoOrganize']>) { return (await loadOrganize()).undoOrganize(...a) }
+/** Rien n'a pu être rangé tant que le module n'a pas été chargé : rien à annuler. */
+export const canUndoOrganize = () => !!organize?.canUndoOrganize()
+
+type TemplatesUi = typeof import('../templates/ui')
+const templatesUi = () => import('../templates/ui')
+export async function openTemplatePicker(...a: Parameters<TemplatesUi['openTemplatePicker']>) { return (await templatesUi()).openTemplatePicker(...a) }
+export async function saveAsTemplate(...a: Parameters<TemplatesUi['saveAsTemplate']>) { return (await templatesUi()).saveAsTemplate(...a) }
+
+/** Bandeau d'un modèle ouvert : vidé tout de suite pour une note ordinaire, dessiné (module chargé) pour un modèle. */
+export function renderTemplateBar(app: App, bar: HTMLElement) {
+  const n = app.current
+  if (!n || n.trashed || !isTemplateFolder(n.folder)) { bar.replaceChildren(); bar.hidden = true; return }
+  void templatesUi().then((m) => m.renderTemplateBar(app, bar))
+}

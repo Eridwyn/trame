@@ -5,7 +5,8 @@
 import type { App } from '../ui/app'
 import { h, toast, dialog, fold } from '../ui/dom'
 import { withParents, folderTree } from '../clip/folder'
-import { BUILTINS, TEMPLATE_DIR, isTemplateFolder, userTemplates, templateVars, initialValues, instantiate, AUTO, type TemplateDef } from './templates'
+import { BUILTINS } from './builtins'
+import { TEMPLATE_DIR, isTemplateFolder, userTemplates, templateVars, initialValues, instantiate, AUTO, type TemplateDef } from './templates'
 import type { Variable } from '../modules/commandes'
 import type { Note } from '../model'
 

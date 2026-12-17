@@ -3,7 +3,7 @@ import type { Editor } from '@tiptap/core'
 import { h, toast, dialog, modal } from '../ui/dom'
 import { MODULES, PROFILES, current, saveModules, profileOf, type ModuleId } from './modules'
 import { loadTemplates, saveTemplate, deleteTemplate, visible, newTemplate, parseVars, fill, loadFavs, saveFavs, type Template } from './commandes'
-import { detect, toTemplate, validName, type Candidate, type Kind } from './detect'
+import type { Candidate, Kind } from './detect'
 import { ctx } from '../editor/context'
 import { gcalTrial, setGcalTrial } from '../calendar/ui'
 
@@ -187,6 +187,8 @@ const KIND_LABEL: Record<Kind, string> = {
  * (cochées d'office, renommables), aperçu en direct, puis la commande rejoint tes commandes favorites.
  */
 export async function openCodeToCommand(code: string, from: { noteId?: string; title?: string; lang?: string } = {}) {
+  // repérage chargé au premier usage (pas au démarrage de l'appli)
+  const { detect, toTemplate, validName } = await import('./detect')
   const cands = detect(code)
   const on = new Set<Candidate>(cands)
   const first = code.split('\n').map((l) => l.trim()).find(Boolean) ?? ''
@@ -243,7 +245,7 @@ export async function openCodeToCommand(code: string, from: { noteId?: string; t
   let focusOn: HTMLElement | null = name
   for (;;) {
     const p = dialog({ title: '⚡ Faire une commande de ce bloc', body, ok: 'Ajouter à mes commandes', wide: true })
-    focusOn?.focus(); focusOn = null
+    focusOn?.focus()
     const ok = await p
     if (!ok) return
     msg.textContent = problem()
