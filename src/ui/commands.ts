@@ -6,7 +6,7 @@ import { openImport, exportBackup } from './import'
 import { openVaultSettings, lockNow } from './lock'
 import { openModules, openCommandes } from '../modules/ui'
 import { openDesktopDownload, REPO } from './desktop-download'
-import { openThemes, saveTheme, savedAccent, savedBg, BGS, ACCENTS, type Bg } from './themes'
+import { openThemes, saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENTS, TEXT_WIDTHS, type Bg } from './themes'
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
@@ -76,6 +76,16 @@ export function appCommands(): Command[] {
         if (BG_ARGS[k]) { saveTheme(BG_ARGS[k], savedAccent()); toast('Thème : ' + arg); return }
         const acc = ACCENTS.find(([id, l]) => id === k || fold(l) === k)
         if (acc) { saveTheme(savedBg(), acc[0]); toast('Couleur : ' + acc[1]); return }
+        openThemes()
+      },
+    },
+    {
+      name: 'largeur', icon: '↔', label: 'Largeur du texte des notes : confort, large, pleine largeur', also: ['pleine-largeur', 'texte', 'grand-ecran'],
+      args: TEXT_WIDTHS.map(([w, l]) => ({ name: w, label: l })),
+      run: (_a, arg) => {
+        const k = fold(arg)
+        const w = TEXT_WIDTHS.find(([id, l]) => id === k || fold(l) === k)
+        if (w) { saveTextWidth(w[0]); toast('Largeur du texte : ' + w[1]); return }
         openThemes()
       },
     },

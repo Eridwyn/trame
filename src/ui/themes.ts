@@ -27,6 +27,30 @@ export const ACCENTS: [id: string, label: string, hex: string][] = [
 ]
 const BG_KEY = 'trame-theme', ACC_KEY = 'trame-accent'
 
+/** Largeur du texte des notes (éditeur et titre) : propre à chaque appareil, comme le thème. */
+export type TextWidth = 'confort' | 'large' | 'plein'
+export const TEXT_WIDTHS: [TextWidth, string, string][] = [
+  ['confort', 'Confort', 'Lignes courtes, faciles à lire (900 px)'],
+  ['large', 'Large', 'Plus de texte par ligne (1 240 px)'],
+  ['plein', 'Pleine largeur', 'Toute la largeur de la fenêtre'],
+]
+const TW_KEY = 'trame-textw'
+export const savedTextWidth = (): TextWidth => {
+  let v: string | null = null
+  try { v = localStorage.getItem(TW_KEY) } catch { /* stockage illisible : valeur par défaut */ }
+  return TEXT_WIDTHS.some(([w]) => w === v) ? v as TextWidth : 'confort'
+}
+/** Applique la largeur (attribut data-textw de <html> ; rien pour « confort », la largeur d'origine). */
+export function applyTextWidth(w: TextWidth = savedTextWidth()) {
+  const root = document.documentElement
+  if (w === 'confort') delete root.dataset.textw
+  else root.dataset.textw = w
+}
+export function saveTextWidth(w: TextWidth) {
+  try { localStorage.setItem(TW_KEY, w) } catch { /* plein : appliquée pour cette fois */ }
+  applyTextWidth(w)
+}
+
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches
 export const savedBg = (): Bg => { const v = localStorage.getItem(BG_KEY); return BGS.some(([b]) => b === v) ? v as Bg : 'auto' }
 export const savedAccent = (): string => { const v = localStorage.getItem(ACC_KEY) ?? 'indigo'; return ACCENTS.some(([a]) => a === v) || /^#[0-9a-f]{6}$/i.test(v) ? v : 'indigo' }
@@ -108,6 +132,7 @@ let watching = false
 /** Au démarrage : applique, puis suit le système quand le fond est « Comme le système ». */
 export function startThemes() {
   applyTheme()
+  applyTextWidth()
   if (watching) return
   watching = true
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (savedBg() === 'auto') applyTheme() })
@@ -156,7 +181,19 @@ export function themePicker(): HTMLElement {
     custom.oninput = () => saveTheme(bg, custom.value.toLowerCase())
     custom.onchange = () => render()
     accRow.append(custom)
-    box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow)
+    const tw = savedTextWidth()
+    const twRow = h('div', { class: 'tp-row tp-tw', role: 'radiogroup' })
+    twRow.setAttribute('aria-label', 'Largeur du texte des notes')
+    for (const [w, label, help] of TEXT_WIDTHS) {
+      const b = h('button', { type: 'button', class: 'tp-bg tp-w' + (w === tw ? ' on' : ''), title: help })
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(w === tw))
+      const ico = h('span', { class: 'tp-wico tp-wico-' + w }); ico.setAttribute('aria-hidden', 'true')
+      b.append(ico, h('span', { textContent: label }))
+      b.onclick = () => { saveTextWidth(w); render() }
+      twRow.append(b)
+    }
+    box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow,
+      h('div', { class: 'tp-label', textContent: 'Largeur du texte des notes' }), twRow)
     if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
   }
   render()

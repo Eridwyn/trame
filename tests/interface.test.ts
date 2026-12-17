@@ -9,7 +9,7 @@ import { PRESETS, presetProblem } from '../src/sync/webdav-presets'
 import { wireSideKeys, rekeyFocus } from '../src/ui/sidekeys'
 import { keep, _cache } from '../src/ui/thumbs'
 import { newNoteFolder } from '../src/ui/newfolder'
-import { ACCENTS, BG_COLORS, accentVars, contrast, hexRgb } from '../src/ui/themes'
+import { ACCENTS, BG_COLORS, accentVars, contrast, hexRgb, savedTextWidth, saveTextWidth, applyTextWidth, themePicker } from '../src/ui/themes'
 
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
@@ -235,5 +235,31 @@ describe('barre de mise en forme : note non modifiable', () => {
     expect(bold.disabled).toBe(false)
     expect(undo.disabled).toBe(!ed.can().undo())
     ed.destroy()
+  })
+})
+
+describe('réglage « Largeur du texte »', () => {
+  afterEach(() => { localStorage.removeItem('trame-textw'); delete document.documentElement.dataset.textw })
+  it('confort par défaut (valeur inconnue ignorée), mémorisé sur l’appareil, posé sur <html>', () => {
+    expect(savedTextWidth()).toBe('confort')
+    localStorage.setItem('trame-textw', 'n’importe quoi')
+    expect(savedTextWidth()).toBe('confort')
+    saveTextWidth('plein')
+    expect(localStorage.getItem('trame-textw')).toBe('plein')
+    expect(document.documentElement.dataset.textw).toBe('plein')
+    applyTextWidth('confort')
+    expect(document.documentElement.dataset.textw).toBeUndefined()
+  })
+  it('dans le choix du thème : trois boutons radio, un clic change et garde la sélection', () => {
+    const box = themePicker(); document.body.append(box)
+    const group = box.querySelector('[aria-label="Largeur du texte des notes"]')!
+    const radios = [...group.querySelectorAll<HTMLButtonElement>('[role=radio]')]
+    expect(radios.map((r) => r.textContent)).toEqual(['Confort', 'Large', 'Pleine largeur'])
+    expect(radios[0].getAttribute('aria-checked')).toBe('true')
+    radios[1].focus(); radios[1].click()
+    expect(savedTextWidth()).toBe('large')
+    const again = box.querySelectorAll<HTMLButtonElement>('[aria-label="Largeur du texte des notes"] [role=radio]')
+    expect(again[1].getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(again[1])
   })
 })
