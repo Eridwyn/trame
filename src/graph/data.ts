@@ -33,7 +33,7 @@ export interface Filters {
   depth: number
 }
 
-export const DEFAULT_FILTERS: Filters = { search: '', folders: [], tags: [], orphans: true, showTags: false, attachments: false, equipment: false, depth: 0 }
+export { DEFAULT_FILTERS } from './look'
 
 /** Ce qu'une note contient d'utile au graphe (lu une fois par version de la note). */
 export interface NoteFacts { links: string[]; atts: { href: string; name: string }[]; drawings: string[]; tags: string[] }

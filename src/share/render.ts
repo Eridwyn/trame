@@ -6,7 +6,7 @@
 import { cleanElement, RAW_FORBID } from '../sanitize'
 import { generateHTML, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
-import { colorize } from '../editor/code'
+import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
 import type { Note } from '../model'
 import { backlinks } from './collect'
@@ -181,6 +181,7 @@ export function buildPage(notes: Note[], opts: PageOpts): string {
 
 /** Tout en un : intègre les fichiers puis construit la page. */
 export async function makePage(notes: Note[], opts: PageOpts): Promise<string> {
+  await loadCodeColors() // chargées à la demande : la page partagée a ses couleurs dès la première fois
   const ready = await Promise.all(notes.map(async (n) => ({ ...n, doc: await inlineDoc(n.doc) })))
   return buildPage(ready, opts)
 }

@@ -12,7 +12,8 @@ import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
 import { openAI } from '../ai/panel'
 import { openTools } from '../tools/panel'
-import { openGraph } from '../graph/page'
+/** Le graphe est chargé à la demande (il n'alourdit pas le démarrage). */
+const openGraph = (a: App, o?: { local?: boolean }) => void import('../graph/page').then((m) => m.openGraph(a, o)).catch((e) => toast('Graphe indisponible : ' + (e instanceof Error ? e.message : String(e))))
 import { ctx } from '../editor/context'
 import { isPhone } from './phone'
 import { isDesktop } from '../platform/desktop'

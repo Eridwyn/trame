@@ -3,27 +3,12 @@
  * zoom à la molette, déplacement à la souris, nœuds qu'on peut tirer, survol qui éclaire les voisins.
  * Le calcul s'arrête tout seul quand le graphe est posé (rien ne tourne en fond).
  */
-import { colorOf, folderIndex, type Graph, type GNode, type Group } from './data'
+import { colorOf, folderIndex, type Graph, type GNode } from './data'
 import { onTheme } from '../ui/themes'
+import { DEFAULT_LOOK, PALETTE, type Look } from './look'
 
-export interface Look {
-  groups: Group[]
-  autoColor: boolean
-  nodeSize: number
-  linkWidth: number
-  labels: 'zoom' | 'always' | 'hover' | 'never'
-  arrows: boolean
-  repel: number
-  linkForce: number
-  linkDist: number
-  gravity: number
-  clusters: boolean
-}
+export { DEFAULT_LOOK, PALETTE, type Look }
 
-export const DEFAULT_LOOK: Look = { groups: [], autoColor: true, nodeSize: 1, linkWidth: 1, labels: 'zoom', arrows: false, repel: 1, linkForce: 1, linkDist: 60, gravity: 0.5, clusters: false }
-
-/** Couleurs des groupes automatiques (lisibles sur fond clair et sombre) ; la dernière = tags. */
-export const PALETTE = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#8b5cf6', '#14b8a6', '#84cc16', '#f97316', '#a3a3a3']
 
 interface P extends GNode { x: number; y: number; vx: number; vy: number; fx?: number; fy?: number; r: number; color: string }
 interface L { s: P; t: P }
@@ -43,6 +28,10 @@ export class GraphView {
   private k = 1; private tx = 0; private ty = 0
   private w = 0; private hgt = 0; private dpr = 1
   private hover: P | null = null
+  /** Nœud choisi au clavier (flèches de nœud en nœud, Entrée ouvre). */
+  private kbd: P | null = null
+  /** Annonce du nœud choisi (lecteurs d'écran). */
+  readonly live = document.createElement('div')
   private drag: { node: P | null; x0: number; y0: number; tx0: number; ty0: number; moved: boolean; id: number } | null = null
   /** Doigts posés (pincement pour zoomer). */
   private pts = new Map<number, { x: number; y: number }>()
@@ -58,9 +47,13 @@ export class GraphView {
 
   constructor(private host: HTMLElement, private mini = false) {
     this.canvas.className = 'graph-canvas'
-    this.canvas.setAttribute('role', 'img')
+    // au clavier : flèches de nœud en nœud, Entrée ouvre, Maj+flèches déplace la vue, + − 0 zoom
+    this.canvas.setAttribute('role', 'application')
+    this.canvas.setAttribute('aria-roledescription', 'graphe')
     this.canvas.tabIndex = 0
-    host.append(this.canvas)
+    this.live.className = 'sr-only'
+    this.live.setAttribute('aria-live', 'polite')
+    host.append(this.canvas, this.live)
     this.readColors()
     this.offTheme = onTheme(() => { this.readColors(); this.draw() })
     this.ro = new ResizeObserver(() => this.resize())
@@ -69,7 +62,7 @@ export class GraphView {
     this.wire()
   }
 
-  destroy() { cancelAnimationFrame(this.raf); this.ro.disconnect(); this.offTheme(); this.canvas.remove() }
+  destroy() { cancelAnimationFrame(this.raf); this.ro.disconnect(); this.offTheme(); this.canvas.remove(); this.live.remove() }
 
   private readColors() {
     const cs = getComputedStyle(document.documentElement)
@@ -105,7 +98,8 @@ export class GraphView {
     }
     this.restyle()
     if (this.hover && !this.byId.has(this.hover.id)) this.hover = null
-    this.canvas.setAttribute('aria-label', `Graphe : ${this.nodes.length} élément${this.nodes.length > 1 ? 's' : ''}, ${this.links.length} lien${this.links.length > 1 ? 's' : ''}`)
+    if (this.kbd) this.kbd = this.byId.get(this.kbd.id) ?? null
+    this.canvas.setAttribute('aria-label', `Graphe : ${this.nodes.length} élément${this.nodes.length > 1 ? 's' : ''}, ${this.links.length} lien${this.links.length > 1 ? 's' : ''}. Flèches : aller de point en point ; Entrée : ouvrir ; Maj+flèches : déplacer la vue.`)
     this.heat(1)
     if (!this.fitted) { this.fitted = true; setTimeout(() => this.fit(), this.mini ? 250 : 400) }
   }
@@ -265,16 +259,75 @@ export class GraphView {
     }, { passive: false })
     c.addEventListener('dblclick', (e) => { const { x, y } = pos(e); if (!this.at(x, y)) this.fit() })
     c.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
       if (e.key === '+' || e.key === '=') { e.preventDefault(); this.zoom(1.25) }
       else if (e.key === '-') { e.preventDefault(); this.zoom(0.8) }
       else if (e.key === '0') { e.preventDefault(); this.fit() }
-      else if (e.key.startsWith('Arrow')) {
+      else if (e.key.startsWith('Arrow') && e.shiftKey) {
         e.preventDefault()
         const s = 40
         if (e.key === 'ArrowLeft') this.tx += s; else if (e.key === 'ArrowRight') this.tx -= s; else if (e.key === 'ArrowUp') this.ty += s; else this.ty -= s
         this.draw()
+      } else if (e.key.startsWith('Arrow')) {
+        e.preventDefault()
+        const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key as 'ArrowLeft'] as [number, number] | undefined
+        if (d) this.select(this.kbd ? this.neighbor(this.kbd, d[0], d[1]) ?? this.kbd : this.start())
+      } else if ((e.key === 'Enter' || e.key === ' ') && this.kbd) {
+        e.preventDefault()
+        this.onOpen(this.kbd, e as unknown as MouseEvent)
+      } else if ((e.key === 'Home' || e.key === 'End') && this.nodes.length) {
+        e.preventDefault()
+        this.select(this.start())
       }
     })
+    c.addEventListener('focus', () => { if (!this.kbd && this.nodes.length) this.announce(null) })
+    c.addEventListener('blur', () => { if (this.kbd) { this.kbd = null; this.draw() } })
+  }
+
+  // ------------------------------------------------------------------ clavier
+  /** Point de départ : la note du centre (graphe local), sinon le point le plus relié. */
+  private start(): P | null {
+    if (this.center) { const c = this.byId.get(this.center); if (c) return c }
+    let best: P | null = null
+    for (const p of this.nodes) if (!best || p.degree > best.degree) best = p
+    return best
+  }
+
+  /**
+   * Le point le plus proche dans une direction (cône de ±60° autour de la flèche) ; un voisin relié
+   * passe avant un point seulement proche, à distance comparable.
+   */
+  private neighbor(from: P, dx: number, dy: number): P | null {
+    let best: P | null = null, score = Infinity
+    const near = this.adj.get(from.id)
+    for (const p of this.nodes) {
+      if (p === from) continue
+      const vx = p.x - from.x, vy = p.y - from.y
+      const d = Math.hypot(vx, vy) || 1e-6
+      const cos = (vx * dx + vy * dy) / d
+      if (cos < 0.5) continue
+      const s = d * (2 - cos) * (near?.has(p.id) ? 0.7 : 1)
+      if (s < score) { score = s; best = p }
+    }
+    return best
+  }
+
+  private select(p: P | null) {
+    if (!p) return
+    this.kbd = p
+    // le point choisi reste visible
+    const sx = this.w / 2 + this.tx + p.x * this.k, sy = this.hgt / 2 + this.ty + p.y * this.k
+    const m = 40
+    if (sx < m || sx > this.w - m || sy < m || sy > this.hgt - m) { this.tx = -p.x * this.k; this.ty = -p.y * this.k }
+    this.draw()
+    this.announce(p)
+  }
+
+  private announce(p: P | null) {
+    if (!p) { this.live.textContent = 'Flèches pour aller de point en point, Entrée pour ouvrir.'; return }
+    const n = this.adj.get(p.id)?.size ?? 0
+    const kind = p.kind === 'tag' ? 'tag' : p.kind === 'note' ? 'note' : 'élément'
+    this.live.textContent = `${p.label}, ${kind}${p.folder && p.kind === 'note' ? ', dossier ' + p.folder : ''}, ${n} lien${n > 1 ? 's' : ''}`
   }
 
   // ------------------------------------------------------------------ dessin
@@ -285,8 +338,9 @@ export class GraphView {
     if (!this.nodes.length) return
     g.translate(this.w / 2 + this.tx, this.hgt / 2 + this.ty)
     g.scale(k, k)
-    const focus = this.hover ?? (this.center ? this.byId.get(this.center) ?? null : null)
-    const near = focus && this.hover ? this.adj.get(focus.id) ?? new Set<string>() : null
+    const lead = this.hover ?? this.kbd
+    const focus = lead ?? (this.center ? this.byId.get(this.center) ?? null : null)
+    const near = focus && lead ? this.adj.get(focus.id) ?? new Set<string>() : null
     const lit = (p: P) => !near || p === focus || near.has(p.id)
     // liens
     g.lineWidth = Math.max(0.4, L.linkWidth) / Math.sqrt(k)
@@ -322,9 +376,10 @@ export class GraphView {
       else g.rect(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2)
       g.fill()
       if (p === focus || p.id === this.center) { g.lineWidth = 2 / k; g.strokeStyle = C.accent; g.stroke() }
+      if (p === this.kbd) { g.beginPath(); g.arc(p.x, p.y, p.r + 4 / k, 0, Math.PI * 2); g.lineWidth = 2.5 / k; g.strokeStyle = C.accent; g.stroke() }
     }
     // titres
-    if (L.labels === 'never' && !this.hover) return
+    if (L.labels === 'never' && !lead) return
     const zoomA = L.labels === 'always' ? 1 : L.labels === 'zoom' ? Math.min(1, Math.max(0, (k - 0.75) / 0.6)) : 0
     g.font = `${12 / k}px "Segoe UI",system-ui,sans-serif`
     g.textAlign = 'center'; g.textBaseline = 'top'

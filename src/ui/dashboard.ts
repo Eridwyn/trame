@@ -10,7 +10,6 @@ import { isOn, type ModuleId } from '../modules/modules'
 import { attachPalette, available } from './palette'
 import { parseIp, calcNet, i2ip, maskOf } from '../tools/reseau'
 import { loadTemplates, visible as visibleTemplates } from '../modules/commandes'
-import { miniGraph } from '../graph/page'
 import { docText } from '../editor/text'
 import { themePicker } from './themes'
 import { storageInfo, fmtBytes } from '../store/persist'
@@ -148,13 +147,31 @@ export class Dashboard {
     const head = h('div', { class: 'home-head' })
     const tabs = h('div', { class: 'home-tabs', role: 'tablist' })
     tabs.setAttribute('aria-label', 'Tableaux')
+    // onglets complets (motif ARIA) : un seul arrêt de Tab, flèches / Début / Fin d'un onglet à l'autre,
+    // chaque onglet relié à son panneau (la grille des widgets)
+    const tabId = (id: string) => 'home-tab-' + id.replace(/[^\w-]/g, '_')
+    const pick = (id: string) => {
+      this.state.cur = id; this.save(); this.render()
+      this.el.querySelector<HTMLElement>('#' + CSS.escape(tabId(id)))?.focus()
+    }
     for (const x of this.state.boards) {
-      const t = h('button', { type: 'button', class: 'home-tab' + (x.id === b.id ? ' on' : ''), textContent: x.name })
-      t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', String(x.id === b.id))
-      t.onclick = () => { this.state.cur = x.id; this.save(); this.render() }
-      if (this.editing && x.id === b.id) t.ondblclick = () => void this.renameBoard()
+      const sel = x.id === b.id
+      const t = h('button', { type: 'button', class: 'home-tab' + (sel ? ' on' : ''), textContent: x.name, id: tabId(x.id) })
+      t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', String(sel))
+      t.setAttribute('aria-controls', 'home-panel')
+      t.tabIndex = sel ? 0 : -1
+      t.onclick = () => { if (!sel) pick(x.id) }
+      if (this.editing && sel) t.ondblclick = () => void this.renameBoard()
       tabs.append(t)
     }
+    tabs.addEventListener('keydown', (e) => {
+      const list = this.state.boards
+      const i = list.findIndex((x) => x.id === b.id)
+      const j = e.key === 'ArrowRight' ? (i + 1) % list.length : e.key === 'ArrowLeft' ? (i - 1 + list.length) % list.length : e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : -1
+      if (j < 0 || j === i) return
+      e.preventDefault()
+      pick(list[j].id)
+    })
     const tabsRow = h('div', { class: 'home-tabrow' }, tabs)
     if (this.editing) {
       const add = h('button', { type: 'button', class: 'home-tab add', textContent: '＋ Tableau', title: 'Nouveau tableau (vide ou copie de celui-ci)' })
@@ -180,7 +197,9 @@ export class Dashboard {
       tools.append(edit)
     }
     head.append(greet, tools)
-    const grid = h('div', { class: 'home-grid' + (this.editing ? ' editing' : '') })
+    const grid = h('div', { class: 'home-grid' + (this.editing ? ' editing' : ''), id: 'home-panel' })
+    const showTabs = this.state.boards.length > 1 || this.editing
+    if (showTabs) { grid.setAttribute('role', 'tabpanel'); grid.setAttribute('aria-labelledby', tabId(b.id)) }
     let settings = false
     for (const w of b.widgets) {
       const def = WIDGETS[w.type]
@@ -191,7 +210,7 @@ export class Dashboard {
     }
     if (this.editing) grid.append(this.adder(b))
     else if (!b.widgets.length) grid.append(h('p', { class: 'muted home-emptyb', textContent: 'Ce tableau est vide : « ✎ Modifier » pour y ajouter des widgets.' }))
-    this.el.replaceChildren(head, this.state.boards.length > 1 || this.editing ? tabsRow : '', grid)
+    this.el.replaceChildren(head, showTabs ? tabsRow : '', grid)
   }
 
   private widget(w: Widget, b: Board): HTMLElement {
@@ -404,7 +423,9 @@ export class Dashboard {
         const big = h('button', { type: 'button', class: 'btn small w-graph-big', textContent: '⤢ Plein écran', title: 'Graphe complet (Alt+G)' })
         big.onclick = () => app.run('graphe')
         body.append(host, big)
-        requestAnimationFrame(() => { if (host.isConnected) this.cleanups.push(miniGraph(app, host)) })
+        // le graphe est chargé à la demande (il n'alourdit pas le démarrage)
+        void import('../graph/page').then((m) => requestAnimationFrame(() => { if (host.isConnected) this.cleanups.push(m.miniGraph(app, host)) }))
+          .catch((e) => { body.prepend(h('p', { class: 'muted small', textContent: 'Graphe indisponible.' })); console.warn('Trame : mini-graphe', e) })
         break
       }
       case 'reglages': {

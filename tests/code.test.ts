@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest'
-import { colorize, colorizeCached, langId, MAX_COLOR, MAX_AUTO } from '../src/editor/code'
+import { beforeAll, describe, it, expect } from 'vitest'
+import { colorize, colorizeCached, langId, MAX_COLOR, MAX_AUTO, loadCodeColors } from '../src/editor/code'
 import { noteBody } from '../src/share/render'
+
+// couleurs chargées à la demande : chargées une fois avant les essais
+beforeAll(() => loadCodeColors())
 
 describe('blocs de code colorés', () => {
   it('reconnaît les noms usuels', () => {

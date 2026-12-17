@@ -14,6 +14,7 @@ import { LOG_KEY, mergeLogs, type FolderLog } from './folder-log'
 import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modules'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
+import { KEY as GRAPH_KEY, mergeGraphPrefs, type GraphPrefs } from '../graph/prefs'
 
 /** Réglages repris d'une sauvegarde : fusionnés avec ceux d'ici comme le fait la synchro. */
 const MERGED_META: Record<string, (mine: never, theirs: never) => unknown> = {
@@ -21,6 +22,7 @@ const MERGED_META: Record<string, (mine: never, theirs: never) => unknown> = {
   [MOD_KEY]: (m: ModuleState | undefined, t: ModuleState) => mergeModules(m, t),
   [TPL_KEY]: (m: TemplateStore | undefined, t: TemplateStore) => mergeTemplates(m, t),
   [LOG_KEY]: (m: FolderLog | undefined, t: FolderLog) => mergeLogs(m, t),
+  [GRAPH_KEY]: (m: GraphPrefs | undefined, t: GraphPrefs) => mergeGraphPrefs(m, t),
 }
 import { safeIds } from '../share/package'
 

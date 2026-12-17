@@ -10,6 +10,7 @@
  */
 import * as envelope from '../crypto/envelope'
 import { encode, decode } from '../crypto/codec'
+import { isQuotaError } from './space'
 export const DB_NAME = 'trame'
 const DB_VERSION = 1
 
@@ -132,11 +133,20 @@ export async function closeDB(): Promise<void> {
   dbp = null
 }
 
+// ---------------------------------------------------------------- plus de place
+let quotaListener: ((e: unknown) => void) | null = null
+/** Appelé à chaque écriture refusée faute de place (l'appli passe alors en lecture seule, voir space.ts). */
+export function onQuota(f: ((e: unknown) => void) | null) { quotaListener = f }
+function failed(e: unknown): unknown {
+  if (isQuotaError(e)) { try { quotaListener?.(e) } catch (x) { console.warn('Trame : alerte de place', x) } }
+  return e
+}
+
 function done(t: IDBTransaction): Promise<void> {
   return new Promise((res, rej) => {
     t.oncomplete = () => res()
-    t.onerror = () => rej(t.error ?? new Error('IndexedDB : erreur'))
-    t.onabort = () => rej(t.error ?? new Error('IndexedDB : écriture annulée'))
+    t.onerror = () => rej(failed(t.error ?? new Error('IndexedDB : erreur')))
+    t.onabort = () => rej(failed(t.error ?? new Error('IndexedDB : écriture annulée')))
   })
 }
 
@@ -225,7 +235,8 @@ export async function putMany(items: { store: StoreName; value: unknown; key?: I
     }
   } catch (e) {
     try { t.abort() } catch { /* déjà terminée */ }
-    throw e
+    p.catch(() => { /* l'erreur qui compte est celle levée ci-dessous */ })
+    throw failed(e)
   }
   return p.finally(() => bump(items))
 }

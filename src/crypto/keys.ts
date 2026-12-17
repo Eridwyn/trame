@@ -67,7 +67,15 @@ export async function recoveryKey(code: Uint8Array, vaultId: string): Promise<Cr
 
 /** Clé qui chiffre les données, dérivée de la clé maître. */
 export async function dataKey(master: Uint8Array): Promise<CryptoKey> {
-  return aesKey(new Uint8Array(await hkdf(master, 'trame data v1')))
+  return aesKey(await dataKeyRaw(master))
+}
+
+/**
+ * La même clé de données, en octets : seulement pour chiffrer le journal de secours SANS attendre à la
+ * fermeture de l'onglet (envelope.sealSync). Gardée en mémoire comme la clé maître, effacée au verrouillage.
+ */
+export async function dataKeyRaw(master: Uint8Array): Promise<Uint8Array> {
+  return new Uint8Array(await hkdf(master, 'trame data v1'))
 }
 
 /** Clé qui fabrique les noms de fichiers opaques du coffre (HMAC). */

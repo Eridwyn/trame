@@ -1,78 +1,36 @@
 /**
  * Blocs de code colorés : PowerShell, Cisco IOS, bash, cmd, Python, SQL, YAML…
- * - la couleur vient de lowlight (highlight.js), langages choisis un par un (pas tout highlight.js) ;
+ * - la couleur vient de lowlight (highlight.js), langages choisis un par un, CHARGÉS À LA DEMANDE (code-hl.ts) :
+ *   tant qu'aucune note n'a de bloc de code, rien n'est chargé ; ensuite les blocs se colorent dès l'arrivée ;
  * - chaque bloc est recoloré seul (mémoire des blocs déjà colorés) : taper dans un bloc ne relit pas tous les autres ;
  * - en tête du bloc : le langage (choix « Auto » = deviné) et un bouton Copier.
  * Le schéma ne change pas (attribut `language` du bloc de code de Tiptap) : les notes déjà écrites restent lisibles partout.
  */
-import { createLowlight } from 'lowlight'
-import type { LanguageFn, HLJSApi, Mode } from 'highlight.js'
-import bash from 'highlight.js/lib/languages/bash'
-import powershell from 'highlight.js/lib/languages/powershell'
-import dos from 'highlight.js/lib/languages/dos'
-import python from 'highlight.js/lib/languages/python'
-import javascript from 'highlight.js/lib/languages/javascript'
-import typescript from 'highlight.js/lib/languages/typescript'
-import json from 'highlight.js/lib/languages/json'
-import yaml from 'highlight.js/lib/languages/yaml'
-import xml from 'highlight.js/lib/languages/xml'
-import css from 'highlight.js/lib/languages/css'
-import sql from 'highlight.js/lib/languages/sql'
-import ini from 'highlight.js/lib/languages/ini'
-import dockerfile from 'highlight.js/lib/languages/dockerfile'
-import nginx from 'highlight.js/lib/languages/nginx'
-import apache from 'highlight.js/lib/languages/apache'
-import php from 'highlight.js/lib/languages/php'
-import plaintext from 'highlight.js/lib/languages/plaintext'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import type { EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
 
-/** Cisco IOS / IOS-XE (et assez proche pour les commutateurs HP/Aruba) : invites, interfaces, adresses, « ! » de commentaire. */
-export const ciscoIos: LanguageFn = (hljs: HLJSApi) => ({
-  name: 'Cisco IOS',
-  case_insensitive: true,
-  keywords: {
-    $pattern: '[a-z][a-z0-9-]*',
-    keyword: 'interface router vlan hostname enable configure terminal no shutdown ip ipv6 address switchport mode access trunk allowed native encapsulation dot1q ' +
-      'service password-encryption line vty console aux login local transport input output ssh telnet exit end write memory copy running-config startup-config ' +
-      'show run banner motd username privilege secret password crypto key generate rsa domain-name domain-lookup access-list access-group permit deny ' +
-      'standard extended nat inside outside overload pool ospf eigrp rip bgp network area default-gateway route description spanning-tree portfast bpduguard ' +
-      'channel-group speed duplex dhcp excluded-address dns-server default-router lease version auto-summary passive-interface helper-address ' +
-      'port-security maximum violation sticky mac-address vtp domain standby priority preempt track name do debug undebug reload erase clock ntp server logging snmp-server community',
-    literal: 'any host eq gt lt established',
-  },
-  contains: [
-    hljs.COMMENT(/!/, /$/),
-    { className: 'meta', begin: /^[A-Za-z][\w.-]*(\([\w-]+\))?[#>]/ },
-    { className: 'title', begin: /\b(?:fa|gi|te|twe|hu|fastethernet|gigabitethernet|tengigabitethernet|ethernet|eth|serial|se|vlan|loopback|lo|port-channel|po|tunnel)\s?\d+(?:\/\d+)*(?:\.\d+)?\b/i, relevance: 3 },
-    { className: 'number', begin: /\b\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?\b/, relevance: 0 },
-    { className: 'number', begin: /\b(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}\b/i },
-    { className: 'number', begin: /\b\d+\b/, relevance: 0 },
-    hljs.QUOTE_STRING_MODE,
-  ] as Mode[],
-})
-
 /** Langages proposés, dans l'ordre du menu. Le premier nom est celui enregistré dans la note. */
-export const LANGS: [id: string, label: string, grammar: LanguageFn][] = [
-  ['powershell', 'PowerShell', powershell],
-  ['cisco', 'Cisco IOS', ciscoIos],
-  ['bash', 'Bash / shell', bash],
-  ['dos', 'Invite de commandes (cmd)', dos],
-  ['python', 'Python', python],
-  ['sql', 'SQL', sql],
-  ['yaml', 'YAML', yaml],
-  ['json', 'JSON', json],
-  ['xml', 'HTML / XML', xml],
-  ['css', 'CSS', css],
-  ['javascript', 'JavaScript', javascript],
-  ['typescript', 'TypeScript', typescript],
-  ['php', 'PHP', php],
-  ['ini', 'INI / conf', ini],
-  ['nginx', 'Nginx', nginx],
-  ['apache', 'Apache', apache],
-  ['dockerfile', 'Dockerfile', dockerfile],
-  ['plaintext', 'Texte brut', plaintext],
+export const LANGS: [id: string, label: string][] = [
+  ['powershell', 'PowerShell'],
+  ['cisco', 'Cisco IOS'],
+  ['bash', 'Bash / shell'],
+  ['dos', 'Invite de commandes (cmd)'],
+  ['python', 'Python'],
+  ['sql', 'SQL'],
+  ['yaml', 'YAML'],
+  ['json', 'JSON'],
+  ['xml', 'HTML / XML'],
+  ['css', 'CSS'],
+  ['javascript', 'JavaScript'],
+  ['typescript', 'TypeScript'],
+  ['php', 'PHP'],
+  ['ini', 'INI / conf'],
+  ['nginx', 'Nginx'],
+  ['apache', 'Apache'],
+  ['dockerfile', 'Dockerfile'],
+  ['plaintext', 'Texte brut'],
 ]
 
 /** Autres noms acceptés (```ps1, ```sh…) → nom du menu. */
@@ -93,7 +51,6 @@ const NAME = new Map<string, string>()
 for (const [id] of LANGS) NAME.set(id, id)
 for (const [id, al] of Object.entries(ALIASES)) for (const a of al) NAME.set(a, id)
 
-export const lowlight = createLowlight(Object.fromEntries(LANGS.map(([id, , g]) => [id, g])))
 
 /** Nom de langage tel que la note le porte (`ps1`, `Cisco-IOS`…) → id du menu, ou null (inconnu ou vide = auto). */
 export function langId(raw: unknown): string | null {
@@ -105,40 +62,33 @@ export function langId(raw: unknown): string | null {
 export const MAX_COLOR = 60_000
 /** Au-delà, la devinette du langage (qui essaie tous les langages) est coupée : texte brut. */
 export const MAX_AUTO = 3_000
-/** Langages essayés en auto (les autres se trompent trop souvent sur une sortie de commande). */
-const AUTO_SUBSET = ['powershell', 'cisco', 'bash', 'dos', 'python', 'sql', 'json', 'yaml', 'xml', 'javascript']
 
 type Span = [from: number, to: number, cls: string]
-interface Tree { type: string; value?: string; properties?: { className?: string[] }; children?: Tree[] }
 
-function spansOf(nodes: Tree[], out: Span[] = [], pos = { at: 0 }, cls: string[] = []): Span[] {
-  for (const n of nodes) {
-    const c = n.properties?.className ? [...cls, ...n.properties.className] : cls
-    if (n.type === 'text') {
-      const len = n.value?.length ?? 0
-      if (c.length && len) out.push([pos.at, pos.at + len, c.join(' ')])
-      pos.at += len
-    } else if (n.children) spansOf(n.children, out, pos, c)
-  }
-  return out
+// ------------------------------------------------------------------ chargement à la demande
+let hl: typeof import('./code-hl') | null = null
+let loading: Promise<void> | null = null
+const waiting = new Set<EditorView>()
+/** Les couleurs sont-elles chargées ? */
+export const colorsReady = () => !!hl
+/** Charge les couleurs (une fois) ; les éditeurs qui attendaient se recolorent. */
+export function loadCodeColors(): Promise<void> {
+  loading ??= import('./code-hl').then((m) => {
+    hl = m
+    for (const v of waiting) if (!v.isDestroyed) v.dispatch(v.state.tr.setMeta(colorKey, 'loaded').setMeta('addToHistory', false))
+    waiting.clear()
+  }, (e) => { loading = null; console.warn('Trame : couleurs du code non chargées', e) })
+  return loading
 }
 
-/** Couleurs d'un texte de code : liste de [début, fin, classes], et le langage retenu (deviné si auto). */
+/** Couleurs d'un texte de code : liste de [début, fin, classes], et le langage retenu (deviné si auto). Rien tant que pas chargé. */
 export function colorize(text: string, language: unknown): { spans: Span[]; lang: string | null } {
   if (!text || text.length > MAX_COLOR) return { spans: [], lang: null }
   const id = langId(language)
   if (id === 'plaintext') return { spans: [], lang: id }
-  try {
-    if (id) return { spans: spansOf(lowlight.highlight(id, text).children as Tree[]), lang: id }
-    if (text.length > MAX_AUTO) return { spans: [], lang: null }
-    const r = lowlight.highlightAuto(text, { subset: AUTO_SUBSET })
-    const lang = (r.data?.language as string | undefined) ?? null
-    // devinette peu sûre (quelques mots) : pas de couleurs au hasard sur une sortie de commande
-    if (!lang || (r.data?.relevance ?? 0) < 5) return { spans: [], lang: null }
-    return { spans: spansOf(r.children as Tree[]), lang }
-  } catch { return { spans: [], lang: null } }
+  if (!hl) { void loadCodeColors(); return { spans: [], lang: null } }
+  try { return hl.highlight(text, id, text.length <= MAX_AUTO) } catch { return { spans: [], lang: null } }
 }
-
 /** Mémoire des derniers petits textes colorés (clé : langage + texte), pour la page partagée et les essais. */
 const memo = new Map<string, { spans: Span[]; lang: string | null }>()
 const MEMO_MAX = 50
@@ -169,6 +119,7 @@ export const LIVE_MAX = 5_000
 export const IDLE_MS = 500
 
 function full(node: PMNode): Span[] {
+  if (!hl) return [] // pas encore chargé : rien en mémoire, recoloré à l'arrivée (meta « loaded »)
   let spans = byNode.get(node)
   if (!spans) {
     const r = colorize(node.textContent, node.attrs.language)
@@ -226,6 +177,8 @@ export function codeColors(name: string) {
     state: {
       init: (_, { doc }) => ({ set: decorate(doc, name), pending: false }),
       apply: (tr, old) => {
+        // couleurs arrivées (chargement à la demande) : tout le document est coloré d'un coup
+        if (tr.getMeta(colorKey) === 'loaded') return { set: decorate(tr.doc, name), pending: false }
         const idle = tr.getMeta(colorKey) === 'idle'
         if (!tr.docChanged && !idle) return old
         // un document sans bloc de code (avant comme après) ne coûte qu'un parcours rapide
@@ -255,15 +208,19 @@ export function codeColors(name: string) {
       },
     },
     props: { decorations: (state) => colorKey.getState(state)?.set },
-    view: () => {
+    view: (v) => {
       let timer: ReturnType<typeof setTimeout> | undefined
+      // un bloc de code dans la note, couleurs pas encore là : on les charge, la vue se recolore à l'arrivée
+      const need = (view: EditorView) => { if (!hl && hasCode(view.state.doc, name)) { waiting.add(view); void loadCodeColors() } }
+      need(v)
       return {
         update(view) {
+          need(view)
           if (!colorKey.getState(view.state)?.pending) return
           clearTimeout(timer)
           timer = setTimeout(() => { if (!view.isDestroyed) view.dispatch(view.state.tr.setMeta(colorKey, 'idle').setMeta('addToHistory', false)) }, IDLE_MS)
         },
-        destroy() { clearTimeout(timer) },
+        destroy() { clearTimeout(timer); waiting.delete(v) },
       }
     },
   })

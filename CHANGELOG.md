@@ -4,6 +4,18 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.2.21
+
+Points restants de l'audit 0.2.19 :
+
+- **Stockage plein** : alerte bien visible dès 90 % de la place du navigateur ; au-delà de 97 % (ou dès qu'une écriture est refusée faute de place), les notes passent en lecture seule AVANT d'écrire, avec un bandeau ; essayer de taper explique pourquoi. Rien n'est perdu : ce qui n'était pas encore écrit reste en mémoire et dans le journal de secours, et s'enregistre dès que la place revient. « Libérer de la place » : alléger l'historique (garder les N dernières versions de chaque note, place gagnée affichée avant de valider, versions de sauvetage et de conflit toujours gardées), notes les plus lourdes (ouvrir, supprimer), installer Trame.exe. La dernière note ouverte est retenue après l'affichage, sans jamais bloquer l'ouverture.
+- **Fermeture** : le journal de secours chiffré est écrit sans attendre à la fermeture ou à la mise en arrière-plan (pas de journal à chaque frappe) ; l'enregistrement suit la frappe de plus près (environ une demi-seconde, et au moins toutes les 1,5 s pendant une longue frappe) ; Trame.exe écrit aussi le journal en fermant. Essai e2e « fermeture » revu et bloquant : onglet fermé et mise en arrière-plan à 0 ms, arrêt brutal garanti à partir de 700 ms.
+- **Fenêtres** : focus rendu au contenu principal quand l'élément d'origine a disparu ; un clic à côté ferme la fenêtre même après avoir coché ou choisi, et ne demande confirmation que s'il reste du texte tapé non validé.
+- **Rouge des alertes** plus foncé en texte (contraste 6,5 sur blanc, rouge clair en thème sombre).
+- **Note du jour en double** (créée hors ligne sur deux appareils) : la plus récente du dossier Journal est ouverte et le doublon signalé.
+- **Modules** : un appareil pas à jour garde les modules qu'il ne connaît pas (le tableau de bord et le graphe ne se réactivent plus ailleurs).
+- **Graphe** au clavier (flèches de point en point, Entrée ouvre, Maj+flèches déplace la vue, annonce pour lecteurs d'écran) ; onglets des tableaux de bord complets (flèches, Début, Fin, panneau relié) ; graphe et couleurs du code chargés à la demande (démarrage plus léger) ; filtres, groupes et vues du graphe rangés dans le coffre (chiffrés, synchronisés), repris une fois de l'ancien réglage du navigateur.
+
 ## 0.2.20
 
 - **Ouvrir une note ne la modifie plus** : la date « modifiée » ne change plus à la simple ouverture (passage lecture / écriture), aucune version d'historique ni synchro sans vrai changement. Un appareil qui n'avait pas encore reçu une modification faite ailleurs pouvait la remplacer par son ancien contenu, et « Reprendre » listait les notes seulement consultées.
@@ -13,7 +25,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Tableau de bord** (nouvelle page d'accueil, clic sur « Trame » en haut à gauche) : widgets Recherche, Raccourcis, Reprendre, Épinglées, Cases à cocher (cochables sur place), Note du jour (dossier Journal), Calcul IP, Commandes favorites, État, Graphe et Réglages et outils. « ✎ Modifier » : glisser, agrandir, masquer, ajouter, plusieurs tableaux (Cours, Boulot…), ouvrir Trame sur le tableau ou sur la dernière note. Module « Tableau de bord » dans ⚙ Modules.
 - **Barre latérale allégée** : import, sauvegarde, modules, thème, coffre et version bureau passent dans « ⚙ Réglages et outils » (sur le tableau de bord, ou en fenêtre depuis une note).
 - **Palette** (Ctrl+K hors du texte, Ctrl+P partout) : chercher une note, ou « / » pour une commande (/synchro, /theme sombre, /graphe, /jour…) avec suggestions, Tab pour compléter, flèches et Entrée. Le « / » marche aussi dans la recherche de la barre latérale.
-- **Graphe des liens** (Alt+G, module « Graphe ») : notes et liens [[ ]], tout le carnet ou autour de la note, zoom, déplacement, voisins au survol ; filtres (dossiers, tags, orphelines, pièces jointes, équipements des schémas réseau), groupes de couleurs, affichage, forces et vues enregistrées dans un panneau replié.
+- **Graphe des liens** (Alt+G, module « Graphe ») : notes et liens `[[ ]]`, tout le carnet ou autour de la note, zoom, déplacement, voisins au survol ; filtres (dossiers, tags, orphelines, pièces jointes, équipements des schémas réseau), groupes de couleurs, affichage, forces et vues enregistrées dans un panneau replié.
 - **Blocs de code colorés** : PowerShell, Cisco IOS, bash, cmd, Python, SQL, YAML, JSON… (choix du langage ou « Auto »), bouton Copier ; couleurs aussi dans les pages partagées et l'aperçu.
 - **Thèmes** : fonds clair, sombre, papier, nuit noire ou comme le système, et couleur des boutons au choix (9 prêtes ou libre), contrastes vérifiés.
 

@@ -1,0 +1,141 @@
+/**
+ * Libérer de la place (stockage plein) : alléger l'historique, et repérer les notes les plus lourdes.
+ *
+ * Prudence, comme pour le ménage des fichiers joints (cleanup.ts) :
+ *  - les versions de sauvetage (conflits, journal de secours, avant restauration, sauvegarde…) sont TOUJOURS
+ *    gardées : c'est souvent la seule copie d'un texte venu d'un autre appareil ;
+ *  - la version la plus récente de chaque note est toujours gardée (au moins une) ;
+ *  - un fichier joint n'est supprimé que si plus rien ne l'utilise : notes, versions restantes, réglages,
+ *    et ce qui est en mémoire sans être encore écrit (vérifié de nouveau juste avant d'effacer).
+ * La place gagnée est calculée AVANT : la personne la voit et valide.
+ */
+import * as db from './db'
+import { usedAssets } from './cleanup'
+import { isRescue, savedAt } from './versions'
+import type { Note, Version } from '../model'
+
+const REF = /asset:([0-9a-f]{40})/g
+const refsOf = (x: unknown): Set<string> => new Set([...JSON.stringify(x ?? null).matchAll(REF)].map((m) => m[1]))
+
+/** Taille rangée d'un enregistrement brut (chiffré : l'enveloppe ; en clair : à peu près son JSON). */
+export function rawSize(rec: unknown): number {
+  if (db.isSealed(rec)) return rec[db.ENC].length
+  const r = rec as { data?: ArrayBuffer; size?: number } | null
+  if (r?.data instanceof ArrayBuffer) return r.data.byteLength
+  if (typeof r?.size === 'number') return r.size
+  try { return JSON.stringify(rec)?.length ?? 0 } catch { return 0 }
+}
+
+/**
+ * Versions à retirer pour ne garder que les `keep` dernières de chaque note (pure, testée).
+ * Les versions de sauvetage ne comptent pas et sont toutes gardées ; la plus récente reste toujours.
+ */
+export function versionsToTrim(list: Version[], keep: number): Version[] {
+  const byNote = new Map<string, Version[]>()
+  for (const v of list) { const l = byNote.get(v.noteId); if (l) l.push(v); else byNote.set(v.noteId, [v]) }
+  const out: Version[] = []
+  const n = Math.max(1, Math.floor(keep))
+  for (const vs of byNote.values()) {
+    const regular = vs.filter((v) => !isRescue(v)).sort((a, b) => savedAt(b) - savedAt(a) || b.t - a.t)
+    out.push(...regular.slice(n))
+  }
+  return out
+}
+
+export interface LightenPlan {
+  keep: number
+  /** clés [noteId, t] des versions à retirer */
+  drop: [string, number][]
+  versions: number
+  /** versions de sauvetage gardées (affiché pour rassurer) */
+  rescued: number
+  versionBytes: number
+  /** fichiers joints que plus rien n'utiliserait */
+  assets: string[]
+  assetBytes: number
+}
+export const planBytes = (p: LightenPlan) => p.versionBytes + p.assetBytes
+
+/** Calcule ce que l'allègement retirerait (rien n'est effacé ici). `memory` : notes et versions pas encore écrites. */
+export async function planLighten(keep: number, memory: unknown[] = []): Promise<LightenPlan> {
+  const raw = await db.rawEntries('versions')
+  const all: { v: Version; size: number; key: [string, number] }[] = []
+  for (const { key, rec } of raw) {
+    try { all.push({ v: await db.openRecord<Version>('versions', rec), size: rawSize(rec), key: key as [string, number] }) } catch (e) {
+      console.warn('Trame : version illisible, gardée', e) // jamais effacée faute de pouvoir la lire
+    }
+  }
+  const dropSet = new Set(versionsToTrim(all.map((x) => x.v), keep))
+  const dropped = all.filter((x) => dropSet.has(x.v))
+  const kept = all.filter((x) => !dropSet.has(x.v))
+  // fichiers joints que seules les versions retirées utilisent
+  const candidates = new Set<string>()
+  for (const x of dropped) for (const r of refsOf(x.v.doc)) candidates.add(r)
+  const plan: LightenPlan = {
+    keep, drop: dropped.map((x) => x.key), versions: dropped.length, rescued: all.filter((x) => isRescue(x.v)).length,
+    versionBytes: dropped.reduce((n, x) => n + x.size, 0), assets: [], assetBytes: 0,
+  }
+  if (candidates.size) {
+    const still = await usedElsewhere(kept.map((x) => x.v), memory)
+    for (const id of candidates) {
+      if (still.has(id)) continue
+      const rec = await db.rawGet('assets', id).catch(() => undefined)
+      if (rec === undefined) continue
+      plan.assets.push(id)
+      plan.assetBytes += rawSize(rec)
+    }
+  }
+  return plan
+}
+
+/** Fichiers joints utilisés par les notes, les réglages, ces versions et ce qui est en mémoire. */
+async function usedElsewhere(versions: Version[], memory: unknown[]): Promise<Set<string>> {
+  const used = new Set<string>()
+  for (const n of await db.getAll<Note>('notes')) for (const r of refsOf(n)) used.add(r)
+  for (const e of await db.entries('meta')) if (!db.CLEAR_META.has(String(e.key))) for (const r of refsOf(e.value)) used.add(r)
+  for (const v of versions) for (const r of refsOf(v.doc)) used.add(r)
+  for (const m of memory) for (const r of refsOf(m)) used.add(r)
+  return used
+}
+
+/** Applique un plan : retire les versions, puis les fichiers joints que plus rien n'utilise (revérifié). */
+export async function applyLighten(plan: LightenPlan, memory: unknown[] = []): Promise<{ versions: number; assets: number }> {
+  for (let i = 0; i < plan.drop.length; i += 500) await db.del('versions', plan.drop.slice(i, i + 500))
+  const assets = await freeAssets(plan.assets, memory)
+  return { versions: plan.drop.length, assets }
+}
+
+/** Supprime ces fichiers joints s'ils ne sont plus utilisés NULLE PART (revérifié maintenant). */
+export async function freeAssets(ids: Iterable<string>, memory: unknown[] = []): Promise<number> {
+  const want = [...new Set(ids)]
+  if (!want.length) return 0
+  const used = await usedAssets(memory)
+  const gone = want.filter((id) => !used.has(id))
+  await db.del('assets', gone)
+  return gone.length
+}
+
+export interface HeavyNote { id: string; title: string; folder: string; trashed: boolean; bytes: number; files: number }
+
+/**
+ * Les notes qui prennent le plus de place : leur texte et leurs fichiers joints (images, PDF…), lus un par un
+ * (jamais tous en mémoire). Un fichier partagé par deux notes compte pour les deux.
+ */
+export async function heaviestNotes(notes: Note[], limit = 10): Promise<HeavyNote[]> {
+  const sizes = new Map<string, number>()
+  const out: HeavyNote[] = []
+  for (const n of notes) {
+    let bytes = JSON.stringify(n.doc ?? null).length
+    const refs = refsOf(n.doc)
+    for (const id of refs) {
+      let s = sizes.get(id)
+      if (s === undefined) { s = rawSize(await db.rawGet('assets', id).catch(() => undefined)); sizes.set(id, s) }
+      bytes += s
+    }
+    out.push({ id: n.id, title: n.title || 'Sans titre', folder: n.folder, trashed: !!n.trashed, bytes, files: refs.size })
+  }
+  return out.sort((a, b) => b.bytes - a.bytes).slice(0, limit)
+}
+
+/** Fichiers joints d'un document (pour les libérer après une suppression définitive). */
+export const assetsOf = (doc: unknown): string[] => [...refsOf(doc)]

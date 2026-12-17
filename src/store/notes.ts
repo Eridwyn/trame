@@ -7,7 +7,11 @@
  *     JAMAIS écrasée par une copie plus ancienne relue depuis la base.
  *  3. Avant la première modification d'une note (puis toutes les 5 min), une version est photographiée.
  *  4. À la fermeture de l'onglet, ce qui n'a pas pu être écrit part dans un journal de secours
- *     (localStorage), rejoué au prochain démarrage. Coffre ouvert, ce journal est chiffré.
+ *     (localStorage), rejoué au prochain démarrage. Coffre ouvert, ce journal est chiffré, SANS attendre
+ *     (le navigateur n'attend pas une opération asynchrone pendant la fermeture). Pas de journal à chaque
+ *     frappe (trop lourd) : en dehors de la fermeture, l'enregistrement suit la frappe de près (SAVE_DELAY).
+ *  6. Stockage plein (`paused`) : rien n'est tenté, tout reste en mémoire et dans le journal, et
+ *     s'enregistre dès que la place revient.
  *  5. Le texte écrit ne contient jamais de gros fichier : images, vidéos, PDF et fonds de dessins
  *     partent dans le magasin de fichiers DANS LA MÊME TRANSACTION que la note (jamais de référence
  *     vers un fichier non écrit).
@@ -23,7 +27,10 @@ export { isRescue }
 
 export type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'error'; message: string; ids: string[] }
 
-const SAVE_DELAY = 600
+/** Délai d'enregistrement après la dernière modification (court : une fermeture brutale perd au plus ça)… */
+export const SAVE_DELAY = 250
+/** … et au plus tard après ce temps, même si la frappe ne s'arrête jamais. */
+export const SAVE_MAX_WAIT = 1500
 const SNAP_EVERY = 5 * 60_000
 const JOURNAL_KEY = 'trame-journal'
 const JOURNAL_ENC = 'trame-journal-enc'
@@ -33,7 +40,12 @@ const META_FIELDS = ['folder', 'trashed', 'pinned'] as const
 type Meta = Pick<Note, (typeof META_FIELDS)[number]>
 
 /** Chiffre le journal de secours (fourni par le coffre une fois ouvert). */
-export interface TextCrypt { sealText(s: string): Promise<string>; openText(s: string): Promise<string> }
+export interface TextCrypt {
+  sealText(s: string): Promise<string>
+  openText(s: string): Promise<string>
+  /** Chiffrement sans attendre (fermeture de l'onglet), si disponible ; null = coffre fermé. */
+  sealTextSync?(s: string): string | null
+}
 
 type Listener = () => void
 
@@ -48,6 +60,12 @@ export class NoteStore {
   private rev = new Map<string, number>()
   private failed = new Map<string, string>()
   private timer: ReturnType<typeof setTimeout> | null = null
+  /** Début de la série de modifications pas encore enregistrée (attente bornée à SAVE_MAX_WAIT). */
+  private waitingSince = 0
+  /** Contenu actuel du journal de secours (pour le réécrire d'un coup, sans le relire, à la fermeture). */
+  private journalCopy: Record<string, Note> = {}
+  /** Stockage plein : aucune écriture n'est tentée (tout reste en mémoire et dans le journal). */
+  paused: () => boolean = () => false
   private writing: Promise<void> = Promise.resolve()
   private lastSnap = new Map<string, number>()
   /**
@@ -169,18 +187,33 @@ export class NoteStore {
 
   private schedule() {
     if (this.timer) clearTimeout(this.timer)
-    this.timer = setTimeout(() => void this.flush(), SAVE_DELAY)
+    const now = Date.now()
+    if (!this.waitingSince) this.waitingSince = now
+    const wait = Math.max(0, Math.min(SAVE_DELAY, this.waitingSince + SAVE_MAX_WAIT - now))
+    this.timer = setTimeout(() => void this.flush(), wait)
+  }
+
+  /** Notes et versions en mémoire (pas forcément écrites) : leurs fichiers joints ne doivent pas être effacés. */
+  memoryDocs(): unknown[] {
+    return [...[...this.notes.values()].map((n) => n.doc), ...[...this.pendingSnaps.values()].map((v) => v.doc)]
   }
 
   /** Écrit tout ce qui est en attente. Résout quand c'est confirmé ; ne rejette jamais (l'état dit l'erreur). */
   flush(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null }
+    this.waitingSince = 0
     this.writing = this.writing.then(() => this.writeDirty())
     return this.writing
   }
 
   private async writeDirty() {
     if (!this.dirty.size && !this.pendingSnaps.size) return
+    if (this.paused()) {
+      // garantie 6 : stockage plein, on ne tente rien (l'échec serait sûr) ; le journal garde tout
+      await this.writeJournal()
+      this.setState({ kind: 'error', message: 'Stockage plein', ids: [...this.dirty] })
+      return
+    }
     const ids = [...this.dirty]
     const snaps = [...this.pendingSnaps.values()].filter((v) => !isEmptyDoc(v.doc) || v.title)
     // copie figée de ce qu'on écrit : si l'utilisateur tape pendant l'écriture, la note restera sale
@@ -271,6 +304,7 @@ export class NoteStore {
         try { Object.assign(j, JSON.parse(text)) } catch { this.keepOrphan(JOURNAL_ENC, enc) }
       }
     }
+    this.journalCopy = { ...j }
     return j
   }
   /** Déplace un journal illisible sous une clé à lui (jamais écrasée), puis le retire de sa clé d'origine. */
@@ -290,6 +324,7 @@ export class NoteStore {
     return out.sort()
   }
   private async saveJournal(j: Record<string, Note>) {
+    this.journalCopy = { ...j }
     if (!this.crypt) {
       if (Object.keys(j).length) localStorage.setItem(JOURNAL_KEY, JSON.stringify(j))
       else localStorage.removeItem(JOURNAL_KEY)
@@ -320,6 +355,7 @@ export class NoteStore {
    */
   private prepareJournal() {
     if (!this.crypt) return // en clair, l'écriture est immédiate de toute façon
+    if (this.crypt.sealTextSync) return // chiffrement sans attendre à la fermeture : rien à préparer
     if (this.preparing) { this.prepareAgain = true; return }
     this.preparing = true
     void (async () => {
@@ -347,7 +383,14 @@ export class NoteStore {
         try { j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '{}') } catch { return false /* illisible : writeJournal le met de côté */ }
         for (const id of this.dirty) { const n = this.notes.get(id); if (n) j[id] = n }
         localStorage.setItem(JOURNAL_KEY, JSON.stringify(j))
-      } else if (this.prepared) localStorage.setItem(JOURNAL_ENC, this.prepared)
+      } else {
+        const j: Record<string, Note> = { ...this.journalCopy }
+        for (const id of this.dirty) { const n = this.notes.get(id); if (n) j[id] = n }
+        const sealed = this.crypt.sealTextSync?.(JSON.stringify(j))
+        if (sealed) { localStorage.setItem(JOURNAL_ENC, sealed); localStorage.removeItem(JOURNAL_KEY) }
+        else if (this.prepared) localStorage.setItem(JOURNAL_ENC, this.prepared)
+        else return false
+      }
       return true
     } catch { return false }
   }
