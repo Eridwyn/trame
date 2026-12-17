@@ -3,23 +3,58 @@
 # Secret du dépôt : CLOUDFLARE_API_TOKEN (droit « Cloudflare Pages : Modifier »). L'identifiant de compte n'est pas secret.
 # Variables (ou secrets) du dépôt : GOOGLE_CLIENT_ID et GOOGLE_API_KEY pour Google Drive
 # et les liens de partage ; TRAME_URL pour une autre adresse que trame.markcha.fr.
+#
+# Déclenchement : à la FIN RÉUSSIE du workflow « Trame.exe » (bureau.yml) lancé par un push sur main. Ce
+# run contient tous les essais du commit (tests.yml : npm audit, typecheck, vitest, lint, e2e ; clippy,
+# tests Rust, fabrication Windows, publication) : un seul rouge, et le site n'est pas mis en ligne.
+# Après une relance réussie (« Re-run failed jobs »), la mise en ligne part toute seule.
+# Lancement à la main (workflow_dispatch) : depuis main seulement, sans attendre les essais.
 name: Mise en ligne
 on:
-  push: { branches: [main] }
+  workflow_run:
+    workflows: [Trame.exe]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 concurrency: { group: deploy, cancel-in-progress: true }
 jobs:
   deploy:
+    # event == push : écarte un run de PR venue d'une branche nommée « main » (fork), que le filtre
+    # « branches » laisserait passer
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: { contents: read }
+    env:
+      # commit testé par le run « Trame.exe » (et non le dernier de main, qui n'a peut-être pas fini)
+      CIBLE: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
-      - name: Jeton Cloudflare présent ?
+      - name: Jeton Cloudflare présent ? Commit toujours le plus récent de main ?
         id: ok
-        run: echo "go=${{ secrets.CLOUDFLARE_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          JETON: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          go=$JETON
+          # deux fusions rapprochées : si un commit plus récent est déjà sur main, c'est son propre run
+          # qui mettra le site en ligne (on ne remet pas une version plus ancienne par-dessus)
+          tete=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          if [ "$tete" != "$CIBLE" ]; then
+            echo "::notice::$CIBLE n'est plus le dernier commit de main ($tete) : mise en ligne laissée au run suivant."
+            go=false
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.ok.outputs.go == 'true'
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, ref: '${{ env.CIBLE }}' }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.ok.outputs.go == 'true'
         with: { node-version: 22, cache: npm }

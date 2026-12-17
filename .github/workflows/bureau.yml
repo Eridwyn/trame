@@ -6,7 +6,11 @@ name: Trame.exe
 #   (npm ci, cargo, vite, tauri) n'ont jamais de droit d'écriture ;
 # - seuls « publier » et « apercu » ont « contents: write ». Ils ne font ni npm ci ni cargo : ils
 #   récupèrent les binaires du job « windows » (voir « Transport des binaires ») et les déposent ;
-# - une version n'est publiée que si typecheck, tests JS, clippy, tests Rust et fabrication ont réussi ;
+# - une version n'est publiée que si TOUT est vert pour ce commit : typecheck, tests JS, npm audit,
+#   lint, e2e (tests.yml, appelé ici par le job « tests » sur main), clippy, tests Rust et fabrication.
+#   La mise en ligne du site (deploy.yml) attend, elle, la fin réussie de ce workflow sur main ;
+# - la clé de signature TRAME_UPDATE_KEY est un secret de l'environnement « publication », limité à
+#   main (et aux tags v*) : seul le job « publier » la reçoit, jamais un job de PR ni une autre branche ;
 # - les PR venant d'un fork ou de Dependabot n'ont jamais d'aperçu (et pas de pull_request_target).
 #
 # Transport des binaires entre jobs : le quota d'artefacts du compte est plein, donc pas
@@ -20,7 +24,8 @@ name: Trame.exe
 # et SHA256SUMS.version.sig, signature ed25519 de « trame vX.Y.Z\n » + SHA256SUMS : la version est
 # signée, une ancienne version ne peut pas être republiée sous un numéro plus haut. La clé publique
 # (variable TRAME_UPDATE_PUBKEY) est compilée dans Trame.exe, qui refuse toute mise à jour non signée.
-# Signature OBLIGATOIRE : sans le secret TRAME_UPDATE_KEY ou sans la variable, rien n'est publié.
+# Signature OBLIGATOIRE : sans le secret TRAME_UPDATE_KEY (environnement « publication ») ou sans la
+# variable, rien n'est publié.
 # Transition : SHA256SUMS.sig (ancien format, sans la version) est encore publié, car les exe 0.3.1
 # et plus anciens ne lisent que lui. Clés : node scripts/cle-maj.mjs generer.
 #
@@ -113,6 +118,16 @@ jobs:
             echo "tag=$tag"
             echo "apercu=$apercu"
           } >> "$GITHUB_OUTPUT"
+
+  # Sur main (et lancement à la main) : tout tests.yml (npm audit, typecheck, vitest, lint, e2e) dans
+  # CE run, pour que « publier » l'attende. Sur une PR, tests.yml tourne seul (checks « tests » et
+  # « e2e », à rendre obligatoires) : pas de doublon ici.
+  tests:
+    name: Tests
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
 
   verifs:
     name: Typecheck et tests
@@ -242,11 +257,14 @@ jobs:
           enableCrossOsArchive: true
 
   # Version publiée : sur main quand la version de package.json n'a ni version GitHub ni tag. C'est
-  # elle que Trame.exe propose en mise à jour.
+  # elle que Trame.exe propose en mise à jour. Attend TOUS les tests (needs : un seul échec ou un job
+  # sauté, et rien n'est publié).
   publier:
-    needs: [version, verifs, clippy, windows]
+    needs: [version, tests, verifs, clippy, windows]
     if: needs.version.outputs.mode == 'release'
     runs-on: ubuntu-latest
+    # seul cet environnement (limité à main et aux tags v*) détient TRAME_UPDATE_KEY
+    environment: publication
     timeout-minutes: 20
     permissions:
       contents: write
@@ -286,7 +304,7 @@ jobs:
           (cd livraison && sha256sum Trame-windows.zip Trame-setup.exe > SHA256SUMS)
           cat livraison/SHA256SUMS
           # signature obligatoire : les deux doivent exister (et aller ensemble)
-          [ -n "$TRAME_UPDATE_KEY" ] || { echo "::error::Secret TRAME_UPDATE_KEY absent : publication refusée (les Trame.exe exigent une version signée). Voir scripts/cle-maj.mjs."; exit 1; }
+          [ -n "$TRAME_UPDATE_KEY" ] || { echo "::error::Secret TRAME_UPDATE_KEY absent de l'environnement « publication » : publication refusée (les Trame.exe exigent une version signée). Recolle la clé privée dans Settings > Environments > publication > Environment secrets > Add environment secret (nom TRAME_UPDATE_KEY), puis relance ce job. Voir scripts/cle-maj.mjs."; exit 1; }
           [ -n "$TRAME_UPDATE_PUBKEY" ] || { echo "::error::Variable TRAME_UPDATE_PUBKEY absente : publication refusée. Voir scripts/cle-maj.mjs."; exit 1; }
           # format 2, lié à la version (Trame.exe 0.3.2 et suivants)
           node scripts/cle-maj.mjs signer-version "$TAG" livraison/SHA256SUMS

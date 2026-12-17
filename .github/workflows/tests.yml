@@ -1,9 +1,10 @@
 name: Tests
-# push sur main seulement : une branche avec PR n'est testée qu'une fois (par pull_request)
+# PR : lancé seul (checks « tests » et « e2e »). main : appelé par bureau.yml (job « tests »), pour que
+# la publication de Trame.exe et la mise en ligne du site attendent ces essais ; pas de push ici, sinon
+# tout tournerait deux fois.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 # une PR : le nouveau commit annule le run précédent ; main : jamais annulé
