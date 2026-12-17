@@ -11,6 +11,11 @@ updates:
     groups:
       npm:
         update-types: [minor, patch]
+    # la CI et le bureau tournent en Node 22 : des types d'un Node plus récent laisseraient passer des
+    # API absentes à l'exécution. On monte @types/node à la main, avec node-version des workflows.
+    ignore:
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
   # outils de lint (ESLint, typescript-eslint, Prettier), à part de l'appli : voir tools/lint/package.json
   - package-ecosystem: npm
     directory: /tools/lint

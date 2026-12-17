@@ -46,6 +46,7 @@ jobs:
   # mode = release (version vX.Y.Z), apercu (pré-version apercu-main / apercu-prN) ou aucune.
   version:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       mode: ${{ steps.v.outputs.mode }}
       tag: ${{ steps.v.outputs.tag }}
@@ -116,6 +117,7 @@ jobs:
   verifs:
     name: Typecheck et tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -128,6 +130,7 @@ jobs:
   clippy:
     name: Rust (clippy, rustfmt de maj.rs)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -149,6 +152,7 @@ jobs:
   windows:
     needs: version
     runs-on: windows-latest
+    timeout-minutes: 60
     outputs:
       sha_zip: ${{ steps.empreintes.outputs.zip }}
       sha_setup: ${{ steps.empreintes.outputs.setup }}
@@ -166,6 +170,9 @@ jobs:
       - run: npm ci
       - name: Essais du côté Rust
         run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      # clippy sous Windows aussi : le code #[cfg(windows)] (claude.rs) n'est pas vu par le job clippy (Linux)
+      - name: Clippy sous Windows
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
       # NSIS (et nsis_tauri_utils.dll) que le bundler de Tauri télécharge dans %LOCALAPPDATA%\tauri s'ils
       # manquent : gardés en cache (un 504 au téléchargement a déjà fait échouer une publication).
       # Clé liée à la version de @tauri-apps/cli installée : nouveaux outils quand Tauri change.
@@ -240,6 +247,7 @@ jobs:
     needs: [version, verifs, clippy, windows]
     if: needs.version.outputs.mode == 'release'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     # une publication à la fois, jamais annulée en cours
@@ -340,6 +348,7 @@ jobs:
     needs: [version, windows]
     if: needs.version.outputs.mode == 'apercu'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     concurrency:
