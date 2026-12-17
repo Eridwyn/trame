@@ -48,7 +48,7 @@ try {
   ok(dlg.includes('Alléger') && dlg.includes('Notes les plus lourdes') && dlg.includes('Trame.exe'), 'une frappe explique pourquoi, avec les 3 solutions')
   ok(!(await p.textContent('.editor')).includes('x') || (await p.textContent('.editor')) === 'texte déjà enregistré', 'la frappe n’a rien changé')
   await p.waitForFunction(() => /gagnés|Rien à retirer/.test(document.querySelector('.space-dlg')?.textContent ?? ''), null, { timeout: 10000 })
-  const gain = await p.textContent('.space-dlg p.muted.small')
+  const gain = await p.textContent('.space-dlg .space-gain')
   ok(/gagnés/.test(gain), 'place gagnée calculée avant de valider : ' + gain)
   ok(await p.isVisible('.space-dlg button:has-text("Alléger (gagner")'), 'le bouton dit la place gagnée')
   await p.screenshot({ path: 'e2e/out-plein-1.png' })

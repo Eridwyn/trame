@@ -4,16 +4,30 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
-## 0.3.1
+## 0.3.2
 
 ### En bref
 
-- **Correctif de sécurité des données** : deux cas rares où une modification pouvait être perdue ou écrasée sont corrigés.
+- **Tableau de bord en pleine largeur** : 3 colonnes sur un portable, jusqu'à 6 sur un grand écran. Nouveau réglage **« Largeur du texte »** des notes (confort, large, pleine largeur) dans 🎨 Thème.
+- **Tes données mieux protégées** : deux cas rares d'écrasement corrigés, une note rangée sur un appareil et modifiée sur un autre garde les deux changements, et « Alléger l'historique » ne touche plus que cet appareil.
+- **Ranger mes notes** ne modifie plus les notes (l'ordre « Reprendre » ne bouge pas) et Ctrl+Z annule vraiment.
+- **Calendrier** utilisable au clavier ; Google Agenda ne raccourcit plus un rendez-vous sur plusieurs jours.
+- **Sécurité** : ton mot de passe est redemandé avant de créer une clé de secours, un PIN ou une empreinte ; mises à jour de Trame.exe signées avec leur numéro de version.
 
 ### Détails
 
-- Journal de secours : une écriture plus ancienne qui se terminait retirait du journal une note retapée entre-temps ; si la page était tuée juste après (téléphone mis en arrière-plan, fermeture brutale), la toute dernière frappe était perdue. La note reste maintenant dans le journal tant qu'elle n'est pas écrite.
-- Même coffre ouvert dans deux onglets : l'onglet en lecture seule n'écrit plus rien (nouvelle note, dossiers, déplacement, épingle, corbeille, journal de secours). Avant, renommer un dossier depuis cet onglet pouvait remplacer le texte récent d'une note par sa copie périmée (le texte récent partait dans l'historique). Il rejoue le journal de l'autre onglet seulement quand il devient celui qui écrit.
+- Données : une écriture lente ne retire plus du journal de secours la toute dernière frappe (perdue si la page était tuée juste après). Même coffre ouvert dans deux onglets : l'onglet en lecture seule n'écrit plus rien (avant, renommer un dossier depuis cet onglet pouvait remettre une copie périmée d'une note).
+- Synchro : une note rangée ou épinglée sur un appareil et modifiée sur un autre garde les deux changements ; si le texte a été modifié des deux côtés, le plus récent gagne et l'autre reste dans l'historique. Elle ne se relance plus toute seule chaque seconde : environ 1 s après un enregistrement, puis au plus toutes les 4 s pendant une longue frappe.
+- Libérer de la place : « Alléger l'historique » ne retire les anciennes versions que de cet appareil ; Google Drive, le NAS ou le dossier synchronisé et tes autres appareils gardent tout, et Trame va y chercher une ancienne version quand tu l'ouvres. Dès que la place revient, les notes en attente s'enregistrent tout de suite.
+- Ranger mes notes : pas de version en plus, Ctrl+Z pendant le message annule, l'annulation ne supprime plus un dossier recréé sur un autre appareil, nombre de dossiers créés juste.
+- Google Agenda (essai) : modifier un rendez-vous sur plusieurs jours ou de nuit ne le raccourcit plus ; tous les rendez-vous d'un agenda chargé s'affichent ; « Déconnecter » (et l'arrêt de Google Drive) efface vraiment l'accès sur l'appareil et le retire chez Google.
+- Calendrier : flèches, Début/Fin, Pg préc./suiv., mieux lu par les lecteurs d'écran, jours des autres mois plus lisibles, plus de rendez-vous du mauvais mois quand on clique vite. Échéances sans année (« 📅 20/06 ») : elles valent pour l'année en cours, une tâche en retard le reste, et « 29/02 » n'est plus perdu. « À faire » : Entrée dans la date ajoute la tâche.
+- Modèles : champs en gras ou en italique remplis, le code n'est plus pris pour des champs, {Date} marche dans la note du jour, plus de note appelée « {hôte} » ; « Nouvelle note » pendant qu'un modèle est ouvert crée une vraie note.
+- « ⚡ En commande » : réseau et masque 0.0.0.0 deviennent deux variables ; le curseur va sur le champ à corriger.
+- Interface : formulaire WebDAV sans champs inutiles, messages qui gardent les noms des services ; liens lisibles dans tous les thèmes ; sur téléphone, la barre des blocs de code ne cache plus la première ligne, les grands tableaux défilent, boutons plus faciles à toucher ; en lecture seule, la barre de mise en forme est désactivée ; notes de version lisibles au clavier.
+- Trame.exe : message clair quand le coffre a disparu d'un dossier de synchro ; déplacer le coffre local vers un dossier qui contient déjà une copie demande confirmation ; bibliothèques internes à jour (zip, sha2).
+- Démarrage un peu plus léger : calendrier, modèles et rangement par l'IA se chargent quand on s'en sert.
+- Fabrication : tous les essais automatiques (modèles, agenda, empreinte, IA, NAS, PDF) tournent avant chaque fusion, audit des dépendances, mise en ligne avec wrangler 4.
 
 ## 0.3.0
 

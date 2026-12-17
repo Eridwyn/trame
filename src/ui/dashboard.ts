@@ -455,10 +455,10 @@ function tasksWidget(app: App, body: HTMLElement, box: HTMLElement, rerender: ()
     const date = h('input', { type: 'date', class: 'w-in w-due', title: 'Échéance (facultatif)' }) as HTMLInputElement
     date.setAttribute('aria-label', 'Échéance de la nouvelle tâche')
     const add = async () => {
-      if (!input.value.trim()) return
+      if (!input.value.trim()) { if (date.value) { toast('Écris d’abord la tâche'); input.focus() } return }
       if (await addTask(app, input.value, date.value || null)) { toast(`Tâche ajoutée dans « ${TODO_TITLE} »`); if (!app.atHome) rerender(); document.querySelector<HTMLElement>('#home .w-taches .w-in')?.focus() }
     }
-    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); void add() } }
+    input.onkeydown = date.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); void add() } }
     body.append(h('div', { class: 'w-addtask' }, input, date))
   }
   const list = sortTasks(allTasks(app))

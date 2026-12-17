@@ -47,7 +47,7 @@ async function show(app: App, why: 'typing' | 'menu') {
   keepSel.setAttribute('aria-label', 'Nombre de versions gardées par note')
   for (const k of KEEPS) keepSel.append(h('option', { value: String(k), textContent: `les ${k} dernières versions de chaque note` }))
   keepSel.value = '5'
-  const planOut = h('p', { class: 'muted small', textContent: 'Calcul de la place gagnée…' })
+  const planOut = h('p', { class: 'muted small space-gain', textContent: 'Calcul de la place gagnée…' })
   planOut.setAttribute('aria-live', 'polite')
   const lightenB = h('button', { type: 'button', class: 'btn primary', textContent: 'Alléger', disabled: true })
   let plan: LightenPlan | null = null
