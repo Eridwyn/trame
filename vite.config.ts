@@ -39,10 +39,13 @@ export const CSP = [
 /**
  * Module de dessin (repris de l'ancien carnet, scripts dans la page) : même politique, mais ses scripts en ligne
  * sont autorisés un par un par leur empreinte (sha256), calculée à la fabrication. Un script injecté reste bloqué.
+ * L'empreinte se calcule sur le texte tel que le navigateur le lit : il transforme les fins de ligne Windows (CRLF,
+ * CR) en LF avant tout. Sans cette normalisation, Trame.exe (fabriqué sous Windows, fichiers en CRLF) bloquait
+ * tous les scripts du dessin (0.2.18 à 0.2.21 : « Dessin indisponible … reading 'open' »).
  */
 export function dessinCsp(html: string): string {
   const hashes = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
-    .map((m) => `'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'`)
+    .map((m) => `'sha256-${createHash('sha256').update(m[1].replace(/\r\n?/g, '\n'), 'utf8').digest('base64')}'`)
   return CSP.replace("script-src 'self'", `script-src 'self' ${hashes.join(' ')}`)
 }
 

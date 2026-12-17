@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.2.22
+
+- **Dessin indisponible dans Trame.exe** (« Cannot read properties of undefined (reading 'open') », depuis 0.2.18) : les empreintes qui autorisent les scripts du dessin étaient calculées sur le fichier en fins de ligne Windows (Trame.exe est fabriqué sous Windows), alors que le navigateur les lit en fins de ligne Unix : tous les scripts du dessin étaient bloqués. Empreintes calculées sur le texte tel que le navigateur le lit. Si le dessin ne démarre pas, le message le dit clairement et le prochain essai recharge le module.
+- Essais : empreintes identiques en LF et en CRLF ; nouvel essai e2e bloquant « dessin-appli » (insérer un dessin puis le rouvrir et le modifier, dans l'appli fabriquée, fichier du dessin en fins de ligne Windows comme pour l'exe).
+
 ## 0.2.21
 
 Points restants de l'audit 0.2.19 :
