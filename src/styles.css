@@ -901,3 +901,34 @@ body.storage-full .paper{opacity:.92}
 .c2c-name{width:130px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font:inherit}
 .c2c-out{max-height:26vh;overflow:auto}
 .cm-src{margin:0 0 8px}
+/* ---- calendrier et tâches à échéance */
+.cal-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.cal-month{flex:1;text-align:center;text-transform:capitalize}
+.cal-nav{border:none;background:none;color:var(--text);font-size:18px;cursor:pointer;padding:0 8px;border-radius:6px}
+.cal-nav:hover,.cal-nav:focus-visible{background:var(--hover)}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.cal-wd{font-size:11px;text-align:center;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.cal-day-cell{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:38px;padding:3px 0;border:1px solid transparent;border-radius:8px;background:none;color:var(--text);cursor:pointer;font:inherit}
+.cal-day-cell:hover,.cal-day-cell:focus-visible{background:var(--hover)}
+.cal-day-cell.out{color:var(--muted);opacity:.6}
+.cal-day-cell.today{border-color:var(--accent)}
+.cal-day-cell.today .cal-n{background:var(--accent-fill);color:#fff;border-radius:10px;padding:0 6px}
+.cal-day-cell.late .cal-task{color:var(--danger)}
+.cal-n{font-size:13px;font-weight:600}
+.cal-marks{display:flex;gap:2px;align-items:center;min-height:10px}
+.cal-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.cal-task{font-style:normal;font-size:10px;color:var(--accent)}
+.cal-foot{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.cal-day{display:grid;gap:4px}
+.cal-ev{display:flex;align-items:center;gap:6px;text-align:left;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer;font:inherit}
+.cal-ev:hover,.cal-ev:focus-visible{border-color:var(--accent)}
+.cal-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.cal-times{display:flex;gap:10px}
+.cal-times[hidden],.cal-form [hidden]{display:none}
+.cal-big{min-width:min(560px,80vw)}
+.cal-big .cal-day-cell{min-height:56px}
+.w-addtask{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.w-addtask .w-in{flex:1 1 100%;min-width:0}
+.w-addtask .w-due{flex:0 1 auto;width:auto;font-size:12px;padding:3px 6px;color:var(--muted)}
+.w-due-l{color:var(--accent);font-weight:600}
+.w-due-l.late{color:var(--danger)}

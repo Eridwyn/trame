@@ -13,6 +13,14 @@ import { openExplorer } from './explorer'
 import { openAI } from '../ai/panel'
 import { openTools } from '../tools/panel'
 import { openTemplatePicker, saveAsTemplate } from '../templates/ui'
+import { calendarWidget, addTask, TODO_TITLE } from '../calendar/ui'
+
+/** Le calendrier dans une fenêtre (téléphone, ou tableau de bord coupé). */
+function openCalendar(a: App) {
+  const body = h('div', { class: 'cal-big' })
+  const stop = calendarWidget(a, body)
+  void dialog({ title: '📆 Calendrier', body, ok: 'Fermer', cancel: false, wide: true }).then(stop)
+}
 /** Le graphe est chargé à la demande (il n'alourdit pas le démarrage). */
 const openGraph = (a: App, o?: { local?: boolean }) => void import('../graph/page').then((m) => m.openGraph(a, o)).catch((e) => toast('Graphe indisponible : ' + (e instanceof Error ? e.message : String(e))))
 import { ctx } from '../editor/context'
@@ -38,6 +46,14 @@ export function appCommands(): Command[] {
     { name: 'nouvelle', icon: '＋', label: 'Nouvelle note (Ctrl+Alt+N)', also: ['note', 'creer'], when: (a) => !a.readOnly, run: (a, arg) => a.newNote(arg) },
     { name: 'modele', icon: '📋', label: 'Nouvelle note depuis un modèle', also: ['template', 'gabarit'], mod: 'modeles', when: (a) => !a.readOnly, run: (a, arg) => void openTemplatePicker(a, undefined, arg) },
     { name: 'enregistrer-modele', icon: '📋', label: 'Enregistrer la note ouverte comme modèle', also: ['template'], mod: 'modeles', when: (a) => note(a) && !a.readOnly, run: (a) => void saveAsTemplate(a) },
+    { name: 'agenda', icon: '📆', label: 'Calendrier : rendez-vous et échéances', also: ['calendrier', 'rdv', 'rendez-vous'], mod: 'agenda', run: (a) => openCalendar(a) },
+    {
+      name: 'tache', icon: '☑️', label: 'Nouvelle tâche (dans « À faire »)', also: ['todo', 'a-faire'], when: (a) => !a.readOnly,
+      run: async (a, arg) => {
+        const t = arg || (await dialog({ title: '☑️ Nouvelle tâche', input: '', placeholder: 'Rendre le TP 📅 2026-12-20', ok: 'Ajouter' })) || ''
+        if (t && await addTask(a, t, null)) toast(`Tâche ajoutée dans « ${TODO_TITLE} »`)
+      },
+    },
     { name: 'jour', icon: '📅', label: 'Note du jour', also: ['journal', 'aujourdhui'], run: (a) => a.dailyNote() },
     { name: 'accueil', icon: '🏠', label: 'Tableau de bord (clic sur « Trame »)', also: ['tableau', 'home'], mod: 'tableau', run: (a) => a.showHome() },
     { name: 'graphe', icon: '🕸', label: 'Graphe des liens (Alt+G)', also: ['carte', 'liens'], mod: 'graphe', run: (a) => openGraph(a) },

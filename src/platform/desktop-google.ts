@@ -5,7 +5,7 @@
  * jamais envoyé dans le coffre synchronisé).
  */
 import * as db from '../store/db'
-import { GoogleAuth, NeedsLogin, TOKEN_KEY, type Saved } from '../sync/google-auth'
+import { GoogleAuth, NeedsLogin, DRIVE_ACCESS, type Access, type Saved } from '../sync/google-auth'
 
 interface Jetons { access_token: string; expires_in: number; refresh_token?: string }
 
@@ -22,9 +22,9 @@ export const DESKTOP_CLIENT = 'bureau'
 
 export class DesktopGoogleAuth extends GoogleAuth {
   private refreshing: Promise<string> | null = null
-  constructor() { super(DESKTOP_CLIENT) }
+  constructor(access: Access = DRIVE_ACCESS) { super(DESKTOP_CLIENT, access) }
 
-  private async load() { this.saved ??= (await db.get<Saved>('meta', TOKEN_KEY).catch(() => undefined)) ?? null }
+  private async load() { this.saved ??= (await db.get<Saved>('meta', this.access.key).catch(() => undefined)) ?? null }
 
   override async token(): Promise<string> {
     await this.load()
@@ -38,11 +38,11 @@ export class DesktopGoogleAuth extends GoogleAuth {
   private async renew(refresh: string): Promise<string> {
     let j: Jetons
     try { j = await invoke<Jetons>('google_rafraichir', { refreshToken: refresh }) } catch (e) {
-      if (String(e) === 'invalid_grant') { this.saved = null; await db.del('meta', [TOKEN_KEY]).catch(() => {}); throw new NeedsLogin() }
+      if (String(e) === 'invalid_grant') { this.saved = null; await db.del('meta', [this.access.key]).catch(() => {}); throw new NeedsLogin() }
       throw new Error(String(e))
     }
     this.saved = { access_token: j.access_token, exp: Date.now() + j.expires_in * 1000, refresh: j.refresh_token ?? refresh }
-    await db.put('meta', this.saved, TOKEN_KEY)
+    await db.put('meta', this.saved, this.access.key)
     return j.access_token
   }
 
@@ -53,15 +53,15 @@ export class DesktopGoogleAuth extends GoogleAuth {
 
   /** Jeton d'accès refusé par Drive : on l'oublie, mais on garde de quoi en redemander un. */
   override invalidate() {
-    if (this.saved?.refresh) { this.saved = { ...this.saved, exp: 0 }; void db.put('meta', this.saved, TOKEN_KEY).catch(() => {}) }
+    if (this.saved?.refresh) { this.saved = { ...this.saved, exp: 0 }; void db.put('meta', this.saved, this.access.key).catch(() => {}) }
     else super.invalidate()
   }
 
   /** Ouvre la page Google dans le navigateur de Windows ; Trame reprend la main toute seule. */
   override async login(): Promise<void> {
     await this.load()
-    const j = await invoke<Jetons>('google_connexion').catch((e) => { throw new Error(String(e)) })
+    const j = await invoke<Jetons>('google_connexion', { quoi: this.access.quoi }).catch((e) => { throw new Error(String(e)) })
     this.saved = { access_token: j.access_token, exp: Date.now() + j.expires_in * 1000, refresh: j.refresh_token ?? this.saved?.refresh }
-    await db.put('meta', this.saved, TOKEN_KEY)
+    await db.put('meta', this.saved, this.access.key)
   }
 }

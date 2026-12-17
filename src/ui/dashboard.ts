@@ -11,17 +11,18 @@ import { attachPalette, available } from './palette'
 import { parseIp, calcNet, i2ip, maskOf } from '../tools/reseau'
 import { loadTemplates, visible as visibleTemplates, loadFavs, saveFavs } from '../modules/commandes'
 import { docText } from '../editor/text'
-import { isTemplateFolder } from '../templates/templates'
+import { calendarWidget, allTasks, sortTasks, addTask, TODO_TITLE } from '../calendar/ui'
+import { dueLabel } from '../calendar/dates'
 import { themePicker } from './themes'
 import { storageInfo, fmtBytes } from '../store/persist'
 import { isDesktop } from '../platform/desktop'
 import { isPhone } from './phone'
 import { version } from '../../package.json'
 
-export type WType = 'recherche' | 'raccourcis' | 'reprendre' | 'epinglees' | 'taches' | 'jour' | 'ip' | 'commandes' | 'etat' | 'graphe' | 'reglages'
+export type WType = 'recherche' | 'raccourcis' | 'reprendre' | 'epinglees' | 'taches' | 'calendrier' | 'jour' | 'ip' | 'commandes' | 'etat' | 'graphe' | 'reglages'
 export interface Widget { id: string; type: WType; w: number; h: number }
 export interface Board { id: string; name: string; widgets: Widget[] }
-export interface DashState { boards: Board[]; cur: string; start: 'home' | 'last' }
+export interface DashState { boards: Board[]; cur: string; start: 'home' | 'last'; /** version de la disposition (2 : calendrier ajouté une fois) */ v?: number }
 
 interface WDef { name: string; icon: string; desc: string; mod?: ModuleId; w: number; h: number }
 export const WIDGETS: Record<WType, WDef> = {
@@ -29,7 +30,8 @@ export const WIDGETS: Record<WType, WDef> = {
   raccourcis: { name: 'Raccourcis', icon: '⚡', desc: 'Nouvelle note, capture, dessin, outils…', w: 2, h: 1 },
   reprendre: { name: 'Reprendre', icon: '🕘', desc: 'Les dernières notes modifiées', w: 2, h: 2 },
   epinglees: { name: 'Épinglées', icon: '📌', desc: 'Tes notes épinglées', w: 1, h: 2 },
-  taches: { name: 'Cases à cocher', icon: '☑️', desc: 'Les tâches pas encore faites, toutes notes confondues', w: 1, h: 2 },
+  taches: { name: 'À faire', icon: '☑️', desc: 'Les cases pas encore cochées, toutes notes confondues, avec leurs échéances ; saisie rapide', w: 1, h: 2 },
+  calendrier: { name: 'Calendrier', icon: '📆', desc: 'Le mois avec tes rendez-vous Google Agenda et tes échéances ; clic sur un jour pour ajouter', mod: 'agenda', w: 2, h: 2 },
   jour: { name: 'Note du jour', icon: '📅', desc: 'Une note par jour, dans le dossier Journal', w: 1, h: 1 },
   ip: { name: 'Calcul IP', icon: '🧮', desc: 'Réseau, masque, plage, diffusion', mod: 'reseau', w: 1, h: 1 },
   commandes: { name: 'Commandes', icon: '🧩', desc: 'Tes commandes à variables favorites', mod: 'commandes', w: 1, h: 1 },
@@ -42,7 +44,7 @@ const KEY = 'trame-dash'
 const wid = () => Math.random().toString(36).slice(2, 9)
 const W = (type: WType, w = WIDGETS[type].w, hh = WIDGETS[type].h): Widget => ({ id: wid(), type, w, h: hh })
 export function defaultBoard(): Board {
-  return { id: 'accueil', name: 'Accueil', widgets: [W('recherche'), W('raccourcis'), W('reprendre'), W('epinglees'), W('taches'), W('jour'), W('ip'), W('commandes'), W('etat'), W('graphe'), W('reglages')] }
+  return { id: 'accueil', name: 'Accueil', widgets: [W('recherche'), W('raccourcis'), W('reprendre'), W('epinglees'), W('taches'), W('calendrier'), W('jour'), W('ip'), W('commandes'), W('etat'), W('graphe'), W('reglages')] }
 }
 
 /** Lit la disposition enregistrée ; ce qui est abîmé ou inconnu est ignoré (jamais d'écran blanc). */
@@ -55,8 +57,14 @@ export function loadDash(raw = localStorage.getItem(KEY)): DashState {
     }))
     if (!boards.length) boards.push(defaultBoard())
     const cur = boards.some((b) => b.id === s?.cur) ? s!.cur! : boards[0].id
-    return { boards, cur, start: s?.start === 'last' ? 'last' : 'home' }
-  } catch { return { boards: [defaultBoard()], cur: 'accueil', start: 'home' } }
+    // disposition d'avant la 0.3.0 : le calendrier est ajouté une fois au premier tableau, après « À faire »
+    if (s && (s.v ?? 1) < 2 && !boards.some((b) => b.widgets.some((w) => w.type === 'calendrier'))) {
+      const ws = boards[0].widgets
+      const i = ws.findIndex((w) => w.type === 'taches')
+      ws.splice(i < 0 ? ws.length : i + 1, 0, W('calendrier'))
+    }
+    return { boards, cur, start: s?.start === 'last' ? 'last' : 'home', v: 2 }
+  } catch { return { boards: [defaultBoard()], cur: 'accueil', start: 'home', v: 2 } }
 }
 const clamp = (v: unknown, a: number, b: number) => Math.min(b, Math.max(a, Math.round(Number(v)) || a))
 
@@ -369,7 +377,8 @@ export class Dashboard {
         for (const n of list) body.append(noteRow(n.id, n.title, n.folder, '📌'))
         break
       }
-      case 'taches': tasksWidget(app, body, box); break
+      case 'taches': tasksWidget(app, body, box, () => this.render()); break
+      case 'calendrier': this.cleanups.push(calendarWidget(app, body)); break
       case 'jour': {
         const title = dayTitle()
         const today = app.store.active.find((n) => n.title === title)
@@ -438,35 +447,47 @@ export class Dashboard {
   }
 }
 
-/** Tâches non faites de toutes les notes, cochables sur place. */
-function tasksWidget(app: App, body: HTMLElement, box: HTMLElement) {
-  let total = 0
-  const rows: HTMLElement[] = []
-  for (const n of [...app.store.active].sort((a, b) => b.updated - a.updated)) {
-    if (isTemplateFolder(n.folder)) continue // les cases d'un modèle ne sont pas des choses à faire
-    const tasks = openTasks(n.doc)
-    total += tasks.length
-    for (const t of tasks) {
-      if (rows.length >= 40) continue
-      const cb = h('input', { type: 'checkbox', disabled: app.readOnly })
-      cb.setAttribute('aria-label', `Cocher : ${t.text}`)
-      cb.onchange = () => {
-        const note = app.store.get(n.id)
-        const doc = note && checkTask(note.doc, t.path, t.text)
-        if (!doc) { cb.checked = false; toast('La note a changé : ouvre-la pour cocher'); return }
-        app.store.update(n.id, { doc })
-        // la ligne reste (barrée) jusqu'au prochain affichage : pas de liste qui saute sous le doigt
-        cb.disabled = true
-        row.classList.add('done')
-        toast('Tâche cochée', 6000, { label: 'Annuler', run: () => { if (uncheck(app, n.id, t.path, t.text)) { cb.checked = false; cb.disabled = false; row.classList.remove('done') } } })
-      }
-      const go = h('button', { type: 'button', class: 'w-task-t', textContent: t.text, title: `Ouvrir « ${n.title || 'Sans titre'} »` })
-      go.onclick = () => app.open(n.id)
-      const row = h('div', { class: 'w-task' }, cb, h('div', {}, go, h('small', { class: 'muted', textContent: n.title || 'Sans titre' })))
-      rows.push(row)
+/** Tâches non faites de toutes les notes, cochables sur place, échéances d'abord ; saisie rapide en haut. */
+function tasksWidget(app: App, body: HTMLElement, box: HTMLElement, rerender: () => void) {
+  if (!app.readOnly) {
+    const input = h('input', { class: 'w-in', placeholder: 'Nouvelle tâche… (Entrée)', autocomplete: 'off' })
+    input.setAttribute('aria-label', 'Nouvelle tâche')
+    const date = h('input', { type: 'date', class: 'w-in w-due', title: 'Échéance (facultatif)' }) as HTMLInputElement
+    date.setAttribute('aria-label', 'Échéance de la nouvelle tâche')
+    const add = async () => {
+      if (!input.value.trim()) return
+      if (await addTask(app, input.value, date.value || null)) { toast(`Tâche ajoutée dans « ${TODO_TITLE} »`); if (!app.atHome) rerender(); document.querySelector<HTMLElement>('#home .w-taches .w-in')?.focus() }
     }
+    input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); void add() } }
+    body.append(h('div', { class: 'w-addtask' }, input, date))
   }
-  if (!total) body.append(emptyMsg('Rien à faire : toutes les cases sont cochées. « [] » en début de ligne crée une case.'))
+  const list = sortTasks(allTasks(app))
+  // à échéance égale (ou sans), les notes les plus récemment modifiées d'abord
+  const upd = new Map(app.store.active.map((n) => [n.id, n.updated]))
+  list.sort((a, b) => (a.due && b.due ? a.due.localeCompare(b.due) : a.due ? -1 : b.due ? 1 : 0) || (upd.get(b.noteId) ?? 0) - (upd.get(a.noteId) ?? 0))
+  const total = list.length
+  const rows: HTMLElement[] = []
+  for (const t of list.slice(0, 40)) {
+    const cb = h('input', { type: 'checkbox', disabled: app.readOnly })
+    cb.setAttribute('aria-label', `Cocher : ${t.text}`)
+    cb.onchange = () => {
+      const note = app.store.get(t.noteId)
+      const doc = note && checkTask(note.doc, t.path, t.raw)
+      if (!doc) { cb.checked = false; toast('La note a changé : ouvre-la pour cocher'); return }
+      app.store.update(t.noteId, { doc })
+      // la ligne reste (barrée) jusqu'au prochain affichage : pas de liste qui saute sous le doigt
+      cb.disabled = true
+      row.classList.add('done')
+      toast('Tâche cochée', 6000, { label: 'Annuler', run: () => { if (uncheck(app, t.noteId, t.path, t.raw)) { cb.checked = false; cb.disabled = false; row.classList.remove('done') } } })
+    }
+    const go = h('button', { type: 'button', class: 'w-task-t', textContent: t.text, title: `Ouvrir « ${t.noteTitle} »` })
+    go.onclick = () => app.open(t.noteId)
+    const sub = h('small', { class: 'muted', textContent: t.noteTitle })
+    if (t.due) { const d = dueLabel(t.due); sub.prepend(h('span', { class: 'w-due-l' + (d.late ? ' late' : ''), textContent: '📅 ' + d.label }), ' · ') }
+    const row = h('div', { class: 'w-task' }, cb, h('div', {}, go, sub))
+    rows.push(row)
+  }
+  if (!total) body.append(emptyMsg('Rien à faire : toutes les cases sont cochées. « [] » en début de ligne crée une case, « 📅 2026-12-20 » lui donne une échéance.'))
   else { body.append(...rows); if (total > rows.length) body.append(emptyMsg(`… et ${total - rows.length} autres`)) }
   box.querySelector('.w-title')?.append(total ? h('span', { class: 'w-badge', textContent: String(total) }) : '')
 }

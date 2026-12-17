@@ -642,8 +642,8 @@ export class App {
   }
 
   /** Note du jour (dossier Journal) : ouverte, ou créée. */
-  dailyNote() {
-    const title = dayTitle()
+  dailyNote(day = new Date()) {
+    const title = dayTitle(day)
     // créée hors ligne sur deux appareils : deux notes du jour. On ouvre la plus récente du dossier Journal
     // (sinon la plus récente tout court) et on signale le doublon (rien n'est fusionné ni effacé tout seul)
     const same = this.store.active.filter((x) => x.title === title)
@@ -660,7 +660,7 @@ export class App {
     this.commitEditor()
     // modèle « Journal du jour » de l'utilisateur : ses champs automatiques ({date}…) sont remplis, les autres restent à compléter
     const tpl = isOn('modeles') ? userTemplates(this.store.active).find((t) => fold(t.name) === JOURNAL_TPL) : undefined
-    const created = this.store.create(JOURNAL, title, tpl ? instantiate(tpl, autoValues()).doc : undefined)
+    const created = this.store.create(JOURNAL, title, tpl ? instantiate(tpl, autoValues(day)).doc : undefined)
     this.open(created.id)
     if (isPhone()) this.setEditing(true)
     this.editor.commands.focus('end')
