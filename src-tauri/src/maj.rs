@@ -5,8 +5,12 @@
 //! - l'adresse reçue de l'interface est analysée strictement (dépôt, `releases/download`, tag
 //!   `vX.Y.Z`, nom de fichier connu) puis RECONSTRUITE : on ne télécharge jamais l'adresse telle quelle ;
 //! - chaque version publie `SHA256SUMS` : l'empreinte SHA-256 du fichier téléchargé doit y figurer ;
-//! - si une clé publique a été compilée dans l'exe (`TRAME_UPDATE_PUBKEY`, fournie par la CI),
-//!   `SHA256SUMS.sig` (signature ed25519 de `SHA256SUMS`) est exigée et vérifiée ;
+//! - si une clé publique a été compilée dans l'exe (`TRAME_UPDATE_PUBKEY`, fournie par la CI, qui
+//!   refuse de publier une version sans elle), `SHA256SUMS.version.sig` est exigée et vérifiée : c'est
+//!   la signature ed25519 de « trame vX.Y.Z\n » suivi de `SHA256SUMS`. Elle lie les empreintes au
+//!   numéro de version : une ancienne version signée republiée sous un tag plus haut est refusée
+//!   (retour en arrière). L'ancien `SHA256SUMS.sig` (sans version) n'est plus lu ; la CI le publie
+//!   encore pour que les exe 0.3.1 et plus anciens puissent se mettre à jour ;
 //! - téléchargement lu en flux, avec une taille maximale vérifiée avant et pendant la lecture.
 //!
 //! Windows ne laisse pas écraser un exe qui tourne, mais il laisse le RENOMMER : l'exe en cours
@@ -30,7 +34,8 @@ const DEPOT: &str = "trame";
 const ZIP: &str = "Trame-windows.zip";
 const SETUP: &str = "Trame-setup.exe";
 const SOMMES: &str = "SHA256SUMS";
-const SIGNATURE: &str = "SHA256SUMS.sig";
+/// signature liée à la version (format 2) ; l'ancien `SHA256SUMS.sig` n'est plus lu
+const SIGNATURE: &str = "SHA256SUMS.version.sig";
 const MAX: u64 = 200 * 1024 * 1024;
 const MAX_SOMMES: u64 = 64 * 1024;
 const MAX_SIGNATURE: u64 = 4 * 1024;
@@ -40,7 +45,8 @@ pub const APRES_MAJ: &str = "--apres-maj";
 const DELAI_CONFIRMATION: Duration = Duration::from_secs(60);
 
 /// Clé publique ed25519 (32 octets, en base64) qui signe `SHA256SUMS`, donnée à la compilation
-/// par la CI (variable GitHub `TRAME_UPDATE_PUBKEY`). Absente : seul SHA-256 est vérifié.
+/// par la CI (variable GitHub `TRAME_UPDATE_PUBKEY`, exigée pour publier). Absente (fabrication
+/// locale) : seul SHA-256 est vérifié.
 fn cle_publique() -> Option<&'static str> {
     option_env!("TRAME_UPDATE_PUBKEY")
         .map(str::trim)
@@ -215,6 +221,14 @@ pub fn verifier_signature(
     ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, &cle)
         .verify(message, &sig)
         .map_err(|_| "signature de la mise à jour invalide : mise à jour refusée".into())
+}
+
+/// Message signé pour la version `tag` : « trame vX.Y.Z\n » puis le contenu exact de `SHA256SUMS`
+/// (même construction que `node scripts/cle-maj.mjs signer-version`).
+pub fn message_signe(tag: &str, sommes: &[u8]) -> Vec<u8> {
+    let mut m = format!("trame {tag}\n").into_bytes();
+    m.extend_from_slice(sommes);
+    m
 }
 
 fn client() -> reqwest::Client {
@@ -439,7 +453,7 @@ fn nom_installeur() -> Result<String, String> {
 }
 
 /// Télécharge `cible` et vérifie son intégrité (SHA256SUMS de la même version, et sa signature
-/// si une clé publique est compilée dans l'exe).
+/// liée au tag si une clé publique est compilée dans l'exe).
 async fn telecharger_verifie(cible: &Cible) -> Result<Vec<u8>, String> {
     let c = client();
     let sommes = telecharger(&c, &cible.url(SOMMES), MAX_SOMMES)
@@ -456,7 +470,8 @@ async fn telecharger_verifie(cible: &Cible) -> Result<Vec<u8>, String> {
             .map_err(|e| format!("signature de la version {} introuvable : {e}", cible.tag))?;
         let sig =
             String::from_utf8(sig).map_err(|_| "signature de mise à jour illisible".to_string())?;
-        verifier_signature(&sommes, &sig, cle)?;
+        // la version signée doit être celle de l'adresse (déjà jugée plus récente que l'exe)
+        verifier_signature(&message_signe(&cible.tag, &sommes), &sig, cle)?;
     }
     let sommes = String::from_utf8(sommes).map_err(|_| format!("{SOMMES} illisible"))?;
     let donnees = telecharger(&c, &cible.url(&cible.fichier), MAX).await?;
@@ -709,6 +724,33 @@ mod tests {
         assert!(verifier_signature(MESSAGE_TEST, SIG_TEST, "AAAA").is_err());
         let autre_cle = "xV1EDu+iVZBAEGH1ivMLICtc11TPlqZTZzMpqrowmag=";
         assert!(verifier_signature(MESSAGE_TEST, SIG_TEST, autre_cle).is_err());
+    }
+
+    // Produits par `node scripts/cle-maj.mjs generer` puis `signer-version v1.2.3 SHA256SUMS`
+    // (SHA256SUMS = MESSAGE_TEST) : la construction du message est la même côté CI et côté exe.
+    const CLE_V2: &str = "sAXBqLZwUPRIJskLhAko2xMpz9nPnhmaIoFX72bCggI=";
+    const SIG_V2: &str =
+        "6LQCQoEEC5upwK5xksq3l21J8biVf0DIxZ6bzIwm6cLM6KGHfWrrHJPHhP7DWm/1LKM8Kq40KU/M4pvbiq/IDw==";
+
+    #[test]
+    fn signature_liee_a_la_version() {
+        let ok = message_signe("v1.2.3", MESSAGE_TEST);
+        assert!(ok.starts_with(b"trame v1.2.3\n"));
+        assert!(verifier_signature(&ok, SIG_V2, CLE_V2).is_ok());
+        // la même signature présentée pour une autre version (retour en arrière déguisé) : refusée
+        for tag in ["v1.2.4", "v9.9.9", "v1.2.3 ", "1.2.3"] {
+            let autre = message_signe(tag, MESSAGE_TEST);
+            assert!(verifier_signature(&autre, SIG_V2, CLE_V2).is_err(), "{tag}");
+        }
+        // l'ancien format (empreintes seules) ne passe pas pour le nouveau, et inversement
+        assert!(verifier_signature(MESSAGE_TEST, SIG_V2, CLE_V2).is_err());
+        assert!(
+            verifier_signature(&message_signe("v1.2.3", MESSAGE_TEST), SIG_TEST, CLE_TEST).is_err()
+        );
+        // empreintes modifiées
+        let mut sommes = MESSAGE_TEST.to_vec();
+        sommes[0] = b'c';
+        assert!(verifier_signature(&message_signe("v1.2.3", &sommes), SIG_V2, CLE_V2).is_err());
     }
 
     /// Petit serveur HTTP local qui répond une fois `reponse`.

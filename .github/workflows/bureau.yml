@@ -16,10 +16,13 @@ name: Trame.exe
 # transmises comme sorties de job ; le job de publication revérifie ces empreintes après lecture :
 # un cache altéré ou périmé est refusé.
 #
-# Intégrité des mises à jour : chaque version publiée contient SHA256SUMS (empreintes des fichiers),
-# signé en SHA256SUMS.sig (ed25519) si le secret TRAME_UPDATE_KEY existe. La clé publique
-# (variable TRAME_UPDATE_PUBKEY) est compilée dans Trame.exe, qui refuse alors toute mise à jour non
-# signée. Clés : node scripts/cle-maj.mjs generer.
+# Intégrité des mises à jour : chaque version publiée contient SHA256SUMS (empreintes des fichiers)
+# et SHA256SUMS.version.sig, signature ed25519 de « trame vX.Y.Z\n » + SHA256SUMS : la version est
+# signée, une ancienne version ne peut pas être republiée sous un numéro plus haut. La clé publique
+# (variable TRAME_UPDATE_PUBKEY) est compilée dans Trame.exe, qui refuse toute mise à jour non signée.
+# Signature OBLIGATOIRE : sans le secret TRAME_UPDATE_KEY ou sans la variable, rien n'est publié.
+# Transition : SHA256SUMS.sig (ancien format, sans la version) est encore publié, car les exe 0.3.1
+# et plus anciens ne lisent que lui. Clés : node scripts/cle-maj.mjs generer.
 #
 # Publication : seulement depuis main, quand la version de package.json n'est pas encore publiée
 # (node scripts/version.mjs X.Y.Z dans une PR, puis fusion). Pas de déclencheur sur les tags : un tag
@@ -175,6 +178,14 @@ jobs:
         with:
           path: ~\AppData\Local\tauri
           key: tauri-outils-windows-cli-${{ steps.tauri-cli.outputs.version }}
+      # une version publiée sans clé publique compilée ne vérifierait plus les signatures
+      - name: Clé publique de mise à jour présente (version à publier)
+        if: needs.version.outputs.mode == 'release'
+        shell: bash
+        env:
+          TRAME_UPDATE_PUBKEY: ${{ vars.TRAME_UPDATE_PUBKEY }}
+        run: |
+          [ -n "$TRAME_UPDATE_PUBKEY" ] || { echo "::error::Variable TRAME_UPDATE_PUBKEY absente : un Trame.exe publié sans elle accepterait des mises à jour non signées. Voir scripts/cle-maj.mjs."; exit 1; }
       - name: Fabrication
         shell: pwsh
         # un 2ᵉ essai si la fabrication échoue (téléchargement de NSIS coupé…) : le Rust déjà compilé
@@ -266,19 +277,15 @@ jobs:
           set -euo pipefail
           (cd livraison && sha256sum Trame-windows.zip Trame-setup.exe > SHA256SUMS)
           cat livraison/SHA256SUMS
-          if [ -n "$TRAME_UPDATE_KEY" ]; then
-            node scripts/cle-maj.mjs signer livraison/SHA256SUMS
-            if [ -n "$TRAME_UPDATE_PUBKEY" ]; then
-              node scripts/cle-maj.mjs verifier livraison/SHA256SUMS
-            else
-              echo "::warning::Variable TRAME_UPDATE_PUBKEY absente : la version est signée, mais Trame.exe ne vérifie pas la signature (seulement SHA-256)."
-            fi
-          elif [ -n "$TRAME_UPDATE_PUBKEY" ]; then
-            echo "::error::TRAME_UPDATE_PUBKEY est définie mais le secret TRAME_UPDATE_KEY manque : les Trame.exe déjà distribués refuseraient cette version non signée."
-            exit 1
-          else
-            echo "::warning::Secret TRAME_UPDATE_KEY absent : version publiée sans signature (Trame.exe vérifie seulement SHA-256). Voir scripts/cle-maj.mjs."
-          fi
+          # signature obligatoire : les deux doivent exister (et aller ensemble)
+          [ -n "$TRAME_UPDATE_KEY" ] || { echo "::error::Secret TRAME_UPDATE_KEY absent : publication refusée (les Trame.exe exigent une version signée). Voir scripts/cle-maj.mjs."; exit 1; }
+          [ -n "$TRAME_UPDATE_PUBKEY" ] || { echo "::error::Variable TRAME_UPDATE_PUBKEY absente : publication refusée. Voir scripts/cle-maj.mjs."; exit 1; }
+          # format 2, lié à la version (Trame.exe 0.3.2 et suivants)
+          node scripts/cle-maj.mjs signer-version "$TAG" livraison/SHA256SUMS
+          node scripts/cle-maj.mjs verifier-version "$TAG" livraison/SHA256SUMS
+          # ancien format, sans la version : seul lu par les exe 0.3.1 et plus anciens (transition)
+          node scripts/cle-maj.mjs signer livraison/SHA256SUMS
+          node scripts/cle-maj.mjs verifier livraison/SHA256SUMS
       - name: Publication de la version
         run: |
           set -euo pipefail
@@ -308,8 +315,7 @@ jobs:
               exit 1
             fi
           done <<< "$brouillons"
-          fichiers=(livraison/Trame-windows.zip livraison/Trame-setup.exe livraison/SHA256SUMS)
-          [ -f livraison/SHA256SUMS.sig ] && fichiers+=(livraison/SHA256SUMS.sig)
+          fichiers=(livraison/Trame-windows.zip livraison/Trame-setup.exe livraison/SHA256SUMS livraison/SHA256SUMS.version.sig livraison/SHA256SUMS.sig)
           # jamais « latest » d'office : voir l'étape suivante
           # notes lisibles tirées de CHANGELOG.md (Trame.exe les montre avant la mise à jour) ; sinon celles de GitHub
           node scripts/notes.mjs "${TAG#v}" > notes.md
