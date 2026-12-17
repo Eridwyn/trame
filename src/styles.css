@@ -336,6 +336,17 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
   .editor img,.editor video,.editor svg{max-width:100%;height:auto}
   .editor pre{white-space:pre-wrap;word-break:break-word}
   .editor .notelink{padding:2px 4px}
+  /* bloc de code : la barre (langage, En commande, Copier) passe dans le flux, au-dessus du code (elle le recouvrait sur 2 lignes) */
+  .editor .cb-bar{position:static;flex-wrap:wrap;justify-content:flex-start;padding:6px 8px 0;background:var(--code-bg);border-radius:10px 10px 0 0;opacity:1}
+  .editor .cb-bar select,.editor .cb-bar button{min-height:36px}
+  .editor .codeblock pre{padding-top:10px;border-top-left-radius:0;border-top-right-radius:0}
+  /* tableaux larges : défilement horizontal plutôt que des mots coupés lettre par lettre */
+  .editor table{table-layout:auto;width:auto;min-width:100%}
+  .editor td,.editor th{overflow-wrap:normal;min-width:4.5em}
+  /* cibles tactiles : bouton du bandeau (« Libérer de la place… »), « ✎ Personnaliser » des modèles */
+  .banner .btn{min-height:44px}
+  .tpl-edit{min-width:44px;min-height:44px;top:0;right:0}
+  .tpl-card{padding-right:48px}
 }
 @media print{
   .side,.topbar,.toolbar,#banners,.toc,.toc-pop{display:none!important}
@@ -899,6 +910,8 @@ body.storage-full .paper{opacity:.92}
 .tpl-badge{font-weight:600;color:var(--accent)}
 .tplbar input,.tplbar select{padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font:inherit;font-size:13px}
 .tplbar .tpl-title{min-width:220px}
+/* « Titre des notes », « Champs : … » : --muted sur l'accent pâle n'atteint pas 4,5:1 en sombre (4,26) */
+[data-theme="dark"] .tplbar .muted{color:var(--text)}
 .tpl-vars{flex-basis:100%}
 .tpl-fields{display:grid;gap:4px;max-height:60vh;overflow:auto}
 /* ---- bloc de code → commande */
