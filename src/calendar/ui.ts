@@ -73,8 +73,14 @@ export async function addTask(app: App, text: string, due: string | null): Promi
     note = app.store.create(folder, TODO_TITLE, { type: 'doc', content: [] })
   }
   if (app.current?.id === note.id && !app.atHome) {
-    // note ouverte : on passe par l'éditeur (il a la main sur son contenu)
-    app.editor.chain().focus('end').insertContent({ type: 'taskList', content: [taskItem(full)] }).run()
+    if (app.newer) { toast('La note « À faire » vient d’une version plus récente de Trame : mets Trame à jour pour la modifier.'); return false }
+    // note ouverte : on passe par l'éditeur (il a la main sur son contenu). Toujours tout en bas, au premier
+    // niveau : dans la dernière liste de tâches si la note finit par une (jamais en sous-tâche), sinon une nouvelle liste
+    const ed = app.editor
+    const doc = ed.state.doc
+    const last = doc.lastChild
+    if (last?.type.name === 'taskList') ed.chain().insertContentAt(doc.content.size - 1, taskItem(full)).run()
+    else ed.chain().insertContentAt(doc.content.size, { type: 'taskList', content: [taskItem(full)] }).run()
     app.commitEditor()
   } else app.store.update(note.id, { doc: appendTask(note.doc, full) })
   // tableau de bord affiché : la tâche apparaît tout de suite (widget « À faire » et calendrier)
@@ -200,7 +206,7 @@ export async function editEvent(day: string, ev: GEvent | null): Promise<boolean
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Lieu' }), loc),
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Notes' }), desc),
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Agenda' }), cal),
-    ev?.link ? h('p', { class: 'small' }, h('a', { href: ev.link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Ouvrir dans Google Agenda ↗' })) : '',
+    ev?.link && /^https:\/\//.test(ev.link) ? h('p', { class: 'small' }, h('a', { href: ev.link, target: '_blank', rel: 'noopener noreferrer', textContent: 'Ouvrir dans Google Agenda ↗' })) : '',
     del ?? '', msg)
   if (del) del.onclick = async () => {
     if (!(await dialog({ title: 'Supprimer ce rendez-vous ?', body: `« ${ev!.title} » sera supprimé de ton Google Agenda (il reste dans sa corbeille 30 jours).`, ok: 'Supprimer', danger: true }))) return

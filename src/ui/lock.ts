@@ -240,7 +240,10 @@ async function unlockFlow(v: Vault) {
           try {
             const rec = await v.bioInfo()
             if (!rec) { mode = 'pw'; return void render() }
-            if (await v.unlockBio(await prfSecret(rec.cred, rec.salt))) return done()
+            const secret = await prfSecret(rec.cred, rec.salt)
+            const opened = await v.unlockBio(secret)
+            secret.fill(0)
+            if (opened) return done()
             m.textContent = 'Cette passkey n’ouvre pas ce coffre. Utilise le mot de passe (puis réactive l’empreinte dans 🛡 Coffre et sécurité).'
           } catch (e) {
             m.textContent = bioErr(e)
@@ -405,14 +408,23 @@ async function bioDialog(v: Vault) {
     h('p', { class: 'muted small', textContent: 'Il faut une passkey qui sait fournir une clé de déverrouillage (extension « PRF ») : Android récent, Windows 11 à jour avec Chrome ou Edge récents, Bitwarden récent. Sinon Trame te le dira, sans rien changer au coffre.' }),
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Passkey' }), kind))
   if (!(await dialog({ title: 'Empreinte, Windows Hello ou passkey', body, ok: 'Créer la passkey' }))) return
+  let saved = false
   try {
     const label = `Trame · ${new Date().toLocaleDateString('fr-FR')}`
     const r = await enroll(v.header!.id, label, kind.value as 'any' | 'platform')
     await v.setBio(r.cred, r.salt, r.secret, label)
+    saved = true
+    r.secret.fill(0)
     // vérification immédiate : la passkey doit rouvrir le coffre, sinon on n'enregistre rien
-    if (!r.checked && !(await v.checkBio(await prfSecret(r.cred, r.salt)))) { await v.removeBio(); throw new BioError('La passkey ne redonne pas la même clé : déverrouillage non activé.') }
+    if (!r.checked) {
+      const again = await prfSecret(r.cred, r.salt)
+      const same = await v.checkBio(again)
+      again.fill(0)
+      if (!same) throw new BioError('La passkey ne redonne pas la même clé : déverrouillage non activé.')
+    }
     toast('Empreinte / passkey activée ✅ Au prochain verrouillage, Trame te la demandera.')
   } catch (e) {
+    if (saved) await v.removeBio() // jamais de fiche non vérifiée (l'écran de verrouillage la proposerait pour rien)
     await dialog({ title: 'Empreinte non activée', body: bioErr(e), ok: 'OK', cancel: false })
   }
 }

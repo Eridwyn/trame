@@ -18,6 +18,11 @@ describe('préréglages WebDAV', () => {
       expect(presetOf(u)?.id).toBe(p.id)
     }
     expect(presetOf('https://192.168.1.10:5006/home/Trame')).toBeNull()
+    // adresse enregistrée que le formulaire ne redonnerait pas à l'identique : jamais réécrite en silence
+    for (const p of PRESETS) expect(presetOf(p.url(p.id === 'kdrive' ? '42' : 'cloud.x.fr', 'moi'), 'moi')?.id).toBe(p.id)
+    expect(presetOf('https://h.fr/remote.php/dav/files/bob/Notes/Coffre', 'bob')).toBeNull()
+    expect(presetOf('https://h.fr/remote.php/dav/files/bob/Trame', 'bob@mail.fr')).toBeNull()
+    expect(presetOf('https://h.fr/remote.php/dav/files/bob/Trame', 'bob')?.id).toBe('nextcloud')
     expect(serverOf(P('kdrive'), P('kdrive').url('987', ''))).toBe('987')
     expect(serverOf(P('nextcloud'), P('nextcloud').url('cloud.x.fr', 'u'))).toBe('cloud.x.fr')
   })

@@ -98,6 +98,11 @@ export async function useTemplate(app: App, tpl: TemplateDef, folder?: string) {
   const values = await askFields(templateVars(fresh), fresh.name)
   if (!values) return
   const { title, doc } = instantiate(fresh, values)
+  // modèle de note du jour (« {note-du-jour} » dans le titre) : la note de ce jour existe déjà ? on l'ouvre
+  if (fresh.title.includes('{note-du-jour}')) {
+    const ex = app.store.active.find((n) => n.title === title && !isTemplateFolder(n.folder))
+    if (ex) { app.open(ex.id); toast('Cette note du jour existe déjà : la voici.'); return }
+  }
   const cur = app.current?.folder
   let target = folder ?? fresh.folder ?? (cur && !isTemplateFolder(cur) ? cur : undefined) ?? app.store.folders.find((f) => !isTemplateFolder(f)) ?? 'Général'
   if (isTemplateFolder(target)) target = 'Général' // une note faite d'un modèle n'est pas un modèle

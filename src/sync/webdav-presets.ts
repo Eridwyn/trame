@@ -43,7 +43,7 @@ export const PRESETS: DavPreset[] = [
   },
   {
     id: 'nextcloud', name: 'Nextcloud',
-    server: { label: 'Adresse du serveur', placeholder: 'cloud.exemple.fr' },
+    server: { label: 'Adresse du serveur', placeholder: 'cloud.exemple.fr', help: 'Identifiant : celui qui figure dans l’adresse WebDAV de Nextcloud (Fichiers › Paramètres de fichiers), pas forcément ton e-mail. Trame range ton coffre (chiffré) dans un dossier « Trame ».' },
     userLabel: 'Identifiant', userPh: 'ton identifiant Nextcloud',
     passHelp: 'Conseillé : un mot de passe d’application (Paramètres › Sécurité › « Créer un mot de passe d’application »).',
     url: (s, u) => `${serverBase(s)}/remote.php/dav/files/${enc(u)}/${TRAME_DIR}`,
@@ -87,10 +87,14 @@ export const PRESETS: DavPreset[] = [
   },
 ]
 
-/** Le préréglage qui correspond à une adresse enregistrée (null : NAS ou autre serveur WebDAV). */
-export function presetOf(url: string | undefined): DavPreset | null {
+/** Le préréglage qui correspond à une adresse enregistrée (null : NAS, autre serveur WebDAV ou adresse personnalisée). */
+export function presetOf(url: string | undefined, user?: string): DavPreset | null {
   if (!url) return null
-  return PRESETS.find((p) => p.match(url)) ?? null
+  const p = PRESETS.find((x) => x.match(url)) ?? null
+  // avec l'identifiant : seulement si le formulaire du service redonne EXACTEMENT la même adresse
+  // (sinon, réenregistrer changerait de dossier en silence : on montre l'adresse complète, comme pour un NAS)
+  if (p && user !== undefined && p.url(serverOf(p, url), user) !== url) return null
+  return p
 }
 
 /** Ce qu'on peut relire d'une adresse enregistrée pour pré-remplir le champ « serveur ». */

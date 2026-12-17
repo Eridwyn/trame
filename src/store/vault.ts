@@ -328,6 +328,8 @@ export class Vault {
     if (!rec || secret.length < 32) return false
     const m = await K.unwrap(await bioKey(secret, rec.salt), rec.w, this.aad('bio'))
     if (!m) return false
+    // en-tête scellé : la clé ouverte doit être celle de CE coffre (une fiche glissée dans la base ne suffit pas)
+    if (this.header.mac && !(await K.headerSealed(this.header, m))) { m.fill(0); return false }
     await this.open(m)
     return true
   }
@@ -337,7 +339,9 @@ export class Vault {
     const rec = await this.bioInfo()
     if (!rec || !this.master || secret.length < 32) return false
     const m = await K.unwrap(await bioKey(secret, rec.salt), rec.w, this.aad('bio'))
-    return !!m && m.length === this.master.length && m.every((b, i) => b === this.master![i])
+    const same = !!m && m.length === this.master.length && m.every((b, i) => b === this.master![i])
+    m?.fill(0)
+    return same
   }
 
   // ---------------------------------------------------------------- pour le journal de secours et l'export

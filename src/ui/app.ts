@@ -83,7 +83,8 @@ export class App {
   editing = false
   private editTimer: ReturnType<typeof setTimeout> | null = null
   /** La note affichée vient d'une version plus récente de Trame : lecture seule, jamais réenregistrée. */
-  private newer = false
+  /** la note affichée vient d'une version plus récente : jamais modifiée ici */
+  newer = false
   /** Le document tel qu'affiché à l'ouverture (ou au dernier enregistrement) : s'il n'a pas bougé, rien à enregistrer. */
   private shownDoc: PMNode | null = null
   /** Notes ouvertes avant / après celle-ci (précédent / suivant, comme Notion). */

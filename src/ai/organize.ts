@@ -63,9 +63,11 @@ export function parsePlan(raw: string, list: Note[]): Plan {
   try { j = JSON.parse(raw.slice(start, end + 1)) } catch { throw new AiError('Réponse de l’IA illisible (JSON abîmé). Réessaie.') }
   const clean = (f: unknown): string | null => {
     if (typeof f !== 'string') return null
-    const parts = f.split(/\s*\/\s*/).map((p) => normFolder(p)).filter(Boolean)
+    // au plus 3 niveaux et 60 caractères par nom ; « Modèles » et « Journal » refusés même écrits autrement
+    const parts = f.split(/\s*\/\s*/).map((p) => normFolder(p).slice(0, 60).trim()).filter(Boolean).slice(0, 3)
     const name = parts.join(SEP)
-    if (!name || isTemplateFolder(name) || name === JOURNAL || name.startsWith(JOURNAL + SEP)) return null
+    const top = parts[0]?.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    if (!name || top === 'modeles' || top === 'journal' || isTemplateFolder(name) || name === JOURNAL || name.startsWith(JOURNAL + SEP)) return null
     return name
   }
   const moves: Move[] = []
@@ -105,9 +107,10 @@ export async function applyMoves(app: App, moves: Move[]): Promise<Undo> {
 }
 
 /** Remet chaque note dans son ancien dossier (si personne ne l'a déplacée depuis) et retire les dossiers créés restés vides. */
-export async function undoOrganize(app: App): Promise<number> {
+export async function undoOrganize(app: App, only?: Undo): Promise<number> {
   const u = last
-  if (!u) return 0
+  if (!u || (only && only !== u)) return 0 // le bouton d'un rangement plus ancien n'annule pas le dernier
+  if (app.readOnly || !app.roomToWrite()) return 0
   last = null
   app.commitEditor()
   let back = 0
@@ -191,10 +194,11 @@ async function review(app: App, plan: Plan) {
     h('div', { class: 'org-bar' }, count, none), list)
   const ok = await dialog({ title: '✨ Plan de rangement proposé', body, ok: 'Ranger les notes cochées', wide: true })
   if (!ok || !chosen.size) return
-  last = await applyMoves(app, plan.moves.filter((m) => chosen.has(m)))
+  const mine = await applyMoves(app, plan.moves.filter((m) => chosen.has(m)))
+  last = mine
   app.renderSide()
-  const n = last.moves.length
-  toast(`${n} note${n > 1 ? 's' : ''} rangée${n > 1 ? 's' : ''}${last.newFolders.length ? `, ${last.newFolders.length} dossier${last.newFolders.length > 1 ? 's' : ''} créé${last.newFolders.length > 1 ? 's' : ''}` : ''}`, 12000, {
-    label: 'Annuler', run: () => void undoOrganize(app).then((k) => toast(`Rangement annulé : ${k} note${k > 1 ? 's' : ''} remise${k > 1 ? 's' : ''} en place`)),
+  const n = mine.moves.length
+  toast(`${n} note${n > 1 ? 's' : ''} rangée${n > 1 ? 's' : ''}${mine.newFolders.length ? `, ${mine.newFolders.length} dossier${mine.newFolders.length > 1 ? 's' : ''} créé${mine.newFolders.length > 1 ? 's' : ''}` : ''}`, 12000, {
+    label: 'Annuler', run: () => void undoOrganize(app, mine).then((k) => toast(`Rangement annulé : ${k} note${k > 1 ? 's' : ''} remise${k > 1 ? 's' : ''} en place`)),
   })
 }

@@ -73,11 +73,15 @@ function offset(d: Date) {
 const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return undefined } }
 
 /** Forme simple → corps de l'API. Une fin avant le début est ramenée à une heure après. */
-export function toApi(i: EventInput): Record<string, unknown> {
-  const base = { summary: i.title.trim() || '(sans titre)', location: i.location.trim() || undefined, description: i.description.trim() || undefined }
+export function toApi(i: EventInput, patch = false): Record<string, unknown> {
+  // modification (PATCH) : null efface un champ vidé, et passer de « toute la journée » à une heure (ou l'inverse)
+  // doit effacer l'autre forme, sinon Google garde l'ancienne valeur
+  const empty = patch ? null : undefined
+  const base = { summary: i.title.trim() || '(sans titre)', location: i.location.trim() || empty, description: i.description.trim() || empty }
   if (i.allDay) {
     const last = parseDay(i.endDay && i.endDay >= i.day ? i.endDay : i.day)!
-    return { ...base, start: { date: i.day }, end: { date: isoDay(addDays(last, 1)) } }
+    const clear = patch ? { dateTime: null, timeZone: null } : {}
+    return { ...base, start: { date: i.day, ...clear }, end: { date: isoDay(addDays(last, 1)), ...clear } }
   }
   const at = (day: string, t: string) => {
     const d = parseDay(day)!
@@ -90,7 +94,8 @@ export function toApi(i: EventInput): Record<string, unknown> {
   if (!i.end || e.getTime() <= s.getTime()) e = new Date(s.getTime() + 3600_000)
   const fmt = (d: Date) => `${isoDay(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:00${offset(d)}`
   const tz = localZone()
-  return { ...base, start: { dateTime: fmt(s), ...(tz ? { timeZone: tz } : {}) }, end: { dateTime: fmt(e), ...(tz ? { timeZone: tz } : {}) } }
+  const clear = patch ? { date: null } : {}
+  return { ...base, start: { dateTime: fmt(s), ...(tz ? { timeZone: tz } : {}), ...clear }, end: { dateTime: fmt(e), ...(tz ? { timeZone: tz } : {}), ...clear } }
 }
 
 export class GCal {
@@ -144,6 +149,6 @@ export class GCal {
   }
 
   create(calId: string, i: EventInput) { return this.call<ApiEvent>('POST', `/calendars/${encodeURIComponent(calId)}/events`, toApi(i)) }
-  update(calId: string, id: string, i: EventInput) { return this.call<ApiEvent>('PATCH', `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(id)}`, toApi(i)) }
+  update(calId: string, id: string, i: EventInput) { return this.call<ApiEvent>('PATCH', `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(id)}`, toApi(i, true)) }
   remove(calId: string, id: string) { return this.call<void>('DELETE', `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(id)}`) }
 }

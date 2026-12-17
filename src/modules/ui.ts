@@ -186,9 +186,16 @@ export async function openCodeToCommand(code: string, from: { noteId?: string; t
   const rows = h('div', { class: 'c2c-rows' })
   const out = h('pre', { class: 'cm-out c2c-out' })
   const msg = h('p', { class: 'lock-msg', role: 'alert' })
+  /** Ce qui empêche d'enregistrer (nom invalide, ou même nom pour deux valeurs différentes) ; '' si rien. */
+  const problem = () => {
+    const chosen = cands.filter((c) => on.has(c))
+    const bad = chosen.find((c) => !validName(c.name))
+    if (bad) return `Nom de variable invalide : « ${bad.name} » (lettres, chiffres, - et _).`
+    const dup = chosen.find((c, i) => chosen.some((d, j) => j < i && d.name.toLowerCase() === c.name.toLowerCase() && d.value !== c.value))
+    return dup ? `Deux valeurs différentes portent le nom « ${dup.name} » : renomme l’une d’elles.` : ''
+  }
   const render = () => {
-    const bad = cands.find((c) => on.has(c) && !validName(c.name))
-    msg.textContent = bad ? `Nom de variable invalide : « ${bad.name} » (lettres, chiffres, - et _).` : ''
+    msg.textContent = problem()
     out.textContent = toTemplate(code, cands.filter((c) => on.has(c)), defaults.checked)
   }
   for (const c of cands) {
@@ -216,6 +223,7 @@ export async function openCodeToCommand(code: string, from: { noteId?: string; t
   for (;;) {
     const ok = await dialog({ title: '⚡ Faire une commande de ce bloc', body, ok: 'Ajouter à mes commandes', wide: true })
     if (!ok) return
+    msg.textContent = problem()
     if (msg.textContent) continue
     if (!name.value.trim()) { msg.textContent = 'Donne un nom à la commande.'; name.focus(); continue }
     break

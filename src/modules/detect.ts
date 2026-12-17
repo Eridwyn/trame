@@ -40,15 +40,22 @@ export function isWildcard(ip: string): boolean {
   return n !== 0 && (n & (n + 1)) === 0
 }
 
+/** Taille de texte examinée et nombre d'endroits au plus (un énorme bloc ne fige pas l'appli). */
+export const MAX_SCAN = 50_000
+export const MAX_FOUND = 400
+/** Contexte regardé autour d'une adresse (même ligne, au plus WIN caractères de chaque côté). */
+const WIN = 200
+
 function lineAt(text: string, i: number) {
-  const a = text.lastIndexOf('\n', i - 1) + 1
-  const b = text.indexOf('\n', i)
-  return text.slice(a, b < 0 ? text.length : b)
+  const a = Math.max(text.lastIndexOf('\n', i - 1) + 1, i - WIN)
+  const n = text.indexOf('\n', i)
+  const b = Math.min(n < 0 ? text.length : n, i + WIN)
+  return text.slice(a, b)
 }
 
 /** Ce qui précède sur la même ligne. */
 function before(text: string, i: number) {
-  const a = text.lastIndexOf('\n', i - 1) + 1
+  const a = Math.max(text.lastIndexOf('\n', i - 1) + 1, i - WIN)
   return text.slice(a, i)
 }
 
@@ -64,16 +71,19 @@ function ipKind(text: string, s: number, value: string, prevIsIp: boolean): Kind
 }
 
 /** Trouve les candidats d'un texte de code ; les endroits ne se chevauchent jamais. */
-export function detect(text: string): Candidate[] {
+export function detect(full: string): Candidate[] {
+  const text = full.length > MAX_SCAN ? full.slice(0, MAX_SCAN) : full
   const found: { start: number; end: number; value: string; kind: Kind }[] = []
   const taken = (s: number, e: number) => found.some((f) => s < f.end && e > f.start)
-  const add = (start: number, end: number, kind: Kind) => { if (end > start && !taken(start, end)) found.push({ start, end, value: text.slice(start, end), kind }) }
+  const add = (start: number, end: number, kind: Kind) => { if (found.length < MAX_FOUND && end > start && !taken(start, end)) found.push({ start, end, value: text.slice(start, end), kind }) }
 
   for (const m of text.matchAll(IFACE)) add(m.index!, m.index! + m[0].length, 'interface')
   let lastIpEnd = -10
   for (const m of text.matchAll(IPV4)) {
     const s = m.index!, e = s + m[0].length
-    const prevIsIp = /^\s+$/.test(text.slice(lastIpEnd, s)) || text.slice(lastIpEnd, s) === ','
+    if (found.length >= MAX_FOUND) break
+    const gap = s - lastIpEnd <= WIN ? text.slice(Math.max(lastIpEnd, 0), s) : 'x'
+    const prevIsIp = /^\s+$/.test(gap) || gap === ','
     add(s, e, ipKind(text, s, m[0], prevIsIp))
     lastIpEnd = e
   }

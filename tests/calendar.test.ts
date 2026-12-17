@@ -77,3 +77,19 @@ describe('Google Agenda', () => {
     expect(invalid).toBe(1)
   })
 })
+
+describe('corrections de l’audit', () => {
+  it('« dd/mm » sans année : la date la plus proche (retard gardé, janvier prochain)', async () => {
+    const { dueOf } = await import('../src/calendar/dates')
+    expect(dueOf('x 📅 05/01', new Date(2026, 11, 20))?.due).toBe('2027-01-05')
+    expect(dueOf('x 📅 20/12', new Date(2027, 0, 10))?.due).toBe('2026-12-20')
+    expect(dueOf('x 📅 05/01', new Date(2026, 2, 10))?.due).toBe('2026-01-05')
+  })
+  it('modification : champs vidés et passage journée ↔ heure effacés', async () => {
+    const { toApi } = await import('../src/calendar/gcal')
+    const i = { title: 'A', location: '', description: '', allDay: true, day: '2026-12-17', endDay: '', start: '', end: '' }
+    expect(toApi(i, true)).toMatchObject({ location: null, description: null, start: { date: '2026-12-17', dateTime: null } })
+    expect(JSON.parse(JSON.stringify(toApi(i)))).not.toHaveProperty('location')
+    expect(toApi({ ...i, allDay: false, start: '10:00', end: '11:00' }, true)).toMatchObject({ start: { date: null } })
+  })
+})

@@ -646,7 +646,7 @@ async function migrateLocalState(hadPlace: boolean) {
 export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | null> {
   const relay = await relayAvailable()
   const inp = (v: string, ph: string, type = 'text') => h('input', { value: v, placeholder: ph, type, autocomplete: type === 'password' ? 'current-password' : 'off', spellcheck: false } as Partial<HTMLInputElement>)
-  const curPreset = presetOf(cur?.url)
+  const curPreset = presetOf(cur?.url, cur?.user ?? '')
   const service = h('select', {}) as HTMLSelectElement
   service.append(h('option', { value: '', textContent: '🖧 Mon NAS (Synology…) ou autre serveur WebDAV' }), ...PRESETS.map((p) => h('option', { value: p.id, textContent: p.name })))
   service.value = curPreset?.id ?? ''

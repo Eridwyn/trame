@@ -30,9 +30,11 @@ export function dueOf(text: string, today = new Date()): { due: string; text: st
     const day = Number(m[4]), month = Number(m[5])
     let year = m[6] ? Number(m[6].length === 2 ? '20' + m[6] : m[6]) : today.getFullYear()
     if (!m[6]) {
-      // « 📅 05/01 » écrit en décembre : c'est janvier prochain
-      const guess = new Date(year, month - 1, day)
-      if (guess.getTime() < addDays(today, -60).getTime()) year++
+      // sans année : la date la plus proche d'aujourd'hui (« 05/01 » écrit en décembre = janvier prochain,
+      // « 20/12 » relu le 10 janvier = en retard depuis décembre, pas dans un an)
+      const t = today.getTime()
+      const dist = (y: number) => Math.abs(new Date(y, month - 1, day).getTime() - t)
+      year = [year - 1, year, year + 1].reduce((best, y) => (dist(y) < dist(best) ? y : best))
     }
     d = parseDay(`${year}-${pad(month)}-${pad(day)}`)
   }

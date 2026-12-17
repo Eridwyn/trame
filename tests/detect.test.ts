@@ -62,3 +62,13 @@ describe('bloc de code → commande', () => {
     expect(isWildcard('0.0.0.0')).toBe(false)
   })
 })
+
+describe('gros blocs', () => {
+  it('une très longue ligne ne fige pas', async () => {
+    const { detect, MAX_FOUND } = await import('../src/modules/detect')
+    const t0 = performance.now()
+    const r = detect('1.2.3.4 '.repeat(25000) + '\n' + 'ping srv-' .repeat(5000))
+    expect(performance.now() - t0).toBeLessThan(1500)
+    expect(r.reduce((n, c) => n + c.spans.length, 0)).toBeLessThanOrEqual(MAX_FOUND)
+  })
+})
