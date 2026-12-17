@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildGraph, filterGraph, colorOf, folderIndex, equipmentOfSvg, factsOf, DEFAULT_FILTERS } from '../src/graph/data'
+import { buildGraph, filterGraph, colorOf, folderIndex, folderLegend, autoColor, equipmentOfSvg, factsOf, DEFAULT_FILTERS } from '../src/graph/data'
 import { openTasks, checkTask, uncheckTask, loadDash, defaultBoard, dayTitle } from '../src/ui/dashboard'
 import { matchCommands, cmdMode, setCommands, type Command } from '../src/ui/palette'
 import { accentVars, contrast, hexRgb } from '../src/ui/themes'
@@ -55,15 +55,35 @@ describe('graphe des liens', () => {
     expect(equipmentOfSvg("<svg><metadata id='inkdata'>{abîmé</metadata></svg>")).toEqual([])
     expect(equipmentOfSvg('<metadata x'.repeat(5000) + svg)).toEqual(['SW-Core', 'R1', '<img src=x>'])
   })
-  it('couleurs : groupes d’abord, sinon couleur du dossier de premier niveau (différente par dossier)', () => {
+  it('couleurs : groupes d’abord, sinon une couleur par dossier (sous-dossiers compris)', () => {
     const g = buildGraph(src, { showTags: false, attachments: false, equipment: false })
     const idx = folderIndex(g.nodes)
     const pal = ['#1', '#2', '#3', '#tag']
     const col = (id: string, groups = [] as { kind: 'folder' | 'tag' | 'title'; value: string; color: string }[]) => colorOf(g.nodes.find((n) => n.id === id)!, groups, () => [], idx, pal, '#x')
-    expect(col('a')).toBe(col('b')) // Réseau et Réseau / VLAN
+    expect(col('a')).not.toBe(col('b')) // Réseau et Réseau / VLAN : deux couleurs
     expect(col('a')).not.toBe(col('c'))
+    expect(col('c')).toBe(col('d')) // même dossier
     expect(col('c', [{ kind: 'title', value: 'C', color: '#f00' }])).toBe('#f00')
     expect(col('b', [{ kind: 'folder', value: 'réseau', color: '#0f0' }])).toBe('#0f0')
+    expect(colorOf(g.nodes.find((n) => n.id === 'a')!, [], () => [], null, pal, '#x')).toBe('#x') // case décochée
+  })
+  it('couleur automatique : tout rangé sous un même dossier → quand même une couleur par sous-dossier', () => {
+    const ns = ['Linux', 'Windows', 'Réseau / VLAN', 'Réseau / Switch', 'Cours / IA'].map((f, i) => note('n' + i, 'Formation TSSR / ' + f, p(t('x'))))
+    const g = buildGraph({ notes: [...ns, note('g', 'Général', p(t('y')))], text: () => '' }, { showTags: false, attachments: false, equipment: false })
+    const idx = folderIndex(g.nodes)
+    const pal = ['#1', '#2', '#3', '#tag']
+    const cols = g.nodes.map((n) => colorOf(n, [], () => [], idx, pal, '#x'))
+    expect(new Set(cols).size).toBe(6)
+    expect(cols).not.toContain('#tag')
+    expect(folderLegend(g.nodes, idx, pal).map((l) => l.count)).toEqual([1, 1, 1, 1, 1, 1])
+  })
+  it('couleurs calculées au-delà de la palette : distinctes, plus claires en sombre', () => {
+    const pal = ['#1', '#2', '#tag']
+    const many = Array.from({ length: 40 }, (_, i) => autoColor(i, pal))
+    expect(new Set(many).size).toBe(40)
+    expect(many).not.toContain('#tag')
+    const light = (c: string) => Number(/ (\d+)%\)$/.exec(c)![1])
+    expect(light(autoColor(5, pal, true))).toBeGreaterThan(light(autoColor(5, pal, false)))
   })
   it('faits d’une note mémorisés par version du document', () => {
     const n = notes[0]

@@ -4,6 +4,16 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.3.3
+
+### En bref
+
+- **Graphe des liens en couleurs** : « Couleur automatique par dossier » donne enfin une couleur à chaque dossier, sous-dossiers compris (avant, tout ce qui était rangé sous un même dossier avait la même couleur). Une légende montre quel dossier a quelle couleur.
+
+### Détails
+
+- Graphe : la couleur suit le dossier exact de la note ; au-delà des 10 couleurs de base, Trame calcule des teintes bien séparées, plus claires en thème sombre. La légende (dans ⚙ du graphe, « Groupes de couleurs ») donne le nombre de notes par dossier ; le chemin complet s'affiche au survol. Les couleurs suivent le changement de thème sans rouvrir le graphe.
+
 ## 0.3.2
 
 ### En bref

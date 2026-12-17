@@ -117,6 +117,9 @@ try {
   await page.click('.gp-top button[title="Réglages du graphe"]')
   await page.waitForTimeout(200)
   await shot('8-graphe-reglages')
+  // couleur automatique : une couleur par dossier (sous-dossiers compris), avec sa légende
+  const leg = await page.$$eval('.gp-legend .gp-leg .gp-dot', (ds) => ds.map((d) => d.style.background))
+  ok(leg.length >= 2 && new Set(leg).size === leg.length, `couleur par dossier : ${leg.length} dossiers, ${new Set(leg).size} couleurs`)
   // réglage du graphe rangé dans le coffre (plus dans le localStorage en clair)
   await page.click('.gp-panel summary:has-text("Affichage")').catch(() => {})
   await page.check('.gp-panel label:has-text("Flèches") input')

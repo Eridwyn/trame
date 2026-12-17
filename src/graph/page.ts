@@ -108,6 +108,7 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
   zOut.onclick = () => view.zoom(1 / 1.3)
   setB.onclick = () => { panel.hidden = !panel.hidden; prefs.panel = !panel.hidden; setB.setAttribute('aria-expanded', String(prefs.panel)); savePrefs(prefs) }
   view.onOpen = (n) => openNode(app, n, close)
+  view.onStyle = () => paintLegend(panel, view, s)
 
   let tagsFn: (id: string) => string[] = () => []
   const rebuild = (heat = true) => {
@@ -118,6 +119,7 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
     view.center = s.local ? center() : null
     view.look = s
     if (heat) view.set(g); else view.restyle()
+    paintLegend(panel, view, s)
     count.textContent = `${g.nodes.length} · ${g.links.length} lien${g.links.length > 1 ? 's' : ''}`
     allB.classList.toggle('on', !s.local); locB.classList.toggle('on', s.local)
     allB.setAttribute('aria-checked', String(!s.local)); locB.setAttribute('aria-checked', String(s.local))
@@ -155,6 +157,24 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
 
 
 interface PanelCtx { app: App; s: Settings; prefs: Stored; view: GraphView; panel: HTMLElement; search: HTMLInputElement; rebuild: (heat?: boolean) => void; renderViews: () => void; renderPanel: () => void }
+
+/** Légende de la couleur automatique : un point de couleur par dossier affiché. */
+function paintLegend(panel: HTMLElement, view: GraphView, s: Settings) {
+  const box = panel.querySelector<HTMLElement>('.gp-legend')
+  if (!box) return
+  const rows = s.autoColor ? view.legend() : []
+  box.hidden = !rows.length
+  // nom du dernier dossier, décalé selon sa profondeur (le chemin complet au survol)
+  const depth = (f: string) => f.split(' / ').length
+  const top = Math.min(...rows.map((r) => depth(r.folder)))
+  box.replaceChildren(...rows.map((r) => {
+    const dot = h('span', { class: 'gp-dot' })
+    dot.style.background = r.color
+    const row = h('div', { class: 'gp-leg', title: r.folder }, dot, h('span', { class: 'gp-leg-name', textContent: r.folder.split(' / ').pop()! }), h('span', { class: 'muted small', textContent: String(r.count) }))
+    row.style.paddingLeft = Math.min(4, depth(r.folder) - top) * 12 + 'px'
+    return row
+  }))
+}
 
 /** Panneau des réglages du graphe (replié par défaut). */
 function fillPanel({ app, s, prefs, view, panel, search, rebuild, renderViews, renderPanel }: PanelCtx) {
@@ -227,8 +247,10 @@ function fillPanel({ app, s, prefs, view, panel, search, rebuild, renderViews, r
   for (const f of allF) dl.append(h('option', { value: f }))
   const addG = h('button', { type: 'button', class: 'btn small', textContent: '＋ Groupe' })
   addG.onclick = () => { s.groups.push({ kind: 'folder', value: '', color: PALETTE[s.groups.length % (PALETTE.length - 1)] }); renderGroups(); (groups.lastElementChild?.querySelector('input:not([type=color])') as HTMLElement | null)?.focus() }
-  panel.append(sec('Groupes de couleurs', s.groups.length > 0, check('Couleur automatique par dossier', 'autoColor'), groups, dl, addG,
+  const legend = h('div', { class: 'gp-legend' })
+  panel.append(sec('Groupes de couleurs', s.groups.length > 0 || s.autoColor, check('Couleur automatique par dossier', 'autoColor', 'Une couleur par dossier (sous-dossiers compris)'), legend, groups, dl, addG,
     h('p', { class: 'muted small', textContent: 'Le premier groupe qui correspond donne sa couleur.' })))
+  paintLegend(panel, view, s)
 
   // Affichage
   const labels = h('select', { class: 'dlg-in small' })

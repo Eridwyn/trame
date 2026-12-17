@@ -165,8 +165,8 @@ export function filterGraph(g: Graph, f: Filters, center: string | null, tagsByN
   return { nodes: g.nodes.filter((n) => keep.has(n.id)).map((n) => ({ ...n, degree: deg.get(n.id) ?? 0 })), links }
 }
 
-/** Couleur d'un nœud : premier groupe qui correspond, sinon couleur automatique de son dossier de premier niveau. */
-export function colorOf(n: GNode, groups: Group[], tagsOf: (id: string) => string[], auto: Map<string, number> | null, palette: string[], fallback: string): string {
+/** Couleur d'un nœud : premier groupe qui correspond, sinon couleur automatique du dossier de la note. */
+export function colorOf(n: GNode, groups: Group[], tagsOf: (id: string) => string[], auto: Map<string, number> | null, palette: string[], fallback: string, dark = false): string {
   for (const g of groups) {
     const v = fold(g.value.trim())
     if (!v) continue
@@ -176,15 +176,41 @@ export function colorOf(n: GNode, groups: Group[], tagsOf: (id: string) => strin
   }
   if (n.kind === 'tag') return palette[palette.length - 1]
   if (!auto || !n.folder) return fallback
-  const i = auto.get(topFolder(n.folder))
-  return i === undefined ? fallback : palette[i % (palette.length - 1)]
+  const i = auto.get(n.folder)
+  return i === undefined ? fallback : autoColor(i, palette, dark)
 }
 
 export const topFolder = (f: string) => f.split(' / ')[0]
-/** Couleur automatique : chaque dossier de premier niveau (ordre alphabétique) prend la couleur suivante. */
+
+/**
+ * Couleur automatique : chaque dossier (le dossier exact de la note, sous-dossier compris) prend sa
+ * couleur, dans l'ordre alphabétique des chemins. Avant, seul le dossier de premier niveau comptait :
+ * quand presque tout est rangé sous un même dossier (« Formation TSSR / … »), tout avait la même couleur.
+ */
 export function folderIndex(nodes: GNode[]): Map<string, number> {
-  const tops = [...new Set(nodes.filter((n) => n.folder).map((n) => topFolder(n.folder)))].sort((a, b) => a.localeCompare(b, 'fr'))
-  return new Map(tops.map((t, i) => [t, i]))
+  const all = [...new Set(nodes.filter((n) => n.folder && n.kind !== 'tag').map((n) => n.folder))].sort((a, b) => a.localeCompare(b, 'fr'))
+  return new Map(all.map((t, i) => [t, i]))
+}
+
+/**
+ * i-ième couleur automatique : d'abord celles de la palette (sauf la dernière, réservée aux tags),
+ * puis des teintes calculées (angle d'or : deux dossiers voisins ont des teintes éloignées), plus
+ * claires sur fond sombre pour rester lisibles.
+ */
+export function autoColor(i: number, palette: string[], dark = false): string {
+  const base = palette.length - 1
+  if (i < base) return palette[i]
+  const k = i - base
+  const hue = Math.round((k * 137.508 + 17) % 360)
+  const light = (dark ? 64 : 44) + [0, 8, -6][Math.floor(k / 3) % 3]
+  return `hsl(${hue} ${k % 2 ? 60 : 72}% ${light}%)`
+}
+
+/** Légende des couleurs automatiques : dossier → couleur, avec le nombre de notes. */
+export function folderLegend(nodes: GNode[], auto: Map<string, number>, palette: string[], dark = false): { folder: string; color: string; count: number }[] {
+  const count = new Map<string, number>()
+  for (const n of nodes) if (n.kind === 'note' && n.folder) count.set(n.folder, (count.get(n.folder) ?? 0) + 1)
+  return [...auto].filter(([f]) => count.has(f)).map(([folder, i]) => ({ folder, color: autoColor(i, palette, dark), count: count.get(folder)! }))
 }
 
 /** Noms des équipements d'un dessin (SVG du dessin, métadonnées « inkdata »). */

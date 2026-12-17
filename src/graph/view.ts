@@ -3,7 +3,7 @@
  * zoom à la molette, déplacement à la souris, nœuds qu'on peut tirer, survol qui éclaire les voisins.
  * Le calcul s'arrête tout seul quand le graphe est posé (rien ne tourne en fond).
  */
-import { colorOf, folderIndex, type Graph, type GNode } from './data'
+import { colorOf, folderIndex, folderLegend, type Graph, type GNode } from './data'
 import { onTheme } from '../ui/themes'
 import { DEFAULT_LOOK, PALETTE, type Look } from './look'
 
@@ -44,6 +44,8 @@ export class GraphView {
   look: Look = { ...DEFAULT_LOOK }
   tagsOf: (id: string) => string[] = () => []
   onOpen: (n: GNode, e: MouseEvent | PointerEvent) => void = () => {}
+  /** appelé quand les couleurs changent avec le thème (pour la légende) */
+  onStyle: (() => void) | null = null
 
   constructor(private host: HTMLElement, private mini = false) {
     this.canvas.className = 'graph-canvas'
@@ -55,7 +57,7 @@ export class GraphView {
     this.live.setAttribute('aria-live', 'polite')
     host.append(this.canvas, this.live)
     this.readColors()
-    this.offTheme = onTheme(() => { this.readColors(); this.draw() })
+    this.offTheme = onTheme(() => { this.readColors(); this.restyle(); this.onStyle?.() })
     this.ro = new ResizeObserver(() => this.resize())
     this.ro.observe(host)
     this.resize()
@@ -104,12 +106,25 @@ export class GraphView {
     if (!this.fitted) { this.fitted = true; setTimeout(() => this.fit(), this.mini ? 250 : 400) }
   }
 
+  private auto: Map<string, number> | null = null
+  /** Fond sombre ? (les couleurs calculées s'éclaircissent) */
+  private get dark() {
+    let hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(this.colors.bg.trim())?.[1]
+    if (!hex) return false
+    if (hex.length === 3) hex = hex.replace(/./g, '$&$&')
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex!.slice(i, i + 2), 16))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128
+  }
+  /** Légende de la couleur automatique (dossiers des notes affichées). */
+  legend() { return this.auto ? folderLegend(this.nodes, this.auto, PALETTE, this.dark) : [] }
+
   /** Couleurs et tailles (sans relancer les forces). */
   restyle() {
     const auto = this.look.autoColor ? folderIndex(this.nodes) : null
+    this.auto = auto
     for (const p of this.nodes) {
       p.r = (p.kind === 'note' ? 3.5 + Math.sqrt(p.degree) * 1.6 : 3 + Math.sqrt(p.degree)) * this.look.nodeSize * (this.mini ? 0.85 : 1)
-      p.color = colorOf(p, this.look.groups, this.tagsOf, auto, PALETTE, this.colors.fallback)
+      p.color = colorOf(p, this.look.groups, this.tagsOf, auto, PALETTE, this.colors.fallback, this.dark)
     }
     this.draw()
   }
