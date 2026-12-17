@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { dueOf, monthGrid, isoDay, parseDay, dueLabel } from '../src/calendar/dates'
-import { fromApi, toApi, GCal } from '../src/calendar/gcal'
+import { fromApi, toApi, GCal, patchOf, inputOf } from '../src/calendar/gcal'
 import { appendTask } from '../src/calendar/ui'
 import { NeedsLogin } from '../src/sync/google-auth'
 
@@ -91,5 +91,49 @@ describe('corrections de l’audit', () => {
     expect(toApi(i, true)).toMatchObject({ location: null, description: null, start: { date: '2026-12-17', dateTime: null } })
     expect(JSON.parse(JSON.stringify(toApi(i)))).not.toHaveProperty('location')
     expect(toApi({ ...i, allDay: false, start: '10:00', end: '11:00' }, true)).toMatchObject({ start: { date: null } })
+  })
+})
+
+describe('Google Agenda : modifier ne raccourcit plus un rendez-vous (audit 0.3.0, C1)', () => {
+  const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString()
+  const salon = fromApi({ id: 's', summary: 'Salon', start: { dateTime: at(14, 9), timeZone: 'America/New_York' }, end: { dateTime: at(16, 17), timeZone: 'America/New_York' } }, 'c', '#f00')!
+  const nuit = fromApi({ id: 'n', summary: 'Intervention de nuit', start: { dateTime: at(14, 22) }, end: { dateTime: at(15, 2) } }, 'c', '#f00')!
+  it('lecture : jour et heure de fin complets, fuseau d’origine', () => {
+    expect(salon).toMatchObject({ day: '2026-12-14', lastDay: '2026-12-16', endDay: '2026-12-16', start: '09:00', end: '17:00', tz: 'America/New_York' })
+    expect(nuit).toMatchObject({ day: '2026-12-14', lastDay: '2026-12-15', endDay: '2026-12-15', start: '22:00', end: '02:00' })
+    // fin pile à minuit : affiché sur un seul jour, mais l'heure de fin tombe le lendemain
+    const minuit = fromApi({ id: 'm', start: { dateTime: at(14, 23) }, end: { dateTime: at(15, 0) } }, 'c', '')!
+    expect(minuit).toMatchObject({ lastDay: '2026-12-14', endDay: '2026-12-15', end: '00:00' })
+  })
+  it('renommer seulement : le PATCH ne contient que le titre', () => {
+    expect(patchOf(salon, { ...inputOf(salon), title: 'Salon pro' })).toEqual({ summary: 'Salon pro' })
+    expect(patchOf(nuit, { ...inputOf(nuit), title: 'Garde' })).toEqual({ summary: 'Garde' })
+    expect(patchOf(nuit, inputOf(nuit))).toEqual({})
+    expect(patchOf(salon, { ...inputOf(salon), location: ' Lyon ' })).toEqual({ location: 'Lyon' })
+  })
+  it('sans changement, début et fin recalculés redonnent les mêmes instants', () => {
+    for (const ev of [salon, nuit]) {
+      const r = toApi(inputOf(ev)) as { start: { dateTime: string }; end: { dateTime: string } }
+      const api = ev === salon ? [at(14, 9), at(16, 17)] : [at(14, 22), at(15, 2)]
+      expect([new Date(r.start.dateTime).toISOString(), new Date(r.end.dateTime).toISOString()]).toEqual(api)
+    }
+  })
+  it('heures changées : début et fin complets, fuseau d’origine gardé', () => {
+    const r = patchOf(salon, { ...inputOf(salon), end: '18:00' }) as { start: { dateTime: string; timeZone: string }; end: { dateTime: string; timeZone: string } }
+    expect(new Date(r.end.dateTime).toISOString()).toBe(at(16, 18))
+    expect(new Date(r.start.dateTime).toISOString()).toBe(at(14, 9))
+    expect(r.end.timeZone).toBe('America/New_York')
+    // nouvelle garde de nuit saisie sans « Fin le » : 22:00 → 02:00 = le lendemain, pas 23:00
+    const n = toApi({ title: 'Garde', day: '2026-12-14', allDay: false, start: '22:00', end: '02:00', location: '', description: '' }) as { end: { dateTime: string } }
+    expect(new Date(n.end.dateTime).toISOString()).toBe(at(15, 2))
+  })
+  it('l’appel : rien de changé, aucun PATCH ; sinon le corps réduit', async () => {
+    const sent: { method: string; body: unknown }[] = []
+    const f = (async (_u: string, init: RequestInit) => { sent.push({ method: String(init.method), body: init.body ? JSON.parse(String(init.body)) : null }); return new Response('{}') }) as unknown as typeof fetch
+    const g = new GCal({ token: async () => 't', invalidate: () => {} }, f)
+    expect(await g.update(salon, inputOf(salon))).toBeNull()
+    expect(sent).toHaveLength(0)
+    await g.update(salon, { ...inputOf(salon), title: 'Salon 2027' })
+    expect(sent).toEqual([{ method: 'PATCH', body: { summary: 'Salon 2027' } }])
   })
 })

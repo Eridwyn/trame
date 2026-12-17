@@ -13,7 +13,7 @@ import * as db from '../store/db'
 import { GoogleAuth, NeedsLogin, CAL_ACCESS, builtInClientId } from '../sync/google-auth'
 import { isDesktop } from '../platform/desktop'
 import { GCal, GCalError, type GCalendar, type GEvent, type EventInput } from './gcal'
-import { isoDay, parseDay, monthGrid, addDays, longDay, dueOf, dueMark } from './dates'
+import { isoDay, parseDay, monthGrid, addDays, longDay, dueOf, dueMark, daysBetween } from './dates'
 import { openTasks } from '../ui/dashboard'
 import { isTemplateFolder } from '../templates/templates'
 import { withParents } from '../clip/folder'
@@ -195,7 +195,8 @@ export async function editEvent(day: string, ev: GEvent | null): Promise<boolean
   const inp = (v: string, type = 'text', ph = '') => h('input', { class: 'dlg-in', value: v, type, placeholder: ph }) as HTMLInputElement
   const title = inp(ev?.title ?? '', 'text', 'Titre : Réunion, TP réseau, dentiste…')
   const date = inp(ev?.day ?? day, 'date')
-  const endDate = inp(ev?.lastDay ?? ev?.day ?? day, 'date')
+  // jour de fin : dernier jour pour la journée entière, jour de l'heure de fin sinon (« 22:00 → 02:00 » : le lendemain)
+  const endDate = inp(ev ? (ev.allDay ? ev.lastDay : ev.endDay) : day, 'date')
   const allDay = h('input', { type: 'checkbox', checked: ev ? ev.allDay : false }) as HTMLInputElement
   const start = inp(ev?.start || '09:00', 'time')
   const end = inp(ev?.end || '10:00', 'time')
@@ -205,9 +206,17 @@ export async function editEvent(day: string, ev: GEvent | null): Promise<boolean
   for (const c of list) cal.append(h('option', { value: c.id, textContent: (c.primary ? '★ ' : '') + c.name }))
   cal.value = ev?.calId ?? list.find((c) => c.primary)?.id ?? list[0]?.id ?? ''
   const times = h('div', { class: 'cal-times' }, h('label', {}, 'de ', start), h('label', {}, ' à ', end))
-  const ends = h('label', { class: 'lock-field' }, h('span', { textContent: 'Jusqu’au (inclus)' }), endDate)
-  const sync = () => { times.hidden = allDay.checked; ends.hidden = !allDay.checked }
+  const endsLabel = h('span', { textContent: 'Jusqu’au (inclus)' })
+  const ends = h('label', { class: 'lock-field' }, endsLabel, endDate)
+  const sync = () => { times.hidden = allDay.checked; endsLabel.textContent = allDay.checked ? 'Jusqu’au (inclus)' : 'Fin le' }
   allDay.onchange = sync; sync()
+  // changer le jour de début décale aussi la fin : la durée (plusieurs jours, nuit) est gardée
+  let prevDay = date.value
+  date.onchange = () => {
+    const a = parseDay(prevDay), b = parseDay(date.value), e = parseDay(endDate.value)
+    if (a && b && e) endDate.value = isoDay(addDays(e, daysBetween(a, b)))
+    if (b) prevDay = date.value
+  }
   const msg = h('p', { class: 'lock-msg', role: 'alert' })
   const del = ev ? h('button', { type: 'button', class: 'btn danger small', textContent: '🗑 Supprimer le rendez-vous' }) : null
   let deleted = false
@@ -224,17 +233,21 @@ export async function editEvent(day: string, ev: GEvent | null): Promise<boolean
     if (!(await dialog({ title: 'Supprimer ce rendez-vous ?', body: `« ${ev!.title} » sera supprimé de ton Google Agenda (il reste dans sa corbeille 30 jours).`, ok: 'Supprimer', danger: true }))) return
     try { await api!.remove(ev!.calId, ev!.id); deleted = true; (body.closest('.dlg')?.querySelector('.dlg-btns .btn:not(.primary)') as HTMLButtonElement | null)?.click() } catch (e) { msg.textContent = e instanceof Error ? e.message : String(e) }
   }
-  setTimeout(() => title.focus(), 0)
+  // champ à corriger : le focus y retourne quand la fenêtre se rouvre
+  let focusOn: HTMLElement | null = title
   for (;;) {
-    const ok = await dialog({ title: ev ? '📆 Rendez-vous' : '📆 Nouveau rendez-vous', body, ok: ev ? 'Enregistrer' : 'Ajouter à Google Agenda', wide: true })
+    const p = dialog({ title: ev ? '📆 Rendez-vous' : '📆 Nouveau rendez-vous', body, ok: ev ? 'Enregistrer' : 'Ajouter à Google Agenda', wide: true })
+    focusOn?.focus(); focusOn = null
+    const ok = await p
     if (deleted) { cache.clear(); changed(); toast('Rendez-vous supprimé'); return true }
     if (!ok) return false
-    if (!title.value.trim()) { msg.textContent = 'Donne un titre au rendez-vous.'; continue }
-    if (!parseDay(date.value)) { msg.textContent = 'Choisis un jour.'; continue }
-    const input: EventInput = { title: title.value, day: date.value, endDay: allDay.checked ? endDate.value : undefined, allDay: allDay.checked, start: start.value, end: end.value, location: loc.value, description: desc.value }
+    if (!title.value.trim()) { msg.textContent = 'Donne un titre au rendez-vous.'; focusOn = title; continue }
+    if (!parseDay(date.value)) { msg.textContent = 'Choisis un jour.'; focusOn = date; continue }
+    if (parseDay(endDate.value) && endDate.value < date.value) { msg.textContent = 'La fin est avant le début.'; focusOn = endDate; continue }
+    const input: EventInput = { title: title.value, day: date.value, endDay: parseDay(endDate.value) ? endDate.value : undefined, allDay: allDay.checked, start: start.value, end: end.value, location: loc.value, description: desc.value }
     msg.textContent = 'Enregistrement…'
     try {
-      if (ev) await api.update(ev.calId, ev.id, input)
+      if (ev) await api.update(ev, input)
       else await api.create(cal.value, input)
       cache.clear(); changed()
       toast(ev ? 'Rendez-vous modifié' : 'Rendez-vous ajouté à Google Agenda')
