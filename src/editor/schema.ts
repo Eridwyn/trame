@@ -313,6 +313,9 @@ const TrameHeader = TableHeader.extend({ addAttributes() { return { ...this.pare
 const TrameTaskList = TaskList.extend({
   parseHTML() { return [...(this.parent?.() ?? []), { tag: 'ul.checklist', priority: 60 }] },
 })
+/** Nom de la case d'une tâche pour les lecteurs d'écran (Tiptap le donne en anglais : « Task item checkbox for… »). */
+export const taskCheckboxLabel = (node: { textContent: string }, checked: boolean) =>
+  `${checked ? 'Tâche faite' : 'Tâche à faire'} : ${node.textContent.trim() || 'tâche vide'}`
 const TrameTaskItem = TaskItem.extend({
   addAttributes() {
     return {
@@ -325,7 +328,7 @@ const TrameTaskItem = TaskItem.extend({
     }
   },
   parseHTML() { return [...(this.parent?.() ?? []), { tag: 'ul.checklist > li', priority: 60 }] },
-}).configure({ nested: true })
+}).configure({ nested: true, a11y: { checkboxLabel: taskCheckboxLabel } })
 
 const TrameCodeBlock = CodeBlock.extend({
   addAttributes() {

@@ -193,7 +193,8 @@ export function themePicker(): HTMLElement {
       twRow.append(b)
     }
     box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow,
-      h('div', { class: 'tp-label', textContent: 'Largeur du texte des notes' }), twRow)
+      h('div', { class: 'tp-label', textContent: 'Largeur du texte des notes' }), twRow,
+      h('p', { class: 'tp-hint', textContent: 'Si le sommaire n’a plus la place à côté du texte, il passe dans le bouton 📑 Sommaire.' }))
     if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
   }
   render()

@@ -58,6 +58,8 @@ a.btn{color:var(--text);text-decoration:none}
 .folder:hover{background:var(--hover)}
 .folder.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
 .folder .count{font-size:12px;color:var(--muted)}
+/* dossier choisi : le gris sur fond accentué manquait de contraste en sombre (4,26:1) */
+.folder.active .count{color:var(--text)}
 .folder .fact{display:none;border:none;background:none;color:var(--muted);padding:0 3px}
 .folder:hover .fact{display:inline}
 .folder .fact:hover{color:var(--accent)}
@@ -190,8 +192,15 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 
 /* tableaux */
 .editor .tableWrapper{overflow-x:auto;margin:10px 0}
-.editor table{border-collapse:collapse;width:100%;table-layout:fixed;margin:0}
-.editor td,.editor th{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top;position:relative;min-width:48px;overflow-wrap:anywhere}
+/* largeur des colonnes selon leur contenu : on coupe aux espaces, jamais au milieu d'un mot ou d'une adresse IP
+   (« 192.168.20.0/2 | 4 ») ; si le tableau ne tient vraiment pas, voir cut-N plus bas */
+.editor table{border-collapse:collapse;width:100%;table-layout:auto;margin:0}
+.editor td,.editor th{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top;position:relative;min-width:48px;overflow-wrap:break-word}
+/* tableau trop large même coupé aux espaces (beaucoup de colonnes, panneau IA ouvert) : tablefit.ts marque les
+   colonnes les plus larges (cut-N) qui peuvent couper leurs mots, plutôt qu'un défilement horizontal
+   (sur téléphone, le tableau défile : règle plus bas) */
+@media (min-width:761px){.editor table.cut-1>tbody>tr>:nth-child(1),.editor table.cut-2>tbody>tr>:nth-child(2),.editor table.cut-3>tbody>tr>:nth-child(3),.editor table.cut-4>tbody>tr>:nth-child(4),.editor table.cut-5>tbody>tr>:nth-child(5),.editor table.cut-6>tbody>tr>:nth-child(6),.editor table.cut-7>tbody>tr>:nth-child(7),.editor table.cut-8>tbody>tr>:nth-child(8),.editor table.cut-9>tbody>tr>:nth-child(9),.editor table.cut-10>tbody>tr>:nth-child(10),.editor table.cut-11>tbody>tr>:nth-child(11),.editor table.cut-12>tbody>tr>:nth-child(12),.editor table.cut-13>tbody>tr>:nth-child(13),.editor table.cut-14>tbody>tr>:nth-child(14),.editor table.cut-15>tbody>tr>:nth-child(15),.editor table.cut-16>tbody>tr>:nth-child(16){overflow-wrap:anywhere}
+.editor table.cut-1>tbody>tr>:nth-child(1){min-width:var(--cut-1,48px)}.editor table.cut-2>tbody>tr>:nth-child(2){min-width:var(--cut-2,48px)}.editor table.cut-3>tbody>tr>:nth-child(3){min-width:var(--cut-3,48px)}.editor table.cut-4>tbody>tr>:nth-child(4){min-width:var(--cut-4,48px)}.editor table.cut-5>tbody>tr>:nth-child(5){min-width:var(--cut-5,48px)}.editor table.cut-6>tbody>tr>:nth-child(6){min-width:var(--cut-6,48px)}.editor table.cut-7>tbody>tr>:nth-child(7){min-width:var(--cut-7,48px)}.editor table.cut-8>tbody>tr>:nth-child(8){min-width:var(--cut-8,48px)}.editor table.cut-9>tbody>tr>:nth-child(9){min-width:var(--cut-9,48px)}.editor table.cut-10>tbody>tr>:nth-child(10){min-width:var(--cut-10,48px)}.editor table.cut-11>tbody>tr>:nth-child(11){min-width:var(--cut-11,48px)}.editor table.cut-12>tbody>tr>:nth-child(12){min-width:var(--cut-12,48px)}.editor table.cut-13>tbody>tr>:nth-child(13){min-width:var(--cut-13,48px)}.editor table.cut-14>tbody>tr>:nth-child(14){min-width:var(--cut-14,48px)}.editor table.cut-15>tbody>tr>:nth-child(15){min-width:var(--cut-15,48px)}.editor table.cut-16>tbody>tr>:nth-child(16){min-width:var(--cut-16,48px)}}
 .editor th{background:var(--side);font-weight:600}
 .editor td.nw,.editor th.nw{white-space:nowrap}
 .editor td>p,.editor th>p{margin:0}
@@ -697,7 +706,8 @@ body.ai-open .main{margin-right:440px}
 .docrow>.paper{flex:1 1 auto;min-width:0;margin:0}
 .toc{display:none;flex:none;width:250px;position:sticky;top:0;padding:30px 18px 20px 0;max-height:calc(100dvh - 130px);box-sizing:border-box;flex-direction:column}
 body.toc-has:not(.toc-off) .toc{display:flex}
-@container noteview (max-width:1079px){.toc{display:none!important}}
+/* pas la place pour le sommaire à côté du texte à la largeur choisie : il passe dans le bouton 📑 (toc.ts) */
+body.toc-float .toc{display:none!important}
 .toc-t{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px 16px}
 .toc-x{border:none;background:none;color:var(--muted);font-size:13px;padding:2px 6px;border-radius:6px;cursor:pointer;letter-spacing:-2px}
 .toc-x:hover{color:var(--accent);background:var(--hover)}
@@ -744,6 +754,7 @@ button.toc-tw:hover{color:var(--accent)}
 /* ---------- choix du thème ---------- */
 .theme-pick{display:flex;flex-direction:column;gap:8px}
 .tp-label{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-top:4px}
+.tp-hint{font-size:12px;color:var(--muted);margin:0}
 .tp-row{display:flex;flex-wrap:wrap;gap:8px}
 .tp-bg{display:flex;flex-direction:column;align-items:center;gap:5px;border:1px solid var(--border);background:var(--bg);border-radius:10px;padding:8px 10px;font-size:12.5px;min-width:78px}
 .tp-bg.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}

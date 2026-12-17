@@ -6,6 +6,7 @@ import * as media from '../store/media'
 import { migrateInlineFiles } from '../store/migrate-assets'
 import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
+import { watchTables } from './tablefit'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
 import { newNoteFolder } from './newfolder'
@@ -124,6 +125,10 @@ export class App {
     // le sommaire suit tout changement du texte (frappe, collage, IA, synchro…)
     this.editor.on('update', () => this.toc.schedule())
     onDocLoaded.add((ed) => { if (ed === this.editor) this.toc.refresh(true) })
+    // tableaux : mots entiers si possible, coupés seulement s'ils ne tiennent pas (tablefit.ts)
+    const fit = watchTables($('#scroll'), $('#editorHost'))
+    this.editor.on('update', fit)
+    onDocLoaded.add((ed) => { if (ed === this.editor) fit() })
     this.toolbar = buildToolbar($('#toolbar'), this.editor)
     this.find = new FindBar(() => this.editor, () => this.canEdit())
     $('#findHost').append(this.find.el)

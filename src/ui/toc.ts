@@ -4,8 +4,19 @@ import { isPhone } from './phone'
 import { $, h } from './dom'
 
 const PREF = 'trame-toc'
-/** Largeur de la zone de la note en dessous de laquelle le sommaire ne tient plus à côté du texte. */
+/** Largeur de la zone de la note en dessous de laquelle le sommaire ne tient plus à côté du texte (« Confort »). */
 export const DOCK_MIN = 1080
+/** Place prise par le sommaire à côté du texte (250 px + l'écart). */
+const DOCK_W = 258
+
+/**
+ * Largeur de zone qu'il faut pour garder le sommaire à côté du texte, selon le réglage « Largeur du texte » :
+ * le texte garde la largeur demandée (« Large » : 1 240 px ; « Pleine » : au moins autant), sinon le sommaire
+ * passe dans le bouton 📑 Sommaire.
+ */
+export function dockMin(textWidth: string | undefined) {
+  return textWidth === 'large' || textWidth === 'plein' ? 1240 + DOCK_W : DOCK_MIN
+}
 
 /**
  * Sommaire de la note : les titres H1-H3 en arbre.
@@ -31,13 +42,29 @@ export class Toc {
     this.btn = $('#tocBtn') as HTMLButtonElement
     this.scroll = $('#scroll')
     this.btn.onclick = (e) => { e.stopPropagation(); this.toggle() }
+    this.btn.setAttribute('aria-controls', 'tocPop')
+    this.pop.setAttribute('role', 'dialog')
+    this.pop.setAttribute('aria-label', 'Sommaire de la note')
     this.scroll.addEventListener('scroll', () => {
       if (this.frame) return
       this.frame = requestAnimationFrame(() => { this.frame = 0; this.track() })
     }, { passive: true })
     new ResizeObserver(() => this.paintState()).observe(this.scroll)
-    document.addEventListener('pointerdown', (e) => { if (!this.pop.hidden && !this.pop.contains(e.target as Node) && e.target !== this.btn) this.closePop() })
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !this.pop.hidden) this.closePop() })
+    // réglage « Largeur du texte » changé : le sommaire tient-il encore à côté ?
+    new MutationObserver(() => this.paintState()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-textw'] })
+    document.addEventListener('pointerdown', (e) => { if (!this.pop.hidden && !this.pop.contains(e.target as Node) && !this.btn.contains(e.target as Node)) this.closePop() })
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || this.pop.hidden) return
+      const inside = this.pop.contains(document.activeElement)
+      this.closePop()
+      // le focus revient au bouton qui a ouvert le menu
+      if (inside) { e.preventDefault(); e.stopPropagation(); this.btn.focus() }
+    }, true)
+    // Tab hors du menu : il se referme
+    this.pop.addEventListener('focusout', (e) => {
+      const to = e.relatedTarget as Node | null
+      if (to && !this.pop.contains(to) && to !== this.btn) this.closePop()
+    })
     document.body.classList.toggle('toc-off', localStorage.getItem(PREF) === '0')
   }
 
@@ -60,7 +87,7 @@ export class Toc {
   }
 
   /** Panneau à côté du texte possible ? (assez de place, pas sur téléphone) */
-  private dockable() { return !isPhone() && this.scroll.clientWidth >= DOCK_MIN }
+  private dockable() { return !isPhone() && this.scroll.clientWidth >= dockMin(document.documentElement.dataset.textw) }
 
   private toggle() {
     if (!this.items.length) return
@@ -83,6 +110,9 @@ export class Toc {
     this.paintState()
     const a = this.pop.querySelector('.toc-i.on') as HTMLElement | null
     a?.scrollIntoView({ block: 'nearest' })
+    // au clavier : on arrive sur le titre courant (Tab / Maj+Tab pour les autres, Échap pour fermer)
+    const link = (this.pop.querySelector('.toc-i.on .toc-a') ?? this.pop.querySelector('.toc-a')) as HTMLElement | null
+    link?.focus({ preventScroll: true })
   }
 
   closePop() { if (!this.pop.hidden) { this.pop.hidden = true; this.paintState() } }
@@ -92,12 +122,15 @@ export class Toc {
     const has = this.items.length > 0
     this.btn.hidden = !has
     document.body.classList.toggle('toc-has', has)
-    const shown = has && (this.dockable() ? !document.body.classList.contains('toc-off') : !this.pop.hidden)
+    const dock = this.dockable()
+    document.body.classList.toggle('toc-float', !dock)
+    const shown = has && (dock ? !document.body.classList.contains('toc-off') : !this.pop.hidden)
     this.btn.classList.toggle('on', shown)
-    this.btn.title = this.dockable()
+    this.btn.setAttribute('aria-expanded', String(shown))
+    this.btn.title = dock
       ? (shown ? 'Masquer le sommaire' : 'Afficher le sommaire (titres de la note)')
       : 'Sommaire : aller à un titre de la note'
-    if (!has || this.dockable()) this.pop.hidden = true
+    if (!has || dock) this.pop.hidden = true
   }
 
   private key(i: number) { return this.items[i].level + ':' + this.items[i].text }
@@ -128,7 +161,20 @@ export class Toc {
           row.append(tw)
         } else row.append(h('span', { class: 'toc-tw' }))
         const a = h('a', { class: 'toc-a', textContent: it.text, title: it.text, href: '#' })
-        a.onclick = (e) => { e.preventDefault(); this.go(i); if (forPop) this.closePop() }
+        a.onclick = (e) => {
+          e.preventDefault()
+          this.go(i)
+          if (!forPop) return
+          // Entrée au clavier (detail 0) ; au doigt ou à la souris, pas de focus dans l'éditeur (clavier du téléphone)
+          const kbd = (e as MouseEvent).detail === 0 && this.pop.contains(document.activeElement)
+          this.closePop()
+          // au clavier, le focus ne se perd pas avec le menu : curseur au titre choisi (ou retour au bouton)
+          if (kbd) {
+            const ed = this.editor()
+            if (ed?.isEditable) ed.chain().setTextSelection(this.items[i].pos + 1).focus(undefined, { scrollIntoView: false }).run()
+            else this.btn.focus()
+          }
+        }
         row.append(a)
         ul.append(row)
       })
