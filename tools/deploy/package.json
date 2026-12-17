@@ -1,0 +1,8 @@
+{
+  "name": "trame-outils-deploy",
+  "private": true,
+  "description": "wrangler (mise en ligne sur Cloudflare Pages), à part de l'appli : installé seulement par .github/workflows/deploy.yml, version figée par le package-lock de ce dossier.",
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}

@@ -12,7 +12,7 @@ import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav
 import { PRESETS, presetOf, serverOf, presetError, TRAME_DIR } from '../sync/webdav-presets'
 import type { Storage } from '../sync/storage'
 import { DriveStorage } from '../sync/gdrive'
-import { GoogleAuth, NeedsLogin, builtInClientId } from '../sync/google-auth'
+import { GoogleAuth, NeedsLogin, builtInClientId, forgetToken, DRIVE_ACCESS } from '../sync/google-auth'
 import { DesktopGoogleAuth, desktopGoogleAvailable } from '../platform/desktop-google'
 import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere, dossierInfo } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
@@ -508,6 +508,7 @@ export class SyncManager {
       if (!root) return
       if (root === this.local?.root) { toast('C’est déjà le dossier du coffre local.'); return }
       await db.put('meta', root, NATIVE_PLUS_KEY)
+      await forgetToken(DRIVE_ACCESS) // Drive remplacé : jeton effacé et révoqué chez Google
       await db.del('meta', [WEBDAV_KEY, FOLDER_KEY, GDRIVE_KEY, 'sync:gtoken'])
       this.auth = null
       const st = new NativeFolderStorage(root)
@@ -528,6 +529,7 @@ export class SyncManager {
   async disconnect() {
     // la base de la synchro est gardée (elle dit de quel endroit elle vient) : revenir au même endroit
     // plus tard ne relit rien et ne fait pas revenir ce qui a été supprimé ailleurs entre-temps
+    await forgetToken(DRIVE_ACCESS) // Google Drive : jeton effacé et révoqué chez Google (sans attendre)
     await db.del('meta', [FOLDER_KEY, WEBDAV_KEY, GDRIVE_KEY, 'sync:gtoken', NATIVE_PLUS_KEY])
     this.storage = null
     this.auth = null

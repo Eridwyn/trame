@@ -67,6 +67,13 @@ export class GoogleAuth implements TokenProvider {
 
   invalidate() { this.saved = null; void db.del('meta', [this.access.key]).catch(() => {}) }
 
+  /** « Déconnecter » : efface le jeton (y compris celui de renouvellement) et le révoque chez Google. */
+  async forget(): Promise<Forgot> {
+    const s = this.saved
+    this.saved = null
+    return forgetToken(this.access, s)
+  }
+
   /** À appeler depuis un CLIC (sinon le navigateur bloque la fenêtre Google). */
   async login(prompt: '' | 'consent' = '', quiet = false): Promise<void> {
     const g = await loadGis()
@@ -107,4 +114,37 @@ function waitBox(cancel: () => void) {
   b.onclick = () => { box.remove(); cancel() }
   box.append(t, b)
   document.body.append(box)
+}
+
+export const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
+export type Forgot = 'revoked' | 'kept' | 'none'
+
+/**
+ * Déconnexion de Google Drive ou Agenda : la fiche du jeton est effacée de la copie locale, puis le jeton
+ * est révoqué chez Google (de renouvellement s'il y en a un, sinon d'accès), sans attendre la réponse :
+ * hors ligne, la déconnexion locale suffit et rien ne bloque.
+ *
+ * Google révoque d'un coup TOUTE l'autorisation donnée à Trame (Drive et Agenda : même identifiant client,
+ * et sur le web les accès sont cumulés). Si l'autre accès est encore branché sur cet appareil, on ne révoque
+ * donc pas (« kept ») : sinon la synchro Drive s'arrêterait en déconnectant l'agenda, ou l'inverse.
+ */
+export async function forgetToken(access: Access, saved?: Saved | null): Promise<Forgot> {
+  const s = saved ?? (await db.get<Saved>('meta', access.key).catch(() => undefined)) ?? null
+  await db.del('meta', [access.key]).catch(() => {})
+  const token = s?.refresh || s?.access_token
+  if (!token) return 'none'
+  const other = access.key === CAL_TOKEN_KEY ? TOKEN_KEY : CAL_TOKEN_KEY
+  if (await db.get('meta', other).catch(() => undefined)) return 'kept'
+  revoke(token)
+  return 'revoked'
+}
+
+/** Révocation chez Google : jeton dans le corps (jamais dans l'adresse), sans bloquer ni échouer. */
+export function revoke(token: string) {
+  try {
+    void fetch(REVOKE_URL, {
+      method: 'POST', body: new URLSearchParams({ token }), mode: 'no-cors', credentials: 'omit', keepalive: true,
+      signal: AbortSignal.timeout?.(15_000),
+    }).catch(() => { /* hors ligne : tant pis, le jeton n'est plus sur l'appareil */ })
+  } catch { /* fetch absent */ }
 }

@@ -17,8 +17,9 @@ const chemin = (p) => join(racine, p)
 const lire = (p) => readFileSync(chemin(p), 'utf8')
 const SEMVER = /^\d+\.\d+\.\d+$/
 
-// la première ligne « version = » de Cargo.toml est celle de [package]
-const RE_CARGO = /^(\[package\][^[]*?\nversion = ")([^"]*)(")/m
+// la ligne « version = » de la section [package] de Cargo.toml (les lignes de la section ne commencent
+// pas par « [ », mais peuvent en contenir : authors = ["…"])
+const RE_CARGO = /^(\[package\]\r?\n(?:(?!\[)[^\n]*\n)*?version = ")([^"]*)(")/m
 // le bloc [[package]] name = "trame" de Cargo.lock
 const RE_LOCK = /(\[\[package\]\]\nname = "trame"\nversion = ")([^"]*)(")/
 
@@ -59,9 +60,14 @@ if (lock !== v) erreurs.push(`src-tauri/Cargo.lock : version ${lock}, package.js
 const plock = JSON.parse(lire('package-lock.json')).version
 if (plock !== v) erreurs.push(`package-lock.json : version ${plock}, package.json : ${v}`)
 
+// version de Rust : rust-toolchain.toml et RUST_VERSION de bureau.yml (la CI) doivent dire la même chose
+const rust = lire('rust-toolchain.toml').match(/^channel = "([^"]*)"/m)?.[1]
+const rustCi = lire('.github/workflows/bureau.yml').match(/^\s+RUST_VERSION: (\S+)/m)?.[1]
+if (!rust || rust !== rustCi) erreurs.push(`Rust : rust-toolchain.toml dit ${rust}, RUST_VERSION de .github/workflows/bureau.yml dit ${rustCi}`)
+
 if (erreurs.length) {
   console.error('Les versions ne concordent pas :\n  - ' + erreurs.join('\n  - '))
   console.error(`Pour corriger : node scripts/version.mjs ${SEMVER.test(v) ? v : 'X.Y.Z'}`)
   process.exit(1)
 }
-console.log(`version ${v} : package.json, package-lock.json, Cargo.toml, Cargo.lock et tauri.conf.json concordent`)
+console.log(`version ${v} : package.json, package-lock.json, Cargo.toml, Cargo.lock et tauri.conf.json concordent (Rust ${rust} partout)`)
