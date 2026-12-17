@@ -5,6 +5,7 @@
  */
 import * as db from '../store/db'
 import { isDesktop } from '../platform/desktop'
+import { lines, sse, openAIDelta, ollamaDelta, isWhole, wholeText, StreamError } from './stream'
 
 export type ProviderId = 'claude' | 'claudecode' | 'openai' | 'ollama'
 export interface AiConfig { provider: ProviderId; key: { claude?: string; openai?: string }; model: { claude?: string; claudecode?: string; openai?: string; ollama?: string }; ollamaUrl?: string; t: number }
@@ -53,18 +54,34 @@ export interface Msg { role: 'user' | 'assistant'; text: string; images?: Img[] 
 export interface AskOpts { system: string; messages: Msg[]; onText?: (soFar: string) => void; signal?: AbortSignal; maxTokens?: number }
 
 export class AiError extends Error {}
+/** Arrêtée par la personne (⏹) : `partial` = ce qui était déjà arrivé. */
+export class AiStopped extends AiError {
+  constructor(readonly partial: string) { super('Demande arrêtée') }
+}
 
-/** Envoie la conversation au fournisseur choisi ; renvoie le texte complet (et le montre au fil de l'eau). */
+/**
+ * Envoie la conversation au fournisseur choisi ; renvoie le texte complet et le montre au fil de l'eau
+ * (`onText`). Un fournisseur sans flux répond d'un bloc : `onText` est alors appelé une fois, à la fin.
+ * `signal` arrête la demande : AiStopped, avec le texte déjà reçu.
+ */
 export async function ask(c: AiConfig, o: AskOpts): Promise<string> {
   const why = missing(c)
   if (why) throw new AiError(why)
+  let soFar = ''
+  const opts: AskOpts = { ...o, onText: (s) => { soFar = s; o.onText?.(s) } }
   try {
-    if (c.provider === 'claude') return await askClaude(c, o)
-    if (c.provider === 'openai') return await askOpenAI(c, o)
-    if (c.provider === 'claudecode') return await askClaudeCode(c, o)
-    return await askOllama(c, o)
+    if (o.signal?.aborted) throw new AiStopped('')
+    let text: string
+    if (c.provider === 'claude') text = await askClaude(c, opts)
+    else if (c.provider === 'openai') text = await askOpenAI(c, opts)
+    else if (c.provider === 'claudecode') text = await askClaudeCode(c, opts)
+    else text = await askOllama(c, opts)
+    if (o.signal?.aborted) throw new AiStopped(soFar)
+    if (text && text !== soFar) o.onText?.(text) // réponse arrivée d'un bloc (repli sans flux)
+    return text
   } catch (e) {
-    if (o.signal?.aborted) throw new AiError('Demande annulée')
+    if (o.signal?.aborted) throw e instanceof AiStopped ? e : new AiStopped(soFar)
+    if (e instanceof StreamError) throw new AiError(e.message)
     throw e instanceof AiError ? e : new AiError(explain(c, e))
   }
 }
@@ -88,9 +105,8 @@ async function askClaudeCode(c: AiConfig, o: AskOpts): Promise<string> {
   const before = o.messages.slice(0, -1)
   const prompt = (before.length ? 'Échange précédent :\n' + before.map((m) => (m.role === 'user' ? 'MOI : ' : 'TOI : ') + m.text).join('\n\n') + '\n\nNOUVELLE DEMANDE :\n' : '') + last.text
   const images = (last.images ?? []).map((im, i) => ({ name: `img-${i + 1}.${im.mime.includes('png') ? 'png' : 'jpg'}`, b64: im.b64 }))
-  o.onText?.('Claude Code rédige… (la réponse arrive d’un bloc)')
   const text = await invoke<string>('claude_code', { prompt, system: o.system, images, model: modelOf(c) || null })
-  if (o.signal?.aborted) throw new AiError('Demande annulée')
+  if (o.signal?.aborted) throw new AiStopped('')
   return text
 }
 
@@ -119,21 +135,6 @@ async function askClaude(c: AiConfig, o: AskOpts): Promise<string> {
   return text
 }
 
-/** lit un flux d'événements (SSE ou une ligne JSON par ligne) */
-async function* lines(r: Response): AsyncGenerator<string> {
-  const rd = r.body!.getReader()
-  const dec = new TextDecoder()
-  let buf = ''
-  for (;;) {
-    const { done, value } = await rd.read()
-    if (done) break
-    buf += dec.decode(value, { stream: true })
-    let i
-    while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) yield l }
-  }
-  if (buf.trim()) yield buf.trim()
-}
-
 async function failed(r: Response): Promise<never> {
   let m = ''
   try { const j = await r.json(); m = j.error?.message || j.error || JSON.stringify(j) } catch { m = r.statusText }
@@ -154,12 +155,12 @@ async function askOpenAI(c: AiConfig, o: AskOpts): Promise<string> {
     body: JSON.stringify({ model: modelOf(c), messages, stream: true }),
   })
   if (!r.ok) await failed(r)
+  if (isWhole(r) || !r.body) return wholeText(await r.json())
   let soFar = ''
-  for await (const l of lines(r)) {
-    if (!l.startsWith('data:')) continue
-    const d = l.slice(5).trim()
-    if (d === '[DONE]') break
-    try { const t = JSON.parse(d).choices?.[0]?.delta?.content; if (t) { soFar += t; o.onText?.(soFar) } } catch { /* ligne partielle */ }
+  for await (const ev of sse(lines(r.body, o.signal))) {
+    const t = openAIDelta(ev.data)
+    if (t === null) break
+    if (t) { soFar += t; o.onText?.(soFar) }
   }
   return soFar
 }
@@ -168,9 +169,12 @@ async function askOllama(c: AiConfig, o: AskOpts): Promise<string> {
   const messages = [{ role: 'system', content: o.system }, ...o.messages.map((m) => ({ role: m.role, content: m.text, ...(m.images?.length ? { images: m.images.map((i) => i.b64) } : {}) }))]
   const r = await fetch(ollamaBase(c) + '/api/chat', { method: 'POST', signal: o.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: modelOf(c), messages, stream: true }) })
   if (!r.ok) await failed(r)
+  if (isWhole(r) || !r.body) return wholeText(await r.json())
   let soFar = ''
-  for await (const l of lines(r)) {
-    try { const j = JSON.parse(l); if (j.error) throw new AiError('Ollama : ' + j.error); const t = j.message?.content; if (t) { soFar += t; o.onText?.(soFar) } } catch (e) { if (e instanceof AiError) throw e }
+  for await (const l of lines(r.body, o.signal)) {
+    const t = ollamaDelta(l)
+    if (t === null) break
+    if (t) { soFar += t; o.onText?.(soFar) }
   }
   return soFar
 }

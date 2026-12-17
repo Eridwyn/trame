@@ -8,24 +8,27 @@ import { h, toast, dialog } from '../ui/dom'
 import * as media from '../store/media'
 import { buildSchema } from '../drawing/bridge'
 import { ACTIONS, SYSTEM, SYSTEM_ASK, SYSTEM_KEYWORDS, type Scope } from './prompts'
-import { Passages, keywords, parseKeywords, excerpt } from './retrieve'
+import { keywords, parseKeywords, excerpt } from './retrieve'
+import { NotesIndex } from './notes-index'
 import { tagsOf } from '../ui/search'
-import { ask, AiError, config, loadConfig, missing, modelOf, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
+import { isSendKey, autoGrow, renderInto, answerHtml, liveRender } from './render'
+import { ask, AiError, AiStopped, config, loadConfig, missing, modelOf, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
 import { slimNodes, toHtml, legend, parseAnswer, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
 
 const NOTE_MAX = 120_000
+/** pose des attributs (aria-*, role) : plus sûr que les propriétés ariaX, pas reflétées partout */
+const at = <T extends Element>(e: T, a: Record<string, string>): T => { for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e }
 const IMG_MAX = 20
 
-let panel: HTMLElement | null = null
-/** index par passages de « Questions à mes notes » (construit à la première question, puis tenu à jour) */
-const passages = new Passages()
+type Panel = HTMLElement & { refresh(): void; index: NotesIndex; place(): void }
+let panel: Panel | null = null
 
 /** Mots-clés de recherche proposés par l'IA ; [] si elle ne répond pas vite (on cherche alors avec la question seule). */
 async function expandQuery(cfg: AiConfig, q: string, prev: string | undefined, signal: AbortSignal): Promise<string[]> {
   const c = new AbortController()
   const stop = () => c.abort()
   signal.addEventListener('abort', stop)
-  const t = setTimeout(stop, 20_000)
+  const t = setTimeout(stop, 8_000) // au-delà, chercher avec la question seule vaut mieux qu'attendre
   try {
     const text = await ask(cfg, { system: SYSTEM_KEYWORDS, messages: [{ role: 'user', text: (prev ? `Question précédente : ${prev}\n` : '') + `Question : ${q}` }], signal: c.signal, maxTokens: 200 })
     return parseKeywords(text)
@@ -39,13 +42,17 @@ export function openAI(app: App) {
   if (!panel) panel = build(app)
   panel.hidden = false
   document.body.classList.add('ai-open')
-  ;(panel as HTMLElement & { refresh(): void }).refresh()
+  panel.place()
+  panel.refresh()
+  // l'index des passages se prépare tout de suite, en arrière-plan : la première question n'attend plus
+  void panel.index.warm()
 }
 
 export function closeAI() {
   if (!panel) return
   panel.hidden = true
   document.body.classList.remove('ai-open')
+  panel.index.releaseLater()
 }
 
 export const isAIOpen = () => !!panel && !panel.hidden
@@ -114,29 +121,43 @@ async function buildSchemas(text: string, objs: Objs, replaced: Set<number>): Pr
 
 // ------------------------------------------------------------------ panneau
 
-function build(app: App): HTMLElement {
-  const el = h('aside', { class: 'ai-panel', role: 'complementary' })
+function build(app: App): Panel {
+  const el = at(h('aside', { class: 'ai-panel' }), { role: 'complementary', 'aria-label': 'Assistant IA' }) as Panel
   el.hidden = true
   const who = h('span', { class: 'ai-who' })
-  const gear = h('button', { class: 'ai-x', textContent: '⚙', title: 'Réglages de l’IA : fournisseur, clé, modèle' })
-  const x = h('button', { class: 'ai-x', textContent: '✕', title: 'Fermer (Échap)' })
-  const tNote = h('button', { class: 'ai-tab on', textContent: 'Cette note' })
-  const tAsk = h('button', { class: 'ai-tab', textContent: 'Questions à mes notes' })
+  const gear = at(h('button', { class: 'ai-x', textContent: '⚙', title: 'Réglages de l’IA : fournisseur, clé, modèle' }), { 'aria-label': 'Réglages de l’IA' })
+  const x = at(h('button', { class: 'ai-x', textContent: '✕', title: 'Fermer (Échap)' }), { 'aria-label': 'Fermer l’assistant' })
+  const tNote = at(h('button', { class: 'ai-tab on', textContent: 'Cette note', id: 'aiTabNote' }), { role: 'tab', 'aria-selected': 'true', 'aria-controls': 'aiPaneNote' })
+  const tAsk = at(h('button', { class: 'ai-tab', textContent: 'Questions à mes notes', id: 'aiTabAsk', tabIndex: -1 }), { role: 'tab', 'aria-selected': 'false', 'aria-controls': 'aiPaneAsk' })
   const warn = h('div', { class: 'ai-warn' })
-  el.append(h('div', { class: 'ai-head' }, h('b', { textContent: '✨ Assistant' }), who, gear, x), h('div', { class: 'ai-tabs' }, tNote, tAsk), warn)
+  el.append(h('div', { class: 'ai-head' }, h('b', { textContent: '✨ Assistant' }), who, gear, x), at(h('div', { class: 'ai-tabs' }, tNote, tAsk), { role: 'tablist', 'aria-label': 'Mode de l’assistant' }), warn)
+
+  /** Zone de saisie : grandit avec le texte (jusqu'à la moitié du panneau), bouton d'envoi intégré. */
+  const composer = (ta: HTMLTextAreaElement, send: HTMLButtonElement, ...left: HTMLElement[]) => {
+    ta.rows = 3
+    ta.addEventListener('input', () => autoGrow(ta, Math.max(80, el.clientHeight / 2)))
+    const box = h('div', { class: 'ai-composer' }, ta, h('div', { class: 'ai-cfoot' }, ...left, h('span', { class: 'ai-hint', textContent: 'Maj+Entrée : à la ligne', title: 'Entrée : envoyer · Maj+Entrée : nouvelle ligne' }), send))
+    box.addEventListener('pointerdown', (e) => { if (e.target === box || (e.target as HTMLElement).classList.contains('ai-cfoot')) { e.preventDefault(); ta.focus() } })
+    ta.addEventListener('keydown', (e) => { if (isSendKey(e)) { e.preventDefault(); if (!ctrl) send.click() } })
+    return box
+  }
+  const sendBtn = (label: string, title: string) => {
+    const b = h('button', { class: 'btn primary ai-go ai-send', type: 'button', textContent: label, title, data: { label } })
+    return b
+  }
 
   // ---- onglet « Cette note »
   let act = ACTIONS[0]
   const chips = h('div', { class: 'ai-chips' })
-  const scope = h('select', { class: 'ai-scope' }, h('option', { value: 'sel', textContent: 'La sélection' }), h('option', { value: 'note', textContent: 'Toute la note (changements à cocher)' }), h('option', { value: 'new', textContent: 'Nouveau contenu à insérer' })) as HTMLSelectElement
-  const extra = h('textarea', { class: 'ai-in', placeholder: 'Précisions (facultatif) : public visé, longueur, points à couvrir…', rows: 3 })
+  const scope = at(h('select', { class: 'ai-scope' }, h('option', { value: 'sel', textContent: 'La sélection' }), h('option', { value: 'note', textContent: 'Toute la note (changements à cocher)' }), h('option', { value: 'new', textContent: 'Nouveau contenu à insérer' })), { 'aria-label': 'Partie de la note à traiter' }) as HTMLSelectElement
+  const extra = at(h('textarea', { class: 'ai-in', placeholder: 'Précisions (facultatif) : public visé, longueur, points à couvrir…' }), { 'aria-label': 'Précisions pour l’IA (Entrée : générer)' })
   const withImg = h('input', { type: 'checkbox' })
   const imgRow = h('label', { class: 'ai-check' }, withImg, ' Joindre les images de la note (l’IA les voit)')
-  const go = h('button', { class: 'btn primary ai-go', textContent: 'Générer' })
-  const stop = h('button', { class: 'btn ai-go', textContent: 'Arrêter', hidden: true })
-  const live = h('div', { class: 'ai-live', hidden: true })
+  const go = sendBtn('Générer', 'Générer (Entrée)')
+  const live = at(h('div', { class: 'ai-live', hidden: true }), { 'aria-busy': 'true', 'aria-label': 'Réponse en cours (aperçu)' })
   const out = h('div', { class: 'ai-out' })
-  const paneNote = h('div', { class: 'ai-pane' }, chips, h('div', { class: 'ai-row' }, h('span', { textContent: 'Sur :' }), scope), extra, imgRow, h('div', { class: 'ai-row' }, go, stop), live, out)
+  const bodyNote = h('div', { class: 'ai-body' }, chips, h('div', { class: 'ai-row' }, h('span', { textContent: 'Sur :' }), scope), imgRow, live, out)
+  const paneNote = at(h('div', { class: 'ai-pane', id: 'aiPaneNote' }, bodyNote, composer(extra, go)), { role: 'tabpanel', 'aria-labelledby': 'aiTabNote' })
   const paint = () => chips.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.a === act.id))
   for (const a of ACTIONS) {
     const b = h('button', { textContent: a.label, title: a.prompt || 'Écris ta demande dans le champ en dessous', data: { a: a.id } })
@@ -151,20 +172,51 @@ function build(app: App): HTMLElement {
   }
 
   // ---- onglet « Questions à mes notes »
-  const qLog = h('div', { class: 'ai-log' })
-  const qIn = h('textarea', { class: 'ai-in', placeholder: 'Ta question… (ex. « quelle IP pour le serveur DHCP du labo ? »)', rows: 2 })
-  const qGo = h('button', { class: 'btn primary ai-go', textContent: 'Demander' })
-  const qNew = h('button', { class: 'btn ai-go', textContent: 'Nouvelle discussion' })
-  const paneAsk = h('div', { class: 'ai-pane', hidden: true }, qLog, qIn, h('div', { class: 'ai-row' }, qGo, qNew))
+  const qLog = at(h('div', { class: 'ai-log' }), { role: 'log', 'aria-live': 'polite' })
+  const qIn = at(h('textarea', { class: 'ai-in', placeholder: 'Ta question… (ex. « quelle IP pour le serveur DHCP du labo ? »)' }), { 'aria-label': 'Ta question sur tes notes' })
+  const qGo = sendBtn('Demander', 'Demander (Entrée)')
+  const qNew = h('button', { class: 'ai-new-chat', type: 'button', textContent: '＋ Nouvelle discussion', title: 'Oublier la discussion en cours' })
+  const bodyAsk = h('div', { class: 'ai-body' }, qLog)
+  const paneAsk = at(h('div', { class: 'ai-pane', id: 'aiPaneAsk', hidden: true }, bodyAsk, composer(qIn, qGo, qNew)), { role: 'tabpanel', 'aria-labelledby': 'aiTabAsk' })
   el.append(paneNote, paneAsk)
   document.body.append(el)
 
-  const tab = (n: boolean) => { tNote.classList.toggle('on', n); tAsk.classList.toggle('on', !n); paneNote.hidden = !n; paneAsk.hidden = n; (n ? extra : qIn).focus() }
+  const tab = (n: boolean) => {
+    tNote.classList.toggle('on', n); tAsk.classList.toggle('on', !n)
+    tNote.setAttribute('aria-selected', String(n)); tAsk.setAttribute('aria-selected', String(!n))
+    tNote.tabIndex = n ? 0 : -1; tAsk.tabIndex = n ? -1 : 0
+    paneNote.hidden = !n; paneAsk.hidden = n; (n ? extra : qIn).focus()
+  }
   tNote.onclick = () => tab(true)
   tAsk.onclick = () => tab(false)
+  // flèches ← → entre les onglets (motif ARIA « tablist »)
+  for (const t of [tNote, tAsk]) t.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const n = t === tAsk; tab(n); (n ? tNote : tAsk).focus() } })
   x.onclick = () => closeAI()
-  el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeAI(); app.editor.commands.focus() } })
+  el.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); if (ctrl) { ctrl.abort(); return } closeAI(); app.editor.commands.focus() } })
   gear.onclick = () => void openSettings().then(() => refresh())
+
+  // ---- sous la barre du haut : Sommaire, Versions, Partager, Corbeille et « Enregistré » restent visibles
+  const topbar = document.querySelector<HTMLElement>('.main .topbar')
+  el.place = () => {
+    const r = topbar?.getBoundingClientRect()
+    el.style.setProperty('--ai-top', `${r && r.height > 0 ? Math.max(0, Math.round(r.bottom)) : 0}px`)
+  }
+  if (topbar && typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => { if (!el.hidden) el.place() })
+    ro.observe(topbar)
+    const banners = document.getElementById('banners')
+    if (banners) ro.observe(banners)
+  }
+  window.addEventListener('resize', () => { if (!el.hidden) el.place() })
+
+  // ---- index des passages : préparé à l'ouverture, tenu à jour note par note
+  el.index = new NotesIndex({
+    notes: () => { const all = [...app.store.notes.values()]; app.search.sync(all); return all.filter((n) => !n.trashed) },
+    text: (id) => app.search.text(id),
+    tags: (id) => tagsOf(app.search.text(id)),
+  })
+  app.store.onChange(() => el.index.changed())
+  app.store.onState(() => el.index.changed())
 
   const hasSel = () => { const s = app.editor.state.selection; return !s.empty && !!app.editor.state.doc.textBetween(s.from, s.to, ' ').trim() }
 
@@ -184,14 +236,26 @@ function build(app: App): HTMLElement {
     if (scope.value === 'sel' && !sel) scope.value = 'note'
     paint()
   }
-  ;(el as HTMLElement & { refresh(): void }).refresh = () => void refresh()
+  el.refresh = () => void refresh()
+  const provName = () => ALL_PROVIDERS.find((p) => p.id === cfg?.provider)?.name.replace(/ \(.*$/, '') ?? 'l’IA'
+  const waiting = () => (cfg?.provider === 'claudecode' ? 'Claude Code rédige… (la réponse arrive d’un bloc)' : 'L’IA rédige…')
 
-  // ---- génération
+  // ---- génération : le bouton d'envoi devient « ⏹ Arrêter » pendant la réponse
   let ctrl: AbortController | null = null
-  const busy = (on: boolean, btn: HTMLButtonElement, label: string) => { go.disabled = qGo.disabled = on; stop.hidden = !on; btn.textContent = on ? 'L’IA rédige…' : label; live.hidden = !on }
-  stop.onclick = () => ctrl?.abort()
+  const busy = (on: boolean, btn: HTMLButtonElement) => {
+    for (const b of [go, qGo]) {
+      const mine = b === btn
+      b.disabled = on && !mine
+      b.classList.toggle('stop', on && mine)
+      b.textContent = on && mine ? '⏹ Arrêter' : b.dataset.label!
+      b.title = on && mine ? 'Arrêter la réponse (Échap)' : b.dataset.label + ' (Entrée)'
+    }
+    live.hidden = !on || btn !== go
+  }
+  go.onclick = () => { if (ctrl) ctrl.abort(); else void runNote() }
+  qGo.onclick = () => { if (ctrl) ctrl.abort(); else void runAsk() }
 
-  go.onclick = async () => {
+  async function runNote() {
     if (!app.current || !cfg) { toast('Ouvre une note d’abord'); return }
     if (missing(cfg)) { gear.click(); return }
     if (act.id === 'libre' && !extra.value.trim()) { toast('Écris ta demande d’abord'); extra.focus(); return }
@@ -219,24 +283,31 @@ function build(app: App): HTMLElement {
       p += `\n\nCONTENU DE LA NOTE À TRAITER (renvoie la note entière ; recopie à l’identique les passages que tu ne modifies pas, dans le même ordre) :\n${html}`
       if (cut) p += '\n\n(La note est trop longue : elle s’arrête ici. Ne traite que ce passage.)'
     } else p += `\n\nContexte (note actuelle, pour information) :\n${html.slice(0, 20000)}\n\nProduis un NOUVEAU contenu à insérer dans la note.`
-    const lg = legend(sc === 'sel' ? selObjs! : objs)
+    const target = sc === 'sel' ? selObjs! : objs
+    const lg = legend(target)
     if (lg) p += `\n\nObjets de la note :\n${lg}`
-    let images: Img[] = []
-    if (withImg.checked) {
-      live.hidden = false; live.textContent = 'Préparation des images…'
-      const r = await noteImages(sc === 'sel' ? selObjs! : objs)
-      images = r.imgs
-      if (images.length) p += `\n\nImages jointes, dans l’ordre : ${r.names.join(', ')}.`
-      else toast('Aucune image dans ' + (sc === 'sel' ? 'la sélection' : 'la note'))
-    }
-    out.innerHTML = ''
     ctrl = new AbortController()
-    busy(true, go, 'Générer')
-    live.textContent = '…'
+    const mine = ctrl
+    busy(true, go)
+    out.innerHTML = ''
+    live.innerHTML = ''
+    live.dataset.wait = 'Préparation…'
+    let images: Img[] = []
+    // aperçu au fil de l'eau : mis en forme, mais RIEN n'est appliqué à la note avant validation
+    const view = liveRender((s) => { delete live.dataset.wait; renderInto(live, s, (b) => previewHtml(b, target)); live.scrollTop = live.scrollHeight })
     try {
-      const text = await ask(cfg, { system: SYSTEM, messages: [{ role: 'user', text: p, images }], signal: ctrl.signal, onText: (s) => { live.textContent = s.slice(-600) } })
+      if (withImg.checked) {
+        live.dataset.wait = 'Préparation des images…'
+        const r = await noteImages(target)
+        images = r.imgs
+        if (images.length) p += `\n\nImages jointes, dans l’ordre : ${r.names.join(', ')}.`
+        else toast('Aucune image dans ' + (sc === 'sel' ? 'la sélection' : 'la note'))
+        if (mine.signal.aborted) throw new AiStopped('')
+      }
+      live.dataset.wait = waiting()
+      const text = await ask(cfg, { system: SYSTEM, messages: [{ role: 'user', text: p, images }], signal: mine.signal, onText: (s) => view.push(s) })
+      view.cancel()
       const replaced = new Set<number>()
-      const target = sc === 'sel' ? selObjs! : objs
       const built = await buildSchemas(text, target, replaced)
       if (built.errors.length) toast(built.errors.join(' · '))
       const answer = parseAnswer(built.text)
@@ -245,8 +316,10 @@ function build(app: App): HTMLElement {
       if (sc === 'note') showHunks(diff(slimAll, answer, objs, cut).map((hk) => ({ ...hk, lost: hk.lost.filter((o) => !replacedObj(o, objs, replaced)) })), full, slimAll, objs, stillThere)
       else showInsert(answer, target, sc, from, to, stillThere, replaced)
     } catch (e) {
-      out.append(h('div', { class: 'callout warn', textContent: e instanceof AiError ? e.message : 'Erreur : ' + (e instanceof Error ? e.message : e) }))
-    } finally { busy(false, go, 'Générer'); ctrl = null }
+      view.cancel()
+      if (e instanceof AiStopped) out.append(h('p', { class: 'muted ai-stopped', textContent: '⏹ Arrêté : la note n’a pas été modifiée.' }))
+      else out.append(h('div', { class: 'callout warn', textContent: e instanceof AiError ? e.message : 'Erreur : ' + (e instanceof Error ? e.message : e) }))
+    } finally { busy(false, go); ctrl = null }
   }
 
   const replacedObj = (o: JSONContent, objs: Objs, rep: Set<number>) => [...rep].some((n) => JSON.stringify(objs.list[n - 1]) === JSON.stringify(o))
@@ -333,29 +406,48 @@ function build(app: App): HTMLElement {
   let convo: Msg[] = []
   let refs: Objs = { list: [] }
   const refIdx = new Map<string, number>()
-  qNew.onclick = () => { convo = []; refs = { list: [] }; refIdx.clear(); qLog.innerHTML = ''; qIn.focus() }
-  qIn.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); qGo.click() } }
-  qGo.onclick = async () => {
+  qNew.onclick = () => { if (ctrl) ctrl.abort(); convo = []; refs = { list: [] }; refIdx.clear(); qLog.innerHTML = ''; qIn.focus() }
+  // notes citées et notes envoyées : de vrais boutons (Tab, Entrée, Espace), un seul écouteur pour tout le fil
+  qLog.addEventListener('click', (e) => {
+    const r = (e.target as HTMLElement).closest<HTMLElement>('.ai-ref')
+    if (r?.dataset.id) app.open(r.dataset.id, true)
+  })
+  const refBtn = (id: string, title: string) => h('button', { type: 'button', class: 'ai-ref', textContent: '📝 ' + title, data: { id } })
+
+  async function runAsk() {
     const q = qIn.value.trim()
     if (!q || !cfg) return
     if (missing(cfg)) { gear.click(); return }
     app.commitEditor()
     qIn.value = ''
-    qLog.append(h('div', { class: 'ai-q', textContent: q }))
+    autoGrow(qIn, el.clientHeight / 2)
     const look = h('div', { class: 'ai-kw muted', textContent: '🔎 Recherche dans tes notes…' })
-    const ans = h('div', { class: 'ai-a', textContent: '…' })
-    qLog.append(look, ans)
+    const sent = h('details', { class: 'ai-sent' })
+    sent.hidden = true
+    const ans = at(h('div', { class: 'ai-a' }), { 'aria-busy': 'true' })
+    ans.dataset.wait = '…'
+    qLog.append(h('div', { class: 'ai-q', textContent: q }), look, sent, ans)
+    bodyAsk.scrollTop = bodyAsk.scrollHeight
     ctrl = new AbortController()
-    busy(true, qGo, 'Demander')
+    const mine = ctrl
+    busy(true, qGo)
+    let stick = true
+    const onScroll = () => { stick = bodyAsk.scrollHeight - bodyAsk.scrollTop - bodyAsk.clientHeight < 40 }
+    bodyAsk.addEventListener('scroll', onScroll, { passive: true })
+    const view = liveRender((s) => {
+      delete ans.dataset.wait
+      renderInto(ans, s, (b) => answerHtml(b, refs))
+      if (stick) bodyAsk.scrollTop = bodyAsk.scrollHeight
+    })
     try {
-      // 1. l'IA reformule la question en mots-clés (synonymes, sigles, fautes corrigées) ; sans réponse, on cherche avec la question seule
+      // 1. en même temps : l'IA reformule la question en mots-clés, et l'index des passages finit de se préparer
+      //    (commencé à l'ouverture du panneau) ; sans mots-clés, on cherche avec la question seule
       const prev = convo.filter((m) => m.role === 'user').at(-1)?.text.match(/^Question : (.*)$/m)?.[1]
-      const extra = await expandQuery(cfg, q, prev, ctrl.signal)
+      const [extraKw, passages] = await Promise.all([expandQuery(cfg, q, prev, mine.signal), el.index.warm()])
+      if (mine.signal.aborted) throw new AiStopped('')
       // 2. les notes et passages les plus proches
       const active = [...app.store.notes.values()].filter((n) => !n.trashed)
-      app.search.sync([...app.store.notes.values()])
-      await passages.sync(active, (id) => app.search.text(id), (id) => tagsOf(app.search.text(id)))
-      const found = passages.find(q, { extra })
+      const found = passages.find(q, { extra: extraKw, skip: (id) => !app.store.get(id) || !!app.store.get(id)!.trashed })
       const top = found[0]?.score ?? 0
       const best = found.filter((x) => x.score >= top * 0.2).slice(0, 8)
       const partsOf = new Map(found.map((x) => [x.id, x.parts]))
@@ -371,8 +463,9 @@ function build(app: App): HTMLElement {
           for (const n of sib.slice(0, 5)) { ids.push(n.id); near.add(n.id) }
         }
       }
-      look.textContent = `🔎 Mots cherchés : ${[...keywords(q), ...extra].filter((w, i, a) => a.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i).join(', ') || q}`
+      look.textContent = `🔎 Mots cherchés : ${[...keywords(q), ...extraKw].filter((w, i, a) => a.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i).join(', ') || q}`
       let ctx = '', budget = 60_000
+      const sentIds: string[] = []
       for (const id of ids) {
         const n = app.store.get(id)
         if (!n) continue
@@ -380,22 +473,25 @@ function build(app: App): HTMLElement {
         const max = Math.min(near.has(id) ? 2500 : 8000, budget)
         const t = excerpt(app.search.text(id), partsOf.get(id) ?? [], max)
         budget -= t.length
+        sentIds.push(id)
         const tag = id === app.current?.id ? ' — note ouverte' : near.has(id) ? ' — même dossier que la note la plus proche' : ''
         ctx += `\n\n### [lien:${refIdx.get(id)}] « ${n.title || 'Sans titre'} » (dossier ${n.folder})${tag}\n${t}`
         if (budget <= 0) break
       }
+      // ce qui part chez le fournisseur, dit clairement (repliable)
+      sent.hidden = false
+      sent.append(
+        h('summary', { textContent: sentIds.length ? `Notes envoyées à ${provName()} : ${sentIds.length} (titres et extraits)` : `Envoyé à ${provName()} : ta question seule (aucune note trouvée)` }),
+        h('div', { class: 'ai-sent-list' }, ...sentIds.map((id) => refBtn(id, app.store.get(id)?.title || 'Sans titre'))),
+      )
+      ans.dataset.wait = waiting()
       const userText = `Question : ${q}\n\nExtraits de mes notes :${ctx || '\n(aucune note ne semble en parler)'}`
-      const text = await ask(cfg, { system: SYSTEM_ASK, messages: [...convo, { role: 'user', text: userText }], signal: ctrl.signal, onText: (s) => { ans.textContent = s.replace(/<[^>]+>/g, ' ') } })
+      const text = await ask(cfg, { system: SYSTEM_ASK, messages: [...convo, { role: 'user', text: userText }], signal: mine.signal, onText: (s) => view.push(s) })
+      view.cancel()
       convo.push({ role: 'user', text: userText }, { role: 'assistant', text })
       const blocks = parseAnswer(text)
-      ans.innerHTML = previewHtml(blocks, { list: [] })
-      // [lien:N] → liens cliquables vers les notes
-      ans.innerHTML = ans.innerHTML.replace(/<span class="ai-chip">❔ lien:(\d+)<\/span>/g, (_m, n) => {
-        const r = refs.list[+n - 1]
-        return r ? `<a class="ai-ref" data-id="${String(r.attrs!.id).replace(/"/g, '')}">📝 ${String(r.attrs!.title).replace(/[<&]/g, '')}</a>` : ''
-      })
-      ans.querySelectorAll<HTMLElement>('.ai-ref').forEach((a) => { a.onclick = () => app.open(a.dataset.id!, true) })
-      const insert = h('button', { class: 'btn small', textContent: 'Insérer dans la note' })
+      renderInto(ans, text, (b) => answerHtml(b, refs))
+      const insert = h('button', { class: 'btn small', type: 'button', textContent: 'Insérer dans la note' })
       insert.onclick = () => {
         if (!app.current || !app.canEdit()) { toast('Ouvre une note modifiable'); return }
         const nodes = restore(blocks, refs, new Set())
@@ -404,9 +500,21 @@ function build(app: App): HTMLElement {
       }
       ans.append(h('div', { class: 'ai-row' }, insert))
     } catch (e) {
-      ans.textContent = e instanceof AiError ? e.message : 'Erreur : ' + (e instanceof Error ? e.message : e)
-      ans.classList.add('err')
-    } finally { busy(false, qGo, 'Demander'); ctrl = null; qLog.scrollTop = qLog.scrollHeight }
+      view.cancel()
+      delete ans.dataset.wait
+      if (e instanceof AiStopped) {
+        if (e.partial) renderInto(ans, e.partial, (b) => answerHtml(b, refs))
+        ans.append(h('p', { class: 'muted ai-stopped', textContent: '⏹ Réponse arrêtée.' }))
+      } else {
+        ans.textContent = e instanceof AiError ? e.message : 'Erreur : ' + (e instanceof Error ? e.message : e)
+        ans.classList.add('err')
+      }
+    } finally {
+      ans.setAttribute('aria-busy', 'false')
+      bodyAsk.removeEventListener('scroll', onScroll)
+      busy(false, qGo); ctrl = null
+      if (stick) bodyAsk.scrollTop = bodyAsk.scrollHeight
+    }
   }
 
   return el
