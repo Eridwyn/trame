@@ -9,7 +9,7 @@ import { storageInfo, askPersist, nearFull, describe as describeStorage } from '
 import { syncOnce, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
-import { PRESETS, presetOf, serverOf, presetError, TRAME_DIR } from '../sync/webdav-presets'
+import { PRESETS, presetOf, serverOf, presetError, presetProblem, TRAME_DIR } from '../sync/webdav-presets'
 import type { Storage } from '../sync/storage'
 import { DriveStorage } from '../sync/gdrive'
 import { GoogleAuth, NeedsLogin, builtInClientId } from '../sync/google-auth'
@@ -455,7 +455,7 @@ export class SyncManager {
 
   /** Juste après la création d'un coffre : proposer tout de suite où le ranger pour le retrouver partout. */
   async offerFirstSync() {
-    const opts: [string, string][] = [['drive', '☁ Google Drive'], ['nas', '🖧 Mon NAS (WebDAV)']]
+    const opts: [string, string][] = [['drive', '☁ Google Drive'], ['nas', '🖧 Mon NAS ou WebDAV (kDrive, Nextcloud…)']]
     if (folderSupported() || isDesktop()) opts.push(['folder', '📁 Un dossier (clé USB, SynologyDrive…)'])
     const where = isDesktop()
       ? await choice('Une copie ailleurs ?', opts, 'Plus tard', 'Ton coffre est rangé (chiffré) dans le dossier « Coffre » à côté de Trame. Pour le retrouver sur tes autres appareils (et en ligne), Trame peut en garder EN PLUS une copie sur Google Drive, ton NAS ou un dossier synchronisé. Tu pourras changer plus tard avec ☁.')
@@ -573,7 +573,7 @@ export class SyncManager {
     })
     const pick = (primary: boolean) => [
       act('☁ Google Drive…', () => this.chooseDrive(), primary ? 'btn primary' : 'btn'),
-      act('🖧 NAS (WebDAV)…', () => this.chooseWebDav(), primary ? 'btn primary' : 'btn'),
+      act('🖧 NAS ou WebDAV (kDrive, Nextcloud…)…', () => this.chooseWebDav(), primary ? 'btn primary' : 'btn'),
       act(this.local ? '📁 Autre dossier (SynologyDrive, OneDrive…)…' : '📁 Dossier…', () => this.choose(), primary ? 'btn primary' : 'btn'),
     ]
     const head = this.local
@@ -593,7 +593,7 @@ export class SyncManager {
           : 'Pas de synchro. Choisis un dossier (clé USB, dossier SynologyDrive), ton NAS en direct (WebDAV) ou Google Drive : Trame y range ton coffre (chiffré), et tes autres PC peuvent s’y synchroniser.' }),
         h('div', { class: 'lock-btns left' },
           act('📁 Dossier…', () => this.choose(), this.storage ? 'btn' : 'btn primary'),
-          act('🖧 NAS (WebDAV)…', () => this.chooseWebDav(), this.storage ? 'btn' : 'btn primary'),
+          act('🖧 NAS ou WebDAV (kDrive, Nextcloud…)…', () => this.chooseWebDav(), this.storage ? 'btn' : 'btn primary'),
           act('☁ Google Drive…', () => this.chooseDrive(), this.storage ? 'btn' : 'btn primary'),
           this.storage ? syncBtn : null,
           this.storage ? act('Arrêter la synchro', () => this.disconnect()) : null,
@@ -697,16 +697,19 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
     nasOpts, noRelay,
     m,
   )
+  // après une erreur, la fenêtre rouverte place le focus sur le champ à corriger (pas sur « Tester et utiliser »)
+  let bad: HTMLElement | null = null
   for (;;) {
-    const ok = await dialog({ title: 'NAS ou service WebDAV', body, ok: 'Tester et utiliser', wide: true })
+    const ok = await dialog({ title: 'NAS ou service WebDAV', body, ok: 'Tester et utiliser', wide: true, focus: bad })
+    bad = null
     if (!ok) return null
     const p = PRESETS.find((x) => x.id === service.value) ?? null
-    if (p) { const err = presetError(p, server.value, user.value); if (err) { m.textContent = err; continue } }
+    if (p) { const err = presetProblem(p, server.value, user.value); if (err) { m.textContent = err.msg; bad = err.field === 'server' ? server : user; continue } }
     const cfg: WebDavConfig = p
       ? { url: p.url(server.value, user.value), user: user.value.trim(), pass: pass.value, via: relay ? 'relais' : 'direct' }
       : { url: url.value.trim(), user: user.value.trim(), pass: pass.value, via: direct.checked || !relay ? 'direct' : 'relais', insecure: relay && insecure.checked }
-    if (!/^https?:\/\/./.test(cfg.url)) { m.textContent = 'L’adresse doit commencer par https:// (ou http://).'; continue }
-    if (cfg.via === 'direct' && cfg.insecure) { m.textContent = 'Un certificat auto-signé ne peut être accepté que via le serveur local de Trame.'; continue }
+    if (!/^https?:\/\/./.test(cfg.url)) { m.textContent = 'L’adresse doit commencer par https:// (ou http://).'; bad = url; continue }
+    if (cfg.via === 'direct' && cfg.insecure) { m.textContent = 'Un certificat auto-signé ne peut être accepté que via le serveur local de Trame.'; bad = insecure; continue }
     m.textContent = 'Connexion…'
     try { await new WebDavStorage(cfg).check(); return cfg } catch (e) { m.textContent = e instanceof Error ? e.message : String(e) }
   }
@@ -720,7 +723,7 @@ export type Where = 'folder' | 'nas' | 'drive'
  */
 export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>, preset?: Where, fromDesktop = false): Promise<boolean | 'new'> {
   if (isDesktop() && !fromDesktop) return joinExistingDesktop(v, ask, preset)
-  const where = preset ?? await choice('Où est ton coffre ?', [['folder', '📁 Dans un dossier (clé USB, SynologyDrive…)'], ['nas', '🖧 Sur mon NAS (WebDAV)'], ['drive', '☁ Sur Google Drive']])
+  const where = preset ?? await choice('Où est ton coffre ?', [['folder', '📁 Dans un dossier (clé USB, SynologyDrive…)'], ['nas', '🖧 Sur mon NAS ou un service WebDAV (kDrive, Nextcloud…)'], ['drive', '☁ Sur Google Drive']])
   if (where === 'nas') {
     const cfg = await webdavForm()
     if (!cfg) return false
@@ -848,7 +851,7 @@ async function joinExistingDesktop(v: Vault, ask: (title: string) => Promise<str
       return true
     }
   }
-  const where = preset ?? await choice('Où est ton coffre ?', [['drive', '☁ Sur Google Drive'], ['nas', '🖧 Sur mon NAS (WebDAV)'], ['folder', '📁 Dans un dossier (autre clé, SynologyDrive…)']])
+  const where = preset ?? await choice('Où est ton coffre ?', [['drive', '☁ Sur Google Drive'], ['nas', '🖧 Sur mon NAS ou un service WebDAV (kDrive, Nextcloud…)'], ['folder', '📁 Dans un dossier (autre clé, SynologyDrive…)']])
   if (where === 'nas' || where === 'drive') return joinExisting(v, ask, where, true)
   if (where !== 'folder') return false
   const root = await pickNativeFolder().catch(() => null)

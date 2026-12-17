@@ -104,11 +104,19 @@ export function serverOf(p: DavPreset, url: string): string {
   return ''
 }
 
+/** « Numéro du kDrive » → « numéro du kDrive » : seule la 1re lettre baisse (les marques gardent leurs majuscules). */
+const lower1 = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+
+/** Vérifie les champs d'un préréglage ; rend le message d'erreur et le champ à corriger, ou null. */
+export function presetProblem(p: DavPreset, server: string, user: string): { msg: string; field: 'server' | 'user' } | null {
+  if (p.server && !server.trim()) return { msg: `Indique : ${lower1(p.server.label)}.`, field: 'server' }
+  if (p.id === 'kdrive' && !/^\d+$/.test(server.trim())) return { msg: 'Le numéro du kDrive ne contient que des chiffres (ex. 123456).', field: 'server' }
+  if (p.server && p.id !== 'kdrive') { try { new URL(serverBase(server)) } catch { return { msg: 'Adresse du serveur invalide.', field: 'server' } } }
+  if (!user.trim()) return { msg: `Indique : ${lower1(p.userLabel)}.`, field: 'user' }
+  return null
+}
+
 /** Vérifie les champs d'un préréglage ; rend un message d'erreur ou null. */
 export function presetError(p: DavPreset, server: string, user: string): string | null {
-  if (p.server && !server.trim()) return `Indique : ${p.server.label.toLowerCase()}.`
-  if (p.id === 'kdrive' && !/^\d+$/.test(server.trim())) return 'Le numéro du kDrive ne contient que des chiffres (ex. 123456).'
-  if (p.server && p.id !== 'kdrive') { try { new URL(serverBase(server)) } catch { return 'Adresse du serveur invalide.' } }
-  if (!user.trim()) return `Indique : ${p.userLabel.toLowerCase()}.`
-  return null
+  return presetProblem(p, server, user)?.msg ?? null
 }

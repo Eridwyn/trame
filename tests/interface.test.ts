@@ -2,7 +2,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { askNewPassword } from '../src/share/ui'
 import { palette } from '../src/ui/toolbar'
-import { toast, h } from '../src/ui/dom'
+import { toast, h, dialog } from '../src/ui/dom'
+import { PRESETS, presetProblem } from '../src/sync/webdav-presets'
 import { wireSideKeys, rekeyFocus } from '../src/ui/sidekeys'
 import { keep, _cache } from '../src/ui/thumbs'
 import { newNoteFolder } from '../src/ui/newfolder'
@@ -200,5 +201,18 @@ describe('liens lisibles dans chaque thème de couleur', () => {
     // clair : #4343bf ; sombre : --link #9393f6 sur fond, panneau, survol, accent pâle #2a2b4a, bandeaux
     for (const s of [BG_COLORS.light.bg, BG_COLORS.light.panel, '#e8e8fc', ...BG_COLORS.light.more]) expect(contrast(hexRgb('#4343bf'), hexRgb(s))).toBeGreaterThanOrEqual(4.5)
     for (const s of [BG_COLORS.dark.bg, BG_COLORS.dark.panel, '#2a2b4a', ...BG_COLORS.dark.more]) expect(contrast(hexRgb('#9393f6'), hexRgb(s))).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+describe('formulaire WebDAV : messages et focus', () => {
+  const kd = PRESETS.find((p) => p.id === 'kdrive')!
+  it('les marques gardent leurs majuscules, et le champ fautif est désigné', () => {
+    expect(presetProblem(kd, '', '')).toEqual({ msg: 'Indique : numéro du kDrive.', field: 'server' })
+    expect(presetProblem(kd, '123', '')).toEqual({ msg: 'Indique : adresse e-mail Infomaniak.', field: 'user' })
+  })
+  it('dialog({ focus }) : le focus va sur le champ à corriger', () => {
+    const inp = h('input', {})
+    void dialog({ title: 'T', body: h('div', {}, inp), ok: 'Tester', focus: inp })
+    expect(document.activeElement).toBe(inp)
   })
 })
