@@ -9,6 +9,7 @@ import { storageInfo, askPersist, nearFull, describe as describeStorage } from '
 import { syncOnce, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
+import { PRESETS, presetOf, serverOf, presetError, TRAME_DIR } from '../sync/webdav-presets'
 import type { Storage } from '../sync/storage'
 import { DriveStorage } from '../sync/gdrive'
 import { GoogleAuth, NeedsLogin, builtInClientId } from '../sync/google-auth'
@@ -641,33 +642,69 @@ async function migrateLocalState(hadPlace: boolean) {
   await forgetState(STATE_KEY)
 }
 
-/** Fenêtre de réglage du NAS : on ne rend la config qu'une fois la connexion vérifiée. */
+/** Fenêtre de réglage du NAS ou d'un service WebDAV : on ne rend la config qu'une fois la connexion vérifiée. */
 export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | null> {
   const relay = await relayAvailable()
   const inp = (v: string, ph: string, type = 'text') => h('input', { value: v, placeholder: ph, type, autocomplete: type === 'password' ? 'current-password' : 'off', spellcheck: false } as Partial<HTMLInputElement>)
+  const curPreset = presetOf(cur?.url)
+  const service = h('select', {}) as HTMLSelectElement
+  service.append(h('option', { value: '', textContent: '🖧 Mon NAS (Synology…) ou autre serveur WebDAV' }), ...PRESETS.map((p) => h('option', { value: p.id, textContent: p.name })))
+  service.value = curPreset?.id ?? ''
   const url = inp(cur?.url ?? '', relay ? 'https://192.168.1.10:5006/home/Trame' : 'https://nas.exemple.synology.me:5318/home/Trame')
+  const server = inp(curPreset && cur ? serverOf(curPreset, cur.url) : '', '')
   const user = inp(cur?.user ?? '', 'identifiant DSM')
   const pass = inp(cur?.pass ?? '', 'mot de passe DSM', 'password')
   const insecure = h('input', { type: 'checkbox', checked: cur?.insecure ?? false })
   const direct = h('input', { type: 'checkbox', checked: cur ? cur.via === 'direct' : !relay })
   const m = h('p', { class: 'lock-msg', role: 'alert' })
   const field = (label: string, i: HTMLElement) => h('label', { class: 'lock-field' }, h('span', { textContent: label }), i)
+  const urlF = field('Adresse WebDAV + dossier', url)
+  const serverF = field('Serveur', server)
+  const userF = field('Identifiant', user)
+  const help = h('p', { class: 'muted' })
+  const passHelp = h('p', { class: 'muted small' })
+  const nasOpts = h('div', {}, ...(relay ? [
+    h('label', { class: 'lock-check' }, insecure, ' Certificat du NAS « auto-signé » (adresse IP locale) : l’accepter'),
+    h('label', { class: 'lock-check' }, direct, ' Parler au NAS directement (sinon : via le serveur local de Trame, recommandé)'),
+  ] : [
+    // Trame en ligne / téléphone : pas de serveur local, on passe par le relais posé sur le NAS
+    h('p', { class: 'muted small', textContent: 'Trame en ligne ou sur téléphone : mets ici l’adresse du « relais Trame » installé sur ton NAS (en HTTPS), suivie du dossier. Voir le guide « Trame sur téléphone avec le NAS ».' }),
+  ]))
+  // services en ligne : leurs serveurs refusent les appels directs d'une page web (CORS)
+  const noRelay = h('p', { class: 'muted small warn', textContent: 'Dans le navigateur, ce service refuse les appels directs de Trame : utilise Trame pour Windows (ou le serveur local de Trame), qui passe par son relais.' })
+  const where = h('p', { class: 'muted small' })
+  const sync = () => {
+    const p = PRESETS.find((x) => x.id === service.value) ?? null
+    urlF.hidden = !!p; nasOpts.hidden = !!p
+    serverF.hidden = !p?.server
+    noRelay.hidden = !p || relay
+    if (p?.server) { (serverF.firstChild as HTMLElement).textContent = p.server.label; server.placeholder = p.server.placeholder }
+    ;(userF.firstChild as HTMLElement).textContent = p ? p.userLabel : 'Identifiant'
+    user.placeholder = p ? p.userPh : 'identifiant DSM'
+    pass.placeholder = p ? 'mot de passe' : 'mot de passe DSM'
+    help.textContent = p ? (p.server?.help ?? `Trame range ton coffre (chiffré) dans un dossier « ${TRAME_DIR} » de ton ${p.name}.`)
+      : 'Sur le NAS Synology : installe le paquet « WebDAV Server » et active HTTPS (port 5006). Choisis un dossier partagé où ton compte peut écrire ; Trame y crée son dossier.'
+    passHelp.textContent = p?.passHelp ?? ''
+    passHelp.hidden = !p
+    const u = p && !presetError(p, server.value, user.value) ? p.url(server.value, user.value) : ''
+    where.textContent = u ? `Adresse utilisée : ${u}` : ''
+  }
+  service.onchange = sync; server.oninput = sync; user.oninput = sync
+  sync()
   const body = h('div', {},
-    h('p', { class: 'muted', textContent: 'Sur le NAS Synology : installe le paquet « WebDAV Server » et active HTTPS (port 5006). Choisis un dossier partagé où ton compte peut écrire ; Trame y crée son dossier.' }),
-    field('Adresse WebDAV + dossier', url), field('Identifiant', user), field('Mot de passe', pass),
-    ...(relay ? [
-      h('label', { class: 'lock-check' }, insecure, ' Certificat du NAS « auto-signé » (adresse IP locale) : l’accepter'),
-      h('label', { class: 'lock-check' }, direct, ' Parler au NAS directement (sinon : via le serveur local de Trame, recommandé)'),
-    ] : [
-      // Trame en ligne / téléphone : pas de serveur local, on passe par le relais posé sur le NAS
-      h('p', { class: 'muted small', textContent: 'Trame en ligne ou sur téléphone : mets ici l’adresse du « relais Trame » installé sur ton NAS (en HTTPS), suivie du dossier. Voir le guide « Trame sur téléphone avec le NAS ».' }),
-    ]),
+    field('Service', service), help,
+    urlF, serverF, userF, field('Mot de passe', pass), passHelp, where,
+    nasOpts, noRelay,
     m,
   )
   for (;;) {
-    const ok = await dialog({ title: 'NAS (WebDAV)', body, ok: 'Tester et utiliser', wide: true })
+    const ok = await dialog({ title: 'NAS ou service WebDAV', body, ok: 'Tester et utiliser', wide: true })
     if (!ok) return null
-    const cfg: WebDavConfig = { url: url.value.trim(), user: user.value.trim(), pass: pass.value, via: direct.checked || !relay ? 'direct' : 'relais', insecure: relay && insecure.checked }
+    const p = PRESETS.find((x) => x.id === service.value) ?? null
+    if (p) { const err = presetError(p, server.value, user.value); if (err) { m.textContent = err; continue } }
+    const cfg: WebDavConfig = p
+      ? { url: p.url(server.value, user.value), user: user.value.trim(), pass: pass.value, via: relay ? 'relais' : 'direct' }
+      : { url: url.value.trim(), user: user.value.trim(), pass: pass.value, via: direct.checked || !relay ? 'direct' : 'relais', insecure: relay && insecure.checked }
     if (!/^https?:\/\/./.test(cfg.url)) { m.textContent = 'L’adresse doit commencer par https:// (ou http://).'; continue }
     if (cfg.via === 'direct' && cfg.insecure) { m.textContent = 'Un certificat auto-signé ne peut être accepté que via le serveur local de Trame.'; continue }
     m.textContent = 'Connexion…'
