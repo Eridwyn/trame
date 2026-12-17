@@ -941,3 +941,7 @@ body.storage-full .paper{opacity:.92}
 .org-new{font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:0 6px}
 .org-row{display:flex;align-items:baseline;gap:8px;padding:2px 0 2px 20px}
 .org-row small{margin-left:auto}
+
+/* phrase de passe proposée */
+.dice { margin: -.2rem 0 .4rem }
+.dice-out code { font-size: 1.05em; user-select: all; word-break: break-all }

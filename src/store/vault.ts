@@ -7,11 +7,14 @@
  *    reste lisible et sera chiffré à l'ouverture suivante. Rien n'est réécrit avant d'être chiffré.
  *  - Changer de mot de passe ne rechiffre rien (seule la clé maître est ré-enveloppée).
  *  - PIN : 5 essais faux et il est effacé ; il faut alors le mot de passe.
+ *  - Empreinte / passkey : la clé maître n'est ouverte qu'avec le secret PRF de la passkey (vérification
+ *    de l'utilisateur exigée par l'appareil) ; propre à cet appareil, jamais synchronisée.
  */
 import * as db from './db'
 import * as K from '../crypto/keys'
 import { buf, fromB64, fromUtf8, random, toB64, utf8 } from '../crypto/bytes'
 import * as envelope from '../crypto/envelope'
+import { bioKey } from '../crypto/bio'
 
 export const PIN_TRIES = 5
 const ENCRYPTED_FLAG = 'enc:v1'
@@ -26,6 +29,18 @@ interface PinRecord {
 }
 
 export type PinResult = 'ok' | 'bad' | 'blocked'
+
+/** Déverrouillage par passkey (empreinte, Windows Hello, Bitwarden) : propre à cet appareil, comme le PIN. */
+export interface BioRecord {
+  /** identifiant de la passkey (base64) */
+  cred: string
+  /** sel donné à l'extension PRF (base64) */
+  salt: string
+  /** clé maître enveloppée par la clé dérivée du secret PRF */
+  w: K.Wrapped
+  label: string
+  created: number
+}
 
 /** Ouvre la clé maître d'un AUTRE coffre (sauvegarde venue d'ailleurs) avec son mot de passe ou sa clé de secours. */
 export async function masterOf(h: K.VaultHeader, secret: string): Promise<Uint8Array | null> {
@@ -208,7 +223,7 @@ export class Vault {
       puts.push({ store: 'meta', key: 'enc:v1', rec: await db.sealRecord('meta', Date.now(), 'enc:v1') })
       // ce qui n'est pas réécrit (PIN de l'ancien coffre, état de synchro) est effacé dans la même transaction
       const dels = (await db.rawEntries('meta')).map((e) => String(e.key))
-        .filter((k) => k === 'pin' || (k.startsWith('sync:') && !db.CLEAR_META.has(k)))
+        .filter((k) => k === 'pin' || k === 'bio' || (k.startsWith('sync:') && !db.CLEAR_META.has(k)))
         .map((k) => ({ store: 'meta' as const, key: k }))
       await db.rawTransaction(puts, dels)
     } catch (e) {
@@ -291,6 +306,38 @@ export class Vault {
   async pinTriesLeft(): Promise<number> {
     const rec = await db.get<PinRecord>('meta', 'pin')
     return rec ? PIN_TRIES - rec.tries : 0
+  }
+
+  // ---------------------------------------------------------------- empreinte / passkey (propre à cet appareil)
+  async bioInfo(): Promise<BioRecord | null> { return (await db.get<BioRecord>('meta', 'bio').catch(() => undefined)) ?? null }
+
+  /** Enregistre le déverrouillage par passkey : `secret` = sortie PRF de la passkey pour `salt`. */
+  async setBio(cred: string, salt: string, secret: Uint8Array, label: string) {
+    if (!this.header || !this.master) throw new db.LockedError()
+    if (secret.length < 32) throw new Error('secret trop court')
+    const w = await K.wrap(await bioKey(secret, salt), this.master, this.aad('bio'))
+    await db.put('meta', { cred, salt, w, label, created: Date.now() } satisfies BioRecord, 'bio')
+  }
+
+  async removeBio() { await db.del('meta', ['bio']) }
+
+  /** Ouvre le coffre avec la sortie PRF de la passkey ; false si elle ne correspond pas. */
+  async unlockBio(secret: Uint8Array): Promise<boolean> {
+    if (!this.header) return false
+    const rec = await this.bioInfo()
+    if (!rec || secret.length < 32) return false
+    const m = await K.unwrap(await bioKey(secret, rec.salt), rec.w, this.aad('bio'))
+    if (!m) return false
+    await this.open(m)
+    return true
+  }
+
+  /** Vérifie, coffre ouvert, qu'une sortie PRF redonne bien la clé maître (sans rien changer). */
+  async checkBio(secret: Uint8Array): Promise<boolean> {
+    const rec = await this.bioInfo()
+    if (!rec || !this.master || secret.length < 32) return false
+    const m = await K.unwrap(await bioKey(secret, rec.salt), rec.w, this.aad('bio'))
+    return !!m && m.length === this.master.length && m.every((b, i) => b === this.master![i])
   }
 
   // ---------------------------------------------------------------- pour le journal de secours et l'export

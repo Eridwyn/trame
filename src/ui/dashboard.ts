@@ -546,7 +546,7 @@ export function settingsBlock(app: App, onPick?: () => void): HTMLElement {
     g.append(b)
   }
   item('syncBtn2', '☁', 'Synchronisation', 'Où ton coffre est rangé : Drive, NAS, dossier…', () => app.run('synchro'))
-  item('vaultBtn', '🛡', 'Coffre et sécurité', 'Mot de passe, PIN, clé de secours, verrouillage automatique', () => app.run('coffre'))
+  item('vaultBtn', '🛡', 'Coffre et sécurité', 'Mot de passe, PIN, empreinte, clé de secours, verrouillage automatique', () => app.run('coffre'))
   item('modulesBtn', '🧩', 'Modules', 'Choisir les outils affichés (profils)', () => app.run('modules'))
   item('themeBtn', '🎨', 'Thème', 'Fond et couleur des boutons', () => app.run('theme'))
   item('importBtn', '⇪', 'Importer', 'Restaurer une sauvegarde Trame (.zip ou .json), importer des notes', () => app.run('importer'))

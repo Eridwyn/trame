@@ -60,7 +60,7 @@ export function appCommands(): Command[] {
     { name: 'graphe', icon: '🕸', label: 'Graphe des liens (Alt+G)', also: ['carte', 'liens'], mod: 'graphe', run: (a) => openGraph(a) },
     { name: 'graphe-local', icon: '🕸', label: 'Graphe autour de la note ouverte', mod: 'graphe', when: (a) => !!a.lastNoteId(), run: (a) => openGraph(a, { local: true }) },
     { name: 'synchro', icon: '☁', label: 'Synchronisation : Drive, NAS, dossier', also: ['sync', 'drive', 'nas'], run: (a) => void a.sync.openPanel() },
-    { name: 'coffre', icon: '🛡', label: 'Coffre et sécurité : mot de passe, PIN, clé de secours', also: ['securite', 'pin', 'mot-de-passe'], run: (a) => void openVaultSettings(a, a.vault) },
+    { name: 'coffre', icon: '🛡', label: 'Coffre et sécurité : mot de passe, PIN, empreinte, clé de secours', also: ['securite', 'pin', 'mot-de-passe', 'empreinte', 'passkey'], run: (a) => void openVaultSettings(a, a.vault) },
     { name: 'verrouiller', icon: '🔒', label: 'Verrouiller maintenant (Ctrl+L)', also: ['lock'], run: (a) => void lockNow(a, a.vault) },
     { name: 'modules', icon: '🧩', label: 'Modules : outils affichés', also: ['profil'], run: () => openModules() },
     {
