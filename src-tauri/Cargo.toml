@@ -28,7 +28,7 @@ sha2 = "0.10"
 # vérification ed25519 des mises à jour (ring est déjà compilé pour rustls : aucune crate en plus)
 ring = "0.17"
 base64 = "0.23"
-getrandom = "0.2"
+getrandom = "0.4"
 tokio = { version = "1", features = ["net", "time", "io-util"] }
 
 [dev-dependencies]
