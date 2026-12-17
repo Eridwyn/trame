@@ -234,3 +234,20 @@ describe('calendrier : clavier, ARIA, réponses périmées (audit 0.3.0)', () =>
     stop()
   })
 })
+
+describe('Google Agenda : pagination (audit 0.3.0, M4)', () => {
+  it('suit nextPageToken : rien n’est coupé à 2 500', async () => {
+    const urls: string[] = []
+    const f = (async (url: string) => {
+      urls.push(url)
+      const page = new URL(url).searchParams.get('pageToken')
+      const n = page === null ? 0 : Number(page)
+      const items = Array.from({ length: n < 2 ? 2500 : 10 }, (_, i) => ({ id: `${n}-${i}`, summary: 'x', start: { date: '2026-12-18' }, end: { date: '2026-12-19' } }))
+      return new Response(JSON.stringify({ items, ...(n < 2 ? { nextPageToken: String(n + 1) } : {}) }))
+    }) as unknown as typeof fetch
+    const g = new GCal({ token: async () => 't', invalidate: () => {} }, f)
+    const evs = await g.events([{ id: 'p', name: 'Moi', color: '#123456', primary: true, writable: true }], new Date(2026, 11, 1), new Date(2027, 0, 1))
+    expect(evs).toHaveLength(5010)
+    expect(urls).toHaveLength(3)
+  })
+})

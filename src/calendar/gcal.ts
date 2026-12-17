@@ -9,6 +9,8 @@ import { NeedsLogin } from '../sync/google-auth'
 import { isoDay, parseDay, addDays } from './dates'
 
 const API = 'https://www.googleapis.com/calendar/v3'
+/** Pages lues au plus par agenda et par mois (20 × 2 500 événements : un garde-fou, pas une coupure réelle). */
+const MAX_PAGES = 20
 
 export interface GCalendar { id: string; name: string; color: string; primary: boolean; writable: boolean }
 export interface GEvent {
@@ -181,12 +183,20 @@ export class GCal {
     return out.sort((a, b) => Number(b.primary) - Number(a.primary) || a.name.localeCompare(b.name, 'fr'))
   }
 
-  /** Événements de [from, to[ (jours locaux) des agendas donnés, récurrences dépliées. */
+  /** Événements de [from, to[ (jours locaux) des agendas donnés, récurrences dépliées, toutes les pages. */
   async events(cals: GCalendar[], from: Date, to: Date): Promise<GEvent[]> {
     const q = `singleEvents=true&orderBy=startTime&maxResults=2500&timeMin=${encodeURIComponent(from.toISOString())}&timeMax=${encodeURIComponent(to.toISOString())}`
     const lists = await Promise.all(cals.map(async (c) => {
-      const r = await this.call<{ items?: ApiEvent[] }>('GET', `/calendars/${encodeURIComponent(c.id)}/events?${q}`)
-      return (r.items ?? []).map((e) => fromApi(e, c.id, c.color)).filter((e): e is GEvent => !!e)
+      const out: GEvent[] = []
+      let page = ''
+      // un agenda chargé (récurrences dépliées, agendas partagés) dépasse une page : on suit nextPageToken
+      for (let n = 0; n < MAX_PAGES; n++) {
+        const r = await this.call<{ items?: ApiEvent[]; nextPageToken?: string }>('GET', `/calendars/${encodeURIComponent(c.id)}/events?${q}${page ? '&pageToken=' + encodeURIComponent(page) : ''}`)
+        for (const e of r.items ?? []) { const g = fromApi(e, c.id, c.color); if (g) out.push(g) }
+        page = r.nextPageToken ?? ''
+        if (!page) break
+      }
+      return out
     }))
     return lists.flat().sort((a, b) => a.day.localeCompare(b.day) || Number(b.allDay) - Number(a.allDay) || a.start.localeCompare(b.start))
   }
