@@ -1,10 +1,15 @@
 /** Lot « Interface et accessibilité » : fenêtres, palettes, toast « Annuler », focus des dossiers, vignettes. */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { askNewPassword } from '../src/share/ui'
-import { palette } from '../src/ui/toolbar'
-import { toast, h } from '../src/ui/dom'
+import { palette, buildToolbar } from '../src/ui/toolbar'
+import { Editor } from '@tiptap/core'
+import { schemaExtensions } from '../src/editor/schema'
+import { toast, h, dialog } from '../src/ui/dom'
+import { PRESETS, presetProblem } from '../src/sync/webdav-presets'
 import { wireSideKeys, rekeyFocus } from '../src/ui/sidekeys'
 import { keep, _cache } from '../src/ui/thumbs'
+import { newNoteFolder } from '../src/ui/newfolder'
+import { ACCENTS, BG_COLORS, accentVars, contrast, hexRgb, savedTextWidth, saveTextWidth, applyTextWidth, themePicker } from '../src/ui/themes'
 
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
@@ -169,5 +174,92 @@ describe('vignettes (cache plein, toutes affichées)', () => {
     keep('asset:new2', 'blob:t/new2')
     expect(revoked).toEqual(['blob:t/0'])
     expect(_cache.size).toBe(301) // le reste est affiché (et new2 pas encore posée)
+  })
+})
+
+describe('« Nouvelle note » : jamais dans « Modèles » par défaut', () => {
+  const folders = ['Modèles', 'Modèles / Réseau', 'Réseau', 'Cours']
+  it('modèle ouvert, « Toutes les notes » : premier dossier ordinaire', () => {
+    expect(newNoteFolder(null, 'Modèles', folders)).toBe('Réseau')
+    expect(newNoteFolder(null, 'Modèles / Réseau', folders)).toBe('Réseau')
+  })
+  it('note ordinaire ouverte : son dossier', () => { expect(newNoteFolder(null, 'Cours', folders)).toBe('Cours') })
+  it('« Modèles » choisi dans la barre latérale : respecté', () => { expect(newNoteFolder('Modèles', 'Cours', folders)).toBe('Modèles') })
+  it('aucun dossier ordinaire : « Général »', () => { expect(newNoteFolder(null, 'Modèles', ['Modèles'])).toBe('Général') })
+})
+
+describe('liens lisibles dans chaque thème de couleur', () => {
+  it('accent calculé : ≥ 4,5:1 sur le fond, les fenêtres, l’accent pâle, les boutons et les bandeaux', () => {
+    for (const t of Object.values(BG_COLORS)) {
+      for (const [, , hex] of [...ACCENTS, ['x', 'x', '#facc15'], ['y', 'y', '#22d3ee']] as [string, string, string][]) {
+        const v = accentVars(hex, t.base === 'dark', t.bg, t.panel, t.more)
+        for (const surf of [t.bg, t.panel, v['--accent-soft'], ...t.more]) {
+          expect(contrast(hexRgb(v['--link']), hexRgb(surf))).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    }
+  })
+  it('indigo d’origine (couleurs écrites dans styles.css) : idem', () => {
+    // clair : #4343bf ; sombre : --link #9393f6 sur fond, panneau, survol, accent pâle #2a2b4a, bandeaux
+    for (const s of [BG_COLORS.light.bg, BG_COLORS.light.panel, '#e8e8fc', ...BG_COLORS.light.more]) expect(contrast(hexRgb('#4343bf'), hexRgb(s))).toBeGreaterThanOrEqual(4.5)
+    for (const s of [BG_COLORS.dark.bg, BG_COLORS.dark.panel, '#2a2b4a', ...BG_COLORS.dark.more]) expect(contrast(hexRgb('#9393f6'), hexRgb(s))).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+describe('formulaire WebDAV : messages et focus', () => {
+  const kd = PRESETS.find((p) => p.id === 'kdrive')!
+  it('les marques gardent leurs majuscules, et le champ fautif est désigné', () => {
+    expect(presetProblem(kd, '', '')).toEqual({ msg: 'Indique : numéro du kDrive.', field: 'server' })
+    expect(presetProblem(kd, '123', '')).toEqual({ msg: 'Indique : adresse e-mail Infomaniak.', field: 'user' })
+  })
+  it('dialog({ focus }) : le focus va sur le champ à corriger', () => {
+    const inp = h('input', {})
+    void dialog({ title: 'T', body: h('div', {}, inp), ok: 'Tester', focus: inp })
+    expect(document.activeElement).toBe(inp)
+  })
+})
+
+describe('barre de mise en forme : note non modifiable', () => {
+  it('setOff(true) désactive tous les boutons ; setOff(false) rend leur état (Annuler reste grisé sans historique)', () => {
+    const root = h('div', {}); document.body.append(root)
+    const ed = new Editor({ extensions: schemaExtensions(), content: '<p>a</p>' })
+    const tb = buildToolbar(root, ed)
+    const bold = root.querySelector<HTMLButtonElement>('button[title^="Gras"]')!
+    const undo = root.querySelector<HTMLButtonElement>('button[title^="Annuler"]')!
+    expect(bold.disabled).toBe(false)
+    tb.setOff(true)
+    expect([...root.querySelectorAll<HTMLButtonElement>('button')].every((b) => b.disabled)).toBe(true)
+    ed.commands.setContent('<p>b</p>') // une transaction ne réactive rien
+    expect(undo.disabled).toBe(true)
+    tb.setOff(false)
+    expect(bold.disabled).toBe(false)
+    expect(undo.disabled).toBe(!ed.can().undo())
+    ed.destroy()
+  })
+})
+
+describe('réglage « Largeur du texte »', () => {
+  afterEach(() => { localStorage.removeItem('trame-textw'); delete document.documentElement.dataset.textw })
+  it('confort par défaut (valeur inconnue ignorée), mémorisé sur l’appareil, posé sur <html>', () => {
+    expect(savedTextWidth()).toBe('confort')
+    localStorage.setItem('trame-textw', 'n’importe quoi')
+    expect(savedTextWidth()).toBe('confort')
+    saveTextWidth('plein')
+    expect(localStorage.getItem('trame-textw')).toBe('plein')
+    expect(document.documentElement.dataset.textw).toBe('plein')
+    applyTextWidth('confort')
+    expect(document.documentElement.dataset.textw).toBeUndefined()
+  })
+  it('dans le choix du thème : trois boutons radio, un clic change et garde la sélection', () => {
+    const box = themePicker(); document.body.append(box)
+    const group = box.querySelector('[aria-label="Largeur du texte des notes"]')!
+    const radios = [...group.querySelectorAll<HTMLButtonElement>('[role=radio]')]
+    expect(radios.map((r) => r.textContent)).toEqual(['Confort', 'Large', 'Pleine largeur'])
+    expect(radios[0].getAttribute('aria-checked')).toBe('true')
+    radios[1].focus(); radios[1].click()
+    expect(savedTextWidth()).toBe('large')
+    const again = box.querySelectorAll<HTMLButtonElement>('[aria-label="Largeur du texte des notes"] [role=radio]')
+    expect(again[1].getAttribute('aria-checked')).toBe('true')
+    expect(document.activeElement).toBe(again[1])
   })
 })

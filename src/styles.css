@@ -8,6 +8,7 @@
   --danger-fill:#c62828; /* fond des boutons rouges (texte blanc) : contraste 5,6 */
   --shadow:0 2px 10px rgba(20,25,60,.06); --sel:#c7d2fe;
   --accent-fill:#4343bf; /* fond des boutons pleins (texte blanc) */
+  --link:#4343bf; /* liens : ≥ 4,5:1 sur le fond, les fenêtres, les boutons et les bandeaux (thèmes.ts calcule les autres) */
   /* couleurs du code (fond --code-bg sombre dans tous les thèmes) */
   --hl-key:#c792ea; --hl-fn:#82aaff; --hl-str:#c3e88d; --hl-num:#f78c6c; --hl-com:#8a93b2; --hl-meta:#89ddff; --hl-title:#ffcb6b; --hl-var:#f07178;
 }
@@ -19,13 +20,19 @@
   --danger:#f87171; /* rouge clair sur fond sombre : contraste ≥ 6 */
   --shadow:0 2px 10px rgba(0,0,0,.3); --sel:#3b3f75;
   --accent-fill:#5b5bd6; /* #8b8bf5 avec du texte blanc : contraste 2,9 seulement */
+  --link:#9393f6; /* #8b8bf5 : 4,49 sur le bandeau « attention » */
 }
 [data-bg="sepia"]{--bg:#f4efe4; --panel:#fbf8f1; --side:#ece5d6; --text:#2b2620; --muted:#6b6256; --border:#e0d6c4; --hover:#e5dcc9; --info:#e9efe9; --shadow:0 2px 10px rgba(60,45,20,.08)}
 [data-bg="black"]{--bg:#000; --panel:#0b0b0f; --side:#050507; --border:#1d1d26; --hover:#15151c; --code-bg:#0b0b12; --shadow:0 2px 10px rgba(0,0,0,.6)}
 *{box-sizing:border-box}
+/* l'attribut hidden cache toujours, même quand une règle donne un display (.lock-field{display:flex}…) */
+[hidden]{display:none!important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-size:15px}
 button{font:inherit;color:inherit;cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
+/* liens lisibles dans tous les thèmes (sans règle, le bleu du navigateur : 1,55:1 en sombre) ; un lien-bouton a la couleur du bouton */
+a{color:var(--link)}
+a.btn{color:var(--text);text-decoration:none}
 /* focus clavier toujours visible (la souris ne le montre pas) */
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .folder:focus-visible,.note-item:focus-visible{outline-offset:-2px}
@@ -99,7 +106,7 @@ button:disabled{opacity:.4;cursor:default}
 .tb-ctx{min-height:34px;margin-top:4px;padding-top:4px;border-top:1px dashed var(--border);display:flex;align-items:center}
 .tb-hint{font-size:12px;color:var(--muted);padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tb-hint[hidden]{display:none}
-.tb-hint a{color:var(--accent)}
+.tb-hint a{color:var(--link)}
 .tb-hint kbd{border:1px solid var(--border);border-radius:4px;padding:0 4px;font-size:11px;background:var(--bg)}
 .tb-row[hidden]{display:none}
 .tb-row button{border:none;background:none;border-radius:7px;padding:5px 8px;min-width:30px;font-size:14px;line-height:1.2;display:inline-flex;align-items:center;justify-content:center;gap:2px}
@@ -122,6 +129,9 @@ button:disabled{opacity:.4;cursor:default}
 
 .scroll{flex:1;overflow:auto}
 .paper{max-width:900px;margin:0 auto;padding:28px 40px 140px}
+/* réglage « Largeur du texte » (Thème) : titre et texte de la note plus larges ; sur téléphone, rien ne change */
+[data-textw="large"] .paper{max-width:1240px}
+[data-textw="plein"] .paper{max-width:none}
 .title{width:100%;border:none;outline:none;background:none;color:var(--text);font:inherit;font-size:30px;font-weight:700;padding:0;margin-bottom:4px}
 .meta{font-size:12px;color:var(--muted);margin-bottom:14px}
 .empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:80px 20px;color:var(--muted)}
@@ -136,7 +146,7 @@ button:disabled{opacity:.4;cursor:default}
 .editor h3{font-size:17px;margin:18px 0 4px;color:var(--accent)}
 .editor h4{font-size:15.5px;margin:14px 0 4px}
 .editor p{margin:6px 0}
-.editor a{color:var(--accent);text-decoration:underline;cursor:pointer}
+.editor a{color:var(--link);text-decoration:underline;cursor:pointer}
 .editor code{background:var(--accent-soft);color:var(--accent);padding:1px 6px;border-radius:5px;font-family:Consolas,"Cascadia Code",monospace;font-size:.92em}
 .editor kbd{border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:0 5px;font-family:Consolas,monospace;font-size:.88em;background:var(--panel)}
 .editor pre{background:var(--code-bg);color:var(--code-text);padding:14px 16px;border-radius:10px;overflow:auto;font-family:Consolas,"Cascadia Code",monospace;font-size:13.5px;line-height:1.5}
@@ -329,6 +339,17 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
   .editor img,.editor video,.editor svg{max-width:100%;height:auto}
   .editor pre{white-space:pre-wrap;word-break:break-word}
   .editor .notelink{padding:2px 4px}
+  /* bloc de code : la barre (langage, En commande, Copier) passe dans le flux, au-dessus du code (elle le recouvrait sur 2 lignes) */
+  .editor .cb-bar{position:static;flex-wrap:wrap;justify-content:flex-start;padding:6px 8px 0;background:var(--code-bg);border-radius:10px 10px 0 0;opacity:1}
+  .editor .cb-bar select,.editor .cb-bar button{min-height:36px}
+  .editor .codeblock pre{padding-top:10px;border-top-left-radius:0;border-top-right-radius:0}
+  /* tableaux larges : défilement horizontal plutôt que des mots coupés lettre par lettre */
+  .editor table{table-layout:auto;width:auto;min-width:100%}
+  .editor td,.editor th{overflow-wrap:normal;min-width:4.5em}
+  /* cibles tactiles : bouton du bandeau (« Libérer de la place… »), « ✎ Personnaliser » des modèles */
+  .banner .btn{min-height:44px}
+  .tpl-edit{min-width:44px;min-height:44px;top:0;right:0}
+  .tpl-card{padding-right:48px}
 }
 @media print{
   .side,.topbar,.toolbar,#banners,.toc,.toc-pop{display:none!important}
@@ -727,6 +748,9 @@ button.toc-tw:hover{color:var(--accent)}
 .tp-bg.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .tp-chip{width:42px;height:26px;border-radius:7px;border:1px solid rgba(128,128,128,.35)}
 .tp-chip.auto{background:linear-gradient(135deg,#f6f7fb 50%,#14161f 50%)!important}
+.tp-wico{position:relative;width:42px;height:26px;border-radius:7px;border:1px solid rgba(128,128,128,.35);background:var(--panel)}
+.tp-wico::before{content:"";position:absolute;top:6px;bottom:6px;left:50%;transform:translateX(-50%);width:var(--w,45%);background:repeating-linear-gradient(var(--muted) 0 2px,transparent 2px 5px)}
+.tp-wico-large{--w:70%}.tp-wico-plein{--w:90%}
 .tp-acc{align-items:center}
 .tp-dot{width:30px;height:30px;border-radius:50%;border:2px solid transparent;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
 .tp-dot.on{border-color:var(--text);transform:scale(1.08)}
@@ -741,7 +765,8 @@ button.toc-tw:hover{color:var(--accent)}
 body.at-home .brand-home{color:var(--accent)}
 body.at-home #toolbar,body.at-home #findHost,body.at-home #tocPop{display:none!important}
 body.at-home .topbar>:not(#listBtn):not(#backBtn):not(#fwdBtn):not(.status){display:none!important}
-.home{max-width:1240px;margin:0 auto;padding:22px 28px 60px}
+/* pleine largeur : la grille ajoute des colonnes selon la place (3 sur un portable, 4 à 6 sur grand écran) */
+.home{padding:22px 28px 60px;container-type:inline-size;container-name:home}
 .home[hidden]{display:none}
 .home-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .home-greet h1{margin:0;font-size:26px}
@@ -809,7 +834,10 @@ body.at-home .topbar>:not(#listBtn):not(#backBtn):not(#fwdBtn):not(.status){disp
 .w-add{outline:2px dashed var(--accent)!important;background:var(--accent-soft)}
 .w-add-list{display:flex;flex-wrap:wrap;gap:6px}
 .home-emptyb{grid-column:1/-1}
-@media (max-width:1100px){.home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.widget.ww3,.widget.ww4{grid-column:span 2}}
+@container home (max-width:819px){.home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.widget.ww3,.widget.ww4{grid-column:span 2}}
+@container home (min-width:820px) and (max-width:1399px){.home-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.widget.ww4{grid-column:span 3}}
+@container home (min-width:1800px){.home-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@container home (min-width:2150px){.home-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media (max-width:640px){.home{padding:14px 12px 40px}.home-grid{grid-template-columns:minmax(0,1fr)}.widget.ww2,.widget.ww3,.widget.ww4{grid-column:span 1}.widget.wh2,.widget.wh3{grid-row:span 1}}
 
 /* ---------- palette (Ctrl+K, / dans la recherche) ---------- */
@@ -892,6 +920,8 @@ body.storage-full .paper{opacity:.92}
 .tpl-badge{font-weight:600;color:var(--accent)}
 .tplbar input,.tplbar select{padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font:inherit;font-size:13px}
 .tplbar .tpl-title{min-width:220px}
+/* « Titre des notes », « Champs : … » : --muted sur l'accent pâle n'atteint pas 4,5:1 en sombre (4,26) */
+[data-theme="dark"] .tplbar .muted{color:var(--text)}
 .tpl-vars{flex-basis:100%}
 .tpl-fields{display:grid;gap:4px;max-height:60vh;overflow:auto}
 /* ---- bloc de code → commande */

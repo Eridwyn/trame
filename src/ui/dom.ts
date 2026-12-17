@@ -149,7 +149,7 @@ export function modal(ov: HTMLElement, box: HTMLElement, cancel: () => void): ()
 }
 
 /** Petite fenêtre de dialogue (remplace prompt/confirm du navigateur). `plain` : bouton OK sans mise en avant. */
-export function dialog(opts: { title: string; body?: Node | string; input?: string; placeholder?: string; password?: boolean; ok?: string; cancel?: string | false; danger?: boolean; wide?: boolean; plain?: boolean }): Promise<string | null> {
+export function dialog(opts: { title: string; body?: Node | string; input?: string; placeholder?: string; password?: boolean; ok?: string; cancel?: string | false; danger?: boolean; wide?: boolean; plain?: boolean; /** élément du corps à focaliser à l'ouverture (ex. le champ à corriger) */ focus?: HTMLElement | null }): Promise<string | null> {
   return new Promise((res) => {
     const input = opts.input !== undefined ? h('input', { class: 'dlg-in', value: opts.input, placeholder: opts.placeholder ?? '', type: opts.password ? 'password' : 'text' }) : null
     input?.setAttribute('aria-label', opts.placeholder || opts.title)
@@ -166,8 +166,8 @@ export function dialog(opts: { title: string; body?: Node | string; input?: stri
       if (e.key === 'Enter' && input && document.activeElement === input) { e.preventDefault(); close(input.value) }
     })
     // action dangereuse : le focus va sur Annuler (Entrée par réflexe ne détruit rien)
-    ;(opts.danger && noB ? noB : input ?? okB).focus()
-    input?.select()
+    if (opts.focus && box.contains(opts.focus)) opts.focus.focus()
+    else { ;(opts.danger && noB ? noB : input ?? okB).focus(); input?.select() }
   })
 }
 
