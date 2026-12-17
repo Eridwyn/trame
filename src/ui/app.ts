@@ -30,6 +30,7 @@ import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
 import { renderTemplateBar, openTemplatePicker } from '../templates/ui'
+import { openCodeToCommand } from '../modules/ui'
 import { isTemplateFolder, userTemplates, instantiate, autoValues, JOURNAL_TPL } from '../templates/templates'
 import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
@@ -257,6 +258,9 @@ export class App {
     ctx.displayUrl = (src) => media.displayUrl(src)
     ctx.toast = toast
     ctx.openAI = () => openAI(this)
+    ctx.codeToCommand = null
+    const syncCodeCmd = () => { ctx.codeToCommand = isOn('commandes') ? (code) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }) : null }
+    syncCodeCmd(); onModules(syncCodeCmd)
     ctx.editDrawing = (src, done) => {
       if (this.readOnly) { toast('Lecture seule'); return }
       if (!this.roomToWrite()) return

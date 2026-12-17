@@ -893,3 +893,11 @@ body.storage-full .paper{opacity:.92}
 .tplbar .tpl-title{min-width:220px}
 .tpl-vars{flex-basis:100%}
 .tpl-fields{display:grid;gap:4px;max-height:60vh;overflow:auto}
+/* ---- bloc de code → commande */
+.c2c-rows{display:grid;gap:4px;max-height:34vh;overflow:auto;margin:6px 0}
+.c2c-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 6px;border-radius:6px}
+.c2c-row:hover{background:var(--hover)}
+.c2c-row code{font-family:Consolas,"Cascadia Mono",monospace;background:var(--accent-soft);padding:1px 6px;border-radius:5px}
+.c2c-name{width:130px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font:inherit}
+.c2c-out{max-height:26vh;overflow:auto}
+.cm-src{margin:0 0 8px}

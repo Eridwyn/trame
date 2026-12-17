@@ -247,7 +247,7 @@ export async function copyText(text: string): Promise<boolean> {
  * Vue d'un bloc de code dans l'éditeur : barre (langage, Copier) au-dessus du <pre>.
  * La barre n'est pas du contenu : ProseMirror l'ignore (pas de saisie, pas de sélection dedans).
  */
-export function codeBlockView(opts: { toast: (m: string) => void }) {
+export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: () => ((code: string) => void) | null }) {
   return ({ node, editor, getPos }: { node: PMNode; editor: { isEditable: boolean; view: import('@tiptap/pm/view').EditorView }; getPos: () => number | undefined }) => {
     let cur = node
     const dom = document.createElement('div')
@@ -268,7 +268,14 @@ export function codeBlockView(opts: { toast: (m: string) => void }) {
     copy.className = 'cb-copy'
     copy.textContent = '⧉ Copier'
     copy.title = 'Copier le code'
-    bar.append(sel, copy)
+    const cmd = document.createElement('button')
+    cmd.type = 'button'
+    cmd.className = 'cb-cmd'
+    cmd.textContent = '⚡ En commande'
+    cmd.title = 'Faire de ce bloc une commande à variables (IP, interfaces, VLAN… à remplir)'
+    const showCmd = () => { cmd.hidden = !opts.toCommand?.() }
+    showCmd()
+    bar.append(sel, cmd, copy)
     const pre = document.createElement('pre')
     const code = document.createElement('code')
     pre.append(code)
@@ -291,6 +298,14 @@ export function codeBlockView(opts: { toast: (m: string) => void }) {
       const tr = editor.view.state.tr.setNodeMarkup(pos, undefined, { ...cur.attrs, language: sel.value || null })
       editor.view.dispatch(tr)
       editor.view.focus()
+    })
+    dom.addEventListener('mouseenter', showCmd) // module coupé ou rallumé entre-temps
+    cmd.addEventListener('mousedown', (e) => e.preventDefault())
+    cmd.addEventListener('click', () => {
+      const f = opts.toCommand?.()
+      if (!f) { showCmd(); return }
+      if (!cur.textContent.trim()) { opts.toast('Le bloc est vide'); return }
+      f(cur.textContent)
     })
     copy.addEventListener('mousedown', (e) => e.preventDefault()) // garde la sélection et le focus dans la note
     copy.addEventListener('click', () => {

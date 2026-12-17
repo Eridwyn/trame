@@ -2,7 +2,9 @@
 import type { Editor } from '@tiptap/core'
 import { h, toast, dialog, modal } from '../ui/dom'
 import { MODULES, PROFILES, current, saveModules, profileOf, type ModuleId } from './modules'
-import { loadTemplates, saveTemplate, deleteTemplate, visible, newTemplate, parseVars, fill, type Template } from './commandes'
+import { loadTemplates, saveTemplate, deleteTemplate, visible, newTemplate, parseVars, fill, loadFavs, saveFavs, type Template } from './commandes'
+import { detect, toTemplate, validName, type Candidate, type Kind } from './detect'
+import { ctx } from '../editor/context'
 
 function overlay(box: HTMLElement) {
   const ov = h('div', { class: 'overlay' }, box)
@@ -116,7 +118,10 @@ export async function openCommandes(editor: Editor, startId?: string) {
       await deleteTemplate(t.id); Object.assign(store, await loadTemplates())
       chosen = visible(store)[0] ?? null; renderList(); show()
     }
-    right.append(h('h4', { textContent: t.name || 'Sans nom' }),
+    const srcTitle = t.noteId ? ctx.noteTitle(t.noteId) : null
+    const src = srcTitle ? h('button', { type: 'button', class: 'btn small cm-src', textContent: `📝 ${srcTitle}`, title: 'Ouvrir la note d’où vient cette commande' }) : ''
+    if (src) src.onclick = () => { close(); ctx.openNote(t.noteId!) }
+    right.append(h('h4', { textContent: t.name || 'Sans nom' }), src,
       vars.length ? form : h('p', { class: 'muted', textContent: 'Ce modèle n’a pas de variable.' }),
       h('div', { class: 'section-label', textContent: 'Résultat' }), out,
       h('label', { class: 'cm-opt' }, asCode, ' insérer en bloc de code'),
@@ -158,4 +163,65 @@ export function insert(editor: Editor, text: string, asCode: boolean) {
   if (asCode && !editor.isActive('codeBlock')) ch.insertContent({ type: 'codeBlock', content: [{ type: 'text', text }] }).run()
   else if (asCode || !text.includes('\n')) ch.insertContent({ type: 'text', text }).run()
   else ch.insertContent(text.split('\n').map((l) => ({ type: 'paragraph', content: l ? [{ type: 'text', text: l }] : [] }))).run()
+}
+
+// ------------------------------------------------------------------ bloc de code → commande
+const KIND_LABEL: Record<Kind, string> = {
+  ip: 'adresse IP', masque: 'masque', wildcard: 'masque inverse', passerelle: 'passerelle', dns: 'DNS',
+  interface: 'interface', vlan: 'VLAN', 'hôte': 'nom d’hôte', port: 'port',
+}
+
+/**
+ * « ⚡ En commande » sur un bloc de code : ce qui change d'une fois à l'autre est proposé en variables
+ * (cochées d'office, renommables), aperçu en direct, puis la commande rejoint tes commandes favorites.
+ */
+export async function openCodeToCommand(code: string, from: { noteId?: string; title?: string; lang?: string } = {}) {
+  const cands = detect(code)
+  const on = new Set<Candidate>(cands)
+  const first = code.split('\n').map((l) => l.trim()).find(Boolean) ?? ''
+  const name = h('input', { class: 'dlg-in', value: (from.title ? from.title + ' : ' : '') + first.slice(0, 40), placeholder: 'Nom de la commande, ex : Cisco : VLAN + port en accès' })
+  name.setAttribute('aria-label', 'Nom de la commande')
+  const defaults = h('input', { type: 'checkbox', checked: true })
+  const fav = h('input', { type: 'checkbox', checked: true })
+  const rows = h('div', { class: 'c2c-rows' })
+  const out = h('pre', { class: 'cm-out c2c-out' })
+  const msg = h('p', { class: 'lock-msg', role: 'alert' })
+  const render = () => {
+    const bad = cands.find((c) => on.has(c) && !validName(c.name))
+    msg.textContent = bad ? `Nom de variable invalide : « ${bad.name} » (lettres, chiffres, - et _).` : ''
+    out.textContent = toTemplate(code, cands.filter((c) => on.has(c)), defaults.checked)
+  }
+  for (const c of cands) {
+    const cb = h('input', { type: 'checkbox', checked: true })
+    cb.setAttribute('aria-label', `Variable pour ${c.value}`)
+    const nm = h('input', { class: 'c2c-name', value: c.name, spellcheck: false })
+    nm.setAttribute('aria-label', `Nom de la variable pour ${c.value}`)
+    cb.onchange = () => { if (cb.checked) on.add(c); else on.delete(c); nm.disabled = !cb.checked; render() }
+    nm.oninput = () => { c.name = nm.value.trim(); render() }
+    rows.append(h('label', { class: 'c2c-row' }, cb, h('code', { textContent: c.value }), h('small', { class: 'muted', textContent: KIND_LABEL[c.kind] + (c.spans.length > 1 ? ` · ${c.spans.length} fois` : '') }), h('span', { textContent: '→ {' }), nm, h('span', { textContent: '}' })))
+  }
+  defaults.onchange = render
+  render()
+  const body = h('div', { class: 'c2c' },
+    cands.length
+      ? h('p', { class: 'muted small', textContent: 'Coche ce qui doit devenir une variable, et renomme-la si tu veux. Une même valeur à plusieurs endroits = une seule variable.' })
+      : h('p', { class: 'muted small', textContent: 'Rien de repéré (IP, interface, VLAN, nom d’hôte, port) : la commande sera enregistrée telle quelle ; tu pourras ajouter des {variables} avec ✎ Modifier.' }),
+    rows,
+    h('label', { class: 'cm-opt' }, defaults, ' garder les valeurs actuelles comme valeurs par défaut'),
+    h('div', { class: 'section-label', textContent: 'Commande' }), out,
+    h('label', { class: 'lock-field' }, h('span', { textContent: 'Nom' }), name),
+    h('label', { class: 'cm-opt' }, fav, ' ★ en favorite (en haut du widget « Commandes »)'),
+    msg)
+  setTimeout(() => name.focus(), 0)
+  for (;;) {
+    const ok = await dialog({ title: '⚡ Faire une commande de ce bloc', body, ok: 'Ajouter à mes commandes', wide: true })
+    if (!ok) return
+    if (msg.textContent) continue
+    if (!name.value.trim()) { msg.textContent = 'Donne un nom à la commande.'; name.focus(); continue }
+    break
+  }
+  const t: Template = { ...newTemplate(name.value.trim(), out.textContent ?? ''), ...(from.noteId ? { noteId: from.noteId } : {}) }
+  await saveTemplate(t)
+  if (fav.checked) { const f = loadFavs(); f.add(t.id); saveFavs(f) }
+  toast(`Commande « ${t.name} » ajoutée : 🧩 Alt+M pour la remplir`, 5000)
 }

@@ -9,7 +9,7 @@ import { h, toast, dialog, fmtDate } from './dom'
 import { isOn, type ModuleId } from '../modules/modules'
 import { attachPalette, available } from './palette'
 import { parseIp, calcNet, i2ip, maskOf } from '../tools/reseau'
-import { loadTemplates, visible as visibleTemplates } from '../modules/commandes'
+import { loadTemplates, visible as visibleTemplates, loadFavs, saveFavs } from '../modules/commandes'
 import { docText } from '../editor/text'
 import { isTemplateFolder } from '../templates/templates'
 import { themePicker } from './themes'
@@ -491,11 +491,6 @@ function uncheck(app: App, id: string, path: number[], text: string): boolean {
   return true
 }
 
-/** Modèles de commandes favoris (identifiants seulement). */
-function loadFavs(): Set<string> {
-  try { const v = JSON.parse(localStorage.getItem('trame-cmd-fav') || '[]'); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []) } catch { return new Set() }
-}
-function saveFavs(f: Set<string>) { try { localStorage.setItem('trame-cmd-fav', JSON.stringify([...f])) } catch { /* plein */ } }
 /** Dernière adresse du widget « Calcul IP » : en mémoire seulement, oubliée au verrouillage. */
 let lastIp = ''
 
