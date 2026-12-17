@@ -24,10 +24,9 @@ export const NoteLinkSuggest = Extension.create({
           return hits
         },
         command: async ({ editor, range, props }) => {
-          let hit: NoteHit | null = 'create' in props ? await ctx.createNote(props.create) : props
+          const hit: NoteHit | null = 'create' in props ? await ctx.createNote(props.create) : props
           if (!hit) return
           editor.chain().focus().insertContentAt(range, [{ type: 'noteLink', attrs: { id: hit.id, title: hit.title } }, { type: 'text', text: ' ' }]).run()
-          hit = null
         },
         render: () => {
           let box: HTMLDivElement | null = null

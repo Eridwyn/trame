@@ -43,7 +43,8 @@ export function findMatches(doc: PMNode, q: FindQuery): Match[] {
     if (q.kind === 'marks') sp = rawSpans(s, q.marks)
     else if (q.text) {
       // pliage caractère par caractère : les positions restent alignées sur le texte d'origine
-      let hay = '', needle = q.exact ? q.text : F(q.text)
+      let hay = ''
+      const needle = q.exact ? q.text : F(q.text)
       const idx: number[] = []
       if (q.exact) { hay = s; for (let i = 0; i < s.length; i++) idx.push(i) }
       else for (let i = 0; i < s.length; i++) { const f = F(s[i]); for (let k = 0; k < f.length; k++) { hay += f[k]; idx.push(i) } }

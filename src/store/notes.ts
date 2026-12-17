@@ -22,6 +22,7 @@ import { EMPTY_DOC, uid, type Note, type Version } from '../model'
 import { externalizeDoc, type Sink } from './externalize'
 import { LOG_KEY, record, type FolderLog } from './folder-log'
 import { freeT, isRescue, versionsToDrop } from './versions'
+import { forgetTrimmed } from './trimmed'
 
 export { isRescue }
 
@@ -73,7 +74,7 @@ export class NoteStore {
    * Si la base a changé entre-temps (la synchro a apporté une version d'un autre appareil pendant qu'on
    * tapait), cette version est versée dans l'historique avant d'être recouverte : jamais perdue.
    */
-  private known = new Map<string, number>()
+  private known = new Map<string, string>()
   /** Dossier, corbeille, épingle tels que la base les avait à ce moment-là (pour garder ceux changés ailleurs). */
   private knownMeta = new Map<string, Meta>()
   /** Note en cours de frappe, pas encore copiée dans la mémoire (fourni par l'interface) : jamais rechargée. */
@@ -82,6 +83,21 @@ export class NoteStore {
   unreadable: ((doc: JSONContent) => boolean) | null = null
   /** Appelé quand un journal de secours illisible a été mis de côté (l'interface le signale). */
   onOrphan: (() => void) | null = null
+  /**
+   * Onglet en lecture seule (un autre onglet de Trame écrit) : ce magasin n'écrit RIEN, ni note, ni dossier,
+   * ni journal de secours. Sinon il enregistrerait sa copie périmée par-dessus le travail de l'autre onglet.
+   */
+  readOnly = false
+  /** Appelé quand une modification est refusée parce que l'onglet est en lecture seule. */
+  onReadOnly: (() => void) | null = null
+  private refuse(): boolean {
+    if (!this.readOnly) return false
+    this.onReadOnly?.()
+    return true
+  }
+  private assertWritable() {
+    if (this.refuse()) throw new Error('Lecture seule : Trame est ouverte dans un autre onglet')
+  }
   /** Journal chiffré gardé prêt, pour l'écrire SANS attendre à la fermeture (le chiffrement est asynchrone). */
   private prepared: string | null = null
   private preparing = false
@@ -97,12 +113,16 @@ export class NoteStore {
   async load() {
     const all = await db.getAll<Note>('notes')
     const fresh = new Map(all.map((n) => [n.id, n]))
-    // garantie 2 : une note non enregistrée garde sa version mémoire
-    for (const id of this.dirty) { const m = this.notes.get(id); if (m) fresh.set(id, m) }
-    for (const n of all) if (!this.dirty.has(n.id)) this.see(n)
+    // garantie 2 : une note non enregistrée garde sa version mémoire, de même que la note en cours de frappe
+    // (pas encore copiée dans la mémoire) : ni remplacée ni marquée « vue » ; son enregistrement verra que
+    // la base a changé et versera l'autre version dans l'historique (comme reload)
+    const keep = (id: string) => this.dirty.has(id) || this.isEditing(id)
+    for (const [id, m] of this.notes) if (keep(id)) fresh.set(id, m)
+    for (const n of all) if (!keep(n.id)) this.see(n)
     this.notes = fresh
     this.folders = (await db.get<string[]>('meta', 'folders')) ?? ['Général']
-    await this.replayJournal()
+    // le journal de secours appartient à l'onglet qui écrit : l'onglet en lecture seule ne le rejoue pas
+    if (!this.readOnly) await this.replayJournal()
     this.emit()
   }
 
@@ -132,7 +152,7 @@ export class NoteStore {
   }
 
   private see(n: Note) {
-    this.known.set(n.id, n.updated)
+    this.known.set(n.id, stampOf(n))
     this.knownMeta.set(n.id, { folder: n.folder, trashed: n.trashed, pinned: n.pinned })
   }
 
@@ -143,6 +163,7 @@ export class NoteStore {
 
   /** Crée la note tout de suite en mémoire (utilisable immédiatement) ; l'écriture suit. */
   create(folder: string, title = '', doc: JSONContent = EMPTY_DOC): Note {
+    this.assertWritable()
     const now = Date.now()
     const n: Note = { id: uid(), title, folder, doc, created: now, updated: now, pinned: false }
     this.notes.set(n.id, n)
@@ -156,6 +177,7 @@ export class NoteStore {
   update(id: string, patch: Partial<Omit<Note, 'id'>>) {
     const n = this.notes.get(id)
     if (!n) return
+    if (this.refuse()) return
     if (patch.doc && isEmptyDoc(patch.doc) && !isEmptyDoc(n.doc) && this.unreadable?.(n.doc)) {
       // garde-fou : une note venue d'une version plus récente de Trame n'est jamais remplacée par un texte vide
       console.warn('Trame : document vide refusé par-dessus une note illisible ici', id)
@@ -169,9 +191,9 @@ export class NoteStore {
     if (!Object.keys(patch).length) return
     const last = this.lastSnap.get(id)
     if (last === undefined || Date.now() - last > SNAP_EVERY) {
-      // garantie 3 : photo de l'état AVANT cette modification
+      // garantie 3 : photo de l'état AVANT cette modification (une note encore vide n'a rien à garder)
       this.lastSnap.set(id, Date.now())
-      this.pendingSnaps.set(id, { noteId: id, t: Date.now(), title: n.title, doc: n.doc, why: 'Avant modification' })
+      if (!isEmptyDoc(n.doc) || n.title) this.pendingSnaps.set(id, { noteId: id, t: Date.now(), title: n.title, doc: n.doc, why: 'Avant modification' })
     }
     // l'heure d'une note ne recule jamais (horloge en retard ici, version venue d'un appareil en avance) :
     // une modification faite après avoir vu une version est toujours « plus récente » qu'elle
@@ -183,7 +205,37 @@ export class NoteStore {
     if ('title' in patch || 'folder' in patch || 'pinned' in patch || 'trashed' in patch) this.emit()
   }
 
+  /**
+   * Range des notes dans d'autres dossiers SANS les modifier : ni photo « Avant modification » (le texte ne
+   * change pas), ni nouvelle date « modifiée » (l'ordre « Reprendre » reste celui du travail). `moved` change,
+   * ce qui suffit à la synchro (nouvelle enveloppe, fusion partie par partie) et aux autres onglets.
+   * Une seule écriture pour toutes les notes, un seul rafraîchissement. Rend les notes vraiment déplacées.
+   */
+  async move(moves: { id: string; folder: string }[]): Promise<string[]> {
+    if (this.refuse()) return []
+    const done: string[] = []
+    for (const m of moves) {
+      const n = this.notes.get(m.id)
+      if (!n || n.folder === m.folder) continue
+      n.folder = m.folder
+      n.moved = Math.max(Date.now(), (n.moved ?? 0) + 1)
+      this.rev.set(m.id, (this.rev.get(m.id) ?? 0) + 1)
+      this.dirty.add(m.id)
+      done.push(m.id)
+    }
+    if (!done.length) return done
+    this.prepareJournal()
+    this.emit()
+    await this.flush()
+    return done
+  }
+
   private pendingSnaps = new Map<string, Version>()
+  /**
+   * Nombre d'écritures réellement faites dans la base (notes ou versions). La synchro ne repart qu'après
+   * une vraie écriture : un enregistrement sans rien à écrire ne la relance pas.
+   */
+  writes = 0
 
   private schedule() {
     if (this.timer) clearTimeout(this.timer)
@@ -207,6 +259,9 @@ export class NoteStore {
   }
 
   private async writeDirty() {
+    if (this.readOnly) return
+    // photos vides (note neuve sans titre) : rien à garder, elles ne doivent pas rester en attente
+    for (const [id, v] of this.pendingSnaps) if (isEmptyDoc(v.doc) && !v.title) this.pendingSnaps.delete(id)
     if (!this.dirty.size && !this.pendingSnaps.size) return
     if (this.paused()) {
       // garantie 6 : stockage plein, on ne tente rien (l'échec serait sûr) ; le journal garde tout
@@ -215,7 +270,8 @@ export class NoteStore {
       return
     }
     const ids = [...this.dirty]
-    const snaps = [...this.pendingSnaps.values()].filter((v) => !isEmptyDoc(v.doc) || v.title)
+    const taken = [...this.pendingSnaps.values()]
+    const snaps = [...taken]
     // copie figée de ce qu'on écrit : si l'utilisateur tape pendant l'écriture, la note restera sale
     const copies = ids.map((id) => structuredClone(this.notes.get(id))).filter(Boolean) as Note[]
     const stamp = new Map(copies.map((c) => [c.id, this.rev.get(c.id) ?? 0]))
@@ -231,10 +287,11 @@ export class NoteStore {
         const k = this.known.get(c.id)
         if (k === undefined) continue
         const there = await db.get<Note>('notes', c.id).catch(() => undefined)
-        if (!there || there.updated === k) continue
+        if (!there || stampOf(there) === k) continue
         // la nôtre est écrite APRÈS avoir vu celle-là : toujours plus récente, même avec une horloge en
         // retard ici (sinon l'autre appareil la croit plus ancienne et les deux se renvoient leur version)
         c.updated = Math.max(c.updated, there.updated + 1)
+        if (there.moved !== undefined) c.moved = Math.max(c.moved ?? 0, there.moved)
         // dossier, corbeille, épingle changés ailleurs et pas ici : on garde ceux d'ailleurs
         const base = this.knownMeta.get(c.id), meta: Partial<Meta> = {}
         if (base) for (const f of META_FIELDS) if (c[f] === base[f] && there[f] !== base[f]) Object.assign(meta, { [f]: there[f] })
@@ -257,17 +314,22 @@ export class NoteStore {
         if (!m) continue
         if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id) && m.doc !== c.doc) m.doc = c.doc
         if (c.updated > m.updated) m.updated = c.updated // l'heure ne recule jamais
+        if (c.moved !== undefined && c.moved > (m.moved ?? 0)) m.moved = c.moved
         const meta = fromThere.get(c.id), base = this.knownMeta.get(c.id)
         for (const f of META_FIELDS) if (meta && f in meta && base && m[f] === base[f]) { Object.assign(m, { [f]: meta[f] }); metaChanged = true }
       }
-      snaps.forEach((v) => this.pendingSnaps.delete(v.noteId))
+      // seulement les photos écrites (une photo prise pendant l'écriture attend la suivante)
+      for (const v of taken) if (this.pendingSnaps.get(v.noteId) === v) this.pendingSnaps.delete(v.noteId)
+      this.writes++
       for (const c of copies) {
         this.see(c)
         this.failed.delete(c.id)
         if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id)) this.dirty.delete(c.id)
       }
       if (metaChanged) this.emit()
-      await this.clearJournal(copies.map((c) => c.id))
+      // seulement ce qui est vraiment écrit : une note retapée pendant l'écriture reste dans le journal
+      // (sinon, page tuée juste après, la dernière frappe serait perdue)
+      await this.clearJournal(copies.map((c) => c.id).filter((id) => !this.dirty.has(id)))
       if (this.dirty.size) this.prepareJournal(); else this.prepared = null
       if (snaps.length) void this.prune(snaps.map((s) => s.noteId))
       this.setState(this.failed.size ? this.errorState() : { kind: 'saved' })
@@ -343,7 +405,7 @@ export class NoteStore {
   }
   /** Rend une promesse : coffre ouvert, le chiffrement est asynchrone. */
   async writeJournal(): Promise<boolean> {
-    if (!this.dirty.size) return true
+    if (!this.dirty.size || this.readOnly) return true
     try {
       await this.saveJournal(await this.journalWithDirty())
       return true
@@ -376,7 +438,7 @@ export class NoteStore {
    * writeJournal(), lancée juste après, les ajoute si la page vit encore).
    */
   writeJournalNow(): boolean {
-    if (!this.dirty.size) return true
+    if (!this.dirty.size || this.readOnly) return true
     try {
       if (!this.crypt) {
         let j: Record<string, Note> = {}
@@ -438,9 +500,12 @@ export class NoteStore {
 
   /** Suppression définitive (depuis la corbeille) : la note et ses versions. */
   async purge(id: string) {
+    this.assertWritable()
     await this.flush()
     const vs = await this.versions(id)
     await db.del('versions', vs.map((v) => [v.noteId, v.t]))
+    // ses versions retirées d'ici seulement partent aussi du stockage synchronisé
+    await forgetTrimmed(id)
     await db.del('notes', [id])
     this.notes.delete(id)
     this.dirty.delete(id)
@@ -454,6 +519,7 @@ export class NoteStore {
    * dossiers : un dossier supprimé ici ne revient pas d'un autre appareil.
    */
   async setFolders(f: string[]) {
+    if (this.refuse()) return
     const shown = this.folders
     const [stored, log] = await Promise.all([db.get<string[]>('meta', 'folders'), db.get<FolderLog>('meta', LOG_KEY)])
     const gone = new Set(shown.filter((x) => !f.includes(x)))
@@ -477,6 +543,7 @@ export class NoteStore {
   }
 
   async snapshot(noteId: string, why: string) {
+    this.assertWritable()
     const n = this.notes.get(noteId)
     if (!n) return
     await this.flush()
@@ -489,6 +556,7 @@ export class NoteStore {
   }
 
   async restore(v: Version) {
+    this.assertWritable()
     await this.snapshot(v.noteId, 'Avant restauration')
     this.update(v.noteId, { title: v.title, doc: structuredClone(v.doc) })
     this.lastSnap.set(v.noteId, Date.now())
@@ -506,6 +574,7 @@ export class NoteStore {
 
   // ---------- import en masse (migration) ----------
   async importMany(notes: Note[], versions: Version[], folders: string[], assets: unknown[] = []) {
+    this.assertWritable()
     const sink: Sink = new Map()
     notes = await Promise.all(notes.map(async (n) => ({ ...n, doc: await externalizeDoc(n.doc, sink) })))
     versions = await Promise.all(versions.map(async (v) => ({ ...v, doc: await externalizeDoc(v.doc, sink) })))
@@ -520,6 +589,9 @@ export class NoteStore {
     await this.load()
   }
 }
+
+/** Repère de version d'une note (modification du texte ET rangement discret). */
+const stampOf = (n: Note) => `${n.updated}:${n.moved ?? 0}`
 
 export function isEmptyDoc(d: JSONContent | undefined): boolean {
   if (!d || !d.content || !d.content.length) return true

@@ -9,6 +9,12 @@ export interface Note {
   created: number
   updated: number
   pinned: boolean
+  /**
+   * Heure du dernier rangement « discret » (dossier changé par « Ranger mes notes ») : `updated` reste
+   * l'heure de la dernière modification du texte (affichée, ordre « Reprendre »), et ce champ dit à la
+   * synchro et aux autres onglets que la note a changé.
+   */
+  moved?: number
   /** Date de mise à la corbeille (absent = note active). */
   trashed?: number
   /** Provenance : id de la note dans l'ancien carnet, pour pouvoir réimporter sans doublon. */

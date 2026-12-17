@@ -6,19 +6,20 @@
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
 import { storageInfo, askPersist, nearFull, describe as describeStorage } from '../store/persist'
-import { syncOnce, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
+import { syncOnce, fetchVersion, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
-import { PRESETS, presetOf, serverOf, presetError, TRAME_DIR } from '../sync/webdav-presets'
+import { PRESETS, presetOf, serverOf, presetError, presetProblem, TRAME_DIR } from '../sync/webdav-presets'
 import type { Storage } from '../sync/storage'
 import { DriveStorage } from '../sync/gdrive'
-import { GoogleAuth, NeedsLogin, builtInClientId } from '../sync/google-auth'
+import { GoogleAuth, NeedsLogin, builtInClientId, forgetToken, DRIVE_ACCESS } from '../sync/google-auth'
 import { DesktopGoogleAuth, desktopGoogleAvailable } from '../platform/desktop-google'
-import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere } from '../platform/desktop'
+import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere, dossierInfo } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
 import type { VaultHeader } from '../crypto/keys'
 import type { NoteStore } from '../store/notes'
+import type { Version } from '../model'
 
 export const FOLDER_KEY = 'sync:folder'
 /** réglages WebDAV (adresse, identifiant, mot de passe du NAS) : CHIFFRÉS comme le reste */
@@ -37,8 +38,10 @@ export const LOCAL_STATE_KEY = 'sync:state:local'
 const EVERY = 60_000
 /** … et toutes les 10 s quand une note est ouverte dans une fenêtre visible (passage éclair : une requête si rien n'a bougé) */
 const WATCH_EVERY = 10_000
-/** envoi juste après l'enregistrement (une frappe continue ne fait partir qu'un envoi par seconde environ) */
+/** envoi juste après un enregistrement (première écriture après une pause : environ 1 s)… */
 const AFTER_SAVE = 1_000
+/** … et pendant une frappe continue, au plus un envoi toutes les 4 s (la relecture de toute la base coûte) */
+const SAVE_GAP = 4_000
 /** renouvellement du jeton Google au prochain clic, 5 min avant l'échéance */
 const RENEW_BEFORE = 5 * 60_000
 
@@ -81,6 +84,9 @@ export class SyncManager {
   private timer: ReturnType<typeof setTimeout> | null = null
   /** début du dernier passage (relecture régulière) */
   private lastStart = 0
+  /** écritures déjà couvertes par une synchro (NoteStore.writes) et heure du dernier envoi après enregistrement */
+  private seenWrites = 0
+  private lastSaveSync = 0
 
   constructor(private app: SyncHost) {
     if (typeof document !== 'undefined') document.addEventListener('click', (e) => this.renewOnClick(e), true)
@@ -150,11 +156,17 @@ export class SyncManager {
       const watching = document.visibilityState === 'visible' && !!this.app.noteOpen?.()
       if (watching || Date.now() - this.lastStart >= EVERY - 1000) void this.syncNow(true)
     }, WATCH_EVERY)
+    this.seenWrites = this.app.store.writes
     this.app.store.onState(() => {
-      if (this.app.store.state.kind !== 'saved' || !this.active()) return
-      // déjà prévu : on ne repousse pas (pendant une frappe continue, un envoi part quand même chaque seconde)
+      const store = this.app.store
+      if (store.state.kind !== 'saved' || !this.active()) return
+      // seulement après une VRAIE écriture (un enregistrement sans rien à écrire ne relance rien)
+      if (store.writes === this.seenWrites) return
+      this.seenWrites = store.writes
+      // déjà prévu : on ne repousse pas (pendant une frappe continue, un envoi part quand même)
       if (this.timer) return
-      this.timer = setTimeout(() => { this.timer = null; void this.syncNow(true) }, AFTER_SAVE)
+      const wait = Math.max(AFTER_SAVE, this.lastSaveSync + SAVE_GAP - Date.now())
+      this.timer = setTimeout(() => { this.timer = null; this.lastSaveSync = Date.now(); void this.syncNow(true) }, wait)
     })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void this.syncNow(true) })
     this.render()
@@ -294,6 +306,9 @@ export class SyncManager {
       if (!this.app.vault.unlocked) return
       this.app.commitEditor()
       await this.app.store.flush()
+      // ce qui vient d'être écrit part avec ce passage : l'envoi prévu après l'enregistrement est inutile
+      if (this.timer) { clearTimeout(this.timer); this.timer = null }
+      this.seenWrites = this.app.store.writes
       // 1. le coffre local (Trame.exe), toujours ; 2. l'endroit en plus
       const okLocal = this.local ? await this.runLocal() : true
       const okPlus = await this.runPlus(auto)
@@ -455,7 +470,7 @@ export class SyncManager {
 
   /** Juste après la création d'un coffre : proposer tout de suite où le ranger pour le retrouver partout. */
   async offerFirstSync() {
-    const opts: [string, string][] = [['drive', '☁ Google Drive'], ['nas', '🖧 Mon NAS (WebDAV)']]
+    const opts: [string, string][] = [['drive', '☁ Google Drive'], ['nas', '🖧 Mon NAS ou WebDAV (kDrive, Nextcloud…)']]
     if (folderSupported() || isDesktop()) opts.push(['folder', '📁 Un dossier (clé USB, SynologyDrive…)'])
     const where = isDesktop()
       ? await choice('Une copie ailleurs ?', opts, 'Plus tard', 'Ton coffre est rangé (chiffré) dans le dossier « Coffre » à côté de Trame. Pour le retrouver sur tes autres appareils (et en ligne), Trame peut en garder EN PLUS une copie sur Google Drive, ton NAS ou un dossier synchronisé. Tu pourras changer plus tard avec ☁.')
@@ -493,6 +508,7 @@ export class SyncManager {
       if (!root) return
       if (root === this.local?.root) { toast('C’est déjà le dossier du coffre local.'); return }
       await db.put('meta', root, NATIVE_PLUS_KEY)
+      await forgetToken(DRIVE_ACCESS) // Drive remplacé : jeton effacé et révoqué chez Google
       await db.del('meta', [WEBDAV_KEY, FOLDER_KEY, GDRIVE_KEY, 'sync:gtoken'])
       this.auth = null
       const st = new NativeFolderStorage(root)
@@ -513,6 +529,7 @@ export class SyncManager {
   async disconnect() {
     // la base de la synchro est gardée (elle dit de quel endroit elle vient) : revenir au même endroit
     // plus tard ne relit rien et ne fait pas revenir ce qui a été supprimé ailleurs entre-temps
+    await forgetToken(DRIVE_ACCESS) // Google Drive : jeton effacé et révoqué chez Google (sans attendre)
     await db.del('meta', [FOLDER_KEY, WEBDAV_KEY, GDRIVE_KEY, 'sync:gtoken', NATIVE_PLUS_KEY])
     this.storage = null
     this.auth = null
@@ -521,14 +538,50 @@ export class SyncManager {
     toast(this.local ? 'Copie arrêtée (son contenu n’est pas touché). Le coffre local continue.' : 'Synchro arrêtée (le contenu du dossier ou du NAS n’est pas touché)')
   }
 
+  /** Y a-t-il un stockage synchronisé (coffre local de Trame.exe, Drive, NAS, dossier) ? */
+  connected(): boolean { return !!this.local || !!this.storage }
+
+  /**
+   * Relit une version retirée de cet appareil (« Alléger l'historique ») dans le stockage synchronisé :
+   * coffre local de Trame.exe d'abord, puis l'endroit en plus. Rend la version, ou un message clair.
+   */
+  async fetchVersion(noteId: string, t: number): Promise<{ version: Version } | { error: string }> {
+    const places = [this.local, this.storage].filter((x): x is Storage => !!x)
+    if (!places.length) return { error: 'Cette version a été retirée de cet appareil pour libérer de la place. Elle est gardée dans ton stockage synchronisé, mais aucune synchro n’est réglée ici : règle-la (☁) pour la consulter.' }
+    let failed = ''
+    for (const st of places) {
+      try {
+        const v = await fetchVersion(this.app.vault, st, noteId, t)
+        if (v) return { version: v }
+      } catch (e) { failed = e instanceof Error ? e.message : String(e) }
+    }
+    if (failed) return { error: `Cette version a été retirée de cet appareil. Impossible de la relire dans le stockage synchronisé pour l’instant (${failed}) : vérifie la connexion (☁) puis réessaie.` }
+    return { error: 'Cette version a été retirée de cet appareil, et elle n’est plus non plus dans le stockage synchronisé (l’historique y a été éclairci entre-temps).' }
+  }
+
   /** Trame.exe : ranger le coffre local ailleurs (autre dossier, autre disque). */
   async moveLocal() {
     const root = await pickNativeFolder().catch(() => null)
     if (!root || !this.local || root === this.local.root) return
     if (this.storage instanceof NativeFolderStorage && this.storage.root === root) { toast('Ce dossier sert déjà de copie en plus.'); return }
+    const st = new NativeFolderStorage(root)
+    // comme pour l'endroit en plus (use) : revenir au MÊME endroit garde la base. Sinon elle repart de zéro,
+    // et si le dossier contient déjà une copie de ce coffre (ancienne clé USB…), ce qui a été supprimé ici
+    // depuis y reviendrait : on prévient avant
+    if (!(await samePlace(st, LOCAL_STATE_KEY))) {
+      const old = await dossierInfo(root).then((i) => i.coffre, () => false)
+      if (old) {
+        const ok = await dialog({
+          title: 'Ce dossier contient déjà un coffre',
+          body: `« ${st.label} » contient déjà une copie de coffre Trame (une ancienne clé USB, une ancienne sauvegarde ?). Si c’est une ancienne copie de celui-ci, les notes supprimées ici depuis vont réapparaître (rien n’est perdu, tu pourras les supprimer de nouveau). S’il s’agit d’un autre coffre, il n’est pas touché : le tien est rangé à côté.`,
+          ok: 'Utiliser ce dossier',
+        })
+        if (!ok) return
+      }
+      await forgetState(LOCAL_STATE_KEY)
+    }
     await db.put('meta', root, NATIVE_KEY)
-    await forgetState(LOCAL_STATE_KEY)
-    this.local = new NativeFolderStorage(root)
+    this.local = st
     toast(`Coffre local : « ${this.local.label} ». Première synchro…`)
     await this.syncNow()
     if (this.localStatus.kind === 'ok') toast('Synchro faite ✅ (l’ancien dossier n’est pas touché)')
@@ -573,7 +626,7 @@ export class SyncManager {
     })
     const pick = (primary: boolean) => [
       act('☁ Google Drive…', () => this.chooseDrive(), primary ? 'btn primary' : 'btn'),
-      act('🖧 NAS (WebDAV)…', () => this.chooseWebDav(), primary ? 'btn primary' : 'btn'),
+      act('🖧 NAS ou WebDAV (kDrive, Nextcloud…)…', () => this.chooseWebDav(), primary ? 'btn primary' : 'btn'),
       act(this.local ? '📁 Autre dossier (SynologyDrive, OneDrive…)…' : '📁 Dossier…', () => this.choose(), primary ? 'btn primary' : 'btn'),
     ]
     const head = this.local
@@ -593,7 +646,7 @@ export class SyncManager {
           : 'Pas de synchro. Choisis un dossier (clé USB, dossier SynologyDrive), ton NAS en direct (WebDAV) ou Google Drive : Trame y range ton coffre (chiffré), et tes autres PC peuvent s’y synchroniser.' }),
         h('div', { class: 'lock-btns left' },
           act('📁 Dossier…', () => this.choose(), this.storage ? 'btn' : 'btn primary'),
-          act('🖧 NAS (WebDAV)…', () => this.chooseWebDav(), this.storage ? 'btn' : 'btn primary'),
+          act('🖧 NAS ou WebDAV (kDrive, Nextcloud…)…', () => this.chooseWebDav(), this.storage ? 'btn' : 'btn primary'),
           act('☁ Google Drive…', () => this.chooseDrive(), this.storage ? 'btn' : 'btn primary'),
           this.storage ? syncBtn : null,
           this.storage ? act('Arrêter la synchro', () => this.disconnect()) : null,
@@ -697,16 +750,19 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
     nasOpts, noRelay,
     m,
   )
+  // après une erreur, la fenêtre rouverte place le focus sur le champ à corriger (pas sur « Tester et utiliser »)
+  let bad: HTMLElement | null = null
   for (;;) {
-    const ok = await dialog({ title: 'NAS ou service WebDAV', body, ok: 'Tester et utiliser', wide: true })
+    const ok = await dialog({ title: 'NAS ou service WebDAV', body, ok: 'Tester et utiliser', wide: true, focus: bad })
+    bad = null
     if (!ok) return null
     const p = PRESETS.find((x) => x.id === service.value) ?? null
-    if (p) { const err = presetError(p, server.value, user.value); if (err) { m.textContent = err; continue } }
+    if (p) { const err = presetProblem(p, server.value, user.value); if (err) { m.textContent = err.msg; bad = err.field === 'server' ? server : user; continue } }
     const cfg: WebDavConfig = p
       ? { url: p.url(server.value, user.value), user: user.value.trim(), pass: pass.value, via: relay ? 'relais' : 'direct' }
       : { url: url.value.trim(), user: user.value.trim(), pass: pass.value, via: direct.checked || !relay ? 'direct' : 'relais', insecure: relay && insecure.checked }
-    if (!/^https?:\/\/./.test(cfg.url)) { m.textContent = 'L’adresse doit commencer par https:// (ou http://).'; continue }
-    if (cfg.via === 'direct' && cfg.insecure) { m.textContent = 'Un certificat auto-signé ne peut être accepté que via le serveur local de Trame.'; continue }
+    if (!/^https?:\/\/./.test(cfg.url)) { m.textContent = 'L’adresse doit commencer par https:// (ou http://).'; bad = url; continue }
+    if (cfg.via === 'direct' && cfg.insecure) { m.textContent = 'Un certificat auto-signé ne peut être accepté que via le serveur local de Trame.'; bad = insecure; continue }
     m.textContent = 'Connexion…'
     try { await new WebDavStorage(cfg).check(); return cfg } catch (e) { m.textContent = e instanceof Error ? e.message : String(e) }
   }
@@ -720,7 +776,7 @@ export type Where = 'folder' | 'nas' | 'drive'
  */
 export async function joinExisting(v: Vault, ask: (title: string) => Promise<string | null>, preset?: Where, fromDesktop = false): Promise<boolean | 'new'> {
   if (isDesktop() && !fromDesktop) return joinExistingDesktop(v, ask, preset)
-  const where = preset ?? await choice('Où est ton coffre ?', [['folder', '📁 Dans un dossier (clé USB, SynologyDrive…)'], ['nas', '🖧 Sur mon NAS (WebDAV)'], ['drive', '☁ Sur Google Drive']])
+  const where = preset ?? await choice('Où est ton coffre ?', [['folder', '📁 Dans un dossier (clé USB, SynologyDrive…)'], ['nas', '🖧 Sur mon NAS ou un service WebDAV (kDrive, Nextcloud…)'], ['drive', '☁ Sur Google Drive']])
   if (where === 'nas') {
     const cfg = await webdavForm()
     if (!cfg) return false
@@ -848,7 +904,7 @@ async function joinExistingDesktop(v: Vault, ask: (title: string) => Promise<str
       return true
     }
   }
-  const where = preset ?? await choice('Où est ton coffre ?', [['drive', '☁ Sur Google Drive'], ['nas', '🖧 Sur mon NAS (WebDAV)'], ['folder', '📁 Dans un dossier (autre clé, SynologyDrive…)']])
+  const where = preset ?? await choice('Où est ton coffre ?', [['drive', '☁ Sur Google Drive'], ['nas', '🖧 Sur mon NAS ou un service WebDAV (kDrive, Nextcloud…)'], ['folder', '📁 Dans un dossier (autre clé, SynologyDrive…)']])
   if (where === 'nas' || where === 'drive') return joinExisting(v, ask, where, true)
   if (where !== 'folder') return false
   const root = await pickNativeFolder().catch(() => null)

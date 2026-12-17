@@ -10,10 +10,17 @@
 //       Rien n'est écrit sur le disque. Garde une copie de la clé privée hors ligne : si elle est
 //       perdue, les exe déjà distribués refuseront toute mise à jour signée par une autre clé.
 //
+//   TRAME_UPDATE_KEY=… node scripts/cle-maj.mjs signer-version vX.Y.Z SHA256SUMS
+//       Écrit SHA256SUMS.version.sig : signature ed25519 (base64) de « trame vX.Y.Z\n » suivi du
+//       contenu de SHA256SUMS. Lue par Trame.exe 0.3.2 et suivants : la version est signée, une ancienne
+//       version ne peut pas être republiée sous un numéro plus haut.
+//
 //   TRAME_UPDATE_KEY=… node scripts/cle-maj.mjs signer SHA256SUMS
-//       Écrit SHA256SUMS.sig (signature ed25519 du fichier, en base64). Utilisé par la CI.
+//       Ancien format, sans la version : SHA256SUMS.sig. Publié encore pour que les Trame.exe 0.3.1 et
+//       plus anciens (qui ne connaissent que lui) puissent passer à une version récente.
 //
 //   TRAME_UPDATE_PUBKEY=… node scripts/cle-maj.mjs verifier SHA256SUMS [SHA256SUMS.sig]
+//   TRAME_UPDATE_PUBKEY=… node scripts/cle-maj.mjs verifier-version vX.Y.Z SHA256SUMS [SHA256SUMS.version.sig]
 //       Vérifie la signature avec la clé publique (la CI le fait avant de publier).
 //
 //   TRAME_UPDATE_KEY=… node scripts/cle-maj.mjs publique
@@ -50,7 +57,16 @@ function clePublique() {
   return createPublicKey({ key: Buffer.concat([SPKI_ED25519, brute]), format: 'der', type: 'spki' })
 }
 
-const [commande, fichier, sortie] = process.argv.slice(2)
+/** Message signé pour une version (même construction que message_signe dans src-tauri/src/maj.rs). */
+function messageVersion(tag, sommes) {
+  if (!/^v\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(tag)) echec(`tag attendu sous la forme vX.Y.Z : ${tag}`)
+  return Buffer.concat([Buffer.from(`trame ${tag}\n`, 'utf8'), sommes])
+}
+
+const args = process.argv.slice(2)
+const commande = args[0]
+const tag = commande?.endsWith('-version') ? args[1] : undefined
+const [fichier, sortie] = tag === undefined ? args.slice(1) : args.slice(2)
 switch (commande) {
   case 'generer': {
     const { privateKey } = generateKeyPairSync('ed25519')
@@ -78,9 +94,26 @@ switch (commande) {
     console.log(`signature de ${fichier} valide`)
     break
   }
+  case 'signer-version': {
+    if (!fichier) echec('usage : signer-version vX.Y.Z <fichier> [sortie]')
+    const out = sortie || `${fichier}.version.sig`
+    const sig = sign(null, messageVersion(tag, readFileSync(fichier)), clePrivee()).toString('base64')
+    writeFileSync(out, sig + '\n')
+    console.log(`${out} écrit (version ${tag})`)
+    break
+  }
+  case 'verifier-version': {
+    if (!fichier) echec('usage : verifier-version vX.Y.Z <fichier> [signature]')
+    const sig = Buffer.from(readFileSync(sortie || `${fichier}.version.sig`, 'utf8').trim(), 'base64')
+    if (!verify(null, messageVersion(tag, readFileSync(fichier)), clePublique(), sig)) {
+      echec(`signature de ${fichier} pour ${tag} invalide pour TRAME_UPDATE_PUBKEY`)
+    }
+    console.log(`signature de ${fichier} pour ${tag} valide`)
+    break
+  }
   case 'publique':
     console.log(publiqueBrute(clePrivee()))
     break
   default:
-    echec('usage : node scripts/cle-maj.mjs generer | signer <fichier> [sortie] | verifier <fichier> [signature] | publique')
+    echec('usage : node scripts/cle-maj.mjs generer | signer-version vX.Y.Z <fichier> [sortie] | verifier-version vX.Y.Z <fichier> [signature] | signer <fichier> [sortie] | verifier <fichier> [signature] | publique')
 }

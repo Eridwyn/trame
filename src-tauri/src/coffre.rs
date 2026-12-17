@@ -180,9 +180,20 @@ pub fn decoder(s: &str) -> String {
 fn racine(lieux: &Lieux, choisis: &Choisis, racine: &str) -> Result<PathBuf, String> {
     let p = lieux.resoudre(racine)?;
     if !lieux.racine_permise(choisis, &p) {
-        return Err(format!("Dossier non autorisé : {racine} (choisis-le avec « Choisir un dossier »)"));
+        return Err(refus(racine));
     }
     Ok(p)
+}
+
+/// Dossier refusé. Le cas courant n'est pas une attaque : un dossier réglé avant 0.3.0 (jamais « choisi »)
+/// dont `coffre.json` a momentanément disparu (resynchro OneDrive / SynologyDrive, lecteur non branché).
+/// Le message le dit, sans sonder le disque (la page ne doit rien apprendre d'un dossier non permis).
+pub fn refus(racine: &str) -> String {
+    format!(
+        "Coffre introuvable dans « {racine} » : rien n'a été modifié. Le fichier coffre.json n'y est plus \
+         (dossier vidé ou déplacé, lecteur non branché, resynchronisation en cours ?). Vérifie ce dossier, \
+         puis choisis-le de nouveau dans Trame (☁ → dossier) pour l'autoriser."
+    )
 }
 
 fn cible(lieux: &Lieux, choisis: &Choisis, r: &str, nom: &str) -> Result<PathBuf, String> {
@@ -275,6 +286,15 @@ pub async fn coffre_supprimer(lieux: State<'_, Lieux>, choisis: State<'_, Choisi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refus_explique() {
+        let m = refus("D:/OneDrive/Trame-coffre");
+        assert!(m.contains("D:/OneDrive/Trame-coffre"));
+        assert!(m.contains("coffre.json"));
+        assert!(m.contains("rien n'a été modifié"));
+        assert!(!m.contains("non autorisé"));
+    }
 
     #[test]
     fn noms() {

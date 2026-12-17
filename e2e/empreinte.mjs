@@ -36,6 +36,12 @@ try {
   await reglage(page, '#vaultBtn')
   await page.click('.dlg button:has-text("Activer l’empreinte")')
   await page.waitForSelector('.dlg:has-text("Créer la passkey")')
+  // le mot de passe est redemandé (une session ouverte ne suffit pas) : faux d'abord, puis le bon
+  await page.fill('.dlg input[type=password]', 'pas le bon')
+  await page.click('.dlg .dlg-btns .btn.primary')
+  await page.waitForSelector('.dlg .lock-msg:has-text("incorrect")')
+  ok(true, 'mot de passe faux : passkey refusée')
+  await page.fill('.dlg input[type=password]', MDP)
   await page.click('.dlg .dlg-btns .btn.primary')
   const res = await page.waitForSelector('#toast:has-text("passkey activée"), .dlg:has-text("Empreinte non activée")', { timeout: 15000 })
   ok((await res.textContent()).includes('activée ✅'), 'passkey créée et vérifiée (PRF) : ' + (await res.textContent()))

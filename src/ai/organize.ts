@@ -1,7 +1,10 @@
 /**
  * « ✨ Ranger mes notes » : l'IA propose un plan de dossiers et des déplacements ; rien ne bouge tant que
- * la liste n'est pas cochée et validée. Tout se défait d'un coup (Annuler / Ctrl+Z, ou /annuler-rangement
- * pendant la session).
+ * la liste n'est pas cochée et validée. Tout se défait d'un coup (Annuler / Ctrl+Z pendant le message, ou
+ * /annuler-rangement pendant la session).
+ *
+ * Un rangement ne MODIFIE pas les notes : ni version « Avant modification », ni nouvelle date « modifiée »
+ * (NoteStore.move). La synchro le propage quand même, et le fusionne avec un texte tapé ailleurs.
  *
  * Ce qui part chez le fournisseur d'IA choisi : la liste des dossiers, et pour chaque note son titre,
  * son dossier et ses premiers caractères. Jamais les images, pièces jointes ni le reste du texte.
@@ -12,6 +15,8 @@ import type { Note } from '../model'
 import { h, toast, dialog } from '../ui/dom'
 import { docText } from '../editor/text'
 import { normFolder, withParents, inFolder, SEP } from '../clip/folder'
+import * as db from '../store/db'
+import { LOG_KEY, type FolderLog } from '../store/folder-log'
 import { isTemplateFolder } from '../templates/templates'
 import { JOURNAL } from '../ui/dashboard'
 import { ask, loadConfig, missing, ALL_PROVIDERS, modelOf, AiError } from './providers'
@@ -85,25 +90,30 @@ export function parsePlan(raw: string, list: Note[]): Plan {
 }
 
 // ------------------------------------------------------------------ appliquer / défaire
-interface Undo { moves: Move[]; newFolders: string[]; t: number }
+/** `stamps` : heure notée dans le journal des dossiers pour chaque dossier créé par ce rangement. */
+interface Undo { moves: Move[]; newFolders: string[]; stamps: Record<string, number>; t: number }
 let last: Undo | null = null
 export const canUndoOrganize = () => !!last
 
-/** Déplace les notes choisies ; rend de quoi défaire. */
+/** Déplace les notes choisies ; rend de quoi défaire (et devient le rangement que /annuler-rangement défait). */
 export async function applyMoves(app: App, moves: Move[]): Promise<Undo> {
   app.commitEditor()
   const before = new Set(app.allFolders())
-  const done: Move[] = []
-  for (const m of moves) {
-    const n = app.store.get(m.id)
-    if (!n || n.trashed || n.folder !== m.from) continue // la note a bougé entre-temps : on n'y touche pas
-    app.store.update(m.id, { folder: m.to })
-    done.push(m)
-  }
-  const wanted = withParents([...app.store.folders, ...done.map((m) => m.to)])
+  // la note a bougé entre-temps : on n'y touche pas
+  const ok = moves.filter((m) => { const n = app.store.get(m.id); return n && !n.trashed && n.folder === m.from })
+  // une seule écriture, sans version ni nouvelle date
+  const moved = new Set(await app.store.move(ok.map((m) => ({ id: m.id, folder: m.to }))))
+  const done = ok.filter((m) => moved.has(m.id))
+  // sans doublon (plusieurs notes vers le même dossier) : sinon « N dossiers créés » compte double
+  const wanted = withParents([...new Set([...app.store.folders, ...done.map((m) => m.to)])])
   await app.store.setFolders(wanted)
   await app.store.flush()
-  return { moves: done, newFolders: wanted.filter((f) => !before.has(f)), t: Date.now() }
+  const newFolders = [...new Set(wanted.filter((f) => !before.has(f)))]
+  const log = (await db.get<FolderLog>('meta', LOG_KEY).catch(() => undefined)) ?? {}
+  const stamps: Record<string, number> = {}
+  for (const f of newFolders) { const e = log[f]; if (e && !e.del) stamps[f] = e.t }
+  last = { moves: done, newFolders, stamps, t: Date.now() }
+  return last
 }
 
 /** Remet chaque note dans son ancien dossier (si personne ne l'a déplacée depuis) et retire les dossiers créés restés vides. */
@@ -113,13 +123,16 @@ export async function undoOrganize(app: App, only?: Undo): Promise<number> {
   if (app.readOnly || !app.roomToWrite()) return 0
   last = null
   app.commitEditor()
-  let back = 0
-  for (const m of u.moves) {
+  const back = (await app.store.move(u.moves.filter((m) => {
     const n = app.store.get(m.id)
-    if (n && !n.trashed && n.folder === m.to) { app.store.update(m.id, { folder: m.from }); back++ }
-  }
+    return n && !n.trashed && n.folder === m.to
+  }).map((m) => ({ id: m.id, folder: m.from })))).length
   const used = new Set(app.store.active.map((n) => n.folder))
-  const keep = app.store.folders.filter((f) => !u.newFolders.includes(f) || used.has(f) || app.store.folders.some((x) => x !== f && inFolder(x, f) && used.has(x)))
+  // un dossier créé par le rangement n'est retiré que s'il est vide ET que personne ne l'a (re)créé depuis :
+  // le journal des dossiers doit encore porter l'heure notée au rangement (sinon il vient d'ailleurs, il reste)
+  const log = (await db.get<FolderLog>('meta', LOG_KEY).catch(() => undefined)) ?? {}
+  const ours = (f: string) => u.newFolders.includes(f) && u.stamps[f] !== undefined && log[f]?.t === u.stamps[f] && !log[f]?.del
+  const keep = app.store.folders.filter((f) => !ours(f) || used.has(f) || app.store.folders.some((x) => x !== f && inFolder(x, f) && used.has(x)))
   await app.store.setFolders(withParents([...keep, ...u.moves.map((m) => m.from)]))
   await app.store.flush()
   app.renderSide()
@@ -195,10 +208,9 @@ async function review(app: App, plan: Plan) {
   const ok = await dialog({ title: '✨ Plan de rangement proposé', body, ok: 'Ranger les notes cochées', wide: true })
   if (!ok || !chosen.size) return
   const mine = await applyMoves(app, plan.moves.filter((m) => chosen.has(m)))
-  last = mine
   app.renderSide()
   const n = mine.moves.length
   toast(`${n} note${n > 1 ? 's' : ''} rangée${n > 1 ? 's' : ''}${mine.newFolders.length ? `, ${mine.newFolders.length} dossier${mine.newFolders.length > 1 ? 's' : ''} créé${mine.newFolders.length > 1 ? 's' : ''}` : ''}`, 12000, {
-    label: 'Annuler', run: () => void undoOrganize(app, mine).then((k) => toast(`Rangement annulé : ${k} note${k > 1 ? 's' : ''} remise${k > 1 ? 's' : ''} en place`)),
+    label: 'Annuler', anywhere: true, run: () => void undoOrganize(app, mine).then((k) => toast(`Rangement annulé : ${k} note${k > 1 ? 's' : ''} remise${k > 1 ? 's' : ''} en place`)),
   })
 }

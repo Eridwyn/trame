@@ -4,7 +4,9 @@
  * Principe « à trois points » : pour chaque fichier on garde ce qu'il était des deux côtés à la
  * dernière synchro réussie (la « base »). En comparant base / ici / là-bas on sait qui a changé :
  *   - changé d'un seul côté   → on recopie vers l'autre (y compris une suppression) ;
- *   - changé des deux côtés   → note : la plus récente gagne, l'autre va dans l'HISTORIQUE (jamais perdue) ;
+ *   - changé des deux côtés   → note : fusion partie par partie (texte, dossier, corbeille, épingle : voir
+ *                               merge.ts) ; un TEXTE changé des deux côtés : le plus récent gagne, l'autre
+ *                               va dans l'HISTORIQUE (jamais perdu) ;
  *                               réglages : liste des dossiers fusionnée, sinon celui d'ici gagne ;
  *   - supprimé d'un côté, modifié de l'autre → la modification gagne (rien n'est perdu).
  *
@@ -18,6 +20,8 @@
  *  - Un enregistrement d'ici n'est remplacé ou effacé que s'il est encore celui examiné en début de
  *    passage (relu juste avant) : modifié entre-temps, il attend le tour suivant.
  *  - Un stockage incomplet (sous-dossier absent, famille de fichiers vidée) arrête la synchro.
+ *  - Une version « retirée ici seulement » (Alléger l'historique, store/trimmed.ts) n'est ni effacée du
+ *    stockage ni retéléchargée, pas plus que les fichiers joints qu'elle utilise.
  */
 import * as db from '../store/db'
 import * as K from '../crypto/keys'
@@ -34,6 +38,8 @@ import { KEY as GRAPH_KEY, mergeGraphPrefs, type GraphPrefs } from '../graph/pre
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
+import { fingerprint, mergeNotes } from './merge'
+import { readTrimmed } from '../store/trimmed'
 
 /** état de la synchro avec l'endroit principal ; un autre endroit a le sien (`sync:state:<nom>`) */
 export const STATE_KEY = 'sync:state'
@@ -44,8 +50,11 @@ const PARALLEL = 6
 const NAME_RE = /^[nvam]\/[0-9a-f]{32}$/
 const CONFLICT_RE = /^n\/([0-9a-f]{32}).+$/
 
-/** `p` (notes) : empreintes des contenus déjà vus ici, pour reconnaître une version ANCIENNE remise en place */
-interface Base { l: string; r: string; p?: string[] }
+/**
+ * `p` (notes) : empreintes des contenus déjà vus ici, pour reconnaître une version ANCIENNE remise en place ;
+ * `c` (notes) : empreinte de chaque partie de la note (texte, dossier…) à cette synchro, pour la fusion.
+ */
+interface Base { l: string; r: string; p?: string[]; c?: string }
 interface State {
   vault: string
   files: Record<string, Base>
@@ -266,6 +275,14 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     const rinfo = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f]))
     const remote = new Map([...rinfo].map(([n, f]) => [n, f.fp]))
     let again = false
+    // versions retirées d'ici seulement (et leurs fichiers joints) : laissées telles quelles dans le stockage
+    const kept = new Set<string>()
+    for (const [noteId, list] of Object.entries(await readTrimmed())) {
+      for (const v of list) {
+        kept.add(await memoName(vault.header.id, names, 'versions', `${noteId}\u0000${v.t}`))
+        for (const a of v.a ?? []) kept.add(await memoName(vault.header.id, names, 'assets', a))
+      }
+    }
     // un sous-dossier ABSENT (pas vide) alors que la base en attendait des fichiers : stockage incomplet
     // (NAS à moitié monté, dossier déplacé) → on ne touche à rien, jamais une « liste vide »
     for (const d of st.missing ?? []) if (Object.keys(state.files).some((n) => n.startsWith(d + '/'))) throw new StorageEmptied(d)
@@ -392,21 +409,30 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         : { id: key, [db.ENC]: env }
       return db.putRaw(store, [{ key, rec: raw }])
     }
-    /** Nouvelle base d'un fichier ; pour une note, l'ancienne empreinte rejoint celles déjà vues. */
-    const setBase = (name: string, l: string, r: string) => {
+    /**
+     * Nouvelle base d'un fichier ; pour une note, l'ancienne empreinte rejoint celles déjà vues, et `note`
+     * (son contenu à cette synchro) donne l'empreinte de ses parties.
+     */
+    const setBase = (name: string, l: string, r: string, note?: Note) => {
       const old = state.files[name]
       const b: Base = { l, r }
       if (name.startsWith('n/')) {
         const p = old ? [...(old.l !== l ? [old.l] : []), ...(old.p ?? [])].filter((x) => x !== l).slice(0, PREV_KEEP) : []
         if (p.length) b.p = p
+        if (note) b.c = fingerprint(note)
       }
       state.files[name] = b
     }
-    const upload = async (name: string, L: Local) => {
+    /** Le contenu d'une note d'après son enveloppe (pour l'empreinte de ses parties ; undefined : illisible). */
+    const noteOf = async (env: Uint8Array): Promise<Note | undefined> => {
+      try { return decode(await envelope.open(dataKey, env)).v as Note } catch { return undefined }
+    }
+    const upload = async (name: string, L: Local, note?: Note) => {
       const got = await envOf(L)
       if (!got) return // effacé ici entre-temps : vu au prochain passage
       hooks.busy?.()
-      setBase(name, got.hash, await st.write(name, got.env))
+      if (!note && name.startsWith('n/')) note = await noteOf(got.env)
+      setBase(name, got.hash, await st.write(name, got.env), note)
       rep.up++
     }
     /** `L` : ce qu'il y avait ici en début de passage (absent : rien) ; changé depuis → tour suivant. */
@@ -419,7 +445,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       if (store !== 'assets' && (L ? (await stillHere(L)) !== true : (await db.rawGet(store, keyOf(store, rec.k))) !== undefined)) { rep.postponed++; return false }
       hooks.busy?.()
       await storeRaw(store, rec.k, data, rec.v)
-      setBase(name, await sha(data), remote.get(name)!)
+      setBase(name, await sha(data), remote.get(name)!, store === 'notes' ? (rec.v as Note) : undefined)
       if (store === 'notes') rep.changedNotes.push(rec.k)
       else if (store === 'meta') rep.changedNotes.push('') // dossiers, modules, modèles : l'écran doit les relire
       rep.down++
@@ -460,7 +486,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     for (const name of sorted) {
       const L = local.get(name), R = remote.get(name), B = state.files[name]
       if (L && !R && B && L.hash === B.l) delHere.push(name)
-      else if (!L && R && B && R === B.r) delThere.push(name)
+      else if (!L && R && B && R === B.r && !kept.has(name)) delThere.push(name)
     }
     const guard = (dels: string[], of: Record<string, number>, where: 'ici' | 'là-bas') => {
       const by = count(dels)
@@ -491,6 +517,11 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           rep.deleted++
         } else await upload(name, L)
       } else if (!L && R) {
+        if (kept.has(name)) {
+          // retiré d'ici seulement : le stockage le garde, on ne le retélécharge pas (base gardée à jour)
+          if (!B || B.r !== R) state.files[name] = { l: B?.l ?? '', r: R }
+          return
+        }
         if (B && R === B.r) {
           // supprimé ici, inchangé là-bas → supprimé là-bas… sauf un fichier joint qu'une note d'ici utilise encore
           if (name.startsWith('a/')) {
@@ -512,7 +543,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           const info = rinfo.get(name)
           const got = info?.md5 || info?.size !== undefined ? await envOf(L) : null
           const same = !got ? null : info!.md5 ? (await md5(got.env)) === info!.md5 : info!.size === got.env.length ? null : false
-          if (same) { setBase(name, got!.hash, R); return }
+          if (same) { setBase(name, got!.hash, R, L.store === 'notes' ? await noteOf(got!.env) : undefined); return }
           // versions (photos datées) : identiques, sauf deux appareils à la même milliseconde ; une taille ou
           // un md5 différent le prouve, sinon on garde celle d'ici sans la lire
           if (L.store === 'versions') { if (same === false) await versionClash(name, L); else state.files[name] = { l: L.hash, r: R }; return }
@@ -636,7 +667,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       const mine = await db.get<Note>('notes', id)
       if (!mine) { rep.postponed++; return false }
       if (JSON.stringify(mine) === JSON.stringify(theirs)) {
-        state.files[name] = { l: L.hash, r: remote.get(name)! }
+        state.files[name] = { ...state.files[name], l: L.hash, r: remote.get(name)!, c: fingerprint(mine) }
         return false
       }
       const base = state.files[name]
@@ -648,11 +679,15 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
        */
       const reissue = async (): Promise<boolean> => {
         if ((await stillHere(L)) !== true) { rep.postponed++; return false }
-        await db.put('notes', { ...mine, updated: Math.max(mine.updated, theirs.updated) + 1 } satisfies Note)
+        return writeUp({ ...mine, updated: Math.max(mine.updated, theirs.updated) + 1 })
+      }
+      /** Écrit cette note ici puis l'envoie (nouvelle enveloppe). */
+      const writeUp = async (note: Note): Promise<boolean> => {
+        await db.put('notes', note)
         const raw = await db.rawGet('notes', id)
         if (raw === undefined) return false
         const env = await sealedEnv('notes', id, raw)
-        await upload(name, { store: 'notes', key: id, env, hash: await envSha(env) })
+        await upload(name, { store: 'notes', key: id, env, hash: await envSha(env) }, note)
         rep.changedNotes.push(id)
         return true
       }
@@ -664,27 +699,41 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         // Sinon (copie plus ancienne apparue là-bas) : traitée comme un conflit, la perdante va dans l'historique.
         if ((await stillHere(L)) !== true) { rep.postponed++; return false }
         await storeRaw('notes', id, data, theirs)
-        setBase(name, dh, remote.get(name)!)
+        setBase(name, dh, remote.get(name)!, theirs)
         rep.changedNotes.push(id)
         rep.down++
         return false
       }
       // modifiée des deux côtés : la plus récente gagne ; à égalité, la même règle sur chaque appareil (empreinte)
       const theirsWins = theirs.updated !== mine.updated ? theirs.updated > mine.updated : dh > L.hash
-      const loser = theirsWins ? mine : theirs
-      // la perdante va TOUJOURS dans l'historique (une version par conflit, jamais à la place d'une autre)
-      await db.put('versions', {
-        noteId: id, t: await freeVersionT(id, loser.updated), saved: Date.now(), title: loser.title, doc: loser.doc,
-        why: theirsWins ? 'Conflit de synchro : version de cet appareil' : 'Conflit de synchro : version de l’autre appareil',
-      } satisfies Version)
-      rep.conflicts.push(mine.title || theirs.title || 'Sans titre')
-      if (theirsWins) {
+      /** dernier changement, rangement discret compris (arbitre dossier, corbeille, épingle) */
+      const when = (n: Note) => Math.max(n.updated, n.moved ?? 0)
+      // partie par partie quand la base les connaît (et que la nôtre a vraiment changé : sinon c'est une copie
+      // plus ancienne apparue là-bas, traitée comme un conflit) : dossier déplacé d'un côté et texte tapé de
+      // l'autre → la note garde les deux, sans conflit
+      const { note: result, lost } = base?.c && L.hash !== base.l
+        ? mergeNotes(mine, theirs, base.c, theirsWins, when(theirs) !== when(mine) ? when(theirs) > when(mine) : theirsWins)
+        : { note: theirsWins ? theirs : mine, lost: theirsWins ? mine : theirs }
+      if (lost) {
+        // le texte perdant va TOUJOURS dans l'historique (une version par conflit, jamais à la place d'une autre)
+        await db.put('versions', {
+          noteId: id, t: await freeVersionT(id, lost.updated), saved: Date.now(), title: lost.title, doc: lost.doc,
+          why: lost === mine ? 'Conflit de synchro : version de cet appareil' : 'Conflit de synchro : version de l’autre appareil',
+        } satisfies Version)
+        rep.conflicts.push(mine.title || theirs.title || 'Sans titre')
+      }
+      if (result === theirs) {
         if ((await stillHere(L)) !== true) { rep.postponed++; return true }
         await storeRaw('notes', id, data, theirs)
-        setBase(name, dh, remote.get(name)!)
+        setBase(name, dh, remote.get(name)!, theirs)
         rep.changedNotes.push(id)
         rep.down++
-      } else await reissue()
+      } else if (result === mine) await reissue()
+      else {
+        // un mélange des deux : écrit ici et envoyé (l'autre appareil, inchangé depuis, le reprend tel quel)
+        if ((await stillHere(L)) !== true) { rep.postponed++; return true }
+        await writeUp(result)
+      }
       return true // la version perdante part au tour suivant
     }
   } finally { master.fill(0) }
@@ -695,4 +744,37 @@ export async function freeT(noteId: string, t: number): Promise<number> {
   const taken = new Set((await db.getAllByIndex<Version>('versions', 'byNote', noteId)).map((v) => v.t))
   while (taken.has(t)) t++
   return t
+}
+
+/**
+ * Relit dans un stockage synchronisé une version retirée de cet appareil (« Alléger l'historique »), avec
+ * les fichiers joints qui manquent ici pour l'afficher (rangés ici, toujours protégés côté stockage).
+ * Vérifiée comme à la synchro (déchiffrée, bon nom, bon magasin). null : absente de ce stockage.
+ */
+export async function fetchVersion(vault: Vault, st: Storage, noteId: string, t: number): Promise<Version | null> {
+  if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  const master = vault.masterCopy()
+  try {
+    const dataKey = await K.dataKey(master), names = await K.nameKey(master)
+    const open = async (store: db.StoreName, k: string) => {
+      const name = await fileName(names, store, k)
+      const data = await st.read(name)
+      if (!data) return null
+      const r = decode(await envelope.open(dataKey, data))
+      if (r.s !== store || r.k !== k) throw new Error('fichier du stockage abîmé ou déplacé')
+      return { data, v: r.v }
+    }
+    const got = await open('versions', `${noteId}\u0000${t}`)
+    if (!got) return null
+    const v = got.v as Version
+    if (v.noteId !== noteId || v.t !== t) throw new Error('fichier du stockage abîmé ou déplacé')
+    // images de la version absentes ici : relues aussi (sinon l'aperçu et la restauration seraient vides)
+    for (const m of JSON.stringify(v.doc ?? null).matchAll(/asset:([0-9a-f]{40})/g)) {
+      const id = m[1]
+      if ((await db.rawGet('assets', id).catch(() => undefined)) !== undefined) continue
+      const a = await open('assets', id).catch(() => null)
+      if (a) await db.putRaw('assets', [{ key: id, rec: { id, [db.ENC]: a.data } }]).catch((e) => console.warn('Trame : fichier joint d’une ancienne version', e))
+    }
+    return v
+  } finally { master.fill(0) }
 }

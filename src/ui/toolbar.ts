@@ -287,6 +287,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   hint.prepend(h('a', { href: '#', class: 'tb-allkeys', textContent: '⌨ Raccourcis (F1)', title: 'Tous les raccourcis clavier et la saisie rapide', onclick: (e: Event) => { e.preventDefault(); openShortcuts() } }), ' · ')
   const ctxRow = h('div', { class: 'tb-ctx' }, tableBar, mediaBar, hint)
   const syncs: (() => void)[] = [bs.sync]
+  let off = false
   const fill = (bar: HTMLElement, items: Item[]) => {
     for (const it of items) {
       if (it === '|') { bar.append(h('span', { class: 'sep' })); continue }
@@ -301,7 +302,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
       bar.append(b)
       syncs.push(() => {
         if (it.active) b.classList.toggle('on', it.active(editor))
-        if (it.enabled) b.disabled = !it.enabled(editor)
+        if (it.enabled) b.disabled = off || !it.enabled(editor)
       })
     }
   }
@@ -336,6 +337,20 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   editor.on('transaction', sync)
   sync()
 
+  // note non modifiable (onglet en lecture seule, stockage plein, corbeille…) : boutons désactivés, pas seulement grisés
+  const offed = new Set<HTMLButtonElement | HTMLSelectElement>()
+  const setOff = (v: boolean) => {
+    if (v === off) return
+    off = v
+    if (v) {
+      for (const el of root.querySelectorAll<HTMLButtonElement | HTMLSelectElement>('button, select')) if (!el.disabled) { el.disabled = true; offed.add(el) }
+    } else {
+      for (const el of offed) el.disabled = false
+      offed.clear()
+      sync()
+    }
+  }
+
   // raccourcis clavier en plus de ceux de Tiptap
   editor.view.dom.addEventListener('keydown', (e) => {
     if (ctrlKey(e, 'k')) { e.preventDefault(); void askLink(editor) }
@@ -355,6 +370,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     if (l === 'm' && isOn('commandes')) { e.preventDefault(); void openCommandes(editor) }
     if (l === 'd' && isOn('dessin')) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => { c(editor).insertDrawing(src).run(); if (plan) c(editor).insertContent(plan).run() }) }
   })
+  return { setOff }
 }
 
 function alignIcon(kind: 'left' | 'center' | 'right' | 'justify') {

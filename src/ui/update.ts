@@ -49,12 +49,20 @@ export function releaseNotes(md: string): Node[] {
   return nodes.slice(0, 60)
 }
 
+/** Notes de version : zone qui défile, atteignable au clavier (Tab puis flèches) et nommée. */
+export function notesBox(notes: string): HTMLElement {
+  const box = h('div', { class: 'maj-notes', tabIndex: 0 }, ...releaseNotes(notes))
+  box.setAttribute('role', 'region')
+  box.setAttribute('aria-label', 'Notes de version')
+  return box
+}
+
 async function install(app: Host, info: UpdateInfo) {
   const ok = await dialog({
     title: `Mettre à jour vers Trame ${info.derniere} ?`,
     body: h('div', {},
       h('p', { textContent: `Tu as la version ${info.actuelle}. Trame enregistre tout, range le coffre, remplace Trame.exe sur la clé puis se relance (quelques secondes).` }),
-      info.notes ? h('div', { class: 'maj-notes' }, ...releaseNotes(info.notes)) : null,
+      info.notes ? notesBox(info.notes) : null,
     ),
     ok: 'Mettre à jour',
   })

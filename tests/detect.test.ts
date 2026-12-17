@@ -25,7 +25,7 @@ describe('bloc de code → commande', () => {
     expect(by('vlan')).toEqual(['20'])
     expect(c.find((x) => x.kind === 'vlan')!.spans).toHaveLength(3)
     expect(by('interface')).toEqual(['GigabitEthernet0/1'])
-    expect(by('masque')).toEqual(['255.255.255.0'])
+    expect(by('masque')).toEqual(['255.255.255.0', '0.0.0.0'])
     expect(by('wildcard')).toEqual(['0.0.0.255'])
     expect(by('passerelle')).toEqual(['192.168.20.254'])
     expect(by('ip')).toEqual(['192.168.20.10', '192.168.20.1', '0.0.0.0', '192.168.20.0'])
@@ -70,5 +70,45 @@ describe('gros blocs', () => {
     const r = detect('1.2.3.4 '.repeat(25000) + '\n' + 'ping srv-' .repeat(5000))
     expect(performance.now() - t0).toBeLessThan(1500)
     expect(r.reduce((n, c) => n + c.spans.length, 0)).toBeLessThanOrEqual(MAX_FOUND)
+  })
+})
+
+describe('« ip route 0.0.0.0 0.0.0.0 » (audit 0.3.0, M8)', () => {
+  it('réseau et masque deviennent deux variables distinctes', () => {
+    const text = 'ip route 0.0.0.0 0.0.0.0 192.168.1.254'
+    const c = detect(text)
+    expect(c.map((x) => [x.value, x.kind, x.spans.length])).toEqual([['0.0.0.0', 'ip', 1], ['0.0.0.0', 'masque', 1], ['192.168.1.254', 'passerelle', 1]])
+    const body = toTemplate(text, c)
+    expect(body).toBe('ip route {ip=0.0.0.0} {masque=0.0.0.0} {passerelle=192.168.1.254}')
+    expect(fill(body, { ip: '10.0.0.0', masque: '255.0.0.0', passerelle: '192.168.1.254' })).toBe('ip route 10.0.0.0 255.0.0.0 192.168.1.254')
+  })
+  it('dans une ACL, le 0.0.0.0 qui suit une adresse est un masque inverse', () => {
+    const c = detect('access-list 10 permit 10.0.0.5 0.0.0.0')
+    expect(c.map((x) => x.kind)).toEqual(['ip', 'wildcard'])
+  })
+})
+
+describe('« ⚡ En commande » : erreur → focus sur le champ fautif', () => {
+  it('nom de variable invalide : la fenêtre se rouvre sur ce nom', async () => {
+    const { openCodeToCommand } = await import('../src/modules/ui')
+    document.body.replaceChildren()
+    const done = openCodeToCommand('ip route 0.0.0.0 0.0.0.0 192.168.1.254')
+    await new Promise((r) => setTimeout(r, 0))
+    const names = [...document.querySelectorAll<HTMLInputElement>('.c2c-name')]
+    expect(names.map((n) => n.value)).toEqual(['ip', 'masque', 'passerelle'])
+    names[1].value = '1masque'; names[1].dispatchEvent(new Event('input'))
+    document.querySelector<HTMLButtonElement>('.dlg-btns .btn.primary')!.click()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(document.querySelector('.lock-msg')!.textContent).toContain('1masque')
+    expect(document.activeElement).toBe(names[1])
+    // nom de la commande vide : focus sur le nom
+    names[1].value = 'masque'; names[1].dispatchEvent(new Event('input'))
+    const nm = document.querySelector<HTMLInputElement>('input[aria-label="Nom de la commande"]')!
+    nm.value = ''
+    document.querySelector<HTMLButtonElement>('.dlg-btns .btn.primary')!.click()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(document.activeElement).toBe(nm)
+    ;[...document.querySelectorAll<HTMLButtonElement>('.dlg-btns .btn')].find((b) => !b.classList.contains('primary'))!.click()
+    await done
   })
 })

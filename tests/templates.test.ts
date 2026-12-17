@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { BUILTINS, templateVars, fillText, fillDoc, instantiate, initialValues, isoWeek, autoValues, userTemplates, isTemplateFolder } from '../src/templates/templates'
+import { BUILTINS } from '../src/templates/builtins'
+import { templateVars, fillText, fillDoc, instantiate, initialValues, isoWeek, autoValues, userTemplates, isTemplateFolder, noteTitle } from '../src/templates/templates'
 import type { Note } from '../src/model'
+import type { App } from '../src/ui/app'
 
 describe('modèles de note', () => {
   it('trouve les champs du titre et du texte, sans doublon', () => {
@@ -55,5 +57,80 @@ describe('modèles fournis', () => {
       const filled = PMNode.fromJSON(schema, instantiate(t, initialValues(templateVars(t))).doc)
       expect(() => filled.check(), t.name).not.toThrow()
     }
+  })
+})
+
+describe('modèles : corrections de l’audit 0.3.0', () => {
+  const para = (...content: object[]) => ({ type: 'paragraph', content })
+  const txt = (text: string, bold = false) => ({ type: 'text', text, ...(bold ? { marks: [{ type: 'bold' }] } : {}) })
+  it('un champ coupé par une mise en forme est trouvé et rempli', () => {
+    const doc = { type: 'doc', content: [para(txt('Hôte : '), txt('{hô', true), txt('te} fin'))] }
+    expect(templateVars({ title: '', doc }).map((v) => v.name)).toEqual(['hôte'])
+    const d = fillDoc(doc, { hôte: 'SW1' })
+    expect(d.content![0].content).toEqual([txt('Hôte : '), txt('SW1', true), txt(' fin')])
+    // champ vide : le texte et sa mise en forme restent tels quels
+    expect(fillDoc(doc, { hôte: '' })).toEqual(doc)
+  })
+  it('du code dans un bloc de code n’est pas un champ ; un vrai champ y est rempli', () => {
+    const doc = { type: 'doc', content: [
+      para(txt('Salle {salle}')),
+      { type: 'codeBlock', attrs: { language: 'powershell' }, content: [txt('Get-ChildItem | %{Get-Item} ; echo ${HOSTNAME} {PATH}\nhostname {salle}\nping {cible}')] },
+    ] }
+    expect(templateVars({ title: '', doc }).map((v) => v.name)).toEqual(['salle', 'cible'])
+    const code = fillDoc(doc, { salle: 'B204', cible: '10.0.0.1', HOSTNAME: 'x', PATH: 'y', 'Get-Item': 'z' }).content![1].content![0].text
+    expect(code).toBe('Get-ChildItem | %{Get-Item} ; echo ${HOSTNAME} {PATH}\nhostname B204\nping 10.0.0.1')
+  })
+  it('{Date}, {DATE}, {Année} remplis avec les valeurs automatiques (note du jour)', () => {
+    const d = new Date(2026, 11, 17)
+    const doc = { type: 'doc', content: [para(txt('{Date} / {DATE} / {Année} / {date-iso}'))] }
+    expect(fillDoc(doc, autoValues(d)).content![0].content![0].text).toBe('17/12/2026 / 17/12/2026 / 2026 / 2026-12-17')
+    expect(fillText('{Date}', autoValues(d))).toBe('17/12/2026')
+    expect(initialValues([{ name: 'Date', def: '', choices: null }], d)).toEqual({ Date: '17/12/2026' })
+  })
+  it('titre : un champ laissé vide ne reste pas en accolades', () => {
+    const eq = BUILTINS.find((t) => t.id === 'builtin:equipement')!
+    expect(instantiate(eq, { hôte: '' }).title).toBe('Sans titre — Fiche équipement')
+    const tp = BUILTINS.find((t) => t.id === 'builtin:tp')!
+    expect(instantiate(tp, { sujet: '', date: '17/12/2026' }).title).toBe('TP · 17/12/2026')
+    const pr = BUILTINS.find((t) => t.id === 'builtin:procedure')!
+    expect(instantiate(pr, { sujet: '' }).title).toBe('Procédure')
+    expect(noteTitle({ title: '{a} {{b}}', name: 'X' }, { a: 'A' })).toBe('A {{b}}')
+  })
+  it('fillDoc ne touche pas au modèle (une seule copie)', () => {
+    const doc = { type: 'doc', content: [para(txt('{a}', true))] }
+    const before = JSON.stringify(doc)
+    const d = fillDoc(doc, { a: 'x' })
+    expect(JSON.stringify(doc)).toBe(before)
+    expect(d.content![0].content![0]).not.toBe(doc.content[0].content[0])
+  })
+})
+
+describe('créer un modèle ou la note « À faire » : pas de version inutile', () => {
+  it('personnaliser, enregistrer comme modèle, première tâche : aucune version « Avant modification »', async () => {
+    const db = await import('../src/store/db')
+    const { NoteStore } = await import('../src/store/notes')
+    const { customize } = await import('../src/templates/ui')
+    const { addTask } = await import('../src/calendar/ui')
+    await db.closeDB()
+    await new Promise<void>((r) => { const q = indexedDB.deleteDatabase(db.DB_NAME); q.onsuccess = q.onerror = () => r() })
+    const store = new NoteStore(); await store.load()
+    await store.setFolders(['Général'])
+    const app = {
+      store, readOnly: false, atHome: true, current: null,
+      roomToWrite: () => true, commitEditor: () => {}, open: () => {},
+      allFolders: () => store.folders, home: { render: () => {} },
+    } as unknown as App
+    await customize(app, BUILTINS.find((t) => t.id === 'builtin:journal')!)
+    expect(await addTask(app, 'Rendre le TP', '2026-12-20')).toBe(true)
+    await store.flush()
+    const tpl = store.active.find((n) => n.folder === 'Modèles')!
+    expect(tpl).toMatchObject({ title: 'Journal du jour', tplTitle: '{note-du-jour}', tplFolder: 'Journal' })
+    const todo = store.active.find((n) => n.title === 'À faire')!
+    expect(JSON.stringify(todo.doc)).toContain('Rendre le TP 📅 2026-12-20')
+    expect(await db.getAll('versions')).toHaveLength(0)
+    // relu depuis la base : les réglages du modèle ont bien été écrits avec la création
+    await db.closeDB()
+    const s2 = new NoteStore(); await s2.load()
+    expect(s2.get(tpl.id)).toMatchObject({ tplTitle: '{note-du-jour}', tplFolder: 'Journal' })
   })
 })

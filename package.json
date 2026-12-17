@@ -1,6 +1,6 @@
 {
   "name": "trame",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "Trame : carnet de notes local-first",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,7 @@
     "format:check": "node tools/lint/run.mjs prettier --check .",
     "kit": "npm run build && node scripts/kit.mjs",
     "e2e": "node e2e/run.mjs",
-    "e2e:ci": "node e2e/run.mjs coffre synchro ouverture deux-onglets fermeture plein dessin-appli explorateur recherche stockage modeles agenda empreinte smoke",
+    "e2e:ci": "node e2e/run.mjs coffre synchro ouverture deux-onglets fermeture plein dessin-appli explorateur recherche stockage modeles agenda empreinte ia nas pdf smoke",
     "tauri": "tauri",
     "bureau": "tauri build --no-bundle"
   },

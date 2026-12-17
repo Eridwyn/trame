@@ -8,10 +8,15 @@
  *  - un fichier joint n'est supprimé que si plus rien ne l'utilise : notes, versions restantes, réglages,
  *    et ce qui est en mémoire sans être encore écrit (vérifié de nouveau juste avant d'effacer).
  * La place gagnée est calculée AVANT : la personne la voit et valide.
+ *
+ * Seulement sur CET appareil : les versions retirées sont notées « retirées ici » (trimmed.ts). La synchro ne
+ * propage pas leur suppression : le stockage synchronisé (Drive, NAS, dossier) garde tout l'historique, et
+ * une version retirée s'y relit quand on l'ouvre.
  */
 import * as db from './db'
 import { usedAssets } from './cleanup'
 import { isRescue, savedAt } from './versions'
+import { addTrimmed, trimEntry, type TrimmedVersion } from './trimmed'
 import type { Note, Version } from '../model'
 
 const REF = /asset:([0-9a-f]{40})/g
@@ -46,6 +51,8 @@ export interface LightenPlan {
   keep: number
   /** clés [noteId, t] des versions à retirer */
   drop: [string, number][]
+  /** ce qu'on garde des versions retirées (date, titre, fichiers joints), pour les relire ailleurs */
+  marks: (TrimmedVersion & { noteId: string })[]
   versions: number
   /** versions de sauvetage gardées (affiché pour rassurer) */
   rescued: number
@@ -72,7 +79,7 @@ export async function planLighten(keep: number, memory: unknown[] = []): Promise
   const candidates = new Set<string>()
   for (const x of dropped) for (const r of refsOf(x.v.doc)) candidates.add(r)
   const plan: LightenPlan = {
-    keep, drop: dropped.map((x) => x.key), versions: dropped.length, rescued: all.filter((x) => isRescue(x.v)).length,
+    keep, drop: dropped.map((x) => x.key), marks: dropped.map((x) => trimEntry(x.v)), versions: dropped.length, rescued: all.filter((x) => isRescue(x.v)).length,
     versionBytes: dropped.reduce((n, x) => n + x.size, 0), assets: [], assetBytes: 0,
   }
   if (candidates.size) {
@@ -98,8 +105,12 @@ async function usedElsewhere(versions: Version[], memory: unknown[]): Promise<Se
   return used
 }
 
-/** Applique un plan : retire les versions, puis les fichiers joints que plus rien n'utilise (revérifié). */
+/**
+ * Applique un plan : note les versions comme « retirées ici » (la synchro n'y touchera pas ailleurs), les
+ * retire, puis retire les fichiers joints que plus rien n'utilise ici (revérifié).
+ */
 export async function applyLighten(plan: LightenPlan, memory: unknown[] = []): Promise<{ versions: number; assets: number }> {
+  await addTrimmed(plan.marks)
   for (let i = 0; i < plan.drop.length; i += 500) await db.del('versions', plan.drop.slice(i, i + 500))
   const assets = await freeAssets(plan.assets, memory)
   return { versions: plan.drop.length, assets }

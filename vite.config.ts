@@ -65,7 +65,14 @@ const csp = {
 export default defineConfig({
   base: './',
   // trois pages : l'appli, le module de dessin (ouvert dans un cadre), et la lecture d'un partage par lien
-  build: { rollupOptions: { input: { main: 'index.html', dessin: 'legacy/dessin.html', lire: 'lire.html' } } },
+  build: {
+    rollupOptions: {
+      input: { main: 'index.html', dessin: 'legacy/dessin.html', lire: 'lire.html' },
+      // le paquet commun tiptap/prosemirror portait le nom d'un petit module voisin (« prefs-*.js », 549 kB) :
+      // on le nomme pour ce qu'il est, sans rien changer au découpage
+      output: { chunkFileNames: (c: { name: string; moduleIds: string[] }) => (c.moduleIds.some((id) => /node_modules[\\/]prosemirror-model[\\/]/.test(id)) ? 'assets/editeur-commun-[hash].js' : 'assets/[name]-[hash].js') },
+    },
+  },
   plugins: [
     relais,
     csp,

@@ -27,6 +27,30 @@ export const ACCENTS: [id: string, label: string, hex: string][] = [
 ]
 const BG_KEY = 'trame-theme', ACC_KEY = 'trame-accent'
 
+/** Largeur du texte des notes (éditeur et titre) : propre à chaque appareil, comme le thème. */
+export type TextWidth = 'confort' | 'large' | 'plein'
+export const TEXT_WIDTHS: [TextWidth, string, string][] = [
+  ['confort', 'Confort', 'Lignes courtes, faciles à lire (900 px)'],
+  ['large', 'Large', 'Plus de texte par ligne (1 240 px)'],
+  ['plein', 'Pleine largeur', 'Toute la largeur de la fenêtre'],
+]
+const TW_KEY = 'trame-textw'
+export const savedTextWidth = (): TextWidth => {
+  let v: string | null = null
+  try { v = localStorage.getItem(TW_KEY) } catch { /* stockage illisible : valeur par défaut */ }
+  return TEXT_WIDTHS.some(([w]) => w === v) ? v as TextWidth : 'confort'
+}
+/** Applique la largeur (attribut data-textw de <html> ; rien pour « confort », la largeur d'origine). */
+export function applyTextWidth(w: TextWidth = savedTextWidth()) {
+  const root = document.documentElement
+  if (w === 'confort') delete root.dataset.textw
+  else root.dataset.textw = w
+}
+export function saveTextWidth(w: TextWidth) {
+  try { localStorage.setItem(TW_KEY, w) } catch { /* plein : appliquée pour cette fois */ }
+  applyTextWidth(w)
+}
+
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches
 export const savedBg = (): Bg => { const v = localStorage.getItem(BG_KEY); return BGS.some(([b]) => b === v) ? v as Bg : 'auto' }
 export const savedAccent = (): string => { const v = localStorage.getItem(ACC_KEY) ?? 'indigo'; return ACCENTS.some(([a]) => a === v) || /^#[0-9a-f]{6}$/i.test(v) ? v : 'indigo' }
@@ -40,34 +64,43 @@ export const lum = (c: RGB) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 
 export const contrast = (a: RGB, b: RGB) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
 const mix = (a: RGB, b: RGB, t: number): RGB => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t) as RGB
 /** Rapproche `c` de `to` (blanc ou noir) jusqu'au contraste voulu contre `bg`. */
-function until(c: RGB, to: RGB, bg: RGB, want: number): RGB {
-  for (let t = 0; t <= 1; t += 0.04) { const x = mix(c, to, t); if (contrast(x, bg) >= want) return x }
+function until(c: RGB, to: RGB, bg: RGB | RGB[], want: number): RGB {
+  const all = Array.isArray(bg[0]) ? bg as RGB[] : [bg as RGB]
+  for (let t = 0; t <= 1; t += 0.04) { const x = mix(c, to, t); if (all.every((b) => contrast(x, b) >= want)) return x }
   return to
 }
 const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0]
 
-/** Variables CSS d'un accent sur un fond donné : texte et liens lisibles (4,5:1), boutons pleins lisibles en blanc. */
-export function accentVars(hex: string, darkBase: boolean, bg: string, panel: string): Record<string, string> {
+/**
+ * Variables CSS d'un accent sur un fond donné : texte et liens lisibles (4,5:1) sur le fond, les panneaux
+ * (fenêtres), le fond pâle de l'accent et les autres surfaces passées (`more` : survol, bandeaux) ;
+ * boutons pleins lisibles en blanc.
+ */
+export function accentVars(hex: string, darkBase: boolean, bg: string, panel: string, more: string[] = []): Record<string, string> {
   const c = hexRgb(hex), B = hexRgb(bg), P = hexRgb(panel)
-  const accent = darkBase ? until(c, WHITE, B, 4.5) : until(c, BLACK, B, 4.5)
+  const soft = mix(P, c, darkBase ? 0.22 : 0.11)
+  const on = [B, P, soft, ...more.map(hexRgb)]
+  const accent = darkBase ? until(c, WHITE, on, 4.5) : until(c, BLACK, on, 4.5)
   const fill = until(c, BLACK, WHITE, 4.5) // texte blanc dessus
   return {
     '--accent': rgbHex(accent),
+    '--link': rgbHex(accent),
     '--accent-fill': rgbHex(fill),
-    '--accent-soft': rgbHex(mix(P, c, darkBase ? 0.22 : 0.11)),
+    '--accent-soft': rgbHex(soft),
     '--sel': rgbHex(mix(P, c, darkBase ? 0.42 : 0.26)),
   }
 }
 
 /** Fonds : base claire ou sombre (les règles [data-theme="dark"] existantes s'appliquent), puis teinte du fond. */
-const BG_COLORS: Record<Exclude<Bg, 'auto'>, { base: 'light' | 'dark'; bg: string; panel: string; meta: string }> = {
-  light: { base: 'light', bg: '#f6f7fb', panel: '#ffffff', meta: '#4343bf' },
-  dark: { base: 'dark', bg: '#14161f', panel: '#1b1e2a', meta: '#14161f' },
-  sepia: { base: 'light', bg: '#f4efe4', panel: '#fbf8f1', meta: '#efe7d6' },
-  black: { base: 'dark', bg: '#000000', panel: '#0b0b0f', meta: '#000000' },
+/** `more` : survol (fond des boutons), bandeaux « attention » et « info » (mêmes valeurs que styles.css). */
+export const BG_COLORS: Record<Exclude<Bg, 'auto'>, { base: 'light' | 'dark'; bg: string; panel: string; more: string[]; meta: string }> = {
+  light: { base: 'light', bg: '#f6f7fb', panel: '#ffffff', more: ['#e3e6f2', '#fff4e0', '#e7f0ff'], meta: '#4343bf' },
+  dark: { base: 'dark', bg: '#14161f', panel: '#1b1e2a', more: ['#242838', '#3a2e17', '#1b2a44'], meta: '#14161f' },
+  sepia: { base: 'light', bg: '#f4efe4', panel: '#fbf8f1', more: ['#e5dcc9', '#fff4e0', '#e9efe9'], meta: '#efe7d6' },
+  black: { base: 'dark', bg: '#000000', panel: '#0b0b0f', more: ['#15151c', '#3a2e17', '#1b2a44'], meta: '#000000' },
 }
 
-const VARS = ['--accent', '--accent-fill', '--accent-soft', '--sel']
+const VARS = ['--accent', '--link', '--accent-fill', '--accent-soft', '--sel']
 const listeners = new Set<() => void>()
 export const onTheme = (f: () => void) => { listeners.add(f); return () => listeners.delete(f) }
 
@@ -83,7 +116,7 @@ export function applyTheme(bg: Bg = savedBg(), accent: string = savedAccent()) {
   for (const v of VARS) root.style.removeProperty(v)
   // accent d'origine sur fond d'origine : les couleurs dessinées à la main dans la feuille de style
   if (hex && !(accent === 'indigo' && (eff === 'light' || eff === 'dark'))) {
-    for (const [k, v] of Object.entries(accentVars(hex, t.base === 'dark', t.bg, t.panel))) root.style.setProperty(k, v)
+    for (const [k, v] of Object.entries(accentVars(hex, t.base === 'dark', t.bg, t.panel, t.more))) root.style.setProperty(k, v)
   }
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', accent === 'indigo' || t.base === 'dark' || eff === 'sepia' ? t.meta : hex ?? t.meta)
   listeners.forEach((f) => f())
@@ -99,6 +132,7 @@ let watching = false
 /** Au démarrage : applique, puis suit le système quand le fond est « Comme le système ». */
 export function startThemes() {
   applyTheme()
+  applyTextWidth()
   if (watching) return
   watching = true
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (savedBg() === 'auto') applyTheme() })
@@ -147,7 +181,19 @@ export function themePicker(): HTMLElement {
     custom.oninput = () => saveTheme(bg, custom.value.toLowerCase())
     custom.onchange = () => render()
     accRow.append(custom)
-    box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow)
+    const tw = savedTextWidth()
+    const twRow = h('div', { class: 'tp-row tp-tw', role: 'radiogroup' })
+    twRow.setAttribute('aria-label', 'Largeur du texte des notes')
+    for (const [w, label, help] of TEXT_WIDTHS) {
+      const b = h('button', { type: 'button', class: 'tp-bg tp-w' + (w === tw ? ' on' : ''), title: help })
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(w === tw))
+      const ico = h('span', { class: 'tp-wico tp-wico-' + w }); ico.setAttribute('aria-hidden', 'true')
+      b.append(ico, h('span', { textContent: label }))
+      b.onclick = () => { saveTextWidth(w); render() }
+      twRow.append(b)
+    }
+    box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow,
+      h('div', { class: 'tp-label', textContent: 'Largeur du texte des notes' }), twRow)
     if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
   }
   render()

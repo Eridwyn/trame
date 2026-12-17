@@ -16,26 +16,35 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', 
 
 let toastTimer: ReturnType<typeof setTimeout> | null = null
 let toastKey: ((e: KeyboardEvent) => void) | null = null
+let toastInput: (() => void) | null = null
 /** Focus dans une zone de saisie (champ, éditeur) : Ctrl+Z y garde son sens habituel. */
 const typing = (el: Element | null) => !!el && (el.matches('input,textarea,select') || (el as HTMLElement).isContentEditable)
 /**
  * Message bref en bas de l'écran ; avec `action`, un bouton (ex. « Annuler ») et plus de temps pour cliquer.
  * Au clavier, le bouton répond aussi à Ctrl+Z (hors zone de saisie) tant que le message est affiché.
+ * `anywhere` : Ctrl+Z l'annule même depuis la note ouverte, tant que rien n'y a été tapé depuis le message
+ * (ex. un rangement : le focus revient dans l'éditeur, où Ctrl+Z n'aurait rien à défaire de toute façon).
  */
-export function toast(msg: string, ms = 3500, action?: { label: string; run: () => void }) {
+export function toast(msg: string, ms = 3500, action?: { label: string; run: () => void; anywhere?: boolean }) {
   let t = $('#toast')
   if (!t) { t = h('div', { id: 'toast', role: 'status' }); document.body.append(t) }
   t.textContent = msg
-  if (toastKey) { document.removeEventListener('keydown', toastKey, true); toastKey = null }
-  const hide = () => { t.classList.remove('on'); if (toastKey) { document.removeEventListener('keydown', toastKey, true); toastKey = null } }
+  const unhook = () => {
+    if (toastKey) { document.removeEventListener('keydown', toastKey, true); toastKey = null }
+    if (toastInput) { document.removeEventListener('input', toastInput, true); toastInput = null }
+  }
+  unhook()
+  const hide = () => { t.classList.remove('on'); unhook() }
   if (action) {
     const b = h('button', { type: 'button', class: 'toast-act', textContent: action.label + ' (Ctrl+Z)' })
     b.setAttribute('aria-keyshortcuts', 'Control+Z')
     b.onclick = () => { hide(); action.run() }
     t.append(' ', b)
+    let typed = false
+    if (action.anywhere) { toastInput = () => { typed = true }; document.addEventListener('input', toastInput, true) }
     toastKey = (e) => {
       if (!ctrlKey(e, 'z')) return
-      if (typing(document.activeElement) || modals.length) return
+      if ((typing(document.activeElement) && (!action.anywhere || typed)) || modals.length) return
       e.preventDefault(); e.stopPropagation(); b.click()
     }
     document.addEventListener('keydown', toastKey, true)
@@ -140,7 +149,7 @@ export function modal(ov: HTMLElement, box: HTMLElement, cancel: () => void): ()
 }
 
 /** Petite fenêtre de dialogue (remplace prompt/confirm du navigateur). `plain` : bouton OK sans mise en avant. */
-export function dialog(opts: { title: string; body?: Node | string; input?: string; placeholder?: string; password?: boolean; ok?: string; cancel?: string | false; danger?: boolean; wide?: boolean; plain?: boolean }): Promise<string | null> {
+export function dialog(opts: { title: string; body?: Node | string; input?: string; placeholder?: string; password?: boolean; ok?: string; cancel?: string | false; danger?: boolean; wide?: boolean; plain?: boolean; /** élément du corps à focaliser à l'ouverture (ex. le champ à corriger) */ focus?: HTMLElement | null }): Promise<string | null> {
   return new Promise((res) => {
     const input = opts.input !== undefined ? h('input', { class: 'dlg-in', value: opts.input, placeholder: opts.placeholder ?? '', type: opts.password ? 'password' : 'text' }) : null
     input?.setAttribute('aria-label', opts.placeholder || opts.title)
@@ -157,8 +166,8 @@ export function dialog(opts: { title: string; body?: Node | string; input?: stri
       if (e.key === 'Enter' && input && document.activeElement === input) { e.preventDefault(); close(input.value) }
     })
     // action dangereuse : le focus va sur Annuler (Entrée par réflexe ne détruit rien)
-    ;(opts.danger && noB ? noB : input ?? okB).focus()
-    input?.select()
+    if (opts.focus && box.contains(opts.focus)) opts.focus.focus()
+    else { ;(opts.danger && noB ? noB : input ?? okB).focus(); input?.select() }
   })
 }
 
