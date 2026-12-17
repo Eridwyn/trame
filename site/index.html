@@ -4,11 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trame · le carnet de notes chiffré qui reste chez toi</title>
-<meta name="description" content="Trame : carnet de notes chiffré et local-first. Notes riches, schémas réseau avec adresses IP, outils techniques. Sans compte, gratuit et open source. Pour Windows et dans le navigateur.">
+<meta name="description" content="Trame : carnet de notes chiffré et local-first. Notes reliées, schémas réseau avec adresses IP, tableau de bord, calendrier, modèles et assistant IA. Synchro sur ton Drive, ton NAS ou kDrive. Sans compte, gratuit et open source.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#16183f">
 <meta property="og:title" content="Trame · le carnet de notes chiffré qui reste chez toi">
-<meta property="og:description" content="Notes riches, schémas réseau, outils techniques. Chiffré, sans compte, gratuit et open source.">
+<meta property="og:description" content="Notes reliées, schémas réseau, calendrier, IA avec ta clé. Chiffré, sans compte, gratuit et open source.">
 <meta property="og:image" content="captures/accueil-clair.webp">
 <script>
 /* Ceux qui utilisent déjà Trame dans ce navigateur vont directement à l'appli (/?accueil pour voir cette page). */
@@ -121,6 +121,23 @@ footer a{text-decoration:none}footer a:hover{color:var(--text)}
 footer .sp{flex:1}
 @media (max-width:900px){.grid,.ways{grid-template-columns:1fr 1fr}.duo,.duo.flip{grid-template-columns:1fr;gap:24px}.duo.flip .pic{order:0}}
 @media (max-width:640px){.grid,.ways{grid-template-columns:1fr}.top nav a:not(.btn){display:none}section{padding:64px 0}.hero{padding-top:48px}}
+/* captures clair / sombre */
+.pic picture,.pic img{display:block;width:100%;height:auto}
+.duo .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.duo .tags span{font-size:13.5px;border:1px solid var(--border);border-radius:20px;padding:3px 11px;color:var(--muted);background:var(--card)}
+kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--border);border-bottom-width:2px;border-radius:6px;padding:2px 6px;background:var(--card);color:var(--text)}
+/* vie privée */
+.privee{background:var(--nuit);color:#fff}
+.privee .kicker{color:var(--fil)}
+.privee .sec-h p{color:#c9cbee}
+.privee .grid .feat{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.12)}
+.privee .feat .ic{background:rgba(255,122,61,.16)}
+.privee .feat p{color:#c9cbee}
+.privee .feat a{color:#fff}
+/* téléchargement : version */
+.ver{display:inline-flex;align-items:center;gap:8px;margin-top:14px;font-size:14.5px;color:var(--muted)}
+.ver b{color:var(--text);background:rgba(67,67,191,.1);border-radius:8px;padding:2px 9px}
+.way .req{font-size:13.5px;color:var(--muted);flex:none}
 </style>
 </head>
 <body>
@@ -128,6 +145,7 @@ footer .sp{flex:1}
   <a class="logo" href="./?accueil"><img src="icon.svg" alt="">Trame</a>
   <nav>
     <a href="#fonctions">Fonctions</a>
+    <a href="#vie-privee">Vie privée</a>
     <a href="#nouveautes">Nouveautés</a>
     <a href="#telecharger">Télécharger</a>
     <a href="https://github.com/Eridwyn/trame" rel="noopener">Code source</a>
@@ -138,7 +156,7 @@ footer .sp{flex:1}
 <div class="hero"><div class="wrap">
   <div>
     <h1>Le carnet de notes qui <em>reste chez toi</em>.</h1>
-    <p class="lead">Notes riches, schémas réseau avec leurs adresses IP, outils techniques à portée de main. Tout est chiffré avec ton mot de passe et rangé là où tu veux : ton PC, une clé USB, ton NAS ou ton Google Drive.</p>
+    <p class="lead">Notes reliées, schémas réseau avec leurs adresses IP, calendrier, modèles et assistant IA, sur un tableau de bord à ton goût. Tout est chiffré avec ton mot de passe et rangé là où tu veux : ton PC, une clé USB, ton NAS, ton Google Drive ou ton kDrive.</p>
     <div class="ctas">
       <a class="btn main" href="https://github.com/Eridwyn/trame/releases/latest/download/Trame-setup.exe">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>
@@ -152,7 +170,7 @@ footer .sp{flex:1}
     <div class="bar"><i></i><i></i><i></i></div>
     <picture>
       <source srcset="captures/accueil-sombre.webp" media="(prefers-color-scheme: dark)">
-      <img src="captures/accueil-clair.webp" width="2720" height="1720" alt="Trame : une note avec un schéma réseau, un encadré et un lien vers une autre note">
+      <img src="captures/accueil-clair.webp" width="2400" height="1500" alt="Le tableau de bord de Trame : recherche, raccourcis, notes épinglées, notes à reprendre et tâches à échéance">
     </picture>
   </div>
 </div></div>
@@ -161,57 +179,109 @@ footer .sp{flex:1}
   <div class="sec-h">
     <span class="kicker">Ce que fait Trame</span>
     <h2>Pensé pour ceux qui documentent leur travail</h2>
-    <p>Cours, procédures, schémas d’infrastructure, comptes rendus : Trame garde tout au même endroit, relié et retrouvable.</p>
+    <p>Cours, procédures, schémas d’infrastructure, comptes rendus : Trame garde tout au même endroit, relié et retrouvable. Les modules que tu n’utilises pas se cachent.</p>
   </div>
   <div class="grid">
-    <div class="feat"><div class="ic">✍️</div><h3>Un vrai éditeur</h3><p>Titres, tableaux, alignement, encadrés, listes de tâches, blocs de code, images collées depuis une capture.</p></div>
-    <div class="feat"><div class="ic">🔗</div><h3>Notes reliées</h3><p>Tape <b>[[</b> pour lier une note à une autre. Les liens suivent la note si tu la renommes ou la déplaces.</p></div>
+    <div class="feat"><div class="ic">🏠</div><h3>Tableau de bord et <kbd>Ctrl</kbd>+<kbd>K</kbd></h3><p>Reprendre, épinglées, tâches, calendrier, calcul IP… en pleine largeur. <kbd>Ctrl</kbd>+<kbd>K</kbd> ouvre n’importe quelle note ou commande depuis le clavier.</p></div>
+    <div class="feat"><div class="ic">🔗</div><h3>Notes reliées, graphe</h3><p>Tape <b>[[</b> pour lier une note à une autre ; les liens suivent la note si elle bouge. Le graphe montre tout ton carnet, une couleur par dossier.</p></div>
     <div class="feat"><div class="ic">🖧</div><h3>Schémas réseau</h3><p>Équipements avec plusieurs interfaces, adresses et VLAN, vérification des sous-réseaux et plan d’adressage automatique.</p></div>
-    <div class="feat"><div class="ic">🔒</div><h3>Chiffré de bout en bout</h3><p>Mot de passe, clé de secours, code PIN, empreinte ou Windows Hello, verrouillage automatique. Personne d’autre ne peut lire tes notes.</p></div>
-    <div class="feat"><div class="ic">☁️</div><h3>Ton stockage, pas le nôtre</h3><p>Un dossier, une clé USB, ton NAS (WebDAV) ou ton Google Drive. Trame n’a aucun serveur de données.</p></div>
-    <div class="feat"><div class="ic">🔎</div><h3>Recherche qui pardonne</h3><p>Les mots dans n’importe quel ordre, les fautes de frappe tolérées, les résultats classés et surlignés.</p></div>
-    <div class="feat"><div class="ic">📥</div><h3>Import facile</h3><p>Pages web, documents Word, PDF annotables, et l’ancien carnet importé fidèlement.</p></div>
-    <div class="feat"><div class="ic">🧩</div><h3>Modules et commandes</h3><p>Calcul d’adresses IP, commandes à variables, modèles de note, calendrier, outils par profil : n’affiche que ce qui te sert.</p></div>
-    <div class="feat"><div class="ic">📤</div><h3>Partage par lien</h3><p>Une note ou un dossier, liens compris, en page web chiffrée, en paquet ou en PDF.</p></div>
+    <div class="feat"><div class="ic">📋</div><h3>Modèles et ⚡ En commande</h3><p>Compte rendu de TP, fiche équipement ou tes propres modèles à champs. Un bloc de code devient une commande à variables en un clic.</p></div>
+    <div class="feat"><div class="ic">📆</div><h3>Calendrier et à-faire</h3><p>Ajoute <b>📅 une date</b> à une case à cocher : elle arrive dans « À faire » et sur le calendrier, avec les retards en rouge.</p></div>
+    <div class="feat"><div class="ic">✨</div><h3>IA avec ta clé</h3><p>Pose des questions à tes notes, résume, fais un tuto depuis tes captures, et « Ranger mes notes » propose un plan de dossiers. Claude, OpenAI ou Ollama en local.</p></div>
+    <div class="feat"><div class="ic">🔒</div><h3>Chiffré, déverrouillé en un geste</h3><p>Mot de passe et clé de secours, puis code PIN, empreinte ou Windows Hello sur tes appareils. Verrouillage automatique.</p></div>
+    <div class="feat"><div class="ic">☁️</div><h3>Synchro sur ton stockage</h3><p>Google Drive, ton NAS (Synology), un simple dossier, et avec Trame.exe kDrive, Nextcloud et les autres WebDAV. Le même carnet sur tous tes appareils.</p></div>
+    <div class="feat"><div class="ic">📥</div><h3>Import et partage</h3><p>Pages web, Word, PDF annotables, exports Notion et Obsidian. Partage une note ou un dossier, liens compris, en page chiffrée ou en PDF.</p></div>
   </div>
 </div></section>
 
 <section style="padding-top:20px"><div class="wrap">
   <div class="duo">
-    <div class="pic"><img src="captures/schema.webp" width="2720" height="1640" loading="lazy" alt="L’éditeur de schémas réseau de Trame avec un pare-feu, un switch, un serveur, un poste et une borne Wi-Fi"></div>
+    <div class="pic"><picture><source srcset="captures/schema-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/schema-clair.webp" width="2280" height="1800" loading="lazy" alt="Une note de Trame avec un schéma réseau : pare-feu, switch de cœur, serveur, poste et borne Wi-Fi, avec leurs interfaces et adresses"></picture></div>
     <div>
       <span class="kicker">Schémas</span>
       <h3>Dessine ton réseau, Trame vérifie les adresses</h3>
       <p>Pose tes équipements, relie leurs interfaces, et le schéma reste dans ta note.</p>
       <ul>
-        <li>Plusieurs cartes réseau par équipement, ports et VLAN</li>
+        <li>Plusieurs cartes réseau par équipement, sous-interfaces, ports d’accès et trunks</li>
         <li>Alerte quand deux machines ne sont pas dans le même sous-réseau</li>
         <li>Plan d’adressage ajouté sous le schéma en un clic</li>
       </ul>
     </div>
   </div>
   <div class="duo flip">
-    <div class="pic"><img src="captures/recherche.webp" width="2720" height="1720" loading="lazy" alt="La recherche de Trame retrouve « passerelle » malgré une faute de frappe"></div>
+    <div class="pic"><picture><source srcset="captures/note-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/note-clair.webp" width="2280" height="1800" loading="lazy" alt="Une note de cours avec un encadré, une configuration Cisco colorée, le bouton « En commande » et un sommaire"></picture></div>
     <div>
-      <span class="kicker">Recherche</span>
-      <h3>Retrouve une note même avec une faute</h3>
-      <p>« pasrelle » trouve « Passerelle ». Cherche une phrase exacte, exclus un mot, filtre par dossier ou par étiquette.</p>
+      <span class="kicker">Éditeur</span>
+      <h3>Des notes qui se lisent comme un cours</h3>
+      <p>Titres et sommaire, tableaux, encadrés, images collées depuis une capture, et du code coloré (Cisco, PowerShell, Bash…).</p>
+      <ul>
+        <li><b>⚡ En commande</b> transforme une config en modèle à variables : change l’IP ou le VLAN, copie, colle</li>
+        <li>Modèles de note avec des champs comme {hôte} ou {date}</li>
+        <li>Largeur du texte au choix, jusqu’à la pleine largeur</li>
+      </ul>
     </div>
   </div>
   <div class="duo">
-    <div class="pic"><img src="captures/explorateur.webp" width="2720" height="1720" loading="lazy" alt="L’explorateur de notes de Trame en pleine page, avec dossiers, cartes et aperçu"></div>
+    <div class="pic"><picture><source srcset="captures/calendrier-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/calendrier-clair.webp" width="2232" height="1702" loading="lazy" alt="Le tableau de bord : notes à reprendre, tâches à échéance (en retard, aujourd’hui, demain) et calendrier du mois"></picture></div>
     <div>
       <span class="kicker">Organisation</span>
-      <h3>Tes dossiers en pleine page</h3>
-      <p>L’explorateur montre dossiers et notes en cartes, avec un aperçu. Sélectionne plusieurs notes pour les déplacer, les épingler ou les ranger à la corbeille.</p>
+      <h3>Tes échéances au même endroit que tes notes</h3>
+      <p>Chaque case à cocher datée, dans n’importe quelle note, remonte dans « À faire » et sur le calendrier. Coche-la depuis le tableau de bord, la note suit.</p>
+      <ul>
+        <li>Une tâche rapide avec sa date depuis le tableau de bord</li>
+        <li>Clic sur un jour : ses tâches, ou la note du jour</li>
+        <li>Widgets à masquer ou déplacer : le tableau de bord est à toi</li>
+      </ul>
     </div>
+  </div>
+  <div class="duo flip">
+    <div class="pic"><picture><source srcset="captures/graphe-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/graphe-clair.webp" width="2400" height="1500" loading="lazy" alt="Le graphe des liens de Trame : les notes reliées entre elles, une couleur par dossier"></picture></div>
+    <div>
+      <span class="kicker">Graphe</span>
+      <h3>Vois comment tes notes se tiennent</h3>
+      <p>Chaque note est un point, chaque lien [[ ]] un trait, et chaque dossier sa couleur. Survole pour voir les voisins, clique pour ouvrir, ou parcours-le au clavier.</p>
+    </div>
+  </div>
+  <div class="duo">
+    <div class="pic"><picture><source srcset="captures/ia-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/ia-clair.webp" width="2280" height="1800" loading="lazy" alt="L’assistant IA de Trame répond à une question à partir des notes, avec des liens vers les notes citées"></picture></div>
+    <div>
+      <span class="kicker">Assistant IA</span>
+      <h3>Demande à tes notes</h3>
+      <p>« Quelle est l’adresse du serveur DHCP ? » : l’assistant répond à partir de ton carnet et cite les notes, avec un lien pour les ouvrir.</p>
+      <ul>
+        <li>Améliorer, résumer, tuto depuis tes captures, schéma depuis un texte</li>
+        <li>Les changements s’affichent avant d’être appliqués ; tes images restent intactes</li>
+        <li>Ta propre clé (Claude, OpenAI) ou Ollama sur ton PC : rien ne part sans que tu le demandes</li>
+      </ul>
+    </div>
+  </div>
+  <div class="duo flip">
+    <div class="pic"><picture><source srcset="captures/palette-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/palette-clair.webp" width="2280" height="1800" loading="lazy" alt="La palette Ctrl+K de Trame : la recherche « vlan » propose les notes correspondantes"></picture></div>
+    <div>
+      <span class="kicker">Clavier</span>
+      <h3>Tout à portée de <kbd>Ctrl</kbd>+<kbd>K</kbd></h3>
+      <p>Une note, une commande (<code>/graphe</code>, <code>/theme sombre</code>, <code>/modele</code>…) ou une nouvelle note : tape trois lettres et Entrée. La recherche tolère les fautes de frappe et classe les résultats.</p>
+    </div>
+  </div>
+</div></section>
+
+<section id="vie-privee" class="privee"><div class="wrap">
+  <div class="sec-h">
+    <span class="kicker">Vie privée</span>
+    <h2>Tes notes ne passent jamais par nous</h2>
+    <p>Trame n’a pas de serveur de données. Seule l’application est en ligne ; ton carnet reste sur tes appareils et sur le stockage que tu choisis.</p>
+  </div>
+  <div class="grid">
+    <div class="feat"><div class="ic">🏠</div><h3>Rien d’hébergé chez nous</h3><p>Pas de compte, pas de publicité, pas de pistage. La synchro se fait directement entre ton appareil et ton Drive, ton NAS ou ton dossier.</p></div>
+    <div class="feat"><div class="ic">🔐</div><h3>Tout est chiffré</h3><p>Ton carnet est chiffré sur ton appareil (AES-256, clé tirée de ton mot de passe avec Argon2id) avant d’aller où que ce soit. Ton Drive ne voit que des fichiers illisibles.</p></div>
+    <div class="feat"><div class="ic">📖</div><h3>Open source</h3><p>Tout le code est public sous licence <a href="https://github.com/Eridwyn/trame/blob/main/LICENSE" rel="noopener">AGPL-3.0</a> : chacun peut vérifier ce que fait Trame. <a href="confidentialite">Politique de confidentialité</a>.</p></div>
   </div>
 </div></section>
 
 <section id="nouveautes"><div class="wrap">
   <div class="sec-h">
     <span class="kicker">Nouveautés</span>
-    <h2>Quoi de neuf dans la {{VERSION}}</h2>
+    <h2>Les dernières versions</h2>
   </div>
   <div class="news">
 {{NOUVEAUTES}}
@@ -224,25 +294,29 @@ footer .sp{flex:1}
     <span class="kicker">Télécharger</span>
     <h2>Trois façons d’utiliser Trame</h2>
     <p>Le même carnet partout : synchronise ton coffre sur ton Drive, ton NAS ou un dossier, et ouvre-le depuis n’importe laquelle de ces versions.</p>
+    <p class="ver">Dernière version : <b>{{VERSION}}</b> · <a href="https://github.com/Eridwyn/trame/releases/latest">notes de version</a></p>
   </div>
   <div class="ways">
     <div class="way best">
       <h3>Windows</h3>
-      <p>L’application installée, sans navigateur. Elle se met à jour toute seule et n’a pas besoin des droits administrateur.</p>
+      <p>L’application installée, sans navigateur. Elle se met à jour toute seule, et n’a pas besoin des droits administrateur.</p>
+      <span class="req">Windows 10 ou 11 · Trame-setup.exe</span>
       <a class="btn primary" href="https://github.com/Eridwyn/trame/releases/latest/download/Trame-setup.exe">Télécharger l’installateur</a>
     </div>
     <div class="way">
       <h3>Portable</h3>
       <p>Pour une clé USB : dézippe et lance Trame.exe. L’appli et ton coffre restent sur la clé, rien n’est installé sur le PC.</p>
+      <span class="req">Windows 10 ou 11 · Trame-windows.zip</span>
       <a class="btn line" href="https://github.com/Eridwyn/trame/releases/latest/download/Trame-windows.zip">Télécharger le .zip</a>
     </div>
     <div class="way">
       <h3>Navigateur</h3>
       <p>Sur n’importe quel ordinateur ou téléphone, sans rien télécharger. Tu peux l’installer comme une application et l’utiliser hors ligne.</p>
+      <span class="req">Chrome, Edge, Vivaldi, Firefox, Safari</span>
       <a class="btn line" href="app/">Ouvrir Trame en ligne</a>
     </div>
   </div>
-  <p class="note">Version {{VERSION}}. L’application n’est pas signée : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Clique « Informations complémentaires » puis « Exécuter quand même ». <a href="https://github.com/Eridwyn/trame/releases">Toutes les versions</a></p>
+  <p class="note">L’application n’est pas signée : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Clique « Informations complémentaires » puis « Exécuter quand même ». <a href="https://github.com/Eridwyn/trame/releases">Toutes les versions</a></p>
 </div></section>
 
 <section class="closing"><div class="wrap">
