@@ -75,37 +75,107 @@ export const AUTO = new Set(Object.keys(autoValues()))
 /** Le modèle de la note du jour : celui de l'utilisateur nommé « Journal du jour », s'il existe. */
 export const JOURNAL_TPL = 'journal du jour'
 
-/** Textes où chercher les champs : titre, texte du document (code compris), sauf le contenu des nœuds atomiques. */
-function texts(doc: JSONContent, out: string[] = []): string[] {
-  if (typeof doc.text === 'string') out.push(doc.text)
-  doc.content?.forEach((c) => texts(c, out))
+const VAR_RE = /\{\{|\}\}|\{([A-Za-zÀ-ÿ_][\wÀ-ÿ .-]*?)(?:=([^{}]*))?\}/g
+
+/**
+ * Dans un bloc de code, ce qui ressemble à du code n'est pas un champ (audit 0.3.0, M7 b) : `${HOSTNAME}`,
+ * `%{x}`, `@{a}` (précédés de $ % @ #), une commande PowerShell `{Get-Item}`, une variable en capitales `{PATH}`.
+ * Sauf si le même nom est aussi un champ hors du code (titre ou texte) : `hostname {hôte}` dans la config.
+ */
+const codeLike = (prev: string, name: string) => /[$%@#]/.test(prev) || /^[A-Z][a-z]+-[A-Z]/.test(name) || /^[A-Z0-9_]{2,}$/.test(name)
+
+/** Suites de nœuds texte d'un document (un « {hô » en gras suivi de « te} » forme une seule suite). */
+function runs(doc: JSONContent, f: (nodes: JSONContent[], code: boolean) => void, code = false) {
+  const kids = doc.content
+  if (!kids) return
+  const inCode = code || doc.type === 'codeBlock'
+  let run: JSONContent[] = []
+  const end = () => { if (run.length) f(run, inCode); run = [] }
+  for (const c of kids) {
+    if (typeof c.text === 'string') run.push(c)
+    else { end(); runs(c, f, inCode) }
+  }
+  end()
+}
+
+/** Textes où chercher les champs : hors code et dans le code (les nœuds atomiques n'ont pas de texte). */
+function texts(doc: JSONContent): { plain: string[]; code: string[] } {
+  const out = { plain: [] as string[], code: [] as string[] }
+  runs(doc, (nodes, code) => (code ? out.code : out.plain).push(nodes.map((n) => n.text).join('')))
   return out
+}
+
+/** Noms (en minuscules) des champs écrits hors des blocs de code. */
+const plainNames = (title: string, plain: string[]) => new Set(parseVars([title, ...plain].join('\n')).map((v) => v.name.toLowerCase()))
+
+/** Texte de code où ce qui ressemble à du code est neutralisé ({{…}}), pour n'y trouver que les vrais champs. */
+function codeFields(code: string, outside: Set<string>): string {
+  return code.replace(VAR_RE, (all, name: string | undefined, _d: unknown, i: number) =>
+    !name || outside.has(name.trim().toLowerCase()) || !codeLike(code[i - 1] ?? '', name.trim()) ? all : '{' + all + '}')
 }
 
 /** Champs d'un modèle, dans l'ordre d'apparition (titre d'abord). */
 export function templateVars(t: Pick<TemplateDef, 'title' | 'doc'>): Variable[] {
-  return parseVars([t.title, ...texts(t.doc)].join('\n'))
+  const { plain, code } = texts(t.doc)
+  const outside = plainNames(t.title, plain)
+  return parseVars([t.title, ...plain, ...code.map((c) => codeFields(c, outside))].join('\n'))
 }
 
-const VAR_RE = /\{\{|\}\}|\{([A-Za-zÀ-ÿ_][\wÀ-ÿ .-]*?)(?:=([^{}]*))?\}/g
+/** Valeur d'un champ : son nom exact, sinon sans tenir compte des majuscules ({Date} = {date}). */
+function lookup(values: Record<string, string>): (name: string) => string | undefined {
+  let lower: Map<string, string> | null = null
+  return (name) => {
+    const n = name.trim()
+    if (values[n] !== undefined && values[n] !== '') return values[n]
+    lower ??= new Map(Object.entries(values).filter(([, v]) => v !== '').map(([k, v]) => [k.toLowerCase(), v]))
+    return lower.get(n.toLowerCase())
+  }
+}
+
 /** Remplace les champs remplis ; un champ vide (ou inconnu) est laissé tel qu'il est écrit. */
 export function fillText(s: string, values: Record<string, string>): string {
+  const get = lookup(values)
   return s.replace(VAR_RE, (all, name?: string) => {
     if (!name) return all // {{ et }} restent tels quels dans une note
-    const v = values[name.trim()]
-    return v === undefined || v === '' ? all : v
+    return get(name) ?? all
   })
 }
 
-/** Copie du document avec les champs remplis (le modèle n'est pas touché). */
-export function fillDoc(doc: JSONContent, values: Record<string, string>): JSONContent {
-  const walk = (n: JSONContent): JSONContent => {
-    const c: JSONContent = { ...n }
-    if (typeof n.text === 'string') c.text = fillText(n.text, values)
-    if (n.content) c.content = n.content.map(walk).filter((x) => x.type !== 'text' || x.text)
-    return c
-  }
-  return walk(structuredClone(doc))
+/** Copie du document avec les champs remplis (le modèle n'est pas touché). `title` : titre du modèle (ses champs comptent hors code). */
+export function fillDoc(doc: JSONContent, values: Record<string, string>, title = ''): JSONContent {
+  const get = lookup(values)
+  const d = structuredClone(doc)
+  const outside = plainNames(title, texts(d).plain)
+  runs(d, (nodes, code) => {
+    const full = nodes.map((n) => n.text as string).join('')
+    const reps: { s: number; e: number; v: string }[] = []
+    for (const m of full.matchAll(VAR_RE)) {
+      if (!m[1]) continue
+      const name = m[1].trim()
+      if (code && !outside.has(name.toLowerCase()) && codeLike(full[m.index! - 1] ?? '', name)) continue
+      const v = get(name)
+      if (v !== undefined) reps.push({ s: m.index!, e: m.index! + m[0].length, v })
+    }
+    if (!reps.length) return
+    // un champ coupé par une mise en forme : la valeur prend la mise en forme du début du champ
+    let off = 0
+    for (const n of nodes) {
+      const a = off, b = off + (n.text as string).length
+      off = b
+      let out = '', cur = a
+      for (const r of reps) {
+        if (r.e <= a || r.s >= b) continue
+        out += full.slice(cur, Math.max(r.s, a))
+        if (r.s >= a) out += r.v
+        cur = Math.min(r.e, b)
+      }
+      n.text = out + full.slice(cur, b)
+    }
+  })
+  // jamais de nœud texte vide (interdit par l'éditeur)
+  const prune = (n: JSONContent) => { if (n.content) { n.content = n.content.filter((x) => x.type !== 'text' || x.text); n.content.forEach(prune) } }
+  prune(d)
+  return d
 }
 
 /** Valeurs de départ de la fenêtre : remplies d'office, sinon valeur par défaut du champ. */
@@ -211,10 +281,23 @@ export const BUILTINS: TemplateDef[] = [
   },
 ]
 
+/**
+ * Titre d'une note créée depuis un modèle : un champ laissé vide n'y reste pas en accolades (« {hôte} ») ;
+ * il est retiré, et un titre qui n'a plus rien devient « Sans titre — Fiche équipement ».
+ */
+export function noteTitle(tpl: Pick<TemplateDef, 'title' | 'name'>, values: Record<string, string>): string {
+  const t = fillText(tpl.title, values)
+    .replace(VAR_RE, (all, name?: string) => (name ? '' : all))
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[\s·:,;–—-]+|[\s·:,;–—-]+$/g, '')
+    .trim()
+  return /[\p{L}\p{N}]/u.test(t) ? t : `Sans titre — ${tpl.name}`
+}
+
 /** Document d'une note créée depuis un modèle : ses champs remplis, sans jamais de document vide. */
 export function instantiate(tpl: TemplateDef, values: Record<string, string>): { title: string; doc: JSONContent } {
-  const title = fillText(tpl.title, values).trim()
-  const d = fillDoc(tpl.doc, values)
+  const title = noteTitle(tpl, values)
+  const d = fillDoc(tpl.doc, values, tpl.title)
   if (!d.content?.length) d.content = [{ type: 'paragraph' }]
   return { title, doc: d }
 }
