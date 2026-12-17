@@ -325,7 +325,9 @@ pub fn extraire_exe(zip: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("zip illisible : {e}"))?;
     for i in 0..a.len() {
         let f = a.by_index(i).map_err(|e| e.to_string())?;
-        if f.name().to_ascii_lowercase().ends_with("trame.exe") {
+        // zip 9 : le nom peut être illisible (non UTF-8) ; on ne cherche que Trame.exe, on passe
+        let Ok(nom) = f.name() else { continue };
+        if nom.to_ascii_lowercase().ends_with("trame.exe") {
             let mut out = Vec::new();
             f.take(MAX + 1)
                 .read_to_end(&mut out)
@@ -448,7 +450,8 @@ pub fn menage_au_lancement() {
 /// Nom de fichier imprévisible pour l'installeur déposé dans le dossier temporaire.
 fn nom_installeur() -> Result<String, String> {
     let mut alea = [0u8; 16];
-    getrandom::getrandom(&mut alea).map_err(|e| format!("aléa indisponible : {e}"))?;
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut alea)
+        .map_err(|_| "aléa indisponible".to_string())?;
     Ok(format!("Trame-setup-{}.exe", hex(&alea)))
 }
 
@@ -559,6 +562,27 @@ mod tests {
         assert!(extraire_exe(&zip_avec("Trame/Trame.exe", b"pas un exe")).is_err());
         assert!(extraire_exe(&zip_avec("Trame/LISEZ-MOI.txt", b"x")).is_err());
         assert!(extraire_exe(b"n'importe quoi").is_err());
+    }
+
+    #[test]
+    fn extraction_dans_un_zip_a_plusieurs_entrees() {
+        // comme Compress-Archive : un dossier, un LISEZ-MOI, puis l'exe (parfois avec « \\ »)
+        let mut exe = b"MZ".to_vec();
+        exe.resize(4096, 9);
+        for nom in ["Trame/Trame.exe", "Trame\\Trame.exe", "TRAME.EXE"] {
+            let mut buf = std::io::Cursor::new(Vec::new());
+            {
+                let mut z = zip::ZipWriter::new(&mut buf);
+                let o = zip::write::SimpleFileOptions::default();
+                z.add_directory("Trame/", o).unwrap();
+                z.start_file("Trame/LISEZ-MOI.txt", o).unwrap();
+                z.write_all(b"lisez-moi").unwrap();
+                z.start_file(nom, o).unwrap();
+                z.write_all(&exe).unwrap();
+                z.finish().unwrap();
+            }
+            assert_eq!(extraire_exe(&buf.into_inner()).unwrap(), exe, "{nom}");
+        }
     }
 
     #[test]

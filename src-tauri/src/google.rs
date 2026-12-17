@@ -63,7 +63,8 @@ struct ErreurGoogle {
 
 fn hasard(n: usize) -> String {
     let mut b = vec![0u8; n];
-    getrandom::getrandom(&mut b).expect("hasard du système");
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut b)
+        .expect("hasard du système");
     URL_SAFE_NO_PAD.encode(b)
 }
 
