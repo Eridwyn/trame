@@ -89,6 +89,13 @@ section{padding:90px 0}
 .duo li{padding-left:26px;position:relative;margin:7px 0}
 .duo li::before{content:"";position:absolute;left:4px;top:.62em;width:12px;height:3px;border-radius:2px;background:var(--fil)}
 /* téléchargement */
+.news{display:grid;grid-template-columns:1fr 1fr;gap:18px 40px}
+.news h3{grid-column:1/-1;font-size:20px;margin:8px 0 0}
+.news ul{margin:0;padding:0;list-style:none;display:contents}
+.news li{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;color:var(--muted);font-size:15.5px}
+.news li b{color:var(--text)}
+.news code{font-size:.9em}
+@media (max-width:760px){.news{grid-template-columns:1fr}}
 .dl{background:var(--card);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
 .ways{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
 .way{border:1px solid var(--border);border-radius:16px;padding:26px;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
@@ -121,6 +128,7 @@ footer .sp{flex:1}
   <a class="logo" href="./?accueil"><img src="icon.svg" alt="">Trame</a>
   <nav>
     <a href="#fonctions">Fonctions</a>
+    <a href="#nouveautes">Nouveautés</a>
     <a href="#telecharger">Télécharger</a>
     <a href="https://github.com/Eridwyn/trame" rel="noopener">Code source</a>
     <a class="btn small ghost" href="app/">Ouvrir Trame</a>
@@ -159,11 +167,11 @@ footer .sp{flex:1}
     <div class="feat"><div class="ic">✍️</div><h3>Un vrai éditeur</h3><p>Titres, tableaux, alignement, encadrés, listes de tâches, blocs de code, images collées depuis une capture.</p></div>
     <div class="feat"><div class="ic">🔗</div><h3>Notes reliées</h3><p>Tape <b>[[</b> pour lier une note à une autre. Les liens suivent la note si tu la renommes ou la déplaces.</p></div>
     <div class="feat"><div class="ic">🖧</div><h3>Schémas réseau</h3><p>Équipements avec plusieurs interfaces, adresses et VLAN, vérification des sous-réseaux et plan d’adressage automatique.</p></div>
-    <div class="feat"><div class="ic">🔒</div><h3>Chiffré de bout en bout</h3><p>Mot de passe, clé de secours, code PIN et verrouillage automatique. Personne d’autre ne peut lire tes notes.</p></div>
+    <div class="feat"><div class="ic">🔒</div><h3>Chiffré de bout en bout</h3><p>Mot de passe, clé de secours, code PIN, empreinte ou Windows Hello, verrouillage automatique. Personne d’autre ne peut lire tes notes.</p></div>
     <div class="feat"><div class="ic">☁️</div><h3>Ton stockage, pas le nôtre</h3><p>Un dossier, une clé USB, ton NAS (WebDAV) ou ton Google Drive. Trame n’a aucun serveur de données.</p></div>
     <div class="feat"><div class="ic">🔎</div><h3>Recherche qui pardonne</h3><p>Les mots dans n’importe quel ordre, les fautes de frappe tolérées, les résultats classés et surlignés.</p></div>
     <div class="feat"><div class="ic">📥</div><h3>Import facile</h3><p>Pages web, documents Word, PDF annotables, et l’ancien carnet importé fidèlement.</p></div>
-    <div class="feat"><div class="ic">🧩</div><h3>Modules et commandes</h3><p>Calcul d’adresses IP, commandes à variables, outils par profil : n’affiche que ce qui te sert.</p></div>
+    <div class="feat"><div class="ic">🧩</div><h3>Modules et commandes</h3><p>Calcul d’adresses IP, commandes à variables, modèles de note, calendrier, outils par profil : n’affiche que ce qui te sert.</p></div>
     <div class="feat"><div class="ic">📤</div><h3>Partage par lien</h3><p>Une note ou un dossier, liens compris, en page web chiffrée, en paquet ou en PDF.</p></div>
   </div>
 </div></section>
@@ -198,6 +206,17 @@ footer .sp{flex:1}
       <p>L’explorateur montre dossiers et notes en cartes, avec un aperçu. Sélectionne plusieurs notes pour les déplacer, les épingler ou les ranger à la corbeille.</p>
     </div>
   </div>
+</div></section>
+
+<section id="nouveautes"><div class="wrap">
+  <div class="sec-h">
+    <span class="kicker">Nouveautés</span>
+    <h2>Quoi de neuf dans la {{VERSION}}</h2>
+  </div>
+  <div class="news">
+{{NOUVEAUTES}}
+  </div>
+  <p class="note"><a href="https://github.com/Eridwyn/trame/blob/main/CHANGELOG.md">Journal complet des changements</a></p>
 </div></section>
 
 <section id="telecharger" class="dl"><div class="wrap">
