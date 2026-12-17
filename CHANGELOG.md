@@ -4,6 +4,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.2.22
+
+- **Même note ouverte dans deux onglets** : l'onglet en lecture seule montre aussitôt (moins d'une demi-seconde) ce qui est enregistré dans l'onglet qui écrit : texte, titre, nouvelles notes, dossiers, et aussi ce que la synchro y apporte. La lecture reste à sa place. Cet onglet n'écrit jamais rien, il ne peut donc rien écraser. Quand l'onglet qui écrivait se ferme, l'autre relit tout puis devient modifiable tout seul.
+- **Synchro plus rapide entre appareils** (Trame.exe et le site, deux PC…) : envoi environ 1 s après l'enregistrement (au lieu de 4 s, sans attendre la fin d'une longue frappe), et relecture de l'endroit toutes les 10 s quand une note est affichée dans une fenêtre visible (au lieu de 60 s ; passage éclair d'une requête si rien n'a bougé). Toujours : dernier gagne, l'autre version part dans l'historique, une note en cours de frappe n'est jamais remplacée.
+
 ## 0.2.21
 
 Points restants de l'audit 0.2.19 :
