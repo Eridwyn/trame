@@ -6,7 +6,7 @@
  */
 import * as db from '../store/db'
 
-export type ModuleId = 'reseau' | 'dessin' | 'pdf' | 'video' | 'commandes' | 'web' | 'ia' | 'tableau' | 'graphe'
+export type ModuleId = 'reseau' | 'dessin' | 'pdf' | 'video' | 'commandes' | 'web' | 'ia' | 'tableau' | 'graphe' | 'modeles' | 'agenda'
 
 export interface ModuleInfo { id: ModuleId; icon: string; name: string; desc: string }
 
@@ -19,6 +19,8 @@ export const MODULES: ModuleInfo[] = [
   { id: 'ia', icon: '✨', name: 'Assistant IA', desc: 'Rédiger, résumer, schémas, tutos depuis tes captures, questions à tes notes, avec ta propre clé (Claude, OpenAI) ou Ollama en local (Alt+I).' },
   { id: 'video', icon: '🎬', name: 'Vidéos YouTube', desc: 'Insérer une vidéo YouTube dans une note.' },
   { id: 'tableau', icon: '🏠', name: 'Tableau de bord', desc: 'Page d’accueil à widgets (reprendre, épinglées, tâches, note du jour, calcul IP…), à ton goût. Clic sur « Trame » en haut à gauche pour y revenir.' },
+  { id: 'modeles', icon: '📋', name: 'Modèles de note', desc: 'Nouvelle note depuis un modèle (compte rendu de TP, fiche équipement, procédure…) ou tes propres modèles avec des {champs} à remplir.' },
+  { id: 'agenda', icon: '📆', name: 'Calendrier', desc: 'Le mois sur le tableau de bord avec les échéances de tes tâches (📅) ; clic sur un jour pour ajouter une tâche ou ouvrir sa note.' },
   { id: 'graphe', icon: '🕸', name: 'Graphe des liens', desc: 'Tes notes et leurs liens [[ ]] en carte, avec les équipements de tes schémas (Alt+G).' },
 ]
 
@@ -26,8 +28,8 @@ export interface Profile { id: string; name: string; desc: string; on: ModuleId[
 
 export const PROFILES: Profile[] = [
   { id: 'tssr', name: 'Technicien réseau (TSSR)', desc: 'Tous les outils.', on: MODULES.map((m) => m.id) },
-  { id: 'cours', name: 'Prise de notes de cours', desc: 'Dessins, PDF, capture web, vidéos, IA, tableau de bord et graphe, sans les outils réseau.', on: ['dessin', 'pdf', 'web', 'video', 'ia', 'tableau', 'graphe'] },
-  { id: 'simple', name: 'Notes simples', desc: 'Texte, tableaux, images et liens, avec le tableau de bord.', on: ['tableau'] },
+  { id: 'cours', name: 'Prise de notes de cours', desc: 'Dessins, PDF, capture web, vidéos, IA, tableau de bord et graphe, sans les outils réseau.', on: ['dessin', 'pdf', 'web', 'video', 'ia', 'tableau', 'graphe', 'modeles', 'agenda'] },
+  { id: 'simple', name: 'Notes simples', desc: 'Texte, tableaux, images et liens, avec le tableau de bord, les modèles et le calendrier.', on: ['tableau', 'modeles', 'agenda'] },
 ]
 
 /** Ce qui est rangé dans le coffre. `t` = date du choix (le plus récent gagne à la synchro). */

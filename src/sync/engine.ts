@@ -376,6 +376,8 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         const r = decode(await envelope.open(dataKey, data))
         const store = STORE[name.split('/')[0]]
         if (r.s !== store || (await fileName(names, store, r.k)) !== name) throw new Error()
+        // propre à chaque appareil (PIN, empreinte, jetons…) : jamais repris d'ailleurs, même si un autre l'a envoyé
+        if (store === 'meta' && isLocalOnly(String(r.k))) throw new Error()
         return { data, rec: r, store }
       } catch { rep.rejected.push(name); return null }
     }

@@ -34,7 +34,8 @@ describe('commandes à variables', () => {
 describe('modules et profils', () => {
   it('reconnaît un profil quel que soit l’ordre, sinon « perso »', () => {
     expect(profileOf([...PROFILES[0].on].reverse())).toBe('tssr')
-    expect(profileOf(['tableau'])).toBe('simple')
+    expect(profileOf(['agenda', 'modeles', 'tableau'])).toBe('simple')
+    expect(profileOf(['tableau'])).toBe('perso')
     expect(profileOf([])).toBe('perso')
     expect(profileOf(['reseau'])).toBe('perso')
   })
@@ -51,13 +52,15 @@ import { resolve } from '../src/modules/modules'
 describe('nouveau module après un choix déjà enregistré', () => {
   it('profil tout prêt : suit la liste actuelle du profil (le nouveau module apparaît)', () => {
     expect(resolve({ profile: 'tssr', on: ['reseau', 'commandes', 'dessin', 'pdf', 'video'], t: 1 })).toContain('web')
-    expect(resolve({ profile: 'simple', on: [], t: 1 })).toEqual(['tableau'])
+    expect(resolve({ profile: 'simple', on: [], t: 1 })).toEqual(['tableau', 'modeles', 'agenda'])
   })
   it('choix personnalisé : ce qui était coché + les modules apparus depuis', () => {
-    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1 }).sort()).toEqual(['graphe', 'ia', 'reseau', 'tableau', 'web'])
-    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web'] })).toEqual(['reseau', 'ia', 'tableau', 'graphe'])
-    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia'] })).toEqual(['reseau', 'tableau', 'graphe'])
-    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia', 'tableau', 'graphe'] })).toEqual(['reseau'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1 }).sort()).toEqual(['agenda', 'graphe', 'ia', 'modeles', 'reseau', 'tableau', 'web'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web'] })).toEqual(['reseau', 'ia', 'tableau', 'modeles', 'agenda', 'graphe'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia'] })).toEqual(['reseau', 'tableau', 'modeles', 'agenda', 'graphe'])
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia', 'tableau', 'graphe', 'modeles', 'agenda'] })).toEqual(['reseau'])
+    // un choix fait avant l'arrivée des modèles de note : ils apparaissent
+    expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia', 'tableau', 'graphe'] })).toEqual(['reseau', 'modeles', 'agenda'])
   })
 })
 

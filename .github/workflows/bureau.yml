@@ -242,8 +242,8 @@ jobs:
       SHA_ZIP: ${{ needs.windows.outputs.sha_zip }}
       SHA_SETUP: ${{ needs.windows.outputs.sha_setup }}
     steps:
-      # code de main (pas d'une PR) ; seul scripts/cle-maj.mjs (node:crypto, sans
-      # dépendance) est exécuté : ni npm ci, ni cargo ici
+      # code de main (pas d'une PR) ; seuls scripts/cle-maj.mjs et scripts/notes.mjs (node:, sans
+      # dépendance) sont exécutés : ni npm ci, ni cargo ici
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -311,7 +311,10 @@ jobs:
           fichiers=(livraison/Trame-windows.zip livraison/Trame-setup.exe livraison/SHA256SUMS)
           [ -f livraison/SHA256SUMS.sig ] && fichiers+=(livraison/SHA256SUMS.sig)
           # jamais « latest » d'office : voir l'étape suivante
-          gh release create "$TAG" "${fichiers[@]}" --target "$GITHUB_SHA" --title "Trame $TAG" --generate-notes --latest=false
+          # notes lisibles tirées de CHANGELOG.md (Trame.exe les montre avant la mise à jour) ; sinon celles de GitHub
+          node scripts/notes.mjs "${TAG#v}" > notes.md
+          if [ -s notes.md ]; then notes=(--notes-file notes.md); else notes=(--generate-notes); echo "::warning::Pas de section ${TAG#v} dans CHANGELOG.md : notes générées par GitHub."; fi
+          gh release create "$TAG" "${fichiers[@]}" --target "$GITHUB_SHA" --title "Trame $TAG" "${notes[@]}" --latest=false
       - name: « Latest » seulement si c'est la plus haute version
         run: |
           set -euo pipefail

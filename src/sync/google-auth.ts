@@ -37,12 +37,21 @@ function loadGis(): Promise<Gis> {
   return gisLoading
 }
 
+/** Google Agenda : voir et modifier les événements de tous tes agendas, et la liste de tes agendas. */
+export const CAL_SCOPE = 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly'
+export const CAL_TOKEN_KEY = 'sync:gcal-token'
+
+/** Quel accès : Drive (fichiers de Trame) ou Agenda. Chacun a son propre jeton. */
+export interface Access { scope: string; key: string; /** ce qui doit figurer dans la réponse de Google */ need: string; refused: string; quoi: 'drive' | 'agenda' }
+export const DRIVE_ACCESS: Access = { scope: SCOPE, key: TOKEN_KEY, need: SCOPE, refused: 'Il faut cocher l’accès « fichiers créés par cette appli » dans la fenêtre Google', quoi: 'drive' }
+export const CAL_ACCESS: Access = { scope: CAL_SCOPE, key: CAL_TOKEN_KEY, need: 'calendar.events', refused: 'Il faut cocher l’accès à tes agendas dans la fenêtre Google', quoi: 'agenda' }
+
 export class GoogleAuth implements TokenProvider {
   protected saved: Saved | null = null
-  constructor(readonly clientId: string) {}
+  constructor(readonly clientId: string, readonly access: Access = DRIVE_ACCESS) {}
 
   async token(): Promise<string> {
-    this.saved ??= (await db.get<Saved>('meta', TOKEN_KEY).catch(() => undefined)) ?? null
+    this.saved ??= (await db.get<Saved>('meta', this.access.key).catch(() => undefined)) ?? null
     if (this.saved && this.saved.exp > Date.now() + 60_000) return this.saved.access_token
     throw new NeedsLogin()
   }
@@ -54,16 +63,16 @@ export class GoogleAuth implements TokenProvider {
   async warm() { await loadGis() }
 
   /** Réenregistre le jeton (après avoir rejoint un coffre, qui efface les réglages de synchro). */
-  async persist() { if (this.saved) await db.put('meta', this.saved, TOKEN_KEY) }
+  async persist() { if (this.saved) await db.put('meta', this.saved, this.access.key) }
 
-  invalidate() { this.saved = null; void db.del('meta', [TOKEN_KEY]).catch(() => {}) }
+  invalidate() { this.saved = null; void db.del('meta', [this.access.key]).catch(() => {}) }
 
   /** À appeler depuis un CLIC (sinon le navigateur bloque la fenêtre Google). */
   async login(prompt: '' | 'consent' = '', quiet = false): Promise<void> {
     const g = await loadGis()
     const r = await new Promise<TokenResponse>((res, rej) => {
       const c = g.accounts.oauth2.initTokenClient({
-        client_id: this.clientId, scope: SCOPE,
+        client_id: this.clientId, scope: this.access.scope,
         callback: res,
         error_callback: (e) => rej(new Error(e.type === 'popup_closed' ? 'Fenêtre Google fermée' : e.type === 'popup_failed_to_open' ? 'Le navigateur a bloqué la fenêtre Google : autorise les fenêtres pour cette adresse' : e.message || e.type)),
       })
@@ -75,9 +84,9 @@ export class GoogleAuth implements TokenProvider {
       setTimeout(() => rej(new Error('Pas de réponse de Google (fenêtre fermée ou bloquée ?). Réessaie.')), quiet ? 45_000 : 5 * 60_000)
     }).finally(() => document.getElementById('gWait')?.remove())
     if (r.error || !r.access_token) throw new Error(r.error_description || r.error || 'Connexion Google refusée')
-    if (r.scope && !r.scope.includes(SCOPE)) throw new Error('Il faut cocher l’accès « fichiers créés par cette appli » dans la fenêtre Google')
+    if (r.scope && !r.scope.includes(this.access.need)) throw new Error(this.access.refused)
     this.saved = { access_token: r.access_token, exp: Date.now() + (r.expires_in ?? 3600) * 1000 }
-    await db.put('meta', this.saved, TOKEN_KEY)
+    await db.put('meta', this.saved, this.access.key)
   }
 }
 

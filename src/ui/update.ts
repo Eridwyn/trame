@@ -14,12 +14,47 @@ interface Host {
   banner(msg: string, kind: 'warn' | 'error', id?: string): HTMLElement
 }
 
+/** Parties « En bref » des notes (toutes si aucune). Même découpe que scripts/notes.mjs. */
+export function brief(md: string): string {
+  const parts = md.replace(/\r\n/g, '\n').split(/^(?=### )/m)
+  const keep = parts.filter((p) => /^### .*en bref/i.test(p))
+  return (keep.length ? keep.join('\n') : md).trim()
+}
+
+/** Notes de version (markdown simple : ### titres, listes, **gras**, `code`) en éléments, sans HTML venu d'ailleurs. */
+export function releaseNotes(md: string): Node[] {
+  const inline = (s: string) => {
+    const out: (Node | string)[] = []
+    for (const [i, part] of s.split(/(\*\*[^*]+\*\*|`[^`]+`)/).entries()) {
+      if (!part) continue
+      if (i % 2 === 0) out.push(part)
+      else out.push(part.startsWith('**') ? h('b', { textContent: part.slice(2, -2) }) : h('code', { textContent: part.slice(1, -1) }))
+    }
+    return out
+  }
+  const nodes: Node[] = []
+  let list: HTMLElement | null = null
+  for (const raw of brief(md).split('\n')) {
+    const l = raw.trim()
+    if (!l) { list = null; continue }
+    if (l.startsWith('### ')) { list = null; nodes.push(h('h4', {}, ...inline(l.slice(4)))); continue }
+    if (l.startsWith('- ') || l.startsWith('* ')) {
+      if (!list) { list = h('ul'); nodes.push(list) }
+      list.append(h('li', {}, ...inline(l.slice(2))))
+      continue
+    }
+    list = null
+    nodes.push(h('p', {}, ...inline(l)))
+  }
+  return nodes.slice(0, 60)
+}
+
 async function install(app: Host, info: UpdateInfo) {
   const ok = await dialog({
     title: `Mettre à jour vers Trame ${info.derniere} ?`,
     body: h('div', {},
       h('p', { textContent: `Tu as la version ${info.actuelle}. Trame enregistre tout, range le coffre, remplace Trame.exe sur la clé puis se relance (quelques secondes).` }),
-      info.notes ? h('pre', { class: 'muted small', textContent: info.notes.slice(0, 1500) }) : null,
+      info.notes ? h('div', { class: 'maj-notes' }, ...releaseNotes(info.notes)) : null,
     ),
     ok: 'Mettre à jour',
   })

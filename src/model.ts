@@ -17,6 +17,10 @@ export interface Note {
   imported?: number
   /** Provenance d'un import de dossier (« dossier:<chemin> »), pour réimporter sans doublon. */
   origin?: string
+  /** Modèle (note du dossier « Modèles ») : dossier où ranger les notes créées avec lui. */
+  tplFolder?: string
+  /** Modèle : titre des notes créées (avec ses champs, ex. « TP {sujet} · {date} »). Absent : le titre du modèle. */
+  tplTitle?: string
 }
 
 /** Photo d'une note à un instant donné (historique des versions). */

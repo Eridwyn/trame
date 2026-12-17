@@ -11,6 +11,8 @@ import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
 import { manualUpdateCheck } from './update'
 import { openDesktopDownload, REPO } from './desktop-download'
+import { bioAvailable, enroll, prfSecret, BioError } from '../crypto/bio'
+import { passphrase, bits } from '../crypto/passphrase'
 
 const AUTOLOCK_KEY = 'trame-autolock'
 export const autoLockMinutes = () => { const v = Number(localStorage.getItem(AUTOLOCK_KEY)); return Number.isFinite(v) && localStorage.getItem(AUTOLOCK_KEY) !== null ? v : 15 }
@@ -32,6 +34,25 @@ const field = (label: string, input: HTMLInputElement) => h('label', { class: 'l
 const pwInput = (ph = '', auto = 'current-password') => h('input', { type: 'password', placeholder: ph, autocomplete: auto } as Partial<HTMLInputElement>)
 const pinInput = () => h('input', { type: 'password', inputMode: 'numeric', maxLength: 6, pattern: '\\d{6}', placeholder: '••••••', autocomplete: 'off', class: 'pin' } as Partial<HTMLInputElement>)
 const msg = () => h('p', { class: 'lock-msg', role: 'alert' })
+
+/** « 🎲 Proposer une phrase de passe » : remplit les deux champs et affiche la phrase pour la noter. */
+function diceButton(p1: HTMLInputElement, p2: HTMLInputElement, after?: () => void) {
+  const out = h('p', { class: 'lock-hint dice-out', hidden: true })
+  const btn = h('button', {
+    class: 'link', type: 'button', textContent: '🎲 Proposer une phrase de passe',
+    onclick: async () => {
+      const ph = await passphrase()
+      p1.value = p2.value = ph
+      p1.type = p2.type = 'text' // visible, pour la recopier (ou la laisser à Bitwarden)
+      out.hidden = false
+      out.replaceChildren(h('code', { textContent: ph }), h('br'), `${bits()} bits de hasard, faciles à taper. Note-la (ou range-la dans ton gestionnaire de mots de passe) avant de continuer.`)
+      after?.()
+    },
+  })
+  return h('div', { class: 'dice' }, btn, out)
+}
+
+const bioErr = (e: unknown) => (e instanceof BioError || e instanceof Error ? e.message : String(e))
 
 function busy(btn: HTMLButtonElement, on: boolean, text?: string) {
   btn.disabled = on
@@ -96,7 +117,7 @@ async function setupFlow(v: Vault, placed = false): Promise<boolean> {
     screen(
       h('h2', { textContent: 'Protège ton carnet' }),
       h('p', { textContent: 'Tes notes vont être chiffrées avec un mot de passe. Sans lui (ou sans la clé de secours qu’on va créer juste après), personne ne peut les lire : ni quelqu’un qui récupère ton PC ou ta clé USB, ni un service de stockage.' }),
-      field('Mot de passe', p1), hint, field('Encore une fois', p2), m, bar, h('div', { class: 'lock-btns' }, go),
+      field('Mot de passe', p1), hint, field('Encore une fois', p2), diceButton(p1, p2, () => p1.dispatchEvent(new Event('input'))), m, bar, h('div', { class: 'lock-btns' }, go),
       h('div', { class: 'lock-links' }, h('button', {
         class: 'link', type: 'button', textContent: web ? '← J’ai déjà un coffre (Google Drive, NAS, dossier)' : 'J’ai déjà un coffre (clé USB, Google Drive, NAS, dossier)',
         onclick: async () => {
@@ -196,21 +217,54 @@ function pinOffer(v: Vault): Promise<void> {
 
 // ------------------------------------------------------------------ ouverture
 async function unlockFlow(v: Vault) {
-  let mode: 'pin' | 'pw' | 'rec' = (await v.hasPin()) ? 'pin' : 'pw'
+  const bio = (await v.bioInfo()) && (await bioAvailable())
+  let mode: 'bio' | 'pin' | 'pw' | 'rec' = bio ? 'bio' : (await v.hasPin()) ? 'pin' : 'pw'
+  let autoBio = true // la demande d'empreinte part toute seule une fois, pas après un retour en arrière
   await new Promise<void>((done) => {
     const render = async () => {
       const m = msg()
       const go = h('button', { class: 'btn primary', type: 'button', textContent: 'Ouvrir' })
       const links = h('div', { class: 'lock-links' })
       let input: HTMLInputElement
+      if (mode === 'bio') {
+        const bioBtn = h('button', { class: 'btn primary', type: 'button', textContent: '🔐 Déverrouiller (empreinte, Windows Hello, passkey)' })
+        screen(h('h2', { textContent: 'Trame est verrouillée' }), m, h('div', { class: 'lock-btns' }, bioBtn), links)
+        if (await v.hasPin()) links.append(h('button', { class: 'link', type: 'button', textContent: 'Utiliser le PIN', onclick: () => { mode = 'pin'; void render() } }))
+        links.append(h('button', { class: 'link', type: 'button', textContent: 'Utiliser le mot de passe', onclick: () => { mode = 'pw'; void render() } }))
+        let pendingBio = false
+        const tryBio = async () => {
+          if (pendingBio) return
+          pendingBio = true
+          m.textContent = ''
+          busy(bioBtn, true, 'En attente de la confirmation…')
+          try {
+            const rec = await v.bioInfo()
+            if (!rec) { mode = 'pw'; return void render() }
+            const secret = await prfSecret(rec.cred, rec.salt)
+            const opened = await v.unlockBio(secret)
+            secret.fill(0)
+            if (opened) return done()
+            m.textContent = 'Cette passkey n’ouvre pas ce coffre. Utilise le mot de passe (puis réactive l’empreinte dans 🛡 Coffre et sécurité).'
+          } catch (e) {
+            m.textContent = bioErr(e)
+          }
+          pendingBio = false
+          busy(bioBtn, false, '🔐 Réessayer')
+        }
+        bioBtn.onclick = () => void tryBio()
+        if (autoBio) { autoBio = false; void tryBio() }
+        return
+      }
       if (mode === 'pin') {
         input = pinInput()
         screen(h('h2', { textContent: 'Trame est verrouillée' }), field('PIN', input), m, h('div', { class: 'lock-btns' }, go), links)
+        if (bio) links.append(h('button', { class: 'link', type: 'button', textContent: '🔐 Empreinte / passkey', onclick: () => { mode = 'bio'; void render() } }))
         links.append(h('button', { class: 'link', type: 'button', textContent: 'Utiliser le mot de passe', onclick: () => { mode = 'pw'; void render() } }))
         input.oninput = () => { if (input.value.length === 6) void submit() }
       } else if (mode === 'pw') {
         input = pwInput()
         screen(h('h2', { textContent: 'Trame est verrouillée' }), field('Mot de passe', input), m, h('div', { class: 'lock-btns' }, go), links)
+        if (bio) links.append(h('button', { class: 'link', type: 'button', textContent: '🔐 Empreinte / passkey', onclick: () => { mode = 'bio'; void render() } }))
         if (await v.hasPin()) links.append(h('button', { class: 'link', type: 'button', textContent: 'Utiliser le PIN', onclick: () => { mode = 'pin'; void render() } }))
         links.append(h('button', { class: 'link', type: 'button', textContent: 'Mot de passe oublié ? Clé de secours', onclick: () => { mode = 'rec'; void render() } }))
       } else {
@@ -261,7 +315,7 @@ function newPasswordScreen(v: Vault): Promise<void> {
   return new Promise((done) => {
     const p1 = pwInput('', 'new-password'), p2 = pwInput('', 'new-password'), m = msg()
     const go = h('button', { class: 'btn primary', type: 'button', textContent: 'Enregistrer' })
-    screen(h('h2', { textContent: 'Nouveau mot de passe' }), field('Nouveau mot de passe', p1), field('Encore une fois', p2), m, h('div', { class: 'lock-btns' }, go))
+    screen(h('h2', { textContent: 'Nouveau mot de passe' }), field('Nouveau mot de passe', p1), field('Encore une fois', p2), diceButton(p1, p2), m, h('div', { class: 'lock-btns' }, go))
     p1.focus()
     go.onclick = async () => {
       if (!strength(p1.value).ok) { m.textContent = 'Au moins 8 caractères.'; return }
@@ -311,6 +365,8 @@ export function startAutoLock(app: Lockable, v: Vault) {
 // ------------------------------------------------------------------ réglages
 export async function openVaultSettings(app: Lockable, v: Vault) {
   const hasPin = await v.hasPin()
+  const bio = await v.bioInfo()
+  const canBio = await bioAvailable()
   const sel = h('select', {}, ...[0, 1, 5, 15, 30, 60, 240].map((n) => h('option', { value: String(n), textContent: n ? `après ${n} min sans activité` : 'jamais', selected: n === autoLockMinutes() })))
   sel.onchange = () => { localStorage.setItem(AUTOLOCK_KEY, sel.value); toast('Réglage enregistré') }
   const act = (label: string, f: () => Promise<void>) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { document.querySelector('.overlay')?.remove(); void f() } })
@@ -322,6 +378,8 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
       act('Changer le mot de passe', () => changePasswordDialog(v)),
       act(hasPin ? 'Changer le PIN' : 'Activer un PIN', () => pinDialog(v)),
       hasPin ? act('Supprimer le PIN', async () => { await v.removePin(); toast('PIN supprimé') }) : null,
+      bio ? act('Retirer l’empreinte / passkey', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') })
+        : canBio ? act('🔐 Activer l’empreinte / Windows Hello / passkey', () => bioDialog(v)) : null,
       act('Nouvelle clé de secours', async () => {
         const ok = await dialog({ title: 'Nouvelle clé de secours', body: 'L’ancienne clé ne marchera plus. Continuer ?', ok: 'Créer une nouvelle clé' })
         if (!ok) return
@@ -340,13 +398,44 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
   await dialog({ title: 'Coffre et sécurité', body, ok: 'Fermer', cancel: false, wide: true })
 }
 
+/** Enregistre une passkey pour ce coffre, sur cet appareil seulement (comme le PIN). */
+async function bioDialog(v: Vault) {
+  const kind = h('select', {},
+    h('option', { value: 'any', textContent: 'Au choix (Windows Hello, empreinte, Bitwarden, clé de sécurité, téléphone)' }),
+    h('option', { value: 'platform', textContent: 'Cet appareil seulement (empreinte, visage, Windows Hello)' }))
+  const body = h('div', {},
+    h('p', { textContent: 'Ouvre Trame avec ton empreinte, Windows Hello ou une passkey (Bitwarden…), sans taper ton mot de passe. Valable seulement sur cet appareil ; le mot de passe et la clé de secours marchent toujours.' }),
+    h('p', { class: 'muted small', textContent: 'Il faut une passkey qui sait fournir une clé de déverrouillage (extension « PRF ») : Android récent, Windows 11 à jour avec Chrome ou Edge récents, Bitwarden récent. Sinon Trame te le dira, sans rien changer au coffre.' }),
+    h('label', { class: 'lock-field' }, h('span', { textContent: 'Passkey' }), kind))
+  if (!(await dialog({ title: 'Empreinte, Windows Hello ou passkey', body, ok: 'Créer la passkey' }))) return
+  let saved = false
+  try {
+    const label = `Trame · ${new Date().toLocaleDateString('fr-FR')}`
+    const r = await enroll(v.header!.id, label, kind.value as 'any' | 'platform')
+    await v.setBio(r.cred, r.salt, r.secret, label)
+    saved = true
+    r.secret.fill(0)
+    // vérification immédiate : la passkey doit rouvrir le coffre, sinon on n'enregistre rien
+    if (!r.checked) {
+      const again = await prfSecret(r.cred, r.salt)
+      const same = await v.checkBio(again)
+      again.fill(0)
+      if (!same) throw new BioError('La passkey ne redonne pas la même clé : déverrouillage non activé.')
+    }
+    toast('Empreinte / passkey activée ✅ Au prochain verrouillage, Trame te la demandera.')
+  } catch (e) {
+    if (saved) await v.removeBio() // jamais de fiche non vérifiée (l'écran de verrouillage la proposerait pour rien)
+    await dialog({ title: 'Empreinte non activée', body: bioErr(e), ok: 'OK', cancel: false })
+  }
+}
+
 async function showRecoveryDialog(code: string) {
   await dialog({ title: 'Ta nouvelle clé de secours', body: h('div', {}, h('p', { textContent: 'Range-la en lieu sûr : elle ne sera plus affichée.' }), h('code', { class: 'recovery', textContent: code })), ok: 'Je l’ai rangée', cancel: false })
 }
 
 async function changePasswordDialog(v: Vault) {
   const old = pwInput(), p1 = pwInput('', 'new-password'), p2 = pwInput('', 'new-password'), m = msg()
-  const body = h('div', {}, field('Mot de passe actuel', old), field('Nouveau mot de passe', p1), field('Encore une fois', p2), m)
+  const body = h('div', {}, field('Mot de passe actuel', old), field('Nouveau mot de passe', p1), field('Encore une fois', p2), diceButton(p1, p2), m)
   for (;;) {
     const ok = await dialog({ title: 'Changer le mot de passe', body, ok: 'Changer' })
     if (!ok) return

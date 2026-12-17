@@ -335,7 +335,7 @@ const TrameCodeBlock = CodeBlock.extend({
     }
   },
   addProseMirrorPlugins() { return [...(this.parent?.() ?? []), codeColors(this.name)] },
-  addNodeView() { return codeBlockView({ toast: (m) => ctx.toast(m) }) as never },
+  addNodeView() { return codeBlockView({ toast: (m) => ctx.toast(m), toCommand: () => ctx.codeToCommand }) as never },
 })
 
 /** Le style rendu d'une marque passe la liste blanche CSS (couleur ou taille venues d'un paquet reçu). */

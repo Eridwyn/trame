@@ -111,8 +111,9 @@ button:disabled{opacity:.4;cursor:default}
 .tb-select{padding:4px 6px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:13px}
 .ctx-label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);font-weight:700;margin-right:6px}
 .tb-pal{position:relative;display:inline-flex}
-.tb-pal .fg{color:#dc2626;font-weight:700;border-bottom:3px solid #dc2626;line-height:1}
-.tb-pal .hl{background:#fde68a;color:#1d2033;border-radius:3px;padding:0 3px}
+.tb-pal .fg{color:var(--pal-last,#dc2626);font-weight:700;border-bottom:3px solid var(--pal-last,#dc2626);line-height:1}
+.tb-pal .hl{background:var(--pal-last,#fde68a);color:#1d2033;border-radius:3px;padding:0 3px}
+.tb-pal.quick>button.pal-open{min-width:16px;padding:0 2px;font-size:10px;opacity:.75}
 /* fixed (placée par toolbar.ts) : la rangée d'outils défile sur téléphone, une palette absolute y serait coupée */
 .pal{display:none;position:fixed;top:0;left:0;z-index:40;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:6px;gap:4px;box-shadow:0 6px 20px rgba(0,0,0,.18);white-space:nowrap;align-items:center}
 .pal.open{display:flex}
@@ -162,7 +163,7 @@ button:disabled{opacity:.4;cursor:default}
 .editor blockquote{border-left:4px solid var(--accent);margin:10px 0;padding:4px 14px;color:var(--muted)}
 .editor hr{border:none;border-top:2px dashed var(--border);margin:20px 0}
 .editor hr.ProseMirror-selectednode{border-color:var(--accent)}
-.editor mark{border-radius:3px;padding:0 1px;color:#1a1a1a}
+.editor mark{border-radius:3px;padding:0 1px;color:#1a1a1a!important} /* fond pastel : texte foncé même en thème sombre (Tiptap écrit color:inherit) */
 .editor ul,.editor ol{padding-left:26px}
 .editor li>p{margin:2px 0}
 .callout{padding:12px 16px;border-radius:10px;margin:10px 0;border-left:4px solid}
@@ -877,3 +878,77 @@ body.storage-full .paper{opacity:.92}
 .space-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .space-acts{display:flex;gap:6px;flex-shrink:0}
 .space-retry{margin-top:14px}
+/* ---- modèles de note */
+.tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin:8px 0}
+.tpl-cell{position:relative}
+.tpl-card{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;width:100%;height:100%;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--text);cursor:pointer}
+.tpl-card:hover,.tpl-card:focus-visible{border-color:var(--accent);background:var(--accent-soft)}
+.tpl-ic{font-size:20px}
+.tpl-edit{position:absolute;top:6px;right:6px;border:none;background:none;color:var(--muted);cursor:pointer;padding:2px 6px;border-radius:6px}
+.tpl-edit:hover,.tpl-edit:focus-visible{color:var(--accent);background:var(--hover)}
+.tpl-foot{display:flex;flex-wrap:wrap;gap:6px}
+.tplbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:4px 0 10px;padding:8px 10px;border:1px dashed var(--accent);border-radius:10px;background:var(--accent-soft)}
+.tplbar[hidden]{display:none}
+.tpl-badge{font-weight:600;color:var(--accent)}
+.tplbar input,.tplbar select{padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font:inherit;font-size:13px}
+.tplbar .tpl-title{min-width:220px}
+.tpl-vars{flex-basis:100%}
+.tpl-fields{display:grid;gap:4px;max-height:60vh;overflow:auto}
+/* ---- bloc de code → commande */
+.c2c-rows{display:grid;gap:4px;max-height:34vh;overflow:auto;margin:6px 0}
+.c2c-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 6px;border-radius:6px}
+.c2c-row:hover{background:var(--hover)}
+.c2c-row code{font-family:Consolas,"Cascadia Mono",monospace;background:var(--accent-soft);padding:1px 6px;border-radius:5px}
+.c2c-name{width:130px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--panel);color:var(--text);font:inherit}
+.c2c-out{max-height:26vh;overflow:auto}
+.cm-src{margin:0 0 8px}
+/* ---- calendrier et tâches à échéance */
+.cal-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.cal-month{flex:1;text-align:center;text-transform:capitalize}
+.cal-nav{border:none;background:none;color:var(--text);font-size:18px;cursor:pointer;padding:0 8px;border-radius:6px}
+.cal-nav:hover,.cal-nav:focus-visible{background:var(--hover)}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.cal-wd{font-size:11px;text-align:center;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.cal-day-cell{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:38px;padding:3px 0;border:1px solid transparent;border-radius:8px;background:none;color:var(--text);cursor:pointer;font:inherit}
+.cal-day-cell:hover,.cal-day-cell:focus-visible{background:var(--hover)}
+.cal-day-cell.out{color:var(--muted);opacity:.6}
+.cal-day-cell.today{border-color:var(--accent)}
+.cal-day-cell.today .cal-n{background:var(--accent-fill);color:#fff;border-radius:10px;padding:0 6px}
+.cal-day-cell.late .cal-task{color:var(--danger)}
+.cal-n{font-size:13px;font-weight:600}
+.cal-marks{display:flex;gap:2px;align-items:center;min-height:10px}
+.cal-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+.cal-task{font-style:normal;font-size:10px;color:var(--accent)}
+.cal-foot{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.cal-day{display:grid;gap:4px}
+.cal-ev{display:flex;align-items:center;gap:6px;text-align:left;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer;font:inherit}
+.cal-ev:hover,.cal-ev:focus-visible{border-color:var(--accent)}
+.cal-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.cal-times{display:flex;gap:10px}
+.cal-times[hidden],.cal-form [hidden]{display:none}
+.cal-big{min-width:min(560px,80vw)}
+.cal-big .cal-day-cell{min-height:56px}
+.w-addtask{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.w-addtask .w-in{flex:1 1 100%;min-width:0}
+.w-addtask .w-due{flex:0 1 auto;width:auto;font-size:12px;padding:3px 6px;color:var(--muted)}
+.w-due-l{color:var(--accent);font-weight:600}
+.w-due-l.late{color:var(--danger)}
+/* ---- ranger mes notes (IA) */
+.org-why{background:var(--accent-soft);border-radius:8px;padding:8px 10px}
+.org-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+.org-list{max-height:52vh;overflow:auto;display:grid;gap:8px}
+.org-group{border:1px solid var(--border);border-radius:10px;padding:6px 8px}
+.org-head{font-weight:600;display:flex;align-items:center;gap:6px}
+.org-new{font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:0 6px}
+.org-row{display:flex;align-items:baseline;gap:8px;padding:2px 0 2px 20px}
+.org-row small{margin-left:auto}
+
+/* phrase de passe proposée */
+.dice { margin: -.2rem 0 .4rem }
+.dice-out code { font-size: 1.05em; user-select: all; word-break: break-all }
+
+/* notes de version dans la fenêtre de mise à jour */
+.maj-notes { max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: .3rem .8rem; font-size: .92em }
+.maj-notes h4 { margin: .6rem 0 .3rem }
+.maj-notes ul { margin: 0 0 .4rem; padding-left: 1.2rem }
+.maj-notes li { margin: .2rem 0 }

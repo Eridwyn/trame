@@ -86,7 +86,7 @@ export async function rawGet(store: StoreName, k: IDBValidKey): Promise<unknown>
 
 // ---------------------------------------------------------------- chiffrement
 /** Clés « meta » jamais chiffrées (il faut pouvoir les lire coffre verrouillé). */
-export const CLEAR_META = new Set(['vault', 'pin', 'sync:folder'])
+export const CLEAR_META = new Set(['vault', 'pin', 'bio', 'sync:folder'])
 export const ENC = '__trm'
 
 let key: CryptoKey | null = null

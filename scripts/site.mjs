@@ -4,6 +4,7 @@
 import { cpSync, rmSync, renameSync, readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { section, bref, toHtml } from './notes.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(root, 'dist'), tmp = join(root, 'dist-app')
@@ -23,7 +24,10 @@ cpSync(join(app, 'icon.svg'), join(dist, 'icon.svg'))
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 cpSync(join(root, 'site'), dist, { recursive: true })
 const index = join(dist, 'index.html')
-writeFileSync(index, readFileSync(index, 'utf8').replaceAll('{{VERSION}}', version))
+// nouveautés : parties « En bref » de la section de cette version dans CHANGELOG.md
+const notes = bref(section(readFileSync(join(root, 'CHANGELOG.md'), 'utf8'), version))
+if (!notes) console.warn(`⚠ Pas de section ${version} dans CHANGELOG.md : nouveautés vides sur la page d'accueil.`)
+writeFileSync(index, readFileSync(index, 'utf8').replaceAll('{{NOUVEAUTES}}', toHtml(notes)).replaceAll('{{VERSION}}', version))
 
 const headers = join(dist, '_headers')
 writeFileSync(headers, readFileSync(headers, 'utf8').trimEnd() + '\n/app/sw.js\n  Cache-Control: no-cache\n')

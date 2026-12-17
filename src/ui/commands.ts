@@ -11,7 +11,17 @@ import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
 import { openAI } from '../ai/panel'
+import { openOrganize, undoOrganize, canUndoOrganize } from '../ai/organize'
 import { openTools } from '../tools/panel'
+import { openTemplatePicker, saveAsTemplate } from '../templates/ui'
+import { calendarWidget, addTask, TODO_TITLE, gcalTrial, setGcalTrial } from '../calendar/ui'
+
+/** Le calendrier dans une fenêtre (téléphone, ou tableau de bord coupé). */
+function openCalendar(a: App) {
+  const body = h('div', { class: 'cal-big' })
+  const stop = calendarWidget(a, body)
+  void dialog({ title: '📆 Calendrier', body, ok: 'Fermer', cancel: false, wide: true }).then(stop)
+}
 /** Le graphe est chargé à la demande (il n'alourdit pas le démarrage). */
 const openGraph = (a: App, o?: { local?: boolean }) => void import('../graph/page').then((m) => m.openGraph(a, o)).catch((e) => toast('Graphe indisponible : ' + (e instanceof Error ? e.message : String(e))))
 import { ctx } from '../editor/context'
@@ -35,12 +45,26 @@ let list: Command[] | null = null
 export function appCommands(): Command[] {
   return (list ??= [
     { name: 'nouvelle', icon: '＋', label: 'Nouvelle note (Ctrl+Alt+N)', also: ['note', 'creer'], when: (a) => !a.readOnly, run: (a, arg) => a.newNote(arg) },
+    { name: 'modele', icon: '📋', label: 'Nouvelle note depuis un modèle', also: ['template', 'gabarit'], mod: 'modeles', when: (a) => !a.readOnly, run: (a, arg) => void openTemplatePicker(a, undefined, arg) },
+    { name: 'enregistrer-modele', icon: '📋', label: 'Enregistrer la note ouverte comme modèle', also: ['template'], mod: 'modeles', when: (a) => note(a) && !a.readOnly, run: (a) => void saveAsTemplate(a) },
+    { name: 'agenda', icon: '📆', label: 'Calendrier : rendez-vous et échéances', also: ['calendrier', 'rdv', 'rendez-vous'], mod: 'agenda', run: (a) => openCalendar(a) },
+    {
+      name: 'google-agenda-essai', icon: '🧪', label: 'Google Agenda (essai, en attente de validation par Google) : activer ou couper sur cet appareil', also: ['gcal'], mod: 'agenda',
+      run: () => { const on = !gcalTrial(); setGcalTrial(on); toast(on ? 'Google Agenda (essai) activé sur cet appareil : « Connecter Google Agenda » apparaît sous le calendrier' : 'Google Agenda (essai) coupé sur cet appareil') },
+    },
+    {
+      name: 'tache', icon: '☑️', label: 'Nouvelle tâche (dans « À faire »)', also: ['todo', 'a-faire'], when: (a) => !a.readOnly,
+      run: async (a, arg) => {
+        const t = arg || (await dialog({ title: '☑️ Nouvelle tâche', input: '', placeholder: 'Rendre le TP 📅 2026-12-20', ok: 'Ajouter' })) || ''
+        if (t && await addTask(a, t, null)) toast(`Tâche ajoutée dans « ${TODO_TITLE} »`)
+      },
+    },
     { name: 'jour', icon: '📅', label: 'Note du jour', also: ['journal', 'aujourdhui'], run: (a) => a.dailyNote() },
     { name: 'accueil', icon: '🏠', label: 'Tableau de bord (clic sur « Trame »)', also: ['tableau', 'home'], mod: 'tableau', run: (a) => a.showHome() },
     { name: 'graphe', icon: '🕸', label: 'Graphe des liens (Alt+G)', also: ['carte', 'liens'], mod: 'graphe', run: (a) => openGraph(a) },
     { name: 'graphe-local', icon: '🕸', label: 'Graphe autour de la note ouverte', mod: 'graphe', when: (a) => !!a.lastNoteId(), run: (a) => openGraph(a, { local: true }) },
     { name: 'synchro', icon: '☁', label: 'Synchronisation : Drive, NAS, dossier', also: ['sync', 'drive', 'nas'], run: (a) => void a.sync.openPanel() },
-    { name: 'coffre', icon: '🛡', label: 'Coffre et sécurité : mot de passe, PIN, clé de secours', also: ['securite', 'pin', 'mot-de-passe'], run: (a) => void openVaultSettings(a, a.vault) },
+    { name: 'coffre', icon: '🛡', label: 'Coffre et sécurité : mot de passe, PIN, empreinte, clé de secours', also: ['securite', 'pin', 'mot-de-passe', 'empreinte', 'passkey'], run: (a) => void openVaultSettings(a, a.vault) },
     { name: 'verrouiller', icon: '🔒', label: 'Verrouiller maintenant (Ctrl+L)', also: ['lock'], run: (a) => void lockNow(a, a.vault) },
     { name: 'modules', icon: '🧩', label: 'Modules : outils affichés', also: ['profil'], run: () => openModules() },
     {
@@ -63,8 +87,10 @@ export function appCommands(): Command[] {
       run: (a) => { if (!noteToWrite(a)) return; ctx.editDrawing(null, (src, plan) => { a.editor.chain().focus().insertDrawing(src).run(); if (plan) a.editor.chain().focus().insertContent(plan).run() }) },
     },
     { name: 'calcul-ip', icon: '🧮', label: 'Outils réseau : calcul IP, VLSM, ports, OSI (Alt+O)', also: ['ip', 'vlsm', 'reseau', 'masque'], mod: 'reseau', run: (a) => openTools(a.editor) },
-    { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['modele', 'config'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
+    { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
     { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
+    { name: 'ranger', icon: '✨', label: 'Ranger mes notes avec l’IA (plan de dossiers à cocher)', also: ['organiser', 'trier', 'classer'], mod: 'ia', when: (a) => !a.readOnly, run: (a) => void openOrganize(a) },
+    { name: 'annuler-rangement', icon: '↶', label: 'Annuler le dernier rangement par l’IA', mod: 'ia', when: () => canUndoOrganize(), run: (a) => void undoOrganize(a).then((k) => toast(`Rangement annulé : ${k} note(s) remise(s) en place`)) },
     { name: 'ia', icon: '✨', label: 'Assistant IA (Alt+I)', also: ['assistant', 'claude'], mod: 'ia', run: (a) => openAI(a) },
     { name: 'dossier', icon: '📁', label: 'Nouveau dossier', when: (a) => !a.readOnly, run: (a, arg) => void a.addFolder(undefined, arg || undefined) },
     { name: 'epingler', icon: '📌', label: 'Épingler / désépingler la note', when: note, run: click('#pinBtn') },

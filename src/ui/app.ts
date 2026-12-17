@@ -29,6 +29,10 @@ import { openSpace } from './space'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
+import { renderTemplateBar, openTemplatePicker } from '../templates/ui'
+import { openCodeToCommand } from '../modules/ui'
+import { openOrganize } from '../ai/organize'
+import { isTemplateFolder, userTemplates, instantiate, autoValues, JOURNAL_TPL } from '../templates/templates'
 import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
@@ -79,7 +83,8 @@ export class App {
   editing = false
   private editTimer: ReturnType<typeof setTimeout> | null = null
   /** La note affichée vient d'une version plus récente de Trame : lecture seule, jamais réenregistrée. */
-  private newer = false
+  /** la note affichée vient d'une version plus récente : jamais modifiée ici */
+  newer = false
   /** Le document tel qu'affiché à l'ouverture (ou au dernier enregistrement) : s'il n'a pas bougé, rien à enregistrer. */
   private shownDoc: PMNode | null = null
   /** Notes ouvertes avant / après celle-ci (précédent / suivant, comme Notion). */
@@ -255,6 +260,9 @@ export class App {
     ctx.displayUrl = (src) => media.displayUrl(src)
     ctx.toast = toast
     ctx.openAI = () => openAI(this)
+    ctx.codeToCommand = null
+    const syncCodeCmd = () => { ctx.codeToCommand = isOn('commandes') ? (code) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }) : null }
+    syncCodeCmd(); onModules(syncCodeCmd)
     ctx.editDrawing = (src, done) => {
       if (this.readOnly) { toast('Lecture seule'); return }
       if (!this.roomToWrite()) return
@@ -307,6 +315,7 @@ export class App {
       <div class="paper">
         <input class="title" id="title" placeholder="Titre de la note" aria-label="Titre de la note" autocomplete="off">
         <div class="meta" id="meta"></div>
+        <div class="tplbar" id="tplbar" hidden></div>
         <div id="editorHost"></div>
       </div>
       <nav class="toc" id="toc" aria-label="Sommaire de la note"></nav>
@@ -635,8 +644,8 @@ export class App {
   }
 
   /** Note du jour (dossier Journal) : ouverte, ou créée. */
-  dailyNote() {
-    const title = dayTitle()
+  dailyNote(day = new Date()) {
+    const title = dayTitle(day)
     // créée hors ligne sur deux appareils : deux notes du jour. On ouvre la plus récente du dossier Journal
     // (sinon la plus récente tout court) et on signale le doublon (rien n'est fusionné ni effacé tout seul)
     const same = this.store.active.filter((x) => x.title === title)
@@ -651,7 +660,9 @@ export class App {
     if (!this.roomToWrite()) return
     if (!this.store.folders.includes(JOURNAL)) void this.store.setFolders([...this.store.folders, JOURNAL]).catch((e) => console.warn('Trame : dossier Journal', e))
     this.commitEditor()
-    const created = this.store.create(JOURNAL, title)
+    // modèle « Journal du jour » de l'utilisateur : ses champs automatiques ({date}…) sont remplis, les autres restent à compléter
+    const tpl = isOn('modeles') ? userTemplates(this.store.active).find((t) => fold(t.name) === JOURNAL_TPL) : undefined
+    const created = this.store.create(JOURNAL, title, tpl ? instantiate(tpl, autoValues(day)).doc : undefined)
     this.open(created.id)
     if (isPhone()) this.setEditing(true)
     this.editor.commands.focus('end')
@@ -864,6 +875,8 @@ export class App {
     popMenu(e.clientX, e.clientY, [
       { label: '📁 Nouveau sous-dossier…', act: () => void this.addFolder(f) },
       { label: '📝 Nouvelle note ici', act: () => { this.folder = f; void this.newNote() } },
+      isOn('modeles') && !isTemplateFolder(f) ? { label: '📋 Nouvelle note depuis un modèle ici…', act: () => void openTemplatePicker(this, f) } : null,
+      isOn('ia') && !isTemplateFolder(f) && f !== JOURNAL && !this.readOnly ? { label: '✨ Ranger ce dossier avec l’IA…', act: () => void openOrganize(this, f) } : null,
       null,
       { label: '✎ Renommer…', act: () => void this.renameFolder(f) },
       { label: '↪ Déplacer dans…', act: () => void this.pickMoveFolder(f) },
@@ -1105,6 +1118,7 @@ export class App {
     $('#delBtn').title = n?.trashed ? 'Supprimer définitivement' : 'Mettre à la corbeille'
     $('#delBtn').setAttribute('aria-label', $('#delBtn').title)
     ;($('#moreBtn') as HTMLButtonElement).disabled = !n
+    renderTemplateBar(this, $('#tplbar'))
     $('#meta').textContent = n ? `Créée le ${new Date(n.created).toLocaleDateString('fr-FR')} · modifiée ${fmtDate(n.updated)}${n.trashed ? ' · dans la corbeille' : ''}` : ''
   }
 

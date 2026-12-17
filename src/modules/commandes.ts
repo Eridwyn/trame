@@ -9,7 +9,11 @@
 import * as db from '../store/db'
 import { uid } from '../model'
 
-export interface Template { id: string; name: string; body: string; updated: number; deleted?: boolean }
+export interface Template {
+  id: string; name: string; body: string; updated: number; deleted?: boolean
+  /** note d'où la commande a été tirée (bloc de code) */
+  noteId?: string
+}
 export interface TemplateStore { list: Template[] }
 export interface Variable { name: string; def: string; choices: string[] | null }
 
@@ -90,3 +94,9 @@ export async function deleteTemplate(id: string) {
 
 export const visible = (s: TemplateStore) => s.list.filter((t) => !t.deleted).sort((a, b) => a.name.localeCompare(b.name, 'fr'))
 export const newTemplate = (name = '', body = ''): Template => ({ id: uid(), name, body, updated: 0 })
+
+/** Commandes favorites (identifiants seulement, propres à cet appareil). */
+export function loadFavs(): Set<string> {
+  try { const v = JSON.parse(localStorage.getItem('trame-cmd-fav') || '[]'); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []) } catch { return new Set() }
+}
+export function saveFavs(f: Set<string>) { try { localStorage.setItem('trame-cmd-fav', JSON.stringify([...f])) } catch { /* plein */ } }

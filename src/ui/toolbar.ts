@@ -55,10 +55,22 @@ export const COLOR_NAMES: Record<string, string> = {
  * Souris : `mousedown` + preventDefault garde la sélection du texte ; clavier : `click` (Entrée, Espace).
  * Échap referme et rend le focus au bouton.
  */
-export function palette(label: string, title: string, colors: string[], apply: (col: string | null) => void, cls: string) {
-  const wrap = h('span', { class: 'tb-pal ' + cls })
-  const main = h('button', { type: 'button', innerHTML: label, title })
-  main.setAttribute('aria-label', title)
+export function palette(label: string, title: string, colors: string[], apply: (col: string | null) => void, cls: string, quick = false) {
+  const wrap = h('span', { class: 'tb-pal ' + cls + (quick ? ' quick' : '') })
+  // « quick » : le bouton applique tout de suite la dernière couleur utilisée, ▾ ouvre la palette
+  const KEY = 'trame-pal-' + cls
+  let last = (quick && localStorage.getItem(KEY)) || colors[0]
+  const now = quick ? h('button', { type: 'button', innerHTML: label }) : null
+  const swatch = () => { const sw = now?.firstElementChild as HTMLElement | null; if (sw) sw.style.setProperty('--pal-last', last) }
+  if (now) {
+    const say = () => { const n = COLOR_NAMES[last.toLowerCase()] ?? last; now.title = `${title} (${n})`; now.setAttribute('aria-label', `${title} en ${n}`) }
+    say(); swatch()
+    now.onmousedown = (e) => e.preventDefault() // garde la sélection du texte
+    now.onclick = () => apply(last)
+    now.addEventListener('pal-last', say)
+  }
+  const main = h('button', { type: 'button', innerHTML: quick ? '▾' : label, title: quick ? `Autres couleurs (${title.toLowerCase()})` : title, class: quick ? 'pal-open' : '' })
+  main.setAttribute('aria-label', quick ? `Choisir la couleur : ${title.toLowerCase()}` : title)
   main.setAttribute('aria-haspopup', 'true')
   main.setAttribute('aria-expanded', 'false')
   const pal = h('div', { class: 'pal' })
@@ -89,10 +101,17 @@ export function palette(label: string, title: string, colors: string[], apply: (
   }
   main.onclick = () => { if (isOpen()) close(); else open() }
   main.onkeydown = (e) => { if (e.key === 'ArrowDown' && !isOpen()) { e.preventDefault(); open(); pal.querySelector('button')?.focus() } }
+  const remember = (col: string | null) => {
+    if (!quick || !col) return
+    last = col
+    localStorage.setItem(KEY, col)
+    swatch(); now?.dispatchEvent(new Event('pal-last'))
+  }
+  const use = (col: string | null) => { apply(col); remember(col); close() }
   const pick = (b: HTMLElement, col: string | null) => {
     // souris : avant que le bouton ne prenne le focus (sélection gardée) ; clavier : au clic
-    b.onmousedown = (e) => { e.preventDefault(); apply(col); close() }
-    b.onclick = (e) => { if (e.detail === 0) { apply(col); close() } } // detail 0 : Entrée / Espace, pas un clic souris
+    b.onmousedown = (e) => { e.preventDefault(); use(col) }
+    b.onclick = (e) => { if (e.detail === 0) use(col) } // detail 0 : Entrée / Espace, pas un clic souris
   }
   for (const col of colors) {
     const name = COLOR_NAMES[col.toLowerCase()] ?? col
@@ -108,7 +127,8 @@ export function palette(label: string, title: string, colors: string[], apply: (
   pal.append(none)
   const custom = h('input', { type: 'color', title: 'Autre couleur' })
   custom.setAttribute('aria-label', 'Autre couleur')
-  custom.onchange = () => { apply(custom.value); close() }
+  if (quick) custom.value = last
+  custom.onchange = () => use(custom.value)
   pal.append(custom)
   pal.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return }
@@ -120,6 +140,7 @@ export function palette(label: string, title: string, colors: string[], apply: (
   main.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) { e.preventDefault(); e.stopPropagation(); close() } })
   // focus parti ailleurs (Tab au-delà de la palette) : on referme
   wrap.addEventListener('focusout', (e) => { if (!wrap.contains(e.relatedTarget as Node | null) && e.relatedTarget) close() })
+  if (now) wrap.append(now)
   wrap.append(main, pal)
   document.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target as Node)) close() })
   return wrap
@@ -172,9 +193,9 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: '<code>&lt;/&gt;</code>', title: 'Code dans le texte (Ctrl+E)', run: (e) => c(e).toggleCode().run(), active: (e) => e.isActive('code') },
     { label: 'x²', title: 'Exposant', run: (e) => c(e).toggleSuperscript().run(), active: (e) => e.isActive('superscript') },
     { label: 'x₂', title: 'Indice', run: (e) => c(e).toggleSubscript().run(), active: (e) => e.isActive('subscript') },
-    palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => (col ? c(editor).setColor(col).run() : c(editor).unsetColor().run()), 'fgpal'),
+    palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => (col ? c(editor).setColor(col).run() : c(editor).unsetColor().run()), 'fgpal', true),
     { label: '💬', title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
-    palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => (col ? c(editor).setHighlight({ color: col }).run() : c(editor).unsetHighlight().run()), 'hlpal'),
+    palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => (col ? c(editor).setHighlight({ color: col }).run() : c(editor).unsetHighlight().run()), 'hlpal', true),
     { label: '⌫<small>A</small>', title: 'Effacer la mise en forme', run: (e) => c(e).unsetAllMarks().run() },
     '|',
     { label: alignIcon('left'), title: 'Aligner à gauche (Ctrl+Maj+L)', run: (e) => c(e).setTextAlign('left').run(), active: (e) => e.isActive({ textAlign: 'left' }) },

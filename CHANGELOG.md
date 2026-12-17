@@ -4,6 +4,35 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.3.0
+
+### En bref
+
+- **Modèles de note** : compte rendu de TP, fiche équipement (interfaces, IP, VLAN), procédure, réunion, journal du jour, ou les tiens. Champs à remplir (`{date}`, `{hôte}`…), dossier de rangement choisi. Depuis le tableau de bord, `/modele` ou clic droit sur un dossier.
+- **Calendrier et « À faire »** : calendrier du mois sur le tableau de bord, clic sur un jour pour y ajouter une tâche ou ouvrir sa note ; tâches à échéance (📅) rangées par date. **Google Agenda** arrive bientôt (en attente de validation par Google).
+- **✨ Ranger mes notes** : l'IA propose un plan de dossiers et des déplacements ; tu coches, et Ctrl+Z annule tout.
+- **Bloc de code → commande** : « ⚡ En commande » repère IP, masques, interfaces, VLAN et noms d'hôtes et en fait une commande à variables.
+- **Empreinte, Windows Hello ou passkey** pour déverrouiller (en plus du PIN), et **phrase de passe** proposée (6 mots).
+- **Services WebDAV prêts** : kDrive, Nextcloud, ownCloud, Leviia, pCloud, Koofr (avec Trame.exe).
+
+### Depuis la 0.2.0, en bref
+
+- **Tableau de bord** personnalisable, **palette Ctrl+K**, **graphe des liens**, **thèmes de couleur**, **blocs de code colorés**, **sommaire** de la note.
+- **Sous-dossiers** et import d'un dossier entier ou d'un export **Notion** ; vidéos **YouTube** dans la note ; raccourcis clavier (F1).
+- **Synchro** cumulée dans Trame.exe (coffre local + Drive, NAS ou dossier), plus rapide, et même note ouverte dans deux onglets suivie en direct.
+- **Trame.exe** : mise à jour proposée au démarrage, fichiers `.trame` ouverts d'un double-clic, glisser-déposer, PDF et partage par lien réparés.
+- **Deux audits complets** : données protégées (conflits, suppressions en masse, stockage plein, fermeture brutale), sécurité renforcée, accessibilité.
+
+### Détails
+
+- Modèles : notes normales rangées dans le dossier « Modèles » (synchronisées et chiffrées comme les autres), titre à motif (`{note-du-jour}`, `{hôte}`…), champs à choix (`{site=Paris|Lyon}`), `{{ }}` pour écrire une accolade. Un modèle « Journal du jour » sert aussi à la note du jour. Module « 📋 Modèles de note ».
+- Calendrier : module « 📆 Calendrier », widget sur le tableau de bord et `/agenda` ; jour cliqué : tâches, note de ce jour. Google Agenda (lire et modifier ses agendas) est prêt mais en **essai** tant que Google n'a pas validé l'appli : option « 🧪 Essais » dans ⚙ Modules (ou `/google-agenda-essai`), à cocher sur chaque appareil ; l'accès n'est demandé qu'à la connexion.
+- Ranger mes notes : l'IA ne reçoit que les titres, les dossiers et le début de chaque note (300 notes au plus), on le dit avant d'envoyer ; jamais les modèles ni le journal ; « Annuler » ne remet en place que les notes restées où l'IA les avait mises.
+- Empreinte / passkey (WebAuthn, extension PRF) : la passkey donne, après ton empreinte ou Windows Hello, une clé qui ouvre le coffre, comme le PIN ; valable sur cet appareil seulement, jamais synchronisée, vérifiée à l'activation. Il faut un appareil et un navigateur récents (Android, Windows 11 à jour avec Chrome ou Edge, Bitwarden récent). Le mot de passe et la clé de secours marchent toujours.
+- Mises à jour : notes de version lisibles dans la fenêtre « Mettre à jour » de Trame.exe, sur la page d'accueil et dans les versions GitHub.
+- Surligneur et couleur du texte : un clic applique la dernière couleur choisie (▾ pour en changer, couleur perso comprise) ; texte surligné lisible en thème sombre.
+- Dépendance Rust `base64` 0.23.
+
 ## 0.2.23
 
 - **Même note ouverte dans deux onglets** : l'onglet en lecture seule montre aussitôt (moins d'une demi-seconde) ce qui est enregistré dans l'onglet qui écrit : texte, titre, nouvelles notes, dossiers, et aussi ce que la synchro y apporte. La lecture reste à sa place. Cet onglet n'écrit jamais rien, il ne peut donc rien écraser. Quand l'onglet qui écrivait se ferme, l'autre relit tout puis devient modifiable tout seul.
