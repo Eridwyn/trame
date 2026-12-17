@@ -16,6 +16,9 @@ export const SYSTEM_ASK = `Tu es l'assistant de Trame, le carnet de notes d'un t
 Cite les notes utilisées avec leur marqueur [lien:N] (par exemple « voir [lien:2] »), jamais par leur seul titre. Si les notes ne contiennent pas la réponse, dis-le franchement, puis donne ta propre réponse en précisant qu'elle ne vient pas de ses notes.
 Renvoie UNIQUEMENT un fragment HTML (p, ul, ol, li, b, i, code, pre>code, table), sans bloc \`\`\`html ni phrase d'introduction.`
 
+/** Reformulation de la question en mots-clés, avant de chercher dans les notes. */
+export const SYSTEM_KEYWORDS = `Tu prépares une recherche dans les notes d'un technicien systèmes et réseaux en formation. À partir de sa question, donne 4 à 12 mots-clés de recherche, séparés par des virgules : les mots importants de la question (fautes corrigées), leurs synonymes, sigles et formes développées (CV, curriculum vitae ; NAT, translation d'adresses), et le thème ou le nom de dossier probable (ex. insertion pro, réseau, Linux). Pas de mots vides (comment, bon, faire). Réponds UNIQUEMENT par la liste.`
+
 export type Scope = 'sel' | 'note' | 'new'
 export interface Action { id: string; label: string; prompt: string; scope?: Scope; images?: boolean }
 

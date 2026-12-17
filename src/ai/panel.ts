@@ -7,7 +7,9 @@ import type { App } from '../ui/app'
 import { h, toast, dialog } from '../ui/dom'
 import * as media from '../store/media'
 import { buildSchema } from '../drawing/bridge'
-import { ACTIONS, SYSTEM, SYSTEM_ASK, type Scope } from './prompts'
+import { ACTIONS, SYSTEM, SYSTEM_ASK, SYSTEM_KEYWORDS, type Scope } from './prompts'
+import { Passages, keywords, parseKeywords, excerpt } from './retrieve'
+import { tagsOf } from '../ui/search'
 import { ask, AiError, config, loadConfig, missing, modelOf, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
 import { slimNodes, toHtml, legend, parseAnswer, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
 
@@ -15,6 +17,23 @@ const NOTE_MAX = 120_000
 const IMG_MAX = 20
 
 let panel: HTMLElement | null = null
+/** index par passages de « Questions à mes notes » (construit à la première question, puis tenu à jour) */
+const passages = new Passages()
+
+/** Mots-clés de recherche proposés par l'IA ; [] si elle ne répond pas vite (on cherche alors avec la question seule). */
+async function expandQuery(cfg: AiConfig, q: string, prev: string | undefined, signal: AbortSignal): Promise<string[]> {
+  const c = new AbortController()
+  const stop = () => c.abort()
+  signal.addEventListener('abort', stop)
+  const t = setTimeout(stop, 20_000)
+  try {
+    const text = await ask(cfg, { system: SYSTEM_KEYWORDS, messages: [{ role: 'user', text: (prev ? `Question précédente : ${prev}\n` : '') + `Question : ${q}` }], signal: c.signal, maxTokens: 200 })
+    return parseKeywords(text)
+  } catch (e) {
+    if (signal.aborted) throw e
+    return []
+  } finally { clearTimeout(t); signal.removeEventListener('abort', stop) }
+}
 
 export function openAI(app: App) {
   if (!panel) panel = build(app)
@@ -321,28 +340,51 @@ function build(app: App): HTMLElement {
     if (!q || !cfg) return
     if (missing(cfg)) { gear.click(); return }
     app.commitEditor()
-    // les notes les plus proches de la question (recherche tolérante, toutes les notes actives)
-    app.search.sync([...app.store.notes.values()])
-    const hits = (app.search.run(q)?.hits ?? []).filter((x) => !x.trashed).slice(0, 8)
-    const ids = [...new Set([...(app.current && !app.current.trashed ? [app.current.id] : []), ...hits.map((x) => x.id)])]
-    let ctx = '', budget = 60_000
-    for (const id of ids) {
-      const n = app.store.get(id)
-      if (!n) continue
-      if (!refIdx.has(id)) { refs.list.push({ type: 'noteLink', attrs: { id, title: n.title || 'Sans titre' } }); refIdx.set(id, refs.list.length) }
-      const t = app.search.text(id).slice(0, Math.min(8000, budget))
-      budget -= t.length
-      ctx += `\n\n### [lien:${refIdx.get(id)}] « ${n.title || 'Sans titre'} » (dossier ${n.folder})${id === app.current?.id ? ' — note ouverte' : ''}\n${t}`
-      if (budget <= 0) break
-    }
-    const userText = `Question : ${q}\n\nExtraits de mes notes :${ctx || '\n(aucune note ne semble en parler)'}`
-    qLog.append(h('div', { class: 'ai-q', textContent: q }))
-    const ans = h('div', { class: 'ai-a', textContent: '…' })
-    qLog.append(ans)
     qIn.value = ''
+    qLog.append(h('div', { class: 'ai-q', textContent: q }))
+    const look = h('div', { class: 'ai-kw muted', textContent: '🔎 Recherche dans tes notes…' })
+    const ans = h('div', { class: 'ai-a', textContent: '…' })
+    qLog.append(look, ans)
     ctrl = new AbortController()
     busy(true, qGo, 'Demander')
     try {
+      // 1. l'IA reformule la question en mots-clés (synonymes, sigles, fautes corrigées) ; sans réponse, on cherche avec la question seule
+      const prev = convo.filter((m) => m.role === 'user').at(-1)?.text.match(/^Question : (.*)$/m)?.[1]
+      const extra = await expandQuery(cfg, q, prev, ctrl.signal)
+      // 2. les notes et passages les plus proches
+      const active = [...app.store.notes.values()].filter((n) => !n.trashed)
+      app.search.sync([...app.store.notes.values()])
+      await passages.sync(active, (id) => app.search.text(id), (id) => tagsOf(app.search.text(id)))
+      const found = passages.find(q, { extra })
+      const top = found[0]?.score ?? 0
+      const best = found.filter((x) => x.score >= top * 0.2).slice(0, 8)
+      const partsOf = new Map(found.map((x) => [x.id, x.parts]))
+      const ids = [...new Set([...(app.current && !app.current.trashed ? [app.current.id] : []), ...best.map((x) => x.id)])]
+      // 3. les voisines de la meilleure note, si son dossier est petit (fiche 5 → fiches 1 à 4)
+      const near = new Set<string>()
+      const first = best[0] && app.store.get(best[0].id)
+      if (first?.folder) {
+        const sib = active.filter((n) => n.folder === first.folder && !ids.includes(n.id))
+        if (sib.length && sib.length <= 15) {
+          const rank = new Map(found.map((x, i) => [x.id, i]))
+          sib.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || (a.title || '').localeCompare(b.title || '', 'fr', { numeric: true }))
+          for (const n of sib.slice(0, 5)) { ids.push(n.id); near.add(n.id) }
+        }
+      }
+      look.textContent = `🔎 Mots cherchés : ${[...keywords(q), ...extra].filter((w, i, a) => a.findIndex((x) => x.toLowerCase() === w.toLowerCase()) === i).join(', ') || q}`
+      let ctx = '', budget = 60_000
+      for (const id of ids) {
+        const n = app.store.get(id)
+        if (!n) continue
+        if (!refIdx.has(id)) { refs.list.push({ type: 'noteLink', attrs: { id, title: n.title || 'Sans titre' } }); refIdx.set(id, refs.list.length) }
+        const max = Math.min(near.has(id) ? 2500 : 8000, budget)
+        const t = excerpt(app.search.text(id), partsOf.get(id) ?? [], max)
+        budget -= t.length
+        const tag = id === app.current?.id ? ' — note ouverte' : near.has(id) ? ' — même dossier que la note la plus proche' : ''
+        ctx += `\n\n### [lien:${refIdx.get(id)}] « ${n.title || 'Sans titre'} » (dossier ${n.folder})${tag}\n${t}`
+        if (budget <= 0) break
+      }
+      const userText = `Question : ${q}\n\nExtraits de mes notes :${ctx || '\n(aucune note ne semble en parler)'}`
       const text = await ask(cfg, { system: SYSTEM_ASK, messages: [...convo, { role: 'user', text: userText }], signal: ctrl.signal, onText: (s) => { ans.textContent = s.replace(/<[^>]+>/g, ' ') } })
       convo.push({ role: 'user', text: userText }, { role: 'assistant', text })
       const blocks = parseAnswer(text)
