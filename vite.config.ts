@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { createHash } from 'node:crypto'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
