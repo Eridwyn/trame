@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { dueOf, monthGrid, isoDay, parseDay, dueLabel } from '../src/calendar/dates'
-import { fromApi, toApi, GCal, patchOf, inputOf } from '../src/calendar/gcal'
-import { appendTask } from '../src/calendar/ui'
+import { dueOf, monthGrid, isoDay, parseDay, dueLabel, addDays } from '../src/calendar/dates'
+import { fromApi, toApi, GCal, patchOf, inputOf, type GEvent } from '../src/calendar/gcal'
+import { appendTask, calendarWidget, type CalState } from '../src/calendar/ui'
+import type { App } from '../src/ui/app'
 import { NeedsLogin } from '../src/sync/google-auth'
 
 describe('échéances des tâches', () => {
@@ -157,5 +158,79 @@ describe('Google Agenda : modifier ne raccourcit plus un rendez-vous (audit 0.3.
     expect(sent).toHaveLength(0)
     await g.update(salon, { ...inputOf(salon), title: 'Salon 2027' })
     expect(sent).toEqual([{ method: 'PATCH', body: { summary: 'Salon 2027' } }])
+  })
+})
+
+describe('calendrier : clavier, ARIA, réponses périmées (audit 0.3.0)', () => {
+  const ev = (id: string, day: string): GEvent => ({ id, calId: 'c', title: id, day, lastDay: day, endDay: day, allDay: true, start: '', end: '', location: '', description: '', link: '', color: '#123456' })
+  const note = (id: string, text: string) => ({ id, title: 'N' + id, folder: 'Général', doc: { type: 'doc', content: [{ type: 'taskList', content: [{ type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }] }] } })
+  const setup = (fetchMonth: (m: Date) => Promise<CalState>, notes: ReturnType<typeof note>[] = []) => {
+    const body = document.createElement('div')
+    document.body.replaceChildren(body)
+    const app = { store: { active: notes }, readOnly: false } as unknown as App
+    const stop = calendarWidget(app, body, fetchMonth)
+    return { body, stop }
+  }
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+
+  it('rôles valides, un seul arrêt Tab, aria-current, retard dit en texte', async () => {
+    const today = new Date()
+    const late = isoDay(addDays(today, -1))
+    const { body, stop } = setup(async () => ({ kind: 'off' }), [note('1', 'Rendre le TP 📅 ' + late)])
+    await tick()
+    const grid = body.querySelector('[role=grid]')!
+    expect(grid.getAttribute('aria-labelledby')).toBeTruthy()
+    expect([...grid.children].every((r) => r.getAttribute('role') === 'row')).toBe(true)
+    expect(grid.querySelectorAll('[role=columnheader]')).toHaveLength(7)
+    const cells = grid.querySelectorAll<HTMLElement>('[role=gridcell]')
+    expect(cells).toHaveLength(42)
+    expect([...cells].filter((c) => c.tabIndex === 0)).toHaveLength(1)
+    const t = grid.querySelector<HTMLElement>('[aria-current=date]')!
+    expect(t.dataset.day).toBe(isoDay(today))
+    expect(t.tabIndex).toBe(0)
+    if (addDays(today, -1).getMonth() === today.getMonth()) expect(grid.querySelector(`[data-day="${late}"]`)!.getAttribute('aria-label')).toContain('en retard')
+    stop()
+  })
+  it('flèches et Pg suiv. : le focus suit, l’arrêt Tab aussi ; ‹ › gardent le focus', async () => {
+    const { body, stop } = setup(async () => ({ kind: 'off' }))
+    await tick()
+    const grid = body.querySelector<HTMLElement>('[role=grid]')!
+    const first = grid.querySelector<HTMLElement>('[tabindex="0"]')!
+    first.focus()
+    const k0 = parseDay(first.dataset.day!)!
+    const key = (k: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+    key('Home'); key('ArrowDown')
+    const exp = addDays(addDays(k0, -((k0.getDay() + 6) % 7)), 7)
+    if (exp.getMonth() === k0.getMonth()) {
+      expect((document.activeElement as HTMLElement).dataset.day).toBe(isoDay(exp))
+      expect(grid.querySelectorAll('[tabindex="0"]')).toHaveLength(1)
+    }
+    key('PageDown')
+    const now = (document.activeElement as HTMLElement).dataset.day!
+    expect(parseDay(now)!.getMonth()).toBe((k0.getMonth() + 1) % 12)
+    const label = body.querySelector('.cal-month')!.textContent
+    const next = body.querySelector<HTMLButtonElement>('[aria-label="Mois suivant"]')!
+    next.focus(); next.click(); await tick()
+    expect(document.activeElement).toBe(next)
+    expect(body.querySelector('.cal-month')!.textContent).not.toBe(label)
+    stop()
+  })
+  it('clics rapides : la réponse d’un mois précédent arrivée en dernier est ignorée', async () => {
+    const waiting: { m: Date; res: (s: CalState) => void }[] = []
+    const { body, stop } = setup((m) => new Promise((res) => waiting.push({ m: new Date(m), res })))
+    const next = body.querySelector<HTMLButtonElement>('[aria-label="Mois suivant"]')!
+    next.click(); next.click()
+    expect(waiting).toHaveLength(3)
+    const dayIn = (m: Date) => isoDay(new Date(m.getFullYear(), m.getMonth(), 15))
+    waiting[2].res({ kind: 'ok', events: [ev('B', dayIn(waiting[2].m))] })
+    await tick()
+    waiting[1].res({ kind: 'ok', events: [ev('A', dayIn(waiting[2].m))] }) // périmée
+    waiting[0].res({ kind: 'error', msg: 'vieux' })
+    await tick()
+    const cell = body.querySelector(`[data-day="${dayIn(waiting[2].m)}"]`)!
+    expect(cell.getAttribute('aria-label')).toContain('B')
+    expect(cell.getAttribute('aria-label')).not.toContain(': A')
+    expect(body.querySelector('.cal-foot')!.textContent).not.toContain('vieux')
+    stop()
   })
 })
