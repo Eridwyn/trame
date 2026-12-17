@@ -143,7 +143,8 @@ export async function connectCalendar(): Promise<boolean> {
 
 export async function disconnectCalendar() {
   const a = await getAuth()
-  a?.invalidate()
+  // efface aussi le jeton de renouvellement de Trame.exe (invalidate le garde) et révoque l'accès chez Google
+  await a?.forget()
   await db.del('meta', [ON_KEY, CALS_KEY]).catch(() => {})
   forgetCalendar(); changed()
 }
