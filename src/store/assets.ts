@@ -14,6 +14,21 @@ export interface Asset {
 }
 
 export const ASSET_PREFIX = 'asset:'
+
+/** Types servis tels quels en blob: (affichables sans risque) ; tout le reste part en application/octet-stream. */
+const SHOWN_TYPE = /^(?:image\/(?:png|jpeg|gif|webp|bmp|avif|svg\+xml)|video\/(?:mp4|webm|ogg|quicktime)|audio\/[\w.+-]+|application\/pdf|text\/plain)(?:;|$)/i
+/** Type d'un fichier reçu, ramené à la liste sûre (un paquet peut annoncer text/html pour un « .pdf »). */
+export const safeType = (type: string | null | undefined): string => (type && SHOWN_TYPE.test(type) ? type : 'application/octet-stream')
+
+/** Type imposé par l'extension d'une pièce jointe : pdf, image, vidéo, texte ; sinon application/octet-stream. */
+export function typeForName(name: string): string {
+  const ext = /\.([a-z0-9]{1,6})$/i.exec(name)?.[1].toLowerCase() ?? ''
+  const t: Record<string, string> = {
+    pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+    mp4: 'video/mp4', webm: 'video/webm', txt: 'text/plain;charset=utf-8',
+  }
+  return t[ext] ?? 'application/octet-stream'
+}
 export const isAssetRef = (s: string | null | undefined): s is string => !!s && s.startsWith(ASSET_PREFIX)
 
 async function sha256(buf: ArrayBuffer): Promise<string> {
@@ -158,7 +173,7 @@ export async function displayUrl(src: string): Promise<string> {
   if (!a) return ''
   const again = urls.get(src) // demandée deux fois en même temps : une seule URL
   if (again) return again.url
-  const u = URL.createObjectURL(new Blob([a.data], { type: a.type }))
+  const u = URL.createObjectURL(new Blob([a.data], { type: safeType(a.type) }))
   keep(src, { url: u, bytes: a.size })
   return u
 }

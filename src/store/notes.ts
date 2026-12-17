@@ -17,6 +17,9 @@ import * as db from './db'
 import { EMPTY_DOC, uid, type Note, type Version } from '../model'
 import { externalizeDoc, type Sink } from './externalize'
 import { LOG_KEY, record, type FolderLog } from './folder-log'
+import { freeT, isRescue, versionsToDrop } from './versions'
+
+export { isRescue }
 
 export type SaveState = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'error'; message: string; ids: string[] }
 
@@ -24,6 +27,10 @@ const SAVE_DELAY = 600
 const SNAP_EVERY = 5 * 60_000
 const JOURNAL_KEY = 'trame-journal'
 const JOURNAL_ENC = 'trame-journal-enc'
+/** Journal illisible ici (autre coffre, abîmé) : mis de côté sous cette clé, JAMAIS effacé. */
+export const JOURNAL_ORPHAN = 'trame-journal-orphelin'
+const META_FIELDS = ['folder', 'trashed', 'pinned'] as const
+type Meta = Pick<Note, (typeof META_FIELDS)[number]>
 
 /** Chiffre le journal de secours (fourni par le coffre une fois ouvert). */
 export interface TextCrypt { sealText(s: string): Promise<string>; openText(s: string): Promise<string> }
@@ -49,6 +56,18 @@ export class NoteStore {
    * tapait), cette version est versée dans l'historique avant d'être recouverte : jamais perdue.
    */
   private known = new Map<string, number>()
+  /** Dossier, corbeille, épingle tels que la base les avait à ce moment-là (pour garder ceux changés ailleurs). */
+  private knownMeta = new Map<string, Meta>()
+  /** Note en cours de frappe, pas encore copiée dans la mémoire (fourni par l'interface) : jamais rechargée. */
+  isEditing: (id: string) => boolean = () => false
+  /** Document que cette version de Trame ne sait pas lire (fourni par l'éditeur). */
+  unreadable: ((doc: JSONContent) => boolean) | null = null
+  /** Appelé quand un journal de secours illisible a été mis de côté (l'interface le signale). */
+  onOrphan: (() => void) | null = null
+  /** Journal chiffré gardé prêt, pour l'écrire SANS attendre à la fermeture (le chiffrement est asynchrone). */
+  private prepared: string | null = null
+  private preparing = false
+  private prepareAgain = false
   private listeners = new Set<Listener>()
   private stateListeners = new Set<Listener>()
 
@@ -62,7 +81,7 @@ export class NoteStore {
     const fresh = new Map(all.map((n) => [n.id, n]))
     // garantie 2 : une note non enregistrée garde sa version mémoire
     for (const id of this.dirty) { const m = this.notes.get(id); if (m) fresh.set(id, m) }
-    for (const n of all) if (!this.dirty.has(n.id)) this.known.set(n.id, n.updated)
+    for (const n of all) if (!this.dirty.has(n.id)) this.see(n)
     this.notes = fresh
     this.folders = (await db.get<string[]>('meta', 'folders')) ?? ['Général']
     await this.replayJournal()
@@ -82,14 +101,21 @@ export class NoteStore {
       changed = true
     }
     for (const id of want) {
-      if (this.dirty.has(id)) continue // garantie 2
+      // garantie 2, et note en cours de frappe : elle n'est ni remplacée ni marquée « vue ». Son
+      // enregistrement verra que la base a changé et versera l'autre version dans l'historique.
+      if (this.dirty.has(id) || this.isEditing(id)) continue
       const n = await db.get<Note>('notes', id)
-      if (this.dirty.has(id)) continue // modifiée pendant la lecture
-      if (n) { this.notes.set(id, n); this.known.set(id, n.updated) }
-      else { this.notes.delete(id); this.known.delete(id) }
+      if (this.dirty.has(id) || this.isEditing(id)) continue // modifiée pendant la lecture
+      if (n) { this.notes.set(id, n); this.see(n) }
+      else { this.notes.delete(id); this.known.delete(id); this.knownMeta.delete(id) }
       changed = true
     }
     if (changed) this.emit()
+  }
+
+  private see(n: Note) {
+    this.known.set(n.id, n.updated)
+    this.knownMeta.set(n.id, { folder: n.folder, trashed: n.trashed, pinned: n.pinned })
   }
 
   get active(): Note[] { return [...this.notes.values()].filter((n) => !n.trashed) }
@@ -112,6 +138,13 @@ export class NoteStore {
   update(id: string, patch: Partial<Omit<Note, 'id'>>) {
     const n = this.notes.get(id)
     if (!n) return
+    if (patch.doc && isEmptyDoc(patch.doc) && !isEmptyDoc(n.doc) && this.unreadable?.(n.doc)) {
+      // garde-fou : une note venue d'une version plus récente de Trame n'est jamais remplacée par un texte vide
+      console.warn('Trame : document vide refusé par-dessus une note illisible ici', id)
+      patch = { ...patch }
+      delete patch.doc
+      if (!Object.keys(patch).length) return
+    }
     const last = this.lastSnap.get(id)
     if (last === undefined || Date.now() - last > SNAP_EVERY) {
       // garantie 3 : photo de l'état AVANT cette modification
@@ -124,6 +157,7 @@ export class NoteStore {
     this.rev.set(id, (this.rev.get(id) ?? 0) + 1)
     this.dirty.add(id)
     this.schedule()
+    this.prepareJournal()
     if ('title' in patch || 'folder' in patch || 'pinned' in patch || 'trashed' in patch) this.emit()
   }
 
@@ -155,12 +189,23 @@ export class NoteStore {
       for (const c of copies) c.doc = await externalizeDoc(c.doc, sink)
       for (const v of snaps) v.doc = await externalizeDoc(v.doc, sink)
       // une version arrivée d'ailleurs pendant la frappe (base changée depuis notre dernière lecture) → historique
+      const fromThere = new Map<string, Partial<Meta>>()
       for (const c of copies) {
         const k = this.known.get(c.id)
         if (k === undefined) continue
         const there = await db.get<Note>('notes', c.id).catch(() => undefined)
-        if (there && there.updated !== k && JSON.stringify(there.doc) !== JSON.stringify(c.doc)) {
-          snaps.push({ noteId: c.id, t: there.updated === c.updated ? there.updated - 1 : there.updated, title: there.title, doc: there.doc, why: 'Modifiée sur un autre appareil pendant que tu tapais' })
+        if (!there || there.updated === k) continue
+        // la nôtre est écrite APRÈS avoir vu celle-là : toujours plus récente, même avec une horloge en
+        // retard ici (sinon l'autre appareil la croit plus ancienne et les deux se renvoient leur version)
+        c.updated = Math.max(c.updated, there.updated + 1)
+        // dossier, corbeille, épingle changés ailleurs et pas ici : on garde ceux d'ailleurs
+        const base = this.knownMeta.get(c.id), meta: Partial<Meta> = {}
+        if (base) for (const f of META_FIELDS) if (c[f] === base[f] && there[f] !== base[f]) Object.assign(meta, { [f]: there[f] })
+        Object.assign(c, meta)
+        fromThere.set(c.id, meta)
+        if (JSON.stringify(there.doc) !== JSON.stringify(c.doc)) {
+          const t = await freeT(c.id, there.updated, snaps.filter((v) => v.noteId === c.id).map((v) => v.t))
+          snaps.push({ noteId: c.id, t, saved: Date.now(), title: there.title, doc: there.doc, why: 'Modifiée sur un autre appareil pendant que tu tapais' })
         }
       }
       await db.putMany([
@@ -169,17 +214,24 @@ export class NoteStore {
         ...snaps.map((v) => ({ store: 'versions' as const, value: v })),
       ])
       // la mémoire suit la version allégée, si rien n'a bougé pendant l'écriture
+      let metaChanged = false
       for (const c of copies) {
         const m = this.notes.get(c.id)
-        if (m && (this.rev.get(c.id) ?? 0) === stamp.get(c.id) && m.doc !== c.doc) m.doc = c.doc
+        if (!m) continue
+        if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id) && m.doc !== c.doc) m.doc = c.doc
+        if (c.updated > m.updated) m.updated = c.updated // l'heure ne recule jamais
+        const meta = fromThere.get(c.id), base = this.knownMeta.get(c.id)
+        for (const f of META_FIELDS) if (meta && f in meta && base && m[f] === base[f]) { Object.assign(m, { [f]: meta[f] }); metaChanged = true }
       }
       snaps.forEach((v) => this.pendingSnaps.delete(v.noteId))
       for (const c of copies) {
-        this.known.set(c.id, c.updated)
+        this.see(c)
         this.failed.delete(c.id)
         if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id)) this.dirty.delete(c.id)
       }
+      if (metaChanged) this.emit()
       await this.clearJournal(copies.map((c) => c.id))
+      if (this.dirty.size) this.prepareJournal(); else this.prepared = null
       if (snaps.length) void this.prune(snaps.map((s) => s.noteId))
       this.setState(this.failed.size ? this.errorState() : { kind: 'saved' })
     } catch (e) {
@@ -195,14 +247,43 @@ export class NoteStore {
   }
 
   // ---------- journal de secours (garantie 4) ----------
+  /**
+   * Lit le journal. Un journal illisible ici (venu d'un autre coffre, ou abîmé) n'est jamais réécrit ni
+   * effacé : il est d'abord mis de côté sous `trame-journal-orphelin` et signalé. Si on ne peut pas le
+   * mettre de côté (stockage plein), on lève une erreur : personne ne réécrit alors le journal.
+   */
   private async readJournal(): Promise<Record<string, Note>> {
     const j: Record<string, Note> = {}
-    try { Object.assign(j, JSON.parse(localStorage.getItem(JOURNAL_KEY) || '{}')) } catch { /* illisible */ }
+    const plain = localStorage.getItem(JOURNAL_KEY)
+    if (plain) {
+      try { Object.assign(j, JSON.parse(plain)) } catch { this.keepOrphan(JOURNAL_KEY, plain) }
+    }
     const enc = localStorage.getItem(JOURNAL_ENC)
     if (enc && this.crypt) {
-      try { Object.assign(j, JSON.parse(await this.crypt.openText(enc))) } catch { /* autre coffre ou abîmé : on le laisse */ }
+      let text: string | null = null
+      try { text = await this.crypt.openText(enc) } catch { /* autre coffre ou abîmé : mis de côté juste après */ }
+      if (text === null) this.keepOrphan(JOURNAL_ENC, enc)
+      else {
+        try { Object.assign(j, JSON.parse(text)) } catch { this.keepOrphan(JOURNAL_ENC, enc) }
+      }
     }
     return j
+  }
+  /** Déplace un journal illisible sous une clé à lui (jamais écrasée), puis le retire de sa clé d'origine. */
+  private keepOrphan(from: string, raw: string) {
+    if (localStorage.getItem(from) !== raw) return // déjà déplacé (lecture concurrente)
+    let k = JOURNAL_ORPHAN
+    for (let i = 2; localStorage.getItem(k) !== null && localStorage.getItem(k) !== raw; i++) k = `${JOURNAL_ORPHAN}-${i}`
+    localStorage.setItem(k, raw) // lève si le stockage est plein : le journal reste alors où il est
+    localStorage.removeItem(from)
+    console.warn('Trame : journal de secours illisible mis de côté sous', k)
+    this.onOrphan?.()
+  }
+  /** Clés des journaux illisibles mis de côté. */
+  orphanJournals(): string[] {
+    const out: string[] = []
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith(JOURNAL_ORPHAN)) out.push(k) }
+    return out.sort()
   }
   private async saveJournal(j: Record<string, Note>) {
     if (!this.crypt) {
@@ -215,37 +296,97 @@ export class NoteStore {
     else localStorage.removeItem(JOURNAL_ENC)
     localStorage.removeItem(JOURNAL_KEY)
   }
+  /** Le journal actuel + les notes non enregistrées. */
+  private async journalWithDirty(): Promise<Record<string, Note>> {
+    const j = await this.readJournal()
+    for (const id of this.dirty) { const n = this.notes.get(id); if (n) j[id] = n }
+    return j
+  }
   /** Rend une promesse : coffre ouvert, le chiffrement est asynchrone. */
   async writeJournal(): Promise<boolean> {
     if (!this.dirty.size) return true
     try {
-      const j = await this.readJournal()
-      for (const id of this.dirty) { const n = this.notes.get(id); if (n) j[id] = n }
-      await this.saveJournal(j)
+      await this.saveJournal(await this.journalWithDirty())
       return true
     } catch { return false /* localStorage plein : l'alerte d'erreur reste affichée */ }
   }
+  /**
+   * Coffre ouvert : prépare (chiffre) le journal à l'avance après chaque modification, pour que
+   * writeJournalNow() puisse l'écrire d'un coup à la fermeture, sans attendre.
+   */
+  private prepareJournal() {
+    if (!this.crypt) return // en clair, l'écriture est immédiate de toute façon
+    if (this.preparing) { this.prepareAgain = true; return }
+    this.preparing = true
+    void (async () => {
+      try {
+        do {
+          this.prepareAgain = false
+          const crypt = this.crypt
+          const j = this.dirty.size && crypt ? await this.journalWithDirty() : {}
+          this.prepared = crypt && Object.keys(j).length ? await crypt.sealText(JSON.stringify(j)) : null
+        } while (this.prepareAgain)
+      } catch (e) { console.warn('Trame : préparation du journal de secours', e) }
+      finally { this.preparing = false }
+    })()
+  }
+  /**
+   * Fermeture / mise en arrière-plan : écrit le journal TOUT DE SUITE (synchrone). Coffre ouvert, c'est la
+   * dernière version chiffrée préparée (les toutes dernières millisecondes de frappe peuvent manquer ;
+   * writeJournal(), lancée juste après, les ajoute si la page vit encore).
+   */
+  writeJournalNow(): boolean {
+    if (!this.dirty.size) return true
+    try {
+      if (!this.crypt) {
+        let j: Record<string, Note> = {}
+        try { j = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '{}') } catch { return false /* illisible : writeJournal le met de côté */ }
+        for (const id of this.dirty) { const n = this.notes.get(id); if (n) j[id] = n }
+        localStorage.setItem(JOURNAL_KEY, JSON.stringify(j))
+      } else if (this.prepared) localStorage.setItem(JOURNAL_ENC, this.prepared)
+      return true
+    } catch { return false }
+  }
+  /** Retire du journal ces notes (enregistrées). */
   private async clearJournal(ids: string[]) {
     try {
       if (!localStorage.getItem(JOURNAL_KEY) && !localStorage.getItem(JOURNAL_ENC)) return
       const j = await this.readJournal()
       ids.forEach((id) => delete j[id])
       await this.saveJournal(j)
-    } catch { /* rien */ }
+    } catch (e) { console.warn('Trame : nettoyage du journal de secours', e) /* il reste : rejoué sans dommage */ }
   }
+  /**
+   * Au démarrage : chaque note du journal revient en mémoire (plus récente que la base) ou rejoint
+   * l'historique (plus ancienne). Une note ne quitte le journal que lorsqu'elle est écrite ; si une
+   * écriture échoue, le journal est gardé et l'erreur affichée.
+   */
   private async replayJournal() {
-    const j = await this.readJournal()
+    let j: Record<string, Note>
+    try { j = await this.readJournal() } catch (e) { console.warn('Trame : journal de secours illisible', e); return }
     let k = 0
+    const done: string[] = [], failed: string[] = []
     for (const n of Object.values(j)) {
       const cur = this.notes.get(n.id)
       if (!cur || n.updated >= cur.updated) { this.notes.set(n.id, n); this.dirty.add(n.id); k++ }
       else if (JSON.stringify(n.doc) !== JSON.stringify(cur.doc) || n.title !== cur.title) {
         // journal plus ancien que la base : rien n'est jeté, il rejoint l'historique de la note
-        await db.put('versions', { noteId: n.id, t: n.updated, title: n.title, doc: n.doc, why: 'Journal de secours (plus ancien que la note)' } satisfies Version).catch(() => {})
-      }
+        try {
+          const v: Version = { noteId: n.id, t: await freeT(n.id, n.updated), saved: Date.now(), title: n.title, doc: n.doc, why: 'Journal de secours (plus ancien que la note)' }
+          await db.put('versions', v)
+          done.push(n.id)
+        } catch (e) {
+          console.warn('Trame : version du journal de secours non écrite', e)
+          failed.push(n.id)
+        }
+      } else done.push(n.id) // identique à la base : rien à faire
+    }
+    if (done.length) await this.clearJournal(done)
+    if (failed.length) {
+      failed.forEach((id) => this.failed.set(id, 'Journal de secours : une version n’a pas pu être écrite (le journal est gardé)'))
+      this.setState(this.errorState())
     }
     if (k) await this.flush()
-    else await this.saveJournal({}).catch(() => {})
   }
 
   /** Suppression définitive (depuis la corbeille) : la note et ses versions. */
@@ -308,20 +449,11 @@ export class NoteStore {
     this.emit()
   }
 
-  /**
-   * On garde les 30 dernières versions + la dernière de chaque jour pendant 90 jours ; les versions
-   * « de sauvetage » (conflit, restauration, sauvegarde, journal) pendant un an, quel que soit leur nombre.
-   */
+  /** Éclaircit l'historique de ces notes (règle : voir versionsToDrop dans versions.ts). */
   private async prune(ids: string[]) {
     for (const id of new Set(ids)) {
-      const list = await this.versions(id)
-      const keep = new Set(list.slice(0, 30))
-      for (const v of list) if (isRescue(v) && Date.now() - v.t < 365 * 864e5) keep.add(v)
-      const days = new Map<string, Version>()
-      for (const v of [...list].reverse()) if (Date.now() - v.t < 90 * 864e5) days.set(new Date(v.t).toDateString(), v)
-      days.forEach((v) => keep.add(v))
-      const drop = list.filter((v) => !keep.has(v)).map((v) => [v.noteId, v.t])
-      if (drop.length) await db.del('versions', drop).catch(() => {})
+      const drop = versionsToDrop(await this.versions(id)).map((v) => [v.noteId, v.t])
+      if (drop.length) await db.del('versions', drop).catch((e) => console.warn('Trame : ménage de l’historique', e))
     }
   }
 
@@ -345,9 +477,4 @@ export class NoteStore {
 export function isEmptyDoc(d: JSONContent | undefined): boolean {
   if (!d || !d.content || !d.content.length) return true
   return d.content.length === 1 && d.content[0].type === 'paragraph' && !d.content[0].content?.length
-}
-
-/** Version créée pour SAUVER un contenu (jamais purgée avant un an). */
-export function isRescue(v: Version): boolean {
-  return /^(Conflit|Copie en conflit|Avant restauration|Depuis une sauvegarde|Modifiée sur un autre appareil|Journal de secours)/.test(v.why ?? '')
 }

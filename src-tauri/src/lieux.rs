@@ -87,7 +87,8 @@ impl Lieux {
             (self.lecteur(), r)
         } else {
             let p = PathBuf::from(s);
-            if !p.is_absolute() {
+            // jamais de « .. » : « <dossier permis>/../../Users » sortirait du dossier permis
+            if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
                 return Err(format!("Chemin non valable : {s}"));
             }
             return Ok(p);
@@ -116,6 +117,49 @@ impl Lieux {
             }
         }
         p.to_string_lossy().into_owned()
+    }
+}
+
+/// Dossiers choisis par la personne dans la fenêtre « Choisir un dossier » (ouverte par l'exe lui-même),
+/// retenus d'un lancement à l'autre. Les commandes du coffre n'acceptent que ces dossiers, le dossier de
+/// Trame (`@cle`) et un dossier qui contient déjà un coffre : une page piégée ne peut pas faire lire ou
+/// effacer des fichiers ailleurs sur le PC.
+pub struct Choisis {
+    fichier: PathBuf,
+    liste: std::sync::Mutex<Vec<String>>,
+}
+
+impl Choisis {
+    pub fn charger(fichier: PathBuf) -> Choisis {
+        let liste = std::fs::read(&fichier).ok().and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok()).unwrap_or_default();
+        Choisis { fichier, liste: std::sync::Mutex::new(liste) }
+    }
+
+    /// Retient un dossier choisi (sous sa forme portable : `@cle/…`, `@lecteur/…` ou absolue).
+    pub fn ajouter(&self, forme: String) {
+        let mut l = self.liste.lock().unwrap_or_else(|e| e.into_inner());
+        if l.contains(&forme) {
+            return;
+        }
+        l.push(forme);
+        if let Some(d) = self.fichier.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(&self.fichier, serde_json::to_vec(&*l).unwrap_or_default());
+    }
+
+    /// Ce dossier (ou un de ses parents) a-t-il été choisi ?
+    pub fn contient(&self, lieux: &Lieux, p: &Path) -> bool {
+        let l = self.liste.lock().unwrap_or_else(|e| e.into_inner());
+        l.iter().filter_map(|f| lieux.resoudre(f).ok()).any(|d| p.starts_with(&d))
+    }
+}
+
+impl Lieux {
+    /// Racine de coffre acceptée : dans le dossier de Trame, dans un dossier choisi, ou un dossier qui
+    /// contient déjà un coffre (coffre.json : réglages d'une version précédente, coffre déplacé…).
+    pub fn racine_permise(&self, choisis: &Choisis, p: &Path) -> bool {
+        p.starts_with(&self.racine) || choisis.contient(self, p) || p.join("coffre.json").is_file()
     }
 }
 
@@ -150,6 +194,30 @@ mod tests {
         assert_eq!(l.resoudre("@lecteur/autre/Coffre").unwrap(), PathBuf::from("/autre/Coffre"));
         assert!(l.resoudre("@cle/../x").is_err());
         assert!(l.resoudre("relatif").is_err());
+    }
+
+    #[test]
+    fn racines_permises() {
+        let t = tempfile::tempdir().unwrap();
+        let l = Lieux::a(t.path().join("Trame"), true);
+        let c = Choisis::charger(t.path().join("Trame").join("Trame-donnees").join("dossiers-choisis.json"));
+        let ssh = t.path().join("Users").join("x").join(".ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
+        assert!(l.racine_permise(&c, &l.resoudre("@cle/Coffre").unwrap()));
+        assert!(!l.racine_permise(&c, &ssh), "un dossier quelconque du PC est refusé");
+        assert!(l.resoudre(&format!("{}/../../x", l.racine.display())).is_err());
+        // choisi dans la fenêtre : lui et ses sous-dossiers (Trame-coffre), retenu au lancement suivant
+        let choisi = t.path().join("Notes");
+        c.ajouter(l.portable(&choisi));
+        assert!(l.racine_permise(&c, &choisi.join("Trame-coffre")));
+        let c2 = Choisis::charger(t.path().join("Trame").join("Trame-donnees").join("dossiers-choisis.json"));
+        assert!(l.racine_permise(&c2, &choisi));
+        assert!(!l.racine_permise(&c2, &ssh));
+        // un coffre déjà là (réglage d'une version précédente) : accepté
+        let ancien = t.path().join("Ancien");
+        std::fs::create_dir_all(&ancien).unwrap();
+        std::fs::write(ancien.join("coffre.json"), b"{}").unwrap();
+        assert!(l.racine_permise(&c2, &ancien));
     }
 
     #[test]

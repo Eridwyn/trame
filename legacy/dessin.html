@@ -285,6 +285,8 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 <script>
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// image d'une icône importée : seulement une image intégrée (data:image/…) ou un fichier du coffre
+const safeImg=u=>/^(data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]|asset:|blob:)/i.test(String(u||''))?String(u):'';
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2200)}
 function uiDialog({title,text,fields=[],buttons}){
   return new Promise(res=>{
@@ -1081,9 +1083,9 @@ async function loadMine(){try{CUSTOM=(await DB.metaGet('inkIcons'))||[];LIB=(awa
   for(const ic of CUSTOM)STAMPS['u_'+ic.id]=[ic.name,''];mineRender()}
 const saveMine=()=>{DB.metaSet('inkIcons',CUSTOM);DB.metaSet('inkLib',LIB)};
 function mineRender(){const m=$('#inkMine');if(!m)return;
-  m.innerHTML=`<div class="ist-h">Mes icônes</div>`+CUSTOM.map(ic=>`<button type="button" data-stamp="u_${ic.id}" title="${esc(ic.name)}"><img src="${ic.src}" alt=""><span>${esc(ic.name)}</span><i data-delic="${ic.id}" title="Retirer de mes icônes">✕</i></button>`).join('')+
+  m.innerHTML=`<div class="ist-h">Mes icônes</div>`+CUSTOM.map(ic=>`<button type="button" data-stamp="u_${esc(ic.id)}" title="${esc(ic.name)}"><img src="${esc(safeImg(ic.src))}" alt=""><span>${esc(ic.name)}</span><i data-delic="${esc(ic.id)}" title="Retirer de mes icônes">✕</i></button>`).join('')+
     `<button type="button" data-a="icoimp" class="ist-add" title="Importer une icône (SVG, PNG, JPG) : logo Cisco, Proxmox, Microsoft…">＋<span>Importer</span></button>`+
-    `<div class="ist-h">Ma bibliothèque</div>`+(LIB.length?LIB.map(l=>`<button type="button" data-lib="${l.id}" title="Clique dans le dessin pour poser « ${esc(l.name)} »">⭐<span>${esc(l.name)}</span><i data-dellib="${l.id}" title="Retirer de la bibliothèque">✕</i></button>`).join(''):
+    `<div class="ist-h">Ma bibliothèque</div>`+(LIB.length?LIB.map(l=>`<button type="button" data-lib="${esc(l.id)}" title="Clique dans le dessin pour poser « ${esc(l.name)} »">⭐<span>${esc(l.name)}</span><i data-dellib="${esc(l.id)}" title="Retirer de la bibliothèque">✕</i></button>`).join(''):
       `<small class="ist-empty">Sélectionne des éléments puis ⭐ dans la barre de sélection pour les garder ici (baie type, site distant…).</small>`);
   updBar();
 }
@@ -1105,7 +1107,7 @@ function placeLib(id,x,y){const l=LIB.find(q=>q.id===id);if(!l)return;const bf=s
   for(const a in l.as||{}){if(!doc.as)doc.as={};doc.as[a]=l.as[a]}reId(els);const g='g'+Math.random().toString(36).slice(2,8);
   els.forEach(e=>{if(k!==1)scaleEl(e,0,0,k);moveEl(e,x-l.w*k/2,y-l.h*k/2);if(els.length>1)e.g=g});
   smartInc(els);doc.els.push(...els);S.tool='select';sel=els;saveS();updBar();commit(bf);}
-function noteOpts(cur){return '<option value="">— aucune —</option>'+notes.filter(n=>!current||n.id!==current.id).sort((a,b)=>(a.title||'').localeCompare(b.title||'','fr')).map(n=>`<option value="${n.id}"${n.id===cur?' selected':''}>${esc(n.title||'Sans titre')}</option>`).join('')}
+function noteOpts(cur){return '<option value="">— aucune —</option>'+notes.filter(n=>!current||n.id!==current.id).sort((a,b)=>(a.title||'').localeCompare(b.title||'','fr')).map(n=>`<option value="${esc(n.id)}"${n.id===cur?' selected':''}>${esc(n.title||'Sans titre')}</option>`).join('')}
 function openLinked(el){const id=el&&el.nl;if(!id)return;if(!notes.some(n=>n.id===id)){toast('La note liée n\'existe plus');return}if(pp)propsClose(true);done();setTimeout(()=>{openNote(id);toast('↗ Note liée ouverte — reviens avec ← dans l\'historique ou la liste des notes')},50)}
 
 /* ---------------- sortie : draw.io, impression avec cartouche ---------------- */
@@ -1370,7 +1372,7 @@ function updBar(){
   bar.querySelector('[data-o=fill]').classList.toggle('on',!!S.fill);bar.querySelector('[data-a=grid]').classList.toggle('on',!!S.grid);{const lb=document.getElementById('inkLayBtn');if(lb&&doc){const a=doc.la&&doc.la!=='base';lb.classList.toggle('on',!!(a||(doc.lh&&doc.lh.length)));lb.textContent='🗂'+(a?' '+(LAYERS.find(l=>l[0]===doc.la)||['',''])[1].split(' ')[0]:'')+'▾'}}
   ov.querySelectorAll('[data-gsz]').forEach(x=>x.classList.toggle('on',+x.dataset.gsz===(S.gsz||20)));{const jb=document.getElementById('inkJmp');if(jb)jb.classList.toggle('on',!!doc&&doc.jmp!==0)}{const vb=document.getElementById('inkVlanC');if(vb)vb.classList.toggle('on',!!(doc&&doc.vc))}{const pi=document.getElementById('inkPlanIns');if(pi){pi.classList.toggle('on',!!wantPlan);pi.textContent=wantPlan?'✅ Le tableau sera ajouté sous le schéma':'📋 Ajouter le tableau sous le schéma'}}bar.querySelector('[data-o=dash]').classList.toggle('on',!!S.dash);
   const pal=S.tool==='hl'?HL_COLORS2:INK_COLORS,cc=curColor();
-  $('#inkSw').innerHTML=pal.map(c=>`<button type="button" class="sw${c===cc?' on':''}" data-c="${c}" style="background:${c}" title="${c}"></button>`).join('');
+  $('#inkSw').innerHTML=pal.map(c=>`<button type="button" class="sw${c===cc?' on':''}" data-c="${esc(c)}" style="background:${esc(c)}" title="${esc(c)}"></button>`).join('');
   $('#inkCustom').value=/^#[0-9a-f]{6}$/i.test(cc)?cc:'#000000';
   const g=grp(S.tool),sz=$('#inkSize');sz.value=S.size[g]||3;$('#inkSizeV').textContent=g==='eraser'?sz.value+'px':sz.value;
   sz.disabled=S.tool==='hand';

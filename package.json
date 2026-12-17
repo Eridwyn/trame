@@ -1,6 +1,6 @@
 {
   "name": "trame",
-  "version": "0.2.17",
+  "version": "0.2.18",
   "description": "Trame : carnet de notes local-first",
   "scripts": {
     "dev": "vite",
@@ -8,11 +8,11 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "node tools/lint/run.mjs eslint .",
+    "lint": "node tools/lint/run.mjs eslint . --max-warnings 24",
     "format:check": "node tools/lint/run.mjs prettier --check .",
     "kit": "npm run build && node scripts/kit.mjs",
-    "e2e": "node e2e/coffre.mjs && node e2e/synchro.mjs && node e2e/nas.mjs && node e2e/drive.mjs && node e2e/smoke.mjs && node e2e/dessin.mjs && node e2e/interfaces.mjs && node e2e/pdf.mjs && node e2e/modules.mjs && node e2e/partage.mjs && node e2e/lien.mjs && node e2e/clipper.mjs && node e2e/mobile.mjs && node e2e/telephone-nas.mjs && node e2e/explorateur.mjs && node e2e/recherche.mjs && node e2e/recherche-vitesse.mjs && node e2e/ia.mjs && node e2e/youtube.mjs && node e2e/dossier.mjs && node e2e/sous-dossiers.mjs && node e2e/barre-etroite.mjs && node e2e/sommaire.mjs && node e2e/raccourcis.mjs",
-    "e2e:ci": "node e2e/coffre.mjs && node e2e/synchro.mjs && node e2e/explorateur.mjs && node e2e/recherche.mjs && node e2e/stockage.mjs && node e2e/smoke.mjs",
+    "e2e": "node e2e/run.mjs",
+    "e2e:ci": "node e2e/run.mjs coffre synchro explorateur recherche stockage smoke fermeture",
     "tauri": "tauri",
     "bureau": "tauri build --no-bundle"
   },
@@ -25,9 +25,7 @@
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@tiptap/core": "^3.35.2",
-    "@tiptap/extension-bubble-menu": "^3.35.2",
     "@tiptap/extension-highlight": "^3.35.2",
-    "@tiptap/extension-image": "^3.35.2",
     "@tiptap/extension-list": "^3.35.2",
     "@tiptap/extension-subscript": "^3.35.2",
     "@tiptap/extension-superscript": "^3.35.2",

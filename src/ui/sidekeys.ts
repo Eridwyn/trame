@@ -35,13 +35,20 @@ function decorate(box: HTMLElement, role: 'treeitem' | 'option') {
   for (const d of items) d.tabIndex = d === tab ? 0 : -1
 }
 
+// élément qui avait le focus avant un nouveau rendu de la liste (pour le lui rendre)
+let had: { box: HTMLElement; key: string } | null = null
+
+/** Un dossier change de chemin (renommé, déplacé) : le focus mémorisé suit son nouveau nom. */
+export function rekeyFocus(rename: (key: string) => string) {
+  if (had && had.box.id === 'folders') had = { box: had.box, key: rename(had.key) }
+}
+
 export function wireSideKeys() {
   const fBox = document.getElementById('folders')!, nBox = document.getElementById('notes')!
   fBox.setAttribute('role', 'tree'); fBox.setAttribute('aria-label', 'Dossiers')
   nBox.setAttribute('role', 'listbox'); nBox.setAttribute('aria-labelledby', 'listTitle')
   const boxes = [fBox, nBox]
-  // élément qui avait le focus avant un nouveau rendu de la liste (pour le lui rendre)
-  let had: { box: HTMLElement; key: string } | null = null
+  had = null
   for (const box of boxes) {
     const role = box === fBox ? 'treeitem' : 'option'
     new MutationObserver(() => {
@@ -73,7 +80,7 @@ export function wireSideKeys() {
 function onKey(e: KeyboardEvent, box: HTMLElement, role: string) {
   const it = (e.target as HTMLElement).closest<HTMLElement>(`[role=${role}]`)
   if (!it || e.target !== it || e.altKey || e.ctrlKey || e.metaKey) return
-  const items = [...box.querySelectorAll<HTMLElement>(`[role=${role}]`)].filter((d) => d.offsetParent !== null)
+  const items = [...box.querySelectorAll<HTMLElement>(`[role=${role}]:not([aria-disabled=true])`)].filter((d) => d.offsetParent !== null)
   const i = items.indexOf(it)
   const go = (d: HTMLElement | undefined) => { if (d) { e.preventDefault(); d.focus(); d.scrollIntoView({ block: 'nearest' }) } }
   const menu = (e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu'

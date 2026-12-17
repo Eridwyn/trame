@@ -1,6 +1,6 @@
 [package]
 name = "trame"
-version = "0.2.17"
+version = "0.2.18"
 description = "Trame : carnet de notes local-first, version bureau portable"
 edition = "2021"
 publish = false

@@ -9,7 +9,45 @@ mod maj;
 mod ouvrir;
 mod relais;
 
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::webview::NewWindowResponse;
+use tauri::{Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+
+/// La fenêtre de Trame ne quitte jamais l'appli : seules ses propres pages (tauri://localhost,
+/// http(s)://tauri.localhost, ipc, blob: de l'appli, data:/about: inoffensifs) et les cadres déjà permis
+/// par la CSP (YouTube sans cookie, connexion Google) sont acceptés. Un lien web vers ailleurs part dans le
+/// navigateur par défaut, jamais dans la fenêtre (sinon une page piégée y afficherait un faux écran de Trame).
+fn navigation_permise(url: &Url) -> bool {
+    let hote = url.host_str().unwrap_or("");
+    match url.scheme() {
+        "tauri" | "ipc" => hote == "localhost",
+        "http" | "https" => {
+            hote == "tauri.localhost"
+                || hote == "ipc.localhost"
+                || (url.scheme() == "https" && hote == "www.youtube-nocookie.com" && url.path().starts_with("/embed/"))
+                || (url.scheme() == "https" && hote == "accounts.google.com")
+                // `tauri dev` : l'appli est servie par Vite
+                || (cfg!(debug_assertions) && url.scheme() == "http" && hote == "localhost" && url.port() == Some(5173))
+        }
+        // téléchargements (pièces jointes, sauvegardes) : blob: créé par l'appli elle-même
+        "blob" => Url::parse(url.path()).map(|dedans| dedans.scheme() != "blob" && navigation_permise(&dedans)).unwrap_or(false),
+        "about" => matches!(url.path(), "blank" | "srcdoc"),
+        "data" => true, // jamais affiché en haut de fenêtre par WebView2 ; sert aux téléchargements
+        _ => false,
+    }
+}
+
+/// Adresse à confier au navigateur par défaut quand la fenêtre la refuse.
+fn pour_le_navigateur(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "mailto" | "tel")
+}
+
+fn ouvrir_dehors(url: &Url) {
+    if pour_le_navigateur(url) {
+        if let Err(e) = tauri_plugin_opener::open_url(url.as_str(), None::<&str>) {
+            eprintln!("Trame : lien non ouvert dans le navigateur ({e})");
+        }
+    }
+}
 
 pub fn run() {
     // relancé par une mise à jour : on laisse à l'ancien exe le temps de se fermer
@@ -19,6 +57,8 @@ pub fn run() {
     maj::menage_au_lancement();
     let lieux = lieux::Lieux::detecter();
     let donnees = lieux.donnees.clone();
+    // dossiers choisis dans la fenêtre « Choisir un dossier » : seuls permis au coffre (avec @cle)
+    let choisis = lieux::Choisis::charger(donnees.join("dossiers-choisis.json"));
     // Trame.exe lancé par un double-clic sur un .trame (ou « Ouvrir avec ») : le paquet attend le coffre
     let au_lancement = ouvrir::AOuvrir::default();
     let args: Vec<String> = std::env::args().collect();
@@ -40,10 +80,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(lieux)
+        .manage(choisis)
         .manage(au_lancement)
         .invoke_handler(tauri::generate_handler![
             coffre::trame_lieux,
             coffre::dossier_info,
+            coffre::choisir_dossier,
             coffre::coffre_lister,
             coffre::coffre_lire,
             coffre::coffre_ecrire,
@@ -69,9 +111,53 @@ pub fn run() {
                 // sous Windows, le glisser-déposer natif de Tauri avale les événements HTML5 :
                 // sans ça, glisser un dossier ou une note dans l'appli affiche 🚫 et rien ne se passe
                 .disable_drag_drop_handler()
+                // jamais de page étrangère dans la fenêtre : le lien part dans le navigateur par défaut
+                .on_navigation(|url| {
+                    if navigation_permise(url) {
+                        return true;
+                    }
+                    ouvrir_dehors(url);
+                    false
+                })
+                .on_new_window(|url, _| {
+                    if navigation_permise(&url) {
+                        return NewWindowResponse::Allow;
+                    }
+                    ouvrir_dehors(&url);
+                    NewWindowResponse::Deny
+                })
                 .build()?;
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("Trame n'a pas pu démarrer");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(u: &str) -> bool {
+        navigation_permise(&Url::parse(u).unwrap())
+    }
+
+    #[test]
+    fn la_fenetre_reste_dans_l_appli() {
+        assert!(ok("tauri://localhost/index.html"));
+        assert!(ok("http://tauri.localhost/"));
+        assert!(ok("https://tauri.localhost/dessin.html?x=1"));
+        assert!(ok("ipc://localhost/coffre_lire"));
+        assert!(ok("blob:http://tauri.localhost/1234-abcd"));
+        assert!(ok("about:blank"));
+        assert!(ok("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"));
+        // la page de l'attaquant (lien géant d'un bloc HTML brut) : refusée, ouverte dans le navigateur
+        assert!(!ok("https://evil.test/faux-verrou"));
+        assert!(!ok("http://tauri.localhost.evil.test/"));
+        assert!(!ok("https://www.youtube-nocookie.com/watch?v=x"));
+        assert!(!ok("blob:https://evil.test/1234"));
+        assert!(!ok("file:///C:/Windows/system32/calc.exe"));
+        assert!(!ok("javascript:alert(1)"));
+        assert!(pour_le_navigateur(&Url::parse("https://evil.test/").unwrap()));
+        assert!(!pour_le_navigateur(&Url::parse("file:///C:/x").unwrap()));
+    }
 }

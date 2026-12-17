@@ -2,6 +2,24 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## Non publié
+
+## 0.2.18
+
+Corrections du 2ᵉ audit (v0.2.17) :
+
+- **Données** : garde-fou de suppression en masse compté sur les notes (un sous-dossier disparu arrête la synchro) ; horloges décalées sans conflits à répétition ; la version perdante d'un conflit toujours gardée ; frappe pendant une synchro, modification contre suppression ailleurs, synchro interrompue ; journal de secours jamais effacé et écrit à la fermeture ; restauration complète (partages, modules, modèles) ; note d'une version plus récente ouverte en lecture seule ; historique éclairci (tout sur 24 h, 1 par jour sur un mois, 1 par semaine jusqu'à 3 mois, conflits gardés 30 jours).
+- **Synchro plus rapide** : se reconnecter au même endroit ne relit plus tout ; images et versions jamais retéléchargées ; empreintes md5 de Drive ; lectures en parallèle adaptatives ; démarrage sans relire les images.
+- **Sécurité** : styles des notes en liste blanche (plus de calque invisible), Trame.exe ne quitte plus jamais l'appli, nettoyeur HTML sans réanalyse (mXSS), module de dessin échappé et sous CSP, relais de capture fermé au réseau local, pisteurs retirés des partages reçus, Claude Code restreint, dossiers du coffre limités.
+- **Interface** : fenêtres Partager / Capturer / Mot de passe accessibles (Échap, Entrée sur Annuler n'agit plus), palettes de couleur sur téléphone et au clavier, bandeau d'arrêt lisible, contrastes, vignettes.
+
+- **CI et outillage** : outils NSIS de Tauri en cache et 2ᵉ essai de fabrication de Trame.exe ; publication
+  seulement depuis `main` (plus de déclencheur sur les tags) ; un brouillon de version laissé par un envoi
+  interrompu ne bloque plus la publication ; lint bloquant en cliquet (`--max-warnings`) ; essais e2e du coffre
+  et de la synchro bloquants, `e2e/run.mjs` qui résume les échecs, essai « fermeture brutale » (non bloquant
+  pour l'instant) ; concordance des versions vérifiée dès la PR ; `window.trame` réservé au développement et
+  aux essais ; dépendances inutilisées retirées (`@tiptap/extension-bubble-menu`, `@tiptap/extension-image`).
+
 ## 0.2.17
 
 Lots de l'audit :

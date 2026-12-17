@@ -26,12 +26,78 @@ export interface CleanOptions {
   forbidAttr?: string[]
 }
 
-/** Toujours retirées, avec leur contenu (code, cadres, formulaires, animations SVG capables de changer un lien…). */
-const FORBID = ['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'link', 'meta', 'base', 'form', 'style', 'template', 'noscript', 'portal', 'animate', 'set', 'animatemotion', 'animatetransform', 'handler', 'listener', 'foreignobject']
+/** Toujours retirées, avec leur contenu (code, cadres, formulaires, animations SVG capables de changer un lien…).
+ *  xmp/noembed/noframes/plaintext/mglyph/malignmark : leur contenu change de sens d'une analyse à l'autre (mXSS). */
+const FORBID = ['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'link', 'meta', 'base', 'form', 'style', 'template', 'noscript', 'portal', 'animate', 'set', 'animatemotion', 'animatetransform', 'handler', 'listener', 'foreignobject', 'xmp', 'noembed', 'noframes', 'plaintext', 'mglyph', 'malignmark']
+/** Blocs « HTML brut » : en plus, ni MathML ni SVG (espaces de noms étrangers, terrain des mXSS). */
+export const RAW_FORBID = ['math', 'svg']
 /** Attributs qui portent une adresse : vérifiés par safeUrl. */
 const URL_ATTR = new Set(['href', 'src', 'xlink:href', 'poster', 'background', 'cite', 'longdesc', 'data', 'codebase', 'dynsrc', 'lowsrc'])
 /** Toujours retirés. */
 const DROP_ATTR = new Set(['srcset', 'formaction', 'action', 'ping', 'srcdoc', 'http-equiv', 'xmlns:xlink', 'attributename'])
+
+// ---------------------------------------------------------------- styles en liste blanche
+/**
+ * Propriétés CSS gardées dans un attribut style : de quoi garder l'apparence d'une note (couleurs, polices,
+ * alignement, bordures, marges, tailles…), jamais de quoi sortir du cadre de la note (position, z-index,
+ * transform…) ni charger quoi que ce soit (url(), image-set()…). Valeur : règle propre à la propriété, sinon
+ * la règle générale (VALUE).
+ */
+const KEYWORD = /^[a-z-]+(?:\s+[a-z-]+)*$/i
+const STYLE_PROPS: Record<string, RegExp | null> = {
+  color: null, 'background-color': null, background: null,
+  font: null, 'font-family': null, 'font-size': null, 'font-weight': null, 'font-style': null, 'font-variant': null,
+  'text-decoration': null, 'text-decoration-line': null, 'text-decoration-color': null, 'text-decoration-style': null, 'text-decoration-thickness': null,
+  'text-align': KEYWORD, 'text-indent': null, 'text-transform': KEYWORD, 'text-shadow': null, 'text-overflow': KEYWORD,
+  'line-height': null, 'letter-spacing': null, 'word-spacing': null, 'white-space': KEYWORD, 'word-break': KEYWORD, 'overflow-wrap': KEYWORD, 'word-wrap': KEYWORD,
+  'vertical-align': null, direction: KEYWORD,
+  'list-style-type': KEYWORD, 'list-style-position': KEYWORD,
+  border: null, 'border-top': null, 'border-right': null, 'border-bottom': null, 'border-left': null,
+  'border-color': null, 'border-style': null, 'border-width': null, 'border-radius': null, 'border-collapse': KEYWORD, 'border-spacing': null,
+  'border-top-color': null, 'border-right-color': null, 'border-bottom-color': null, 'border-left-color': null,
+  'border-top-style': KEYWORD, 'border-right-style': KEYWORD, 'border-bottom-style': KEYWORD, 'border-left-style': KEYWORD,
+  'border-top-width': null, 'border-right-width': null, 'border-bottom-width': null, 'border-left-width': null,
+  margin: null, 'margin-top': null, 'margin-right': null, 'margin-bottom': null, 'margin-left': null,
+  padding: null, 'padding-top': null, 'padding-right': null, 'padding-bottom': null, 'padding-left': null,
+  width: null, height: null, 'min-width': null, 'max-width': null, 'min-height': null, 'max-height': null,
+  display: /^(?:block|inline|inline-block|flex|inline-flex|grid|list-item|none|table|table-row|table-cell|table-caption|table-header-group|table-row-group|table-footer-group|table-column|table-column-group)$/i,
+  'box-sizing': KEYWORD, float: KEYWORD, clear: KEYWORD, overflow: KEYWORD, 'overflow-x': KEYWORD, 'overflow-y': KEYWORD,
+  'table-layout': KEYWORD, 'caption-side': KEYWORD, 'empty-cells': KEYWORD,
+  'flex-direction': KEYWORD, 'flex-wrap': KEYWORD, 'justify-content': KEYWORD, 'align-items': KEYWORD, gap: null,
+  // pas de texte presque invisible par-dessus autre chose
+  opacity: /^(?:0?\.[2-9]\d*|1(?:\.0*)?)$/,
+}
+/** Fonctions CSS permises dans une valeur (couleurs, calculs, dégradés) : jamais url(), image-set(), element()… */
+const CSS_FUNC = new Set(['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'calc', 'min', 'max', 'clamp', 'var', 'linear-gradient', 'radial-gradient', 'conic-gradient', 'repeating-linear-gradient', 'repeating-radial-gradient'])
+
+/** Une valeur CSS sans danger pour cette propriété ? (sans échappement, commentaire, url(), ni marge négative) */
+export function safeCssValue(prop: string, value: unknown): boolean {
+  if (typeof value !== 'string') return false
+  const p = prop.trim().toLowerCase()
+  if (!(p in STYLE_PROPS)) return false
+  const v = value.trim().replace(/\s*!important$/i, '')
+  // \ (échappement : u\rl), commentaires (u/**/rl), fin de déclaration ou de bloc, chevrons, @import, expression()
+  if (!v || v.length > 300 || /[\\;{}<>@]|\/\*|expression|javascript:/i.test(v) || /\p{Cc}/u.test(v.replace(/[\t\n\r\f]/g, ' '))) return false
+  for (const m of v.matchAll(/([a-z-]*)\s*\(/gi)) if (!CSS_FUNC.has(m[1].toLowerCase())) return false
+  if (/^(?:margin|padding)/.test(p) && /(?:^|[\s(,])-\s*[\d.]/.test(v)) return false
+  const rule = STYLE_PROPS[p]
+  return rule ? rule.test(v) : true
+}
+
+/** Garde seulement les déclarations sûres d'un attribut style (liste blanche) ; '' si rien ne reste. */
+export function cleanStyle(style: unknown): string {
+  if (typeof style !== 'string') return ''
+  // une valeur avec « ; » entre guillemets (font-family: "a;b") est rare : la déclaration est simplement perdue
+  if (/\\|\/\*/.test(style)) return ''
+  const out: string[] = []
+  for (const decl of style.split(';')) {
+    const i = decl.indexOf(':')
+    if (i < 1) continue
+    const prop = decl.slice(0, i).trim().toLowerCase(), value = decl.slice(i + 1).trim()
+    if (safeCssValue(prop, value)) out.push(`${prop}: ${value}`)
+  }
+  return out.join('; ')
+}
 
 /** Nettoie un élément EN PLACE. */
 export function cleanElement(root: Element, o: CleanOptions = {}): void {
@@ -44,8 +110,8 @@ export function cleanElement(root: Element, o: CleanOptions = {}): void {
         const n = a.name.toLowerCase()
         if (n.startsWith('on') || dropAttr.has(n)) child.removeAttribute(a.name)
         else if (URL_ATTR.has(n) || n.endsWith(':href')) { if (!safeUrl(a.value)) child.removeAttribute(a.name) }
-        // style="background:url(https://…)" : un pisteur chargé à l'ouverture de la note
-        else if (n === 'style' && /url\s*\(|expression\s*\(|@import|javascript:/i.test(a.value)) child.removeAttribute(a.name)
+        // styles en liste blanche : ni pisteur (url(), u\rl(), image-set()), ni lien invisible posé sur toute l'appli
+        else if (n === 'style') { const s = cleanStyle(a.value); if (s) child.setAttribute('style', s); else child.removeAttribute('style') }
       }
       walk(child)
     }
@@ -53,9 +119,41 @@ export function cleanElement(root: Element, o: CleanOptions = {}): void {
   walk(root)
 }
 
-/** Nettoie une chaîne HTML et rend le HTML sûr. */
+/**
+ * Nettoie une chaîne HTML et rend les NŒUDS nettoyés, prêts à insérer dans `into` (document de la page).
+ * À préférer à cleanHtml : une chaîne nettoyée puis réanalysée n'est pas forcément l'arbre nettoyé (mXSS).
+ */
+export function cleanFragment(html: string, o: CleanOptions = {}, into: Document = document): DocumentFragment {
+  const d = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
+  cleanElement(d.body, o)
+  const frag = into.createDocumentFragment()
+  for (const n of [...d.body.childNodes]) frag.append(into.importNode(n, true))
+  return frag
+}
+
+/** Nettoie une chaîne HTML et rend le HTML sûr (pour un fichier exporté ; à l'écran, préférer cleanFragment). */
 export function cleanHtml(html: string, o: CleanOptions = {}): string {
   const d = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
   cleanElement(d.body, o)
   return d.body.innerHTML
+}
+
+/** Politique de la page d'un partage par lien (la même que celle que Trame y met à la création). */
+export const PAGE_CSP = "default-src 'none'; img-src data: https:; media-src data:; style-src 'unsafe-inline'; frame-src 'none'"
+
+/**
+ * Page complète d'un partage par lien, reconstruite avant affichage (lire.html) : n'importe qui peut chiffrer
+ * sa propre page et forger un lien. On ne garde que le titre, les feuilles de style sans adresse ni import,
+ * et le corps nettoyé (sans meta : pas de redirection vers un faux écran ; ni MathML ni SVG), sous notre CSP.
+ */
+export function cleanPage(html: string): string {
+  const d = new DOMParser().parseFromString(html, 'text/html')
+  const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+  const css = [...d.querySelectorAll('style')].map((s) => s.textContent ?? '')
+    .filter((t) => !/url\s*\(|image-set|@import|\\|expression|<\//i.test(t))
+    .join('\n')
+  cleanElement(d.body, { forbidTags: RAW_FORBID })
+  return `<!DOCTYPE html>\n<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}"><title>${esc(d.title)}</title><style>${css}</style></head>` +
+    `<body>${d.body.innerHTML}</body></html>`
 }

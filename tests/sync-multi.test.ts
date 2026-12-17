@@ -50,9 +50,16 @@ class FakeExe {
 /** Un PC avec Trame.exe : sa base, son coffre, et le gestionnaire de synchro de l'appli. */
 class Pc {
   idb = new IDBFactory(); vault = new Vault(); store = new NoteStore()
+  /** notes rechargées à l'écran après une synchro */
+  refreshed: string[] = []
   sync = new SyncManager({
     store: this.store, vault: this.vault, commitEditor: () => {}, isEditing: () => false,
-    refreshAfterSync: async () => {}, banner: () => document.createElement('div'),
+    refreshAfterSync: async (ids) => { this.refreshed.push(...ids) },
+    banner: (msg, _kind, id) => {
+      if (id) document.getElementById(id)?.remove()
+      const b = document.createElement('div'); b.textContent = msg; if (id) b.id = id
+      document.body.append(b); return b
+    },
   })
   constructor() { this.vault.kdfParams = { m: 256, t: 1, p: 1 } }
   async use() {
@@ -72,6 +79,7 @@ class Pc {
 let exe: FakeExe
 beforeEach(() => {
   localStorage.clear()
+  document.body.innerHTML = ''
   exe = new FakeExe()
   ;(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke: exe.invoke, transformCallback: () => 0 }
 })
@@ -205,8 +213,84 @@ describe('Trame.exe : coffre local toujours actif + un endroit en plus', () => {
     expect(B.sync.local!.root).toBe('@cle/Coffre')
     expect(B.sync.storage).toBeNull()
     expect(exe.n).toBe(before)
-    expect(await db.get('meta', LOCAL_STATE_KEY)).toEqual(st)
+    // la base est reprise telle quelle (l'état range en plus l'heure du passage et l'endroit)
+    const got = (await db.get<typeof st & { files: unknown; vault: string }>('meta', LOCAL_STATE_KEY))!
+    expect({ vault: got.vault, files: got.files }).toEqual({ vault: (st as typeof got).vault, files: (st as typeof got).files })
     expect(await db.get('meta', STATE_KEY)).toBeUndefined()
     expect(await db.get('meta', NATIVE_PLUS_KEY)).toBeUndefined()
+  })
+
+})
+
+describe('Trame.exe : arrêts de sécurité et synchro interrompue', () => {
+  it('arrêt de sécurité : un bandeau par endroit, l’un n’efface pas l’autre', async () => {
+    const { A } = await twoPcs()
+    await A.use()
+    for (let i = 0; i < 25; i++) A.store.create('Général', 'N' + i, para('t' + i))
+    await A.run(); await A.run()
+    const notes = (r: string) => exe.names(r).filter((x) => x.startsWith('n/'))
+    for (const r of ['@cle/CoffreA', DRIVE]) for (const n of notes(r)) exe.files.delete(`${r}|${n}`)
+    await A.run()
+    expect(document.getElementById('syncSafetyLocal')?.textContent).toContain('CoffreA')
+    expect(document.getElementById('syncSafety')?.textContent).toContain('Trame-coffre')
+    await A.use(); await A.store.load()
+    expect(A.store.active.length).toBe(25)
+  })
+
+  it('« Supprimer ces N fichiers » accepté pour le coffre local vaut aussi pour l’endroit en plus (pas de 2e confirmation)', async () => {
+    const { A } = await twoPcs()
+    await A.use()
+    for (let i = 0; i < 25; i++) A.store.create('Général', 'N' + i, para('t' + i))
+    await A.run(); await A.run()
+    const notes = (r: string) => exe.names(r).filter((x) => x.startsWith('n/'))
+    expect(notes(DRIVE).length).toBe(25)
+    for (const n of notes('@cle/CoffreA')) exe.files.delete(`@cle/CoffreA|${n}`)
+    await A.run()
+    const go = [...document.getElementById('syncSafetyLocal')!.querySelectorAll('button')].find((b) => /Supprimer ces 25 fichiers/.test(b.textContent ?? ''))!
+    go.click()
+    await A.sync.syncNow(); await A.sync.background
+    await A.sync.syncNow(); await A.sync.background
+    await A.use(); await A.store.load()
+    expect(A.store.active.length).toBe(0)
+    expect(document.getElementById('syncSafety')).toBeNull()
+    expect(document.getElementById('syncSafetyLocal')).toBeNull()
+    expect(notes(DRIVE).length).toBe(0)
+  })
+
+  it('accord donné pendant qu’une synchro tourne : pas effacé par celle-ci, utilisé par la suivante', async () => {
+    const { A } = await twoPcs()
+    await A.use()
+    for (let i = 0; i < 25; i++) A.store.create('Général', 'N' + i, para('t' + i))
+    await A.run(); await A.run()
+    for (const n of exe.names(DRIVE).filter((x) => x.startsWith('n/'))) exe.files.delete(`${DRIVE}|${n}`)
+    await A.run()
+    const go = [...document.getElementById('syncSafety')!.querySelectorAll('button')].find((b) => /Supprimer/.test(b.textContent ?? ''))!
+    // une synchro est déjà en route au moment du clic
+    const running = A.sync.syncNow()
+    go.click()
+    await running; await A.sync.syncNow(); await A.sync.background
+    await A.use(); await A.store.load()
+    expect(A.store.active.length).toBe(0)
+    expect(document.getElementById('syncSafety')).toBeNull()
+  })
+
+  it('synchro interrompue en route : les notes déjà reçues sont quand même rechargées à l’écran', async () => {
+    const { A, B } = await twoPcs()
+    await A.use()
+    for (let i = 0; i < 30; i++) A.store.create('Général', 'N' + i, para('contenu ' + i))
+    await A.run()
+    // l'endroit en plus lâche au milieu des notes (clé retirée)
+    const inv = exe.invoke
+    let k = 0
+    exe.invoke = async (cmd, args, opts) => {
+      if (cmd === 'coffre_lire' && (args as { racine: string }).racine === DRIVE && (args as { nom: string }).nom.startsWith('n/') && ++k > 10) throw 'Le périphérique n’est pas prêt.'
+      return inv(cmd, args, opts)
+    }
+    ;(window as unknown as { __TAURI_INTERNALS__: { invoke: unknown } }).__TAURI_INTERNALS__.invoke = exe.invoke
+    await B.run()
+    expect(B.sync.status.kind).toBe('error')
+    expect(B.refreshed.length).toBeGreaterThan(0)
+    await B.use()
+    for (const id of B.refreshed) expect(B.store.get(id)).toBeDefined()
   })
 })

@@ -22,6 +22,19 @@ export interface WebDavConfig {
 }
 
 const DIRS = ['n', 'v', 'a', 'm']
+/** Au-delà de ce nombre d'écritures dans un dossier, leurs empreintes sont relevées d'un seul PROPFIND Depth 1. */
+const GROUPED = 8
+const PROPS = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getlastmodified/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>'
+
+/** Adresse du NAS sous une forme stable (hôte en minuscules, port par défaut retiré, sans « / » final). */
+export function normalizeUrl(url: string): string {
+  try {
+    const u = new URL(url.trim())
+    let path = u.pathname.replace(/\/+$/, '')
+    try { path = decodeURIComponent(path) } catch { /* déjà décodé */ }
+    return `${u.protocol}//${u.host.toLowerCase()}${path}`
+  } catch { return url.trim().replace(/\/+$/, '') }
+}
 
 export class WebDavError extends Error {
   constructor(msg: string, readonly status = 0) { super(msg); this.name = 'WebDavError' }
@@ -44,6 +57,8 @@ export class WebDavStorage implements Storage {
     this.base = cfg.url.replace(/\/*$/, '/')
   }
   get label() { try { const u = new URL(this.base); return u.host + u.pathname.replace(/\/$/, '') } catch { return this.base } }
+  async placeId() { return `webdav:${normalizeUrl(this.cfg.url)}|${this.cfg.user}` }
+  missing: string[] = []
 
   private url(name = '') { return this.base + name.split('/').map(encodeURIComponent).join('/') }
 
@@ -92,17 +107,20 @@ export class WebDavStorage implements Storage {
     this.madeDirs = true
   }
 
-  private async propfind(dir: string): Promise<RemoteFile[]> {
-    const r = await this.req('PROPFIND', dir, { headers: { Depth: '1', 'Content-Type': 'application/xml' }, body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getlastmodified/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>' })
-    if (r.status === 404) return []
+  /** null : le dossier n'existe pas (404) */
+  private async propfind(dir: string): Promise<RemoteFile[] | null> {
+    const r = await this.req('PROPFIND', dir, { headers: { Depth: '1', 'Content-Type': 'application/xml' }, body: PROPS })
+    if (r.status === 404) return null
     if (r.status !== 207) throw new WebDavError(`Lecture du dossier impossible (${r.status})`, r.status)
     return parseMultistatus(await r.text(), new URL(this.url(dir)).pathname, dir)
   }
 
   async list(): Promise<RemoteFile[]> {
-    const out = await this.propfind('')
-    for (const d of DIRS) out.push(...(await this.propfind(d + '/')))
-    return out
+    const [root, ...subs] = await Promise.all(['', ...DIRS.map((d) => d + '/')].map((d) => this.propfind(d)))
+    // un sous-dossier absent n'est pas « vide » : la synchro s'arrête si elle en attendait des fichiers
+    this.missing = DIRS.filter((_, i) => !subs[i])
+    if (this.missing.length) this.madeDirs = false // recréés à la prochaine écriture (« Recopier mon coffre ici »)
+    return [...(root ?? []), ...subs.flatMap((s) => s ?? [])]
   }
 
   // ---------------------------------------------------------------- « rien n'a bougé ? » en 5 petites requêtes
@@ -115,28 +133,31 @@ export class WebDavStorage implements Storage {
    * reste le filet. null : le serveur ne donne rien d'exploitable (alors jamais de raccourci).
    */
   private async dirsFp(): Promise<string | null> {
-    const parts: string[] = []
-    for (const d of ['', ...DIRS.map((x) => x + '/')]) {
+    // les 5 requêtes partent ensemble (latence d'une seule)
+    const parts = await Promise.all(['', ...DIRS.map((x) => x + '/')].map(async (d) => {
       const r = await this.req('PROPFIND', d, { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getlastmodified/></d:prop></d:propfind>' })
-      if (r.status !== 207) return null
-      const fp = collectionFp(await r.text())
-      if (!fp) return null
-      parts.push(fp)
-    }
-    return parts.join('|')
+      return r.status === 207 ? collectionFp(await r.text()) : ''
+    }))
+    return parts.every(Boolean) ? parts.join('|') : null
   }
   /** empreinte des dossiers à la fin du dernier passage complet réussi (null : inconnue → passage complet) */
   private clean: string | null = null
   private watching: { before: string | null; wrote: boolean } | null = null
 
+  /** rangé dans l'état de la synchro : au prochain lancement, « rien n'a bougé ? » sans tout relister */
+  cleanPoint() { return this.clean }
+  resumeFrom(point: string) { if (!this.watching) this.clean = point }
+
   async watchStart(): Promise<void> {
     this.clean = null
+    this.pending.clear()
     this.watching = { before: await this.dirsFp().catch(() => null), wrote: false }
   }
   async watchEnd(ok: boolean): Promise<void> {
     const w = this.watching
     this.watching = null
     this.clean = null
+    this.pending.clear()
     if (!w || !ok) return
     const after = await this.dirsFp().catch(() => null)
     // rien écrit par nous, et pourtant ça a bougé pendant la synchro : un autre appareil écrivait → pas de raccourci
@@ -156,6 +177,10 @@ export class WebDavStorage implements Storage {
     return new Uint8Array(await r.arrayBuffer())
   }
 
+  /** écritures faites pendant la synchro, dont l'empreinte reste à relever (voir settle) */
+  private pending = new Map<string, { tmp: string; size: number }>()
+  private seq = 0
+
   async write(name: string, data: Uint8Array): Promise<string> {
     if (this.watching) this.watching.wrote = true
     await this.ensureDirs()
@@ -165,9 +190,46 @@ export class WebDavStorage implements Storage {
     if (!p.ok) throw new WebDavError(`Écriture de ${name} impossible (${p.status})`, p.status)
     const m = await this.req('MOVE', tmp, { headers: { Destination: this.url(name), Overwrite: 'T' } })
     if (!m.ok) { await this.req('DELETE', tmp).catch(() => {}); throw new WebDavError(`Écriture de ${name} impossible (${m.status})`, m.status) }
+    if (this.watching) {
+      // pendant une synchro : empreinte provisoire, la vraie est relevée par settle() (un PROPFIND par
+      // dossier quand il y a beaucoup d'écritures, au lieu d'un par fichier)
+      const t = `?w${++this.seq}:${name}`
+      this.pending.set(name, { tmp: t, size: data.length })
+      return t
+    }
+    return (await this.stat(name)) ?? `?${Date.now()}`
+  }
+
+  private async stat(name: string): Promise<string | null> {
     const st = await this.req('PROPFIND', name, { headers: { Depth: '0' } })
     const f = st.status === 207 ? parseMultistatus(await st.text(), '', '', true)[0] : undefined
-    return f?.fp ?? `?${Date.now()}`
+    return f?.fp ?? null
+  }
+
+  /**
+   * Vraies empreintes des fichiers écrits depuis le dernier appel (provisoire → vraie). Un fichier dont
+   * la taille n'est pas celle écrite (réécrit entre-temps par un autre appareil) garde la provisoire :
+   * il sera réexaminé au passage suivant.
+   */
+  async settle(): Promise<Map<string, string>> {
+    const out = new Map<string, string>()
+    const todo = [...this.pending]
+    this.pending.clear()
+    const byDir = new Map<string, [string, { tmp: string; size: number }][]>()
+    for (const e of todo) { const d = e[0].includes('/') ? e[0].slice(0, e[0].lastIndexOf('/') + 1) : ''; byDir.set(d, [...(byDir.get(d) ?? []), e]) }
+    await Promise.all([...byDir].map(async ([dir, items]) => {
+      if (items.length >= GROUPED) {
+        const files = new Map(((await this.propfind(dir)) ?? []).map((f) => [f.name, f]))
+        for (const [name, p] of items) { const f = files.get(name); if (f && (f.size === undefined || f.size === p.size)) out.set(p.tmp, f.fp) }
+      } else {
+        for (const [name, p] of items) {
+          const r = await this.req('PROPFIND', name, { headers: { Depth: '0' } })
+          const f = r.status === 207 ? parseMultistatus(await r.text(), '', '', true)[0] : undefined
+          if (f && (f.size === undefined || f.size === p.size)) out.set(p.tmp, f.fp)
+        }
+      }
+    }))
+    return out
   }
 
   async remove(name: string): Promise<void> {
@@ -209,9 +271,9 @@ export function parseMultistatus(xml: string, dirPath: string, prefix: string, s
       if (href.slice(0, href.length - fileName.length) !== parent) continue
     }
     if (!fileName || fileName.startsWith('.')) continue
-    const etag = tag(block, 'getetag')
-    const fp = etag || `${tag(block, 'getlastmodified')}:${tag(block, 'getcontentlength')}`
-    out.push({ name: prefix + fileName, fp })
+    const etag = tag(block, 'getetag'), len = tag(block, 'getcontentlength')
+    const fp = etag || `${tag(block, 'getlastmodified')}:${len}`
+    out.push(len && /^\d+$/.test(len) ? { name: prefix + fileName, fp, size: Number(len) } : { name: prefix + fileName, fp })
   }
   return out
 }

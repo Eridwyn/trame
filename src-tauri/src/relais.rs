@@ -41,6 +41,13 @@ struct Demande {
     headers: HashMap<String, String>,
     #[serde(default)]
     insecure: bool,
+    /// clip : adresse tapée par la personne (la page à capturer). Sinon (images d'une page capturée…),
+    /// jamais le réseau local, ni par le nom, ni par l'IP réellement résolue.
+    #[serde(default)]
+    tapee: bool,
+    /// clip d'une image : adresse finale de la page capturée (une page du réseau local peut y prendre ses images)
+    #[serde(default)]
+    depuis: Option<String>,
 }
 
 fn emballer(status: u16, headers: HashMap<String, String>, corps: &[u8]) -> Vec<u8> {
@@ -64,13 +71,48 @@ fn client(insecure: bool, clip: bool) -> &'static Client {
     C[i].get_or_init(|| {
         let b = Client::builder().connect_timeout(Duration::from_secs(15));
         let b = if clip {
-            b.redirect(redirect::Policy::custom(politique_clip)).user_agent(UA).timeout(Duration::from_secs(30))
+            client_clip(b, None)
         } else {
             // comme le relais Node : pas de redirection suivie, 60 s max
             b.redirect(redirect::Policy::none()).timeout(Duration::from_secs(60)).danger_accept_invalid_certs(insecure)
         };
         b.build().expect("client HTTP")
     })
+}
+
+/// Client du clipper : redirections contrôlées, et résolveur qui refuse les IP locales (sauf pour `permis`,
+/// le nom tapé par la personne, ou « * » : tout, quand elle a tapé une adresse locale). Le contrôle porte sur l'IP réellement connectée : un nom public qui
+/// pointe vers 192.168.x.x (nip.io, rebinding DNS), y compris après une redirection, est refusé.
+fn client_clip(b: reqwest::ClientBuilder, permis: Option<String>) -> reqwest::ClientBuilder {
+    b.redirect(redirect::Policy::custom(politique_clip))
+        .user_agent(UA)
+        .timeout(Duration::from_secs(30))
+        .dns_resolver(std::sync::Arc::new(ResolveurPublic { permis }))
+}
+
+/// Résolveur DNS qui écarte les adresses locales (box, NAS, ce PC…).
+struct ResolveurPublic {
+    permis: Option<String>,
+}
+
+impl reqwest::dns::Resolve for ResolveurPublic {
+    fn resolve(&self, nom: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let nom = nom.as_str().to_ascii_lowercase();
+        let local_ok = self.permis.as_deref().is_some_and(|p| p == "*" || p.eq_ignore_ascii_case(nom.trim_end_matches('.')));
+        Box::pin(async move {
+            let adresses: Vec<std::net::SocketAddr> = tokio::net::lookup_host((nom.as_str(), 0)).await?.collect();
+            let gardees = filtrer_ip(adresses, local_ok);
+            if gardees.is_empty() {
+                return Err(format!("adresse du réseau local refusée ({nom})").into());
+            }
+            Ok(Box::new(gardees.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// Garde les IP publiques (toutes si `local_ok`).
+fn filtrer_ip(adresses: Vec<std::net::SocketAddr>, local_ok: bool) -> Vec<std::net::SocketAddr> {
+    adresses.into_iter().filter(|a| local_ok || !local_ip(a.ip())).collect()
 }
 
 /// Adresse du réseau local ou de ce PC (box, NAS, imprimante, service local…).
@@ -173,7 +215,28 @@ async fn clip(d: Demande) -> Vec<u8> {
         Ok(u) if u.scheme() == "http" || u.scheme() == "https" => u,
         _ => return texte(400, "Adresse refusée"),
     };
-    let rep = client(false, true)
+    // images d'une page capturée (ou toute adresse que la personne n'a pas tapée) : jamais le réseau local,
+    // sauf pour une page elle-même prise sur le réseau local (NAS, intranet)
+    let page_locale = d.depuis.as_deref().and_then(|p| reqwest::Url::parse(p).ok()).is_some_and(|p| adresse_locale(&p));
+    if !d.tapee && !page_locale && adresse_locale(&url) {
+        return texte(403, "Adresse du réseau local refusée");
+    }
+    // adresse tapée : son propre nom peut viser le réseau local (NAS…), pas une redirection vers un autre nom ;
+    // une adresse locale tapée (le NAS) peut rediriger dans le réseau local
+    let propre;
+    let c = if d.tapee || page_locale {
+        let permis = if page_locale || adresse_locale(&url) { Some("*".to_string()) } else { url.host_str().map(|h| h.trim_end_matches('.').to_string()) };
+        match client_clip(Client::builder().connect_timeout(Duration::from_secs(15)), permis).build() {
+            Ok(c) => {
+                propre = c;
+                &propre
+            }
+            Err(e) => return texte(500, &e.to_string()),
+        }
+    } else {
+        client(false, true)
+    };
+    let rep = c
         .get(url)
         .header("accept", "text/html,application/xhtml+xml,image/*,*/*;q=0.8")
         .header("accept-language", "fr-FR,fr;q=0.9,en;q=0.7")
@@ -181,7 +244,8 @@ async fn clip(d: Demande) -> Vec<u8> {
         .await;
     let rep = match rep {
         Ok(r) => r,
-        Err(e) if e.is_redirect() => return texte(508, "Trop de redirections"),
+        Err(e) if e.is_redirect() => return texte(508, &format!("Redirection refusée : {}", message_erreur(&e))),
+        Err(e) if message_erreur(&e).contains("réseau local refusée") => return texte(403, "Adresse du réseau local refusée"),
         Err(e) => return texte(502, &format!("Site injoignable : {}", message_erreur(&e))),
     };
     if rep.content_length().unwrap_or(0) as usize > CLIP_MAX {
@@ -279,7 +343,7 @@ mod tests {
     }
 
     fn demande(mode: &str, method: &str, url: &str, headers: &[(&str, &str)]) -> Demande {
-        Demande { mode: mode.into(), method: method.into(), url: url.into(), headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), insecure: false }
+        Demande { mode: mode.into(), method: method.into(), url: url.into(), headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), insecure: false, tapee: true, depuis: None }
     }
 
     #[tokio::test]
@@ -324,6 +388,45 @@ mod tests {
         assert_eq!(h.get("x-trame-final-url").unwrap(), &format!("{adr}/article"));
         assert_eq!(corps, b"<p>ok</p>");
         assert_eq!(lire(clip(demande("clip", "GET", "javascript:alert(1)", &[])).await).0, 400);
+    }
+
+    #[tokio::test]
+    async fn clip_image_vers_le_reseau_local_refusee() {
+        // une image d'une page capturée (adresse non tapée) vers la box : refusée sans même la contacter
+        let (adr, rx) = serveur(|_, _, _, _| "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx".into());
+        let mut d = demande("clip", "GET", &format!("{adr}/cgi-bin/reboot"), &[]);
+        d.tapee = false;
+        assert_eq!(lire(clip(d).await).0, 403);
+        let mut d = demande("clip", "GET", "http://192.168.1.1/cgi-bin/reboot", &[]);
+        d.tapee = false;
+        assert_eq!(lire(clip(d).await).0, 403);
+        // « localhost. » (point final) : reconnu aussi
+        let port = adr.rsplit(':').next().unwrap();
+        let mut d = demande("clip", "GET", &format!("http://localhost.:{port}/x"), &[]);
+        d.tapee = false;
+        assert_eq!(lire(clip(d).await).0, 403);
+        assert!(rx.try_recv().is_err(), "aucune requête ne doit arriver au réseau local");
+        // image d'une page publique : refusée ; d'une page du réseau local (NAS, intranet) : permise
+        let mut d = demande("clip", "GET", &format!("{adr}/logo.png"), &[]);
+        d.tapee = false;
+        d.depuis = Some("https://exemple.fr/article".into());
+        assert_eq!(lire(clip(d).await).0, 403);
+        let mut d = demande("clip", "GET", &format!("{adr}/logo.png"), &[]);
+        d.tapee = false;
+        d.depuis = Some(format!("{adr}/wiki"));
+        assert_eq!(lire(clip(d).await).0, 200);
+    }
+
+    #[tokio::test]
+    async fn resolveur_ecarte_les_ip_locales() {
+        use reqwest::dns::Resolve;
+        let r = ResolveurPublic { permis: None };
+        assert!(r.resolve("localhost".parse().unwrap()).await.is_err());
+        let r = ResolveurPublic { permis: Some("localhost".into()) };
+        assert!(r.resolve("localhost".parse().unwrap()).await.is_ok());
+        let a: Vec<std::net::SocketAddr> = vec!["192.168.1.1:0".parse().unwrap(), "93.184.216.34:0".parse().unwrap(), "[fe80::1]:0".parse().unwrap()];
+        assert_eq!(filtrer_ip(a.clone(), false), vec!["93.184.216.34:0".parse().unwrap()]);
+        assert_eq!(filtrer_ip(a, true).len(), 3);
     }
 
     /// Essai manuel sur un serveur HTTPS à certificat auto-signé : TRAME_ESSAI_HTTPS=https://127.0.0.1:8443/ cargo test -- --ignored

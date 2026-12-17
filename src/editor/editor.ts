@@ -1,5 +1,6 @@
 import { Editor, type JSONContent } from '@tiptap/core'
 import { EditorState, Selection } from '@tiptap/pm/state'
+import type { Schema } from '@tiptap/pm/model'
 import { Placeholder } from '@tiptap/extensions'
 import { schemaExtensions } from './schema'
 import { NoteLinkSuggest } from './notelink-suggest'
@@ -64,12 +65,43 @@ function insertFiles(editor: Editor, files: File[], attachOnly = false): boolean
 /** Appelés après le chargement d'une note dans un éditeur (le chargement ne déclenche pas « update »). */
 export const onDocLoaded = new Set<(editor: Editor) => void>()
 
-export function loadDoc(editor: Editor, doc: JSONContent) {
-  editor.chain().setMeta('trame-load', true).setMeta('addToHistory', false).setContent(doc, { emitUpdate: false }).run()
+/**
+ * Charge une note dans l'éditeur. Rend `false` si le document contient ce que cette version de Trame ne
+ * connaît pas (bloc ou mise en forme d'une version plus récente) : Tiptap le remplacerait sinon par un
+ * document VIDE. On affiche alors une copie lisible (blocs inconnus remplacés par un message), et c'est à
+ * l'appelant de laisser la note en lecture seule : la copie ne doit jamais être enregistrée.
+ */
+export function loadDoc(editor: Editor, doc: JSONContent): boolean {
+  const ok = canRead(editor.schema, doc)
+  const shown = ok ? doc : readableCopy(editor.schema, doc)
+  editor.chain().setMeta('trame-load', true).setMeta('addToHistory', false).setContent(shown, { emitUpdate: false }).run()
   // historique d'annulation neuf pour chaque note : Ctrl+Z ne doit jamais ramener le contenu d'une autre note
   const { state } = editor.view
   editor.view.updateState(EditorState.create({ doc: state.doc, plugins: state.plugins, selection: Selection.atStart(state.doc) }))
   for (const f of onDocLoaded) f(editor)
+  return ok
+}
+
+/** Ce document est-il lisible tel quel par ce schéma (aucun bloc, aucune mise en forme inconnus) ? */
+export function canRead(schema: Schema, doc: JSONContent): boolean {
+  try { schema.nodeFromJSON(doc).check(); return true } catch { return false }
+}
+
+const unknownBlock = (type: string): JSONContent => ({ type: 'paragraph', content: [{ type: 'text', text: `[Bloc « ${type} » d’une version plus récente de Trame : non affiché]` }] })
+
+/** Copie AFFICHABLE d'un document illisible : blocs inconnus remplacés par un message, mises en forme inconnues retirées. */
+export function readableCopy(schema: Schema, doc: JSONContent): JSONContent {
+  const walk = (n: JSONContent, inText = false): JSONContent => {
+    if (n.type && n.type !== 'doc' && !schema.nodes[n.type]) return inText ? { type: 'text', text: `[${n.type}]` } : unknownBlock(n.type)
+    const out: JSONContent = { ...n }
+    if (n.marks) out.marks = n.marks.filter((m) => !!schema.marks[m.type])
+    const textblock = !!n.type && !!schema.nodes[n.type]?.isTextblock
+    if (n.content) out.content = n.content.map((c) => walk(c, textblock))
+    return out
+  }
+  const copy = walk(doc)
+  if (canRead(schema, copy)) return copy
+  return { type: 'doc', content: [unknownBlock('?')] }
 }
 
 export async function pickFiles(accept: string, multiple = true): Promise<File[]> {

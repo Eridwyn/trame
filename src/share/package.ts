@@ -12,7 +12,8 @@ import { writeZip, readZip } from '../store/zip'
 import * as db from '../store/db'
 import { prepare, type Asset } from '../store/assets'
 import { uid } from '../model'
-import type { Note } from '../model'
+import type { Note, Version } from '../model'
+import type { JSONContent } from '@tiptap/core'
 
 const FORMAT = 'trame-partage'
 const REF = /asset:([0-9a-f]{40})/g
@@ -61,7 +62,9 @@ export async function readPackage(bytes: ArrayBuffer, password: string): Promise
   const files = readZip(bytes)
   const head = readHead(files)
   if (!head) throw new Error('Ce fichier n’est pas un partage Trame')
-  const key = await K.passwordKey(password, head.kdf)
+  // réglages Argon2 choisis par l'expéditeur : bornes plus basses que pour notre propre coffre
+  if (!K.kdfOk(head.kdf, K.KDF_RECU)) throw new Error('Partage refusé : réglages de chiffrement démesurés')
+  const key = await K.passwordKey(password, head.kdf, K.KDF_RECU)
   const main = files.find((f) => f.name === 'contenu')
   if (!main) throw new Error('Partage incomplet')
   let r
@@ -80,7 +83,89 @@ export async function readPackage(bytes: ArrayBuffer, password: string): Promise
       assets.push(asset)
     } catch { rejected++ }
   }
-  return { title: v.title, notes: v.notes, folders: v.folders, assets, rejected }
+  if (!Array.isArray(v.notes)) throw new Error('Partage illisible')
+  // identifiants sûrs, et aucune image chargée depuis Internet à l'ouverture (pisteur de l'expéditeur)
+  const notes = safeIds(v.notes).notes.map((n) => ({ ...n, doc: webImagesToLinks(n.doc) }))
+  return { title: String(v.title ?? ''), notes, folders: Array.isArray(v.folders) ? v.folders.map(String) : [], assets, rejected }
+}
+
+/** Identifiant de note acceptable dans un contenu reçu (il finit dans des attributs, des clés, le module de dessin…). */
+export const ID_OK = /^[\w-]{1,64}$/
+
+/**
+ * Notes reçues (partage, sauvegarde) dont l'identifiant n'a pas la forme attendue : renommées (toujours de la même
+ * façon, pour qu'une deuxième restauration retrouve la note), liens [[ ]] et historique suivis.
+ */
+export function safeIds(notes: Note[], versions: Version[] = []): { notes: Note[]; versions: Version[]; renamed: number } {
+  const map = new Map<unknown, string>()
+  const fix = (id: unknown): string => {
+    if (typeof id === 'string' && ID_OK.test(id)) return id
+    let out = map.get(id)
+    if (!out) { out = (typeof id === 'string' ? id.replace(/[^\w-]/g, '_').slice(0, 64) : '') || uid(); map.set(id, out) }
+    return out
+  }
+  const fixed = notes.map((n) => ({ ...n, id: fix(n.id) }))
+  const vers = versions.map((v) => ({ ...v, noteId: fix(v.noteId) }))
+  if (!map.size) return { notes: fixed, versions: vers, renamed: 0 }
+  const walk = (x: unknown): unknown => {
+    if (Array.isArray(x)) return x.map(walk)
+    if (!x || typeof x !== 'object') return x
+    const o = x as { type?: string; attrs?: { id?: unknown } }
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(o)) out[k] = walk(v)
+    if (o.type === 'noteLink' && o.attrs && map.has(o.attrs.id)) out.attrs = { ...(out.attrs as object), id: map.get(o.attrs.id) }
+    return out
+  }
+  return { notes: fixed.map((n) => ({ ...n, doc: walk(n.doc) as Note['doc'] })), versions: vers.map((v) => ({ ...v, doc: walk(v.doc) as Version['doc'] })), renamed: map.size }
+}
+
+const WEB = /^\s*https?:/i
+const fileName = (u: string) => { try { return decodeURIComponent(new URL(u).pathname.split('/').pop() || '') || u } catch { return u } }
+const linkPara = (src: string, label: string): JSONContent =>
+  ({ type: 'paragraph', content: [{ type: 'text', text: `🖼 ${label} : ${fileName(src)}`, marks: [{ type: 'link', attrs: { href: src } }] }] })
+
+/**
+ * Comme le clipper : une image (ou vidéo, dessin) d'un contenu reçu qui viendrait d'Internet devient un lien.
+ * Sinon l'expéditeur saurait quand et d'où la note est ouverte (pisteur). Idem pour les <img> des blocs « HTML brut ».
+ */
+export function webImagesToLinks(doc: JSONContent): JSONContent {
+  const conv = (n: JSONContent): JSONContent | null => {
+    const src = String(n.attrs?.src ?? '')
+    if ((n.type === 'image' || n.type === 'drawing' || n.type === 'video') && WEB.test(src)) return linkPara(src.trim(), n.type === 'video' ? 'vidéo' : 'image')
+    return null
+  }
+  const walk = (n: JSONContent): JSONContent => {
+    if (!n || typeof n !== 'object') return n
+    if (n.type === 'rawHtml' && typeof n.attrs?.html === 'string' && /<img|<video|<source|<input/i.test(n.attrs.html)) {
+      const d = new DOMParser().parseFromString(`<body>${n.attrs.html}</body>`, 'text/html')
+      for (const m of d.body.querySelectorAll('img, video, source, input[type=image]')) {
+        const src = m.getAttribute('src') || ''
+        if (!WEB.test(src)) continue
+        const a = d.createElement('a')
+        a.setAttribute('href', src.trim()); a.textContent = '🖼 image : ' + (m.getAttribute('alt') || fileName(src.trim()))
+        m.replaceWith(a)
+      }
+      for (const m of d.body.querySelectorAll('[poster]')) if (WEB.test(m.getAttribute('poster') || '')) m.removeAttribute('poster')
+      return { ...n, attrs: { ...n.attrs, html: d.body.innerHTML } }
+    }
+    if (!Array.isArray(n.content)) return n
+    if (n.type === 'imageRow') {
+      // une rangée d'images : les images web sortent de la rangée, en liens juste après
+      const keep: JSONContent[] = [], links: JSONContent[] = []
+      for (const c of n.content) { const l = conv(c); if (l) links.push(l); else keep.push(walk(c)) }
+      return links.length ? { type: 'doc', content: [...(keep.length ? [{ ...n, content: keep }] : []), ...links] } : { ...n, content: keep }
+    }
+    const content: JSONContent[] = []
+    for (const c of n.content) {
+      const l = conv(c)
+      const w = l ?? walk(c)
+      // une rangée éclatée rend un « doc » provisoire : ses morceaux prennent sa place
+      if (w.type === 'doc' && c.type === 'imageRow') content.push(...(w.content ?? []))
+      else content.push(w)
+    }
+    return { ...n, content }
+  }
+  return walk(doc)
 }
 
 /** Nouveaux identifiants pour des notes reçues (liens [[ ]] entre elles mis à jour) : rien d'existant n'est touché. */

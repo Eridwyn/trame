@@ -3,7 +3,7 @@ import { isPhone, phoneQuery, setView, view } from './phone'
 import { NoteStore } from '../store/notes'
 import * as media from '../store/media'
 import { migrateInlineFiles } from '../store/migrate-assets'
-import { createEditor, loadDoc, onDocLoaded } from '../editor/editor'
+import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
@@ -30,7 +30,7 @@ import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
 import { wireShortcuts } from './shortcuts'
-import { wireSideKeys } from './sidekeys'
+import { wireSideKeys, rekeyFocus } from './sidekeys'
 import { letter, ctrlKey } from './keys'
 import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
 
@@ -38,6 +38,8 @@ const ALL = '__all', TRASH = '__trash'
 const OPEN_KEY = 'trame-folders-open'
 function openFolders(): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')) } catch { return new Set() } }
 const LIST_PAGE = 400
+/** Message dans la liste des notes (listbox) : une option désactivée, pas un élément sans rôle. */
+function noneMsg(text: string) { const d = h('div', { class: 'none', textContent: text }); d.setAttribute('role', 'option'); d.setAttribute('aria-disabled', 'true'); return d }
 function toggleFolder(f: string) { const s = openFolders(); if (s.has(f)) s.delete(f); else s.add(f); localStorage.setItem(OPEN_KEY, JSON.stringify([...s])) }
 
 export class App {
@@ -64,6 +66,8 @@ export class App {
   /** téléphone : la note s'ouvre en lecture, ✏️ passe en modification */
   editing = false
   private editTimer: ReturnType<typeof setTimeout> | null = null
+  /** La note affichée vient d'une version plus récente de Trame : lecture seule, jamais réenregistrée. */
+  private newer = false
   /** Notes ouvertes avant / après celle-ci (précédent / suivant, comme Notion). */
   private history: string[] = []
   private fwd: string[] = []
@@ -76,6 +80,7 @@ export class App {
     await gate(this.vault)
     this.store.crypt = this.vault
     this.layout()
+    this.store.onOrphan = () => this.banner('⚠ Un journal de secours n’a pas pu être lu (il vient d’un autre coffre, ou il est abîmé). Il est gardé à part dans ce navigateur (« trame-journal-orphelin ») : rien n’est effacé.', 'warn', 'journalOrphan')
     this.readOnly = !(await this.takeWriterLock())
     // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
     if (!this.readOnly) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
@@ -83,6 +88,8 @@ export class App {
     await loadModules()
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
+    this.store.isEditing = (id) => this.isEditing(id)
+    this.store.unreadable = (d) => !canRead(this.editor.schema, d)
     this.toc = new Toc(() => this.editor)
     // le sommaire suit tout changement du texte (frappe, collage, IA, synchro…)
     this.editor.on('update', () => this.toc.schedule())
@@ -113,11 +120,16 @@ export class App {
     else if (isPhone()) setView('list')
 
     // garanties à la fermeture / mise en arrière-plan
-    addEventListener('beforeunload', (e) => {
+    // le journal est écrit tout de suite (texte chiffré préparé d'avance), puis mis à jour si la page vit encore
+    const keep = () => {
       this.commitEditor()
-      if (this.store.isDirty()) { void this.store.writeJournal(); void this.store.flush(); e.preventDefault() }
-    })
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { this.commitEditor(); void this.store.flush() } })
+      if (!this.store.isDirty()) return false
+      this.store.writeJournalNow(); void this.store.writeJournal(); void this.store.flush()
+      return true
+    }
+    addEventListener('beforeunload', (e) => { if (keep()) e.preventDefault() })
+    addEventListener('pagehide', () => keep())
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keep() })
     const clipVis = () => { $('#clipBtn').hidden = !isOn('web') }
     clipVis(); onModules(clipVis)
     if (!this.readOnly) watchClips(this, clip)
@@ -180,7 +192,7 @@ export class App {
     document.body.innerHTML = `
 <div class="app">
   <header class="sr-only"><h1>Trame</h1></header>
-  <aside class="side" aria-label="Dossiers et notes">
+  <div class="side" role="complementary" aria-label="Dossiers et notes">
     <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
     <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique" aria-label="Coffre et sécurité">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">🔒</button></span></div>
     <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="Rechercher dans toutes les notes" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot" autocomplete="off"></div>
@@ -196,7 +208,7 @@ export class App {
       <button id="themeBtn" title="Thème clair / sombre" aria-label="Thème clair / sombre">◐</button>
       <button id="desktopBtn" title="Télécharger la version bureau (Windows)" aria-label="Version bureau (Windows)">🖥</button>
     </div>
-  </aside>
+  </div>
   <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)" aria-label="Afficher la barre latérale">⟩⟩</button>
   <main class="main">
     <div id="banners"></div>
@@ -210,7 +222,7 @@ export class App {
       <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note" aria-label="Versions">🕘<span class="lbl"> Versions</span></button>
       <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF" aria-label="Partager">📤<span class="lbl"> Partager</span></button>
       <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille" aria-label="Mettre à la corbeille">🗑</button>
-      <span class="status" id="status" role="status"></span>
+      <span class="status" id="status" aria-live="off"></span>
       <button class="iconbtn phone-only" id="moreBtn" title="Plus d’actions sur la note" aria-label="Plus d’actions sur la note" aria-haspopup="menu">⋯</button>
       <button class="iconbtn phone-only" id="editBtn" title="Modifier la note" aria-label="Modifier la note">✏️</button>
     </div>
@@ -309,6 +321,7 @@ export class App {
   banner(msg: string, kind: 'warn' | 'error', id?: string) {
     if (id) document.getElementById(id)?.remove()
     const b = h('div', { class: 'banner ' + kind, textContent: msg })
+    if (kind === 'error') b.setAttribute('role', 'alert') // arrêt de synchro, échec d'enregistrement : annoncés tout de suite
     if (id) b.id = id
     $('#banners').append(b)
     return b
@@ -336,7 +349,7 @@ export class App {
     $('#empty').hidden = true
     ;($('.paper') as HTMLElement).hidden = false
     ;($('#title') as HTMLInputElement).value = n.title
-    loadDoc(this.editor, n.doc)
+    this.showDoc(n.doc)
     if (this.query.trim()) this.searchMarksInNote()
     else this.find.refresh()
     this.editing = false
@@ -367,7 +380,14 @@ export class App {
   }
 
   /** Modifiable ? Sur téléphone, seulement après ✏️ (pas de clavier qui surgit à la lecture). */
-  canEdit() { return !this.readOnly && !!this.current && !this.current.trashed && (!isPhone() || this.editing) }
+  /** Affiche le document ; s'il vient d'une version plus récente de Trame, la note passe en lecture seule. */
+  private showDoc(doc: Note['doc']) {
+    this.newer = !loadDoc(this.editor, doc)
+    if (this.newer) this.banner('Cette note vient d’une version plus récente de Trame : mets Trame à jour pour la modifier.', 'warn', 'newerNote')
+    else document.getElementById('newerNote')?.remove()
+  }
+
+  canEdit() { return !this.readOnly && !this.newer && !!this.current && !this.current.trashed && (!isPhone() || this.editing) }
 
   applyEditable() {
     const ok = this.canEdit()
@@ -381,7 +401,7 @@ export class App {
     b.setAttribute('aria-label', b.title)
     // sans note modifiable, la barre de mise en forme est grisée et ignorée au clavier
     const tb = $('#toolbar'); tb.inert = !ok; tb.classList.toggle('off', !ok)
-    b.disabled = this.readOnly || !this.current || !!this.current.trashed
+    b.disabled = this.readOnly || this.newer || !this.current || !!this.current.trashed
   }
 
   setEditing(on: boolean) {
@@ -413,6 +433,8 @@ export class App {
 
   showEmpty() {
     this.current = null
+    this.newer = false
+    document.getElementById('newerNote')?.remove()
     ;($('.paper') as HTMLElement).hidden = true
     $('#empty').hidden = false
     this.toc?.refresh(true)
@@ -421,7 +443,7 @@ export class App {
   }
 
   private onEdit() {
-    if (!this.current || this.readOnly) return
+    if (!this.current || this.readOnly || this.newer) return
     // le document est lu (getJSON) au plus toutes les 300 ms, et toujours avant de changer de note
     if (this.editTimer) return
     this.editTimer = setTimeout(() => this.commitEditor(), 300)
@@ -436,6 +458,9 @@ export class App {
    * un coffre) ; `''` dans `ids` = dossiers et réglages. La note affichée est rechargée si elle a changé ailleurs.
    */
   async refreshAfterSync(ids: string[], full = false) {
+    // la frappe en cours passe d'abord dans la mémoire : la note devient « à enregistrer », n'est pas
+    // remplacée, et son enregistrement versera la version venue d'ailleurs dans l'historique
+    this.commitEditor()
     if (full) await this.store.load()
     else await this.store.reload(ids)
     if (full || ids.includes('')) {
@@ -450,7 +475,8 @@ export class App {
     this.current = fresh
     if (ids.includes(cur.id) && !this.isEditing(cur.id) && !this.store.isDirty(cur.id)) {
       ;($('#title') as HTMLInputElement).value = fresh.title
-      loadDoc(this.editor, fresh.doc)
+      this.showDoc(fresh.doc)
+      this.applyEditable()
       this.renderTop()
     }
   }
@@ -458,7 +484,7 @@ export class App {
   /** Copie le contenu de l'éditeur dans la note (mémoire) ; l'enregistrement suit automatiquement. */
   commitEditor() {
     if (this.editTimer) { clearTimeout(this.editTimer); this.editTimer = null } else return
-    if (!this.current || this.readOnly) return
+    if (!this.current || this.readOnly || this.newer) return
     this.store.update(this.current.id, { doc: this.editor.getJSON() })
   }
 
@@ -575,6 +601,7 @@ export class App {
     localStorage.setItem(OPEN_KEY, JSON.stringify([...open].map((x) => renamedIn(x, f, to))))
     const p = parentName(to); if (p && !open.has(p)) toggleFolder(p)
     this.folder = renamedIn(this.folder, f, to)
+    rekeyFocus((k) => renamedIn(k, f, to)) // au clavier : le focus suit le dossier sous son nouveau nom
     await this.store.flush(); this.renderSide(); this.renderTop()
     return true
   }
@@ -733,7 +760,7 @@ export class App {
     $('#listTitle').textContent = searching ? `Résultats (${list.length})${this.folder === TRASH ? ' dans la corbeille' : ''}` : `Notes (${list.length})`
     const nBox = $('#notes')
     nBox.innerHTML = ''
-    if (res?.approx && list.length) nBox.append(h('div', { class: 'none', textContent: 'Aucune note ne contient tous les mots : notes qui en contiennent une partie.' }))
+    if (res?.approx && list.length) nBox.append(noneMsg('Aucune note ne contient tous les mots : notes qui en contiennent une partie.'))
     const marks = searching ? this.search.marks(this.query) : { terms: [], phrases: [] }
     const noteItem = (n: Note) => {
       const text = this.search.text(n.id)
@@ -763,7 +790,7 @@ export class App {
       }
       return it
     }
-    if (!list.length) nBox.append(h('div', { class: 'none', textContent: searching ? 'Aucun résultat' : 'Aucune note' }))
+    if (!list.length) nBox.append(noneMsg(searching ? 'Aucun résultat' : 'Aucune note'))
     // les premières notes tout de suite, la suite par morceaux (la saisie n'attend jamais la liste entière)
     this.stopList?.()
     // hors recherche, la liste s'allonge par paquets (bouton en bas) ; le nombre montré survit aux rendus
@@ -800,7 +827,7 @@ export class App {
             nBox.append(more)
           }
         }
-        if (searching && list.length > LIST_PAGE) nBox.append(h('div', { class: 'none', textContent: `… et ${list.length - LIST_PAGE} autres : précise ta recherche` }))
+        if (searching && list.length > LIST_PAGE) nBox.append(noneMsg(`… et ${list.length - LIST_PAGE} autres : précise ta recherche`))
       },
     })
   }
@@ -822,6 +849,7 @@ export class App {
     for (const id of ['#noteFolder', '#pinBtn', '#versionsBtn', '#delBtn']) ($(id) as HTMLButtonElement).disabled = !n || this.readOnly
     ;($('#shareBtn') as HTMLButtonElement).disabled = !n || !!n.trashed
     $('#pinBtn').classList.toggle('on', !!n?.pinned)
+    $('#pinBtn').setAttribute('aria-pressed', String(!!n?.pinned))
     $('#delBtn').title = n?.trashed ? 'Supprimer définitivement' : 'Mettre à la corbeille'
     $('#delBtn').setAttribute('aria-label', $('#delBtn').title)
     ;($('#moreBtn') as HTMLButtonElement).disabled = !n

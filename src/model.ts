@@ -26,6 +26,8 @@ export interface Version {
   title: string
   doc: JSONContent
   why: string
+  /** Date d'enregistrement de la version, quand `t` est une heure plus ancienne (celle de la note sauvée). Absent : `t`. */
+  saved?: number
 }
 
 export const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] }
