@@ -110,7 +110,8 @@ try {
   await page.screenshot({ path: 'e2e/out-ia-2-schema.png' })
 
   // ---- questions à mes notes
-  reply = (prompt) => {
+  reply = (prompt, body) => {
+    if (String(JSON.stringify(body.system)).includes('mots-clés de recherche')) return 'DHCP, adressage, plan d’adressage, labo, serveur'
     const m = /### \[lien:(\d+)\] « Plan d’adressage du labo »/.exec(prompt)
     return `<p>Le serveur DHCP est en <b>192.168.50.10</b> (voir [lien:${m ? m[1] : 9}]).</p>`
   }
@@ -118,6 +119,8 @@ try {
   await page.fill('.ai-pane:not([hidden]) .ai-in', 'quelle adresse pour le serveur dhcp du labo ?')
   await page.keyboard.press('Enter')
   await page.waitForSelector('.ai-a .ai-ref')
+  ok((await page.textContent('.ai-kw')).includes('adressage'), 'mots-clés de l’IA affichés avant la réponse')
+  ok(seen.some((x) => JSON.stringify(x.body.system).includes('mots-clés de recherche')), 'question reformulée en mots-clés')
   ok((await page.textContent('.ai-a')).includes('192.168.50.10') && (await page.textContent('.ai-ref')).includes('Plan d’adressage'), 'réponse tirée de mes notes, avec lien vers la note')
   await page.screenshot({ path: 'e2e/out-ia-3-questions.png' })
   await page.click('.ai-a .btn:has-text("Insérer")')

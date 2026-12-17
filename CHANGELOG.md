@@ -4,6 +4,20 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.3.4
+
+### En bref
+
+- **« Questions à mes notes » trouve enfin les bonnes notes** : une question comme « comment contruire un bon cv » ramène la fiche CV, et plus deux longs cours Linux en PDF. L'IA transforme d'abord ta question en mots-clés (synonymes, sigles, fautes corrigées), affichés sous ta question.
+
+### Détails
+
+- Recherche de l'assistant : les mots de question (comment, bon, faire…) sont ignorés ; les sigles courts (cv, ip, nat, vlan) sont gardés et cherchés en mot entier ; un seul mot suffit, fautes de frappe tolérées.
+- Le titre, le dossier et les #tags comptent double : une fiche dont c'est le sujet passe devant un cours qui en parle en passant.
+- Les longues notes (PDF de cours) sont découpées en passages : leur longueur ne leur donne plus d'avantage, et l'IA reçoit le début de la note et ses passages utiles, plus seulement les premières pages.
+- Les autres notes du dossier de la meilleure note (s'il en compte 15 au plus) sont jointes aussi, en court (« FICHE 5 » → fiches 1 à 4).
+- Sans réponse de l'IA pour les mots-clés (20 s), la recherche se fait avec la question seule.
+
 ## 0.3.3
 
 ### En bref
