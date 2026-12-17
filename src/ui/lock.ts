@@ -369,6 +369,13 @@ export function startAutoLock(app: Lockable, v: Vault) {
 }
 
 // ------------------------------------------------------------------ réglages
+/** Nouvelle clé de secours (mot de passe redemandé), montrée une fois. Aussi proposée après une synchro qui l'a annulée. */
+export async function newRecoveryDialog(v: Vault): Promise<void> {
+  if (!(await reauth(v, 'Nouvelle clé de secours', 'L’ancienne clé ne marchera plus.', 'Créer une nouvelle clé'))) return
+  const code = await v.newRecovery()
+  await showRecoveryDialog(code)
+}
+
 export async function openVaultSettings(app: Lockable, v: Vault) {
   const hasPin = await v.hasPin()
   const bio = await v.bioInfo()
@@ -386,11 +393,7 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
       hasPin ? act('Supprimer le PIN', async () => { await v.removePin(); toast('PIN supprimé') }) : null,
       bio ? act('Retirer l’empreinte / passkey', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') })
         : canBio ? act('🔐 Activer l’empreinte / Windows Hello / passkey', () => bioDialog(v)) : null,
-      act('Nouvelle clé de secours', async () => {
-        if (!(await reauth(v, 'Nouvelle clé de secours', 'L’ancienne clé ne marchera plus.', 'Créer une nouvelle clé'))) return
-        const code = await v.newRecovery()
-        await showRecoveryDialog(code)
-      }),
+      act('Nouvelle clé de secours', () => newRecoveryDialog(v)),
     ),
   )
   if (isDesktop()) {

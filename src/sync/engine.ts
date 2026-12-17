@@ -54,7 +54,11 @@ const CONFLICT_RE = /^n\/([0-9a-f]{32}).+$/
  * `p` (notes) : empreintes des contenus déjà vus ici, pour reconnaître une version ANCIENNE remise en place ;
  * `c` (notes) : empreinte de chaque partie de la note (texte, dossier…) à cette synchro, pour la fusion.
  */
-interface Base { l: string; r: string; p?: string[]; c?: string }
+interface Base {
+  l: string; r: string; p?: string[]; c?: string
+  /** (en-tête du coffre) repère de la clé de secours et du mot de passe à cette synchro : `rec.pw` */
+  k?: string
+}
 interface State {
   vault: string
   files: Record<string, Base>
@@ -73,6 +77,18 @@ const lastFull = new WeakMap<Storage, Map<string, number>>()
 /** empreintes déjà calculées : une enveloppe ne change jamais sans changer d'IV et d'étiquette GCM */
 const shaMemo = new Map<string, string>()
 const nameMemo = new Map<string, string>()
+/**
+ * Empreinte des parties (merge.ts) déjà calculée pour une enveloppe de note (repérée par son sha) : une note
+ * inchangée n'est ni redéchiffrée ni ré-empreintée (passage suivant, autre endroit de Trame.exe, base perdue).
+ */
+const partsMemo = new Map<string, string>()
+const rememberParts = (h: string, c: string) => { if (partsMemo.size > 50_000) partsMemo.clear(); partsMemo.set(h, c) }
+/** Pour les tests : combien de notes la synchro a dû déchiffrer pour en calculer l'empreinte des parties. */
+export const syncStats = { noteOpens: 0 }
+/** Bases déjà complétées depuis le lancement (voir fillPartPrints). */
+const filledBases = new Set<string>()
+/** Repère court d'une partie de l'en-tête (clé enveloppée : publique, aléatoire) */
+const headerMark = (x: K.VaultHeader) => `${x.rec?.ct?.slice(0, 24) ?? ''}.${x.pw?.ct?.slice(0, 24) ?? ''}`
 
 export interface SyncReport {
   up: number
@@ -88,6 +104,12 @@ export interface SyncReport {
   postponed: number
   /** l'en-tête (mot de passe changé ailleurs, nouvelle clé de secours) a été repris */
   headerAdopted: boolean
+  /**
+   * L'en-tête repris a annulé un changement fait ICI depuis la dernière synchro (deux changements de
+   * sécurité sur deux appareils entre deux synchros) : `recovery` : la clé de secours créée ici ne marche
+   * plus ; `password` : le mot de passe choisi ici non plus (c'est celui de l'autre appareil qui compte).
+   */
+  headerLost: ('recovery' | 'password')[]
   /** rien n'avait changé, ni ici ni là-bas : rien n'a été relu */
   quick: boolean
 }
@@ -193,7 +215,7 @@ interface Local { store: db.StoreName; key: IDBValidKey; env?: Uint8Array; hash:
  */
 const scanCache = new Map<string, Map<db.StoreName, { mark: string; entries: [string, Local][] }>>()
 /** Oublie ce que la synchro garde en mémoire (examen de la base) : comme au lancement de l'appli. */
-export function forgetMemory() { scanCache.clear(); shaMemo.clear(); nameMemo.clear() }
+export function forgetMemory() { scanCache.clear(); shaMemo.clear(); nameMemo.clear(); partsMemo.clear(); filledBases.clear() }
 const DBID_KEY = 'sync:dbid'
 async function dbId(): Promise<string> {
   let id = await db.get<string>('meta', DBID_KEY)
@@ -212,8 +234,11 @@ async function sealedEnv(store: db.StoreName, key: IDBValidKey, rec: unknown): P
  * synchronise plusieurs endroits l'un après l'autre (coffre local + Drive ou NAS), chacun avec la sienne.
  */
 export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stateKey = STATE_KEY): Promise<SyncReport> {
-  const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false, quick: false }
+  const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false, headerLost: [], quick: false }
   if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  // notes synchronisées avant la 0.3.2 : leur base n'a pas d'empreinte des parties (fusion impossible) → complétée
+  // (un échec ici n'empêche pas la synchro : la fusion se rabat sur « la plus récente gagne », comme avant)
+  await fillPartPrints(vault, stateKey).catch((e) => console.warn('Trame : empreintes des notes non complétées', e))
   const fulls = lastFull.get(st) ?? new Map<string, number>()
   lastFull.set(st, fulls)
   // ---------- passage éclair : rien n'a bougé ici (marque de la base) ni là-bas (une requête au plus)
@@ -263,6 +288,92 @@ export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stat
   return rep
 }
 
+/**
+ * Ce que l'en-tête venu d'ailleurs `there` annule d'un changement fait ICI depuis la dernière synchro
+ * (`hb` : sa base, `lh` : empreinte de l'en-tête d'ici). Sans repère dans la base (synchro d'avant la 0.3.5,
+ * ou premier passage avec cet endroit) : tout changement d'ici depuis la base compte.
+ */
+function lostHere(here: K.VaultHeader, there: K.VaultHeader, hb: Base | undefined, lh: string): ('recovery' | 'password')[] {
+  const [recAt, pwAt] = hb?.k ? hb.k.split('.') : [undefined, undefined]
+  const [recHere, pwHere] = headerMark(here).split('.')
+  const changedHere = (at: string | undefined, mine: string) => (at !== undefined ? at !== mine : !hb || hb.l !== lh)
+  const out: ('recovery' | 'password')[] = []
+  if (here.rec?.ct !== there.rec?.ct && changedHere(recAt, recHere)) out.push('recovery')
+  if (here.pw?.ct !== there.pw?.ct && changedHere(pwAt, pwHere)) out.push('password')
+  return out
+}
+
+/**
+ * Notes synchronisées avant la 0.3.2 : leur base n'a pas l'empreinte des parties (`c`), et la fusion partie par
+ * partie (dossier changé d'un côté, texte de l'autre) ne peut pas se faire. Pour chaque note de la base sans
+ * `c` et INCHANGÉE ici depuis cette synchro (même enveloppe), la note d'ici est exactement celle de la base :
+ * son empreinte est calculée et rangée. Rien n'est écrit dans les notes (ni texte, ni heure). Une fois par
+ * lancement et par endroit ; quelques notes à la fois, pour laisser la main à l'écran.
+ */
+async function fillPartPrints(vault: Vault, stateKey: string): Promise<void> {
+  if (!vault.header || !vault.unlocked) return
+  const done = `${await dbId()}\u0000${vault.header.id}\u0000${stateKey}`
+  if (filledBases.has(done)) return
+  const state = await readState(vault.header.id, stateKey)
+  const missing = Object.entries(state.files).filter(([n, b]) => n.startsWith('n/') && !b.c)
+  if (!missing.length) { filledBases.add(done); return }
+  const master = vault.masterCopy()
+  const found = new Map<string, string>()
+  try {
+    const dataKey = await K.dataKey(master), names = await K.nameKey(master)
+    const want = new Map(missing)
+    let i = 0
+    for (const key of await db.rawKeys('notes')) {
+      const name = await memoName(vault.header.id, names, 'notes', keyString(key))
+      const b = want.get(name)
+      if (!b) continue
+      const rec = await db.rawGet('notes', key)
+      if (rec === undefined) continue
+      const env = await sealedEnv('notes', key, rec)
+      const h = await envSha(env)
+      if (h !== b.l) continue // modifiée ici depuis : son empreinte viendra avec son prochain envoi
+      let c = partsMemo.get(h)
+      if (!c) {
+        syncStats.noteOpens++
+        try { c = fingerprint(decode(await envelope.open(dataKey, env)).v as Note) } catch (e) {
+          console.warn('Trame : note illisible, empreinte des parties non calculée', e)
+          continue
+        }
+        rememberParts(h, c)
+      }
+      found.set(name, c)
+      if (++i % 50 === 0) await new Promise((r) => setTimeout(r, 0))
+    }
+  } finally { master.fill(0) }
+  if (found.size) {
+    // relue juste avant d'écrire : seule l'empreinte s'ajoute, et seulement si la base n'a pas bougé pour cette note
+    const now = await readState(vault.header.id, stateKey)
+    for (const [name, c] of found) { const b = now.files[name]; if (b && !b.c && b.l === state.files[name].l) b.c = c }
+    await db.put('meta', now, stateKey)
+  }
+  filledBases.add(done)
+}
+
+/**
+ * Pour « Alléger l'historique » : les versions d'ici DÉJÀ ENVOYÉES dans au moins un des stockages
+ * synchronisés (`stateKeys` : leurs bases), c'est-à-dire présentes dans la base avec l'enveloppe d'ici.
+ * Rend un test sur la clé et l'enregistrement brut d'une version.
+ */
+export async function sentTest(vault: Vault, stateKeys: string[]): Promise<(key: [string, number], rec: unknown) => Promise<boolean>> {
+  if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  const vaultId = vault.header.id
+  const states = await Promise.all(stateKeys.map((k) => readState(vaultId, k)))
+  const master = vault.masterCopy()
+  let names: CryptoKey
+  try { names = await K.nameKey(master) } finally { master.fill(0) }
+  return async (key, rec) => {
+    if (!db.isSealed(rec)) return false // pas encore chiffrée telle qu'envoyée : on ne la compte pas comme envoyée
+    const name = await memoName(vaultId, names, 'versions', keyString(key))
+    const h = await envSha(rec[db.ENC])
+    return states.some((s) => s.files[name]?.l === h)
+  }
+}
+
 async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncReport, stateKey: string): Promise<boolean> {
   if (!vault.header || !vault.unlocked) throw new db.LockedError()
   const master = vault.masterCopy()
@@ -297,9 +408,10 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       // il y était au dernier passage : le stockage a été vidé, remplacé ou n'est pas monté → on ne touche à rien
       if (hb) throw new StorageEmptied()
       hooks.busy?.()
-      state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader) }
+      state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader), k: headerMark(vault.header) }
     } else if (hb && hb.l === lh && hb.r === remote.get(HEADER_FILE)) {
-      // en-tête inchangé des deux côtés : inutile de le relire
+      // en-tête inchangé des deux côtés : inutile de le relire (repère des parties ajouté aux bases d'avant)
+      hb.k ??= headerMark(vault.header)
     } else {
       const raw = await st.read(HEADER_FILE)
       let rh: K.VaultHeader | null = null
@@ -308,16 +420,19 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       if (rh.id !== vault.header.id) throw new VaultMismatch(rh)
       const rfp = remote.get(HEADER_FILE)!
       const when = (x: K.VaultHeader) => x.changed ?? x.created
-      if (JSON.stringify(rh) === JSON.stringify(vault.header)) state.files[HEADER_FILE] = { l: lh, r: rfp }
+      if (JSON.stringify(rh) === JSON.stringify(vault.header)) state.files[HEADER_FILE] = { l: lh, r: rfp, k: headerMark(rh) }
       else if (when(rh) > when(vault.header) && !(await vault.isAuthentic(rh))) {
         // plus récent mais pas scellé par ce coffre (posé par quelqu'un d'autre, ou appareil pas à jour) : ignoré
         rep.rejected.push(HEADER_FILE)
       } else if (when(rh) > when(vault.header)) {
-        // mot de passe changé (ou nouvelle clé de secours) sur un autre appareil : la clé maître est la même
+        // mot de passe changé (ou nouvelle clé de secours) sur un autre appareil : la clé maître est la même.
+        // L'en-tête est repris EN ENTIER (pas de fusion partie par partie avant la 1.0) : un changement fait
+        // ici depuis la dernière synchro et différent de celui d'ailleurs est annulé → on le signale.
+        rep.headerLost = lostHere(vault.header, rh, hb, lh)
         await vault.adoptHeader(rh)
         rep.headerAdopted = true
-        state.files[HEADER_FILE] = { l: await sha(utf8.encode(JSON.stringify(rh, null, 1))), r: rfp }
-      } else { hooks.busy?.(); state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader) } }
+        state.files[HEADER_FILE] = { l: await sha(utf8.encode(JSON.stringify(rh, null, 1))), r: rfp, k: headerMark(rh) }
+      } else { hooks.busy?.(); state.files[HEADER_FILE] = { l: lh, r: await st.write(HEADER_FILE, localHeader), k: headerMark(vault.header) } }
     }
 
     // ---------- état d'ici
@@ -413,26 +528,36 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
      * Nouvelle base d'un fichier ; pour une note, l'ancienne empreinte rejoint celles déjà vues, et `note`
      * (son contenu à cette synchro) donne l'empreinte de ses parties.
      */
-    const setBase = (name: string, l: string, r: string, note?: Note) => {
+    const setBase = (name: string, l: string, r: string, note?: Note | string) => {
       const old = state.files[name]
       const b: Base = { l, r }
       if (name.startsWith('n/')) {
         const p = old ? [...(old.l !== l ? [old.l] : []), ...(old.p ?? [])].filter((x) => x !== l).slice(0, PREV_KEEP) : []
         if (p.length) b.p = p
-        if (note) b.c = fingerprint(note)
+        const c = typeof note === 'string' ? note : note ? fingerprint(note) : undefined
+        if (c) { b.c = c; rememberParts(l, c) }
       }
       state.files[name] = b
     }
-    /** Le contenu d'une note d'après son enveloppe (pour l'empreinte de ses parties ; undefined : illisible). */
-    const noteOf = async (env: Uint8Array): Promise<Note | undefined> => {
-      try { return decode(await envelope.open(dataKey, env)).v as Note } catch { return undefined }
+    /**
+     * L'empreinte des parties d'une note d'après son enveloppe (sha `h`) : celle déjà connue (base de cette
+     * synchro, ou calculée plus tôt pour la même enveloppe), sinon la note est déchiffrée une fois.
+     * undefined : illisible.
+     */
+    const partsOf = async (name: string, h: string, env: Uint8Array): Promise<string | undefined> => {
+      const b = state.files[name]
+      if (b?.c && b.l === h) return b.c
+      const known = partsMemo.get(h)
+      if (known) return known
+      syncStats.noteOpens++
+      try { return fingerprint(decode(await envelope.open(dataKey, env)).v as Note) } catch { return undefined }
     }
     const upload = async (name: string, L: Local, note?: Note) => {
       const got = await envOf(L)
       if (!got) return // effacé ici entre-temps : vu au prochain passage
       hooks.busy?.()
-      if (!note && name.startsWith('n/')) note = await noteOf(got.env)
-      setBase(name, got.hash, await st.write(name, got.env), note)
+      const parts = note ?? (name.startsWith('n/') ? await partsOf(name, got.hash, got.env) : undefined)
+      setBase(name, got.hash, await st.write(name, got.env), parts)
       rep.up++
     }
     /** `L` : ce qu'il y avait ici en début de passage (absent : rien) ; changé depuis → tour suivant. */
@@ -543,7 +668,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           const info = rinfo.get(name)
           const got = info?.md5 || info?.size !== undefined ? await envOf(L) : null
           const same = !got ? null : info!.md5 ? (await md5(got.env)) === info!.md5 : info!.size === got.env.length ? null : false
-          if (same) { setBase(name, got!.hash, R, L.store === 'notes' ? await noteOf(got!.env) : undefined); return }
+          if (same) { setBase(name, got!.hash, R, L.store === 'notes' ? await partsOf(name, got!.hash, got!.env) : undefined); return }
           // versions (photos datées) : identiques, sauf deux appareils à la même milliseconde ; une taille ou
           // un md5 différent le prouve, sinon on garde celle d'ici sans la lire
           if (L.store === 'versions') { if (same === false) await versionClash(name, L); else state.files[name] = { l: L.hash, r: R }; return }
@@ -667,7 +792,9 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       const mine = await db.get<Note>('notes', id)
       if (!mine) { rep.postponed++; return false }
       if (JSON.stringify(mine) === JSON.stringify(theirs)) {
-        state.files[name] = { ...state.files[name], l: L.hash, r: remote.get(name)!, c: fingerprint(mine) }
+        const c = fingerprint(mine)
+        rememberParts(L.hash, c)
+        state.files[name] = { ...state.files[name], l: L.hash, r: remote.get(name)!, c }
         return false
       }
       const base = state.files[name]

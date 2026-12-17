@@ -18,7 +18,7 @@ import { openVersions } from './versions'
 import { openDrawing } from '../drawing/bridge'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
-import { gate, lockNow, startAutoLock, OFFER_SYNC } from './lock'
+import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog } from './lock'
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
 import { startThemes } from './themes'
@@ -407,6 +407,11 @@ export class App {
     })
     const mouse = (e: MouseEvent) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); if (e.type === 'mouseup' && !document.querySelector('.overlay')) this.go(e.button === 3 ? -1 : 1) } }
     addEventListener('mousedown', mouse); addEventListener('mouseup', mouse) // empêche le navigateur de quitter Trame
+  }
+
+  /** « Nouvelle clé de secours » (proposée quand une synchro a annulé celle créée ici). */
+  newRecovery() {
+    newRecoveryDialog(this.vault).catch((e) => toast('Nouvelle clé de secours impossible : ' + (e instanceof Error ? e.message : String(e))))
   }
 
   banner(msg: string, kind: 'warn' | 'error', id?: string, action?: { label: string; run: () => void }) {

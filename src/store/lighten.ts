@@ -11,7 +11,8 @@
  *
  * Seulement sur CET appareil : les versions retirées sont notées « retirées ici » (trimmed.ts). La synchro ne
  * propage pas leur suppression : le stockage synchronisé (Drive, NAS, dossier) garde tout l'historique, et
- * une version retirée s'y relit quand on l'ouvre.
+ * une version retirée s'y relit quand on l'ouvre. Une version PAS ENCORE ENVOYÉE au stockage synchronisé (hors
+ * ligne, NAS injoignable, jeton Google expiré) n'existe qu'ici : elle n'est jamais retirée (`sent`, audit 0.3.4).
  */
 import * as db from './db'
 import { usedAssets } from './cleanup'
@@ -56,6 +57,8 @@ export interface LightenPlan {
   versions: number
   /** versions de sauvetage gardées (affiché pour rassurer) */
   rescued: number
+  /** versions qui auraient été retirées mais attendent d'être synchronisées : gardées (non comptées dans la place) */
+  waiting: number
   versionBytes: number
   /** fichiers joints que plus rien n'utiliserait */
   assets: string[]
@@ -63,23 +66,35 @@ export interface LightenPlan {
 }
 export const planBytes = (p: LightenPlan) => p.versionBytes + p.assetBytes
 
-/** Calcule ce que l'allègement retirerait (rien n'est effacé ici). `memory` : notes et versions pas encore écrites. */
-export async function planLighten(keep: number, memory: unknown[] = []): Promise<LightenPlan> {
+/**
+ * Calcule ce que l'allègement retirerait (rien n'est effacé ici). `memory` : notes et versions pas encore écrites.
+ * `sent` (une synchro est réglée) : la version est-elle déjà dans le stockage synchronisé ? Sinon elle est gardée.
+ */
+export async function planLighten(keep: number, memory: unknown[] = [], sent?: (key: [string, number], rec: unknown) => Promise<boolean>): Promise<LightenPlan> {
   const raw = await db.rawEntries('versions')
-  const all: { v: Version; size: number; key: [string, number] }[] = []
+  const all: { v: Version; size: number; key: [string, number]; rec: unknown }[] = []
   for (const { key, rec } of raw) {
-    try { all.push({ v: await db.openRecord<Version>('versions', rec), size: rawSize(rec), key: key as [string, number] }) } catch (e) {
+    try { all.push({ v: await db.openRecord<Version>('versions', rec), size: rawSize(rec), key: key as [string, number], rec }) } catch (e) {
       console.warn('Trame : version illisible, gardée', e) // jamais effacée faute de pouvoir la lire
     }
   }
   const dropSet = new Set(versionsToTrim(all.map((x) => x.v), keep))
+  let waiting = 0
+  if (sent) {
+    for (const x of all) {
+      if (!dropSet.has(x.v)) continue
+      let ok = false
+      try { ok = await sent(x.key, x.rec) } catch (e) { console.warn('Trame : version non vérifiée dans le stockage synchronisé, gardée', e) }
+      if (!ok) { dropSet.delete(x.v); waiting++ }
+    }
+  }
   const dropped = all.filter((x) => dropSet.has(x.v))
   const kept = all.filter((x) => !dropSet.has(x.v))
   // fichiers joints que seules les versions retirées utilisent
   const candidates = new Set<string>()
   for (const x of dropped) for (const r of refsOf(x.v.doc)) candidates.add(r)
   const plan: LightenPlan = {
-    keep, drop: dropped.map((x) => x.key), marks: dropped.map((x) => trimEntry(x.v)), versions: dropped.length, rescued: all.filter((x) => isRescue(x.v)).length,
+    keep, drop: dropped.map((x) => x.key), marks: dropped.map((x) => trimEntry(x.v)), versions: dropped.length, rescued: all.filter((x) => isRescue(x.v)).length, waiting,
     versionBytes: dropped.reduce((n, x) => n + x.size, 0), assets: [], assetBytes: 0,
   }
   if (candidates.size) {
