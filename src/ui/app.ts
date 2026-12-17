@@ -8,6 +8,7 @@ import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
+import { newNoteFolder } from './newfolder'
 import { Search, snippet } from './search'
 import { AfterPaint, appendInChunks } from './later'
 import { FindBar } from './findbar'
@@ -764,7 +765,7 @@ export class App {
   newNote(title = '') {
     if (!this.roomToWrite()) return
     this.commitEditor()
-    const folder = this.folder !== ALL && this.folder !== TRASH ? this.folder : this.current?.folder ?? this.store.folders[0] ?? 'Général'
+    const folder = newNoteFolder(this.folder !== ALL && this.folder !== TRASH ? this.folder : null, this.current?.folder, this.store.folders)
     const n = this.store.create(folder, title)
     this.query = ''; ($('#q') as HTMLInputElement).value = ''
     this.open(n.id)

@@ -5,6 +5,7 @@ import { palette } from '../src/ui/toolbar'
 import { toast, h } from '../src/ui/dom'
 import { wireSideKeys, rekeyFocus } from '../src/ui/sidekeys'
 import { keep, _cache } from '../src/ui/thumbs'
+import { newNoteFolder } from '../src/ui/newfolder'
 
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
@@ -170,4 +171,15 @@ describe('vignettes (cache plein, toutes affichées)', () => {
     expect(revoked).toEqual(['blob:t/0'])
     expect(_cache.size).toBe(301) // le reste est affiché (et new2 pas encore posée)
   })
+})
+
+describe('« Nouvelle note » : jamais dans « Modèles » par défaut', () => {
+  const folders = ['Modèles', 'Modèles / Réseau', 'Réseau', 'Cours']
+  it('modèle ouvert, « Toutes les notes » : premier dossier ordinaire', () => {
+    expect(newNoteFolder(null, 'Modèles', folders)).toBe('Réseau')
+    expect(newNoteFolder(null, 'Modèles / Réseau', folders)).toBe('Réseau')
+  })
+  it('note ordinaire ouverte : son dossier', () => { expect(newNoteFolder(null, 'Cours', folders)).toBe('Cours') })
+  it('« Modèles » choisi dans la barre latérale : respecté', () => { expect(newNoteFolder('Modèles', 'Cours', folders)).toBe('Modèles') })
+  it('aucun dossier ordinaire : « Général »', () => { expect(newNoteFolder(null, 'Modèles', ['Modèles'])).toBe('Général') })
 })
