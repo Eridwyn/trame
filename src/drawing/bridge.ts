@@ -23,7 +23,12 @@ function ensureFrame(): Promise<void> {
     const t = setTimeout(() => rej(new Error('le module de dessin ne répond pas')), 15000)
     addEventListener('message', function on(e) {
       if (e.origin !== location.origin || e.source !== frame?.contentWindow) return
-      if (e.data?.trame === 'inkReady') { clearTimeout(t); res() }
+      if (e.data?.trame !== 'inkReady') return
+      clearTimeout(t)
+      // le module réseau (script à part) peut être prêt alors que les scripts du dessin ont été refusés
+      // (empreintes de la CSP fausses) : le dire clairement, et recharger le cadre au prochain essai
+      if ((frame?.contentWindow as InkWindow | null)?.TrameInk) res()
+      else rej(new Error('le module de dessin n’a pas pu démarrer (scripts bloqués)'))
     })
   })
   addEventListener('message', (e) => {

@@ -39,12 +39,16 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      # le dessin en fins de ligne Windows (CRLF), comme lors de la fabrication de Trame.exe : l'essai
+      # « dessin-appli » vérifie que ses scripts ne sont pas bloqués par la CSP (bug 0.2.18-0.2.21)
+      - name: Dessin en fins de ligne Windows
+        run: sed -i 's/$/\r/' legacy/dessin.html
       # fabrication e2e : l'appli est exposée sur window.trame pour les essais (jamais en version publiée)
       - run: npx vite build
         env: { VITE_E2E: '1' }
       # anti-perte : coffre, synchro, ouverture des notes, fermeture (onglet fermé, arrière-plan, arrêt brutal) et stockage plein
-      - name: Coffre, synchro, ouverture, deux onglets, fermeture, stockage plein (bloquants)
-        run: node e2e/run.mjs --sans-fabrication coffre synchro ouverture deux-onglets fermeture plein
+      - name: Coffre, synchro, ouverture, deux onglets, fermeture, stockage plein, dessin (bloquants)
+        run: node e2e/run.mjs --sans-fabrication coffre synchro ouverture deux-onglets fermeture plein dessin-appli
       - name: Autres essais (non bloquants)
         if: ${{ !cancelled() }}
         run: node e2e/run.mjs --sans-fabrication explorateur recherche stockage smoke
