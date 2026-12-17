@@ -183,7 +183,12 @@ async function review(app: App, plan: Plan) {
   const groups = new Map<string, Move[]>()
   for (const m of plan.moves) groups.set(m.to, [...(groups.get(m.to) ?? []), m])
   const count = h('b')
-  const okLabel = () => { count.textContent = `${chosen.size} / ${plan.moves.length} déplacement${plan.moves.length > 1 ? 's' : ''} cochés` }
+  const okLabel = () => {
+    count.textContent = `${chosen.size} / ${plan.moves.length} déplacement${plan.moves.length > 1 ? 's' : ''} cochés`
+    // rien de coché : le bouton « Ranger » ne fait rien, on le grise (une fois la fenêtre ouverte)
+    const okB = count.closest('.dlg')?.querySelector<HTMLButtonElement>('.dlg-btns button:last-child')
+    if (okB) okB.disabled = !chosen.size
+  }
   const list = h('div', { class: 'org-list' })
   const boxes: HTMLInputElement[] = []
   for (const [to, ms] of [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], 'fr'))) {
@@ -205,7 +210,9 @@ async function review(app: App, plan: Plan) {
   const body = h('div', { class: 'org' },
     plan.why ? h('p', { class: 'org-why', textContent: plan.why }) : '',
     h('div', { class: 'org-bar' }, count, none), list)
-  const ok = await dialog({ title: '✨ Plan de rangement proposé', body, ok: 'Ranger les notes cochées', wide: true })
+  const asked = dialog({ title: '✨ Plan de rangement proposé', body, ok: 'Ranger les notes cochées', wide: true })
+  okLabel()
+  const ok = await asked
   if (!ok || !chosen.size) return
   const mine = await applyMoves(app, plan.moves.filter((m) => chosen.has(m)))
   app.renderSide()
