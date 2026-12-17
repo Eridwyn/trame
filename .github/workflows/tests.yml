@@ -42,8 +42,8 @@ jobs:
       # fabrication e2e : l'appli est exposée sur window.trame pour les essais (jamais en version publiée)
       - run: npx vite build
         env: { VITE_E2E: '1' }
-      - name: Coffre et synchro (bloquants)
-        run: node e2e/run.mjs --sans-fabrication coffre synchro
+      - name: Coffre, synchro et ouverture des notes (bloquants)
+        run: node e2e/run.mjs --sans-fabrication coffre synchro ouverture
       # fermeture : test anti-perte « fermeture brutale » ; échoue tant que le journal de secours n'est pas
       # écrit à temps à la fermeture : à rendre bloquant dès qu'il passe
       - name: Autres essais (non bloquants)

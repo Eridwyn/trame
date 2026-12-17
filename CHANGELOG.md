@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.2.20
+
+- **Ouvrir une note ne la modifie plus** : la date « modifiée » ne change plus à la simple ouverture (passage lecture / écriture), aucune version d'historique ni synchro sans vrai changement. Un appareil qui n'avait pas encore reçu une modification faite ailleurs pouvait la remplacer par son ancien contenu, et « Reprendre » listait les notes seulement consultées.
+
 ## 0.2.19
 
 - **Tableau de bord** (nouvelle page d'accueil, clic sur « Trame » en haut à gauche) : widgets Recherche, Raccourcis, Reprendre, Épinglées, Cases à cocher (cochables sur place), Note du jour (dossier Journal), Calcul IP, Commandes favorites, État, Graphe et Réglages et outils. « ✎ Modifier » : glisser, agrandir, masquer, ajouter, plusieurs tableaux (Cours, Boulot…), ouvrir Trame sur le tableau ou sur la dernière note. Module « Tableau de bord » dans ⚙ Modules.

@@ -145,6 +145,10 @@ export class NoteStore {
       delete patch.doc
       if (!Object.keys(patch).length) return
     }
+    // seuls les champs qui changent vraiment comptent : rien de changé = rien d'écrit (ni date, ni version,
+    // ni synchro). Sinon une simple ouverture rendrait la note « plus récente » qu'une modif faite ailleurs.
+    patch = unchanged(n, patch)
+    if (!Object.keys(patch).length) return
     const last = this.lastSnap.get(id)
     if (last === undefined || Date.now() - last > SNAP_EVERY) {
       // garantie 3 : photo de l'état AVANT cette modification
@@ -477,4 +481,29 @@ export class NoteStore {
 export function isEmptyDoc(d: JSONContent | undefined): boolean {
   if (!d || !d.content || !d.content.length) return true
   return d.content.length === 1 && d.content[0].type === 'paragraph' && !d.content[0].content?.length
+}
+
+/** Le patch sans les champs déjà identiques dans la note (le texte comparé en profondeur). */
+export function unchanged(n: Note, patch: Partial<Omit<Note, 'id'>>): Partial<Omit<Note, 'id'>> {
+  const out: Partial<Omit<Note, 'id'>> = {}
+  for (const [k, v] of Object.entries(patch) as [keyof Omit<Note, 'id'>, unknown][]) {
+    const cur = n[k]
+    const same = k === 'doc' ? sameJSON(cur, v) : cur === v
+    if (!same) (out as Record<string, unknown>)[k] = v
+  }
+  return out
+}
+
+/** Égalité profonde de deux valeurs JSON (l'ordre des clés d'un objet ne compte pas). */
+export function sameJSON(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const B = b as unknown[]
+    return a.length === B.length && a.every((x, i) => sameJSON(x, B[i]))
+  }
+  const A = a as Record<string, unknown>, B = b as Record<string, unknown>
+  const ka = Object.keys(A).filter((k) => A[k] !== undefined), kb = Object.keys(B).filter((k) => B[k] !== undefined)
+  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(B, k) && sameJSON(A[k], B[k]))
 }
