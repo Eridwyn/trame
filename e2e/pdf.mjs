@@ -19,10 +19,12 @@ try {
   await fr.locator('#dlgFoot button:has-text("Pages")').click()
   await p.waitForSelector('.editor .tr-media img', { timeout: 15000 })
   await p.waitForTimeout(500)
-  console.log('PAGES:', await p.$$eval('.editor .tr-media img', (a) => a.length), 'cadre caché:', await p.$eval('iframe.ink-frame', (f) => f.hidden))
+  const pages = await p.$$eval('.editor .tr-media img', (a) => a.length)
+  console.log('PAGES:', pages, 'cadre caché:', await p.$eval('iframe.ink-frame', (f) => f.hidden))
+  if (!pages) throw new Error('aucune page du PDF insérée')
   await p.screenshot({ path: `${ROOT}/e2e/out-pdf-2.png` })
   await p.fill('#q', 'bonjour')
   await p.waitForTimeout(400)
   console.log('RECHERCHE texte du PDF:', await p.$$eval('.note-item .t', (a) => a.map((x) => x.textContent)))
-} catch (e) { console.log('ECHEC', e.message); await p.screenshot({ path: `${ROOT}/e2e/out-pdf-err.png` }) }
+} catch (e) { console.log('ECHEC', e.message); process.exitCode = 1; await p.screenshot({ path: `${ROOT}/e2e/out-pdf-err.png` }) }
 finally { console.log('ERR', errs); await b.close(); await srv.close() }

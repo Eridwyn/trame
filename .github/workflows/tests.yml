@@ -1,10 +1,19 @@
 name: Tests
-on: [push, pull_request]
+# push sur main seulement : une branche avec PR n'est testée qu'une fois (par pull_request)
+on:
+  push:
+    branches: [main]
+  pull_request:
 permissions:
   contents: read
+# une PR : le nouveau commit annule le run précédent ; main : jamais annulé
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('tests-pr-{0}', github.event.number) || format('tests-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -13,6 +22,9 @@ jobs:
       - name: Versions concordantes (package.json, Cargo.toml, Cargo.lock, tauri.conf.json)
         run: node scripts/version.mjs
       - run: npm ci
+      # failles connues des dépendances livrées (pas celles des outils de dev) : bloquant à partir de « high »
+      - name: Failles des dépendances (npm audit)
+        run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
       - run: npm test
       - run: npx vite build
@@ -28,28 +40,38 @@ jobs:
         continue-on-error: true
 
   e2e:
-    # Essais de bout en bout dans Chromium (e2e/run.mjs résume lesquels échouent). Le coffre et la synchro
-    # protègent les données : bloquants. Les autres restent non bloquants tant qu'ils ne sont pas fiables.
+    # Essais de bout en bout dans Chromium (e2e/run.mjs résume lesquels échouent). Une seule liste,
+    # « e2e:ci » de package.json, bloquante : coffre et synchro protègent les données, et les
+    # nouveautés (modèles, agenda sans Google, empreinte, IA simulée, NAS WebDAV local, PDF) ne
+    # partent plus en mise à jour sans avoir été essayées. Aucun essai ne sort sur Internet.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # Chromium de Playwright en cache (clé : version de @playwright/test) ; les bibliothèques
+      # système, elles, sont installées à chaque fois
+      - name: Version de Playwright
+        id: pw
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Chromium de Playwright en cache
+        id: pw-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       # le dessin en fins de ligne Windows (CRLF), comme lors de la fabrication de Trame.exe : l'essai
       # « dessin-appli » vérifie que ses scripts ne sont pas bloqués par la CSP (bug 0.2.18-0.2.21)
       - name: Dessin en fins de ligne Windows
         run: sed -i 's/$/\r/' legacy/dessin.html
-      # fabrication e2e : l'appli est exposée sur window.trame pour les essais (jamais en version publiée)
-      - run: npx vite build
-        env: { VITE_E2E: '1' }
-      # anti-perte : coffre, synchro, ouverture des notes, fermeture (onglet fermé, arrière-plan, arrêt brutal) et stockage plein
-      - name: Coffre, synchro, ouverture, deux onglets, fermeture, stockage plein, dessin (bloquants)
-        run: node e2e/run.mjs --sans-fabrication coffre synchro ouverture deux-onglets fermeture plein dessin-appli
-      - name: Autres essais (non bloquants)
-        if: ${{ !cancelled() }}
-        run: node e2e/run.mjs --sans-fabrication explorateur recherche stockage smoke
-        continue-on-error: true
+      # fabrication e2e (VITE_E2E=1 : l'appli est exposée sur window.trame, jamais en version publiée),
+      # puis les essais
+      - name: Essais e2e (npm run e2e:ci)
+        run: npm run e2e:ci

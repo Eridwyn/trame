@@ -31,8 +31,8 @@ npm run format:check # Prettier (seulement sur les fichiers déjà au format, vo
 
 Les essais e2e tournent sur une fabrication e2e (`VITE_E2E=1` : l'appli est exposée sur `window.trame` pour les
 essais, jamais dans la version publiée). `npm run e2e` fabrique puis lance tous les essais et résume lesquels
-échouent ; `node e2e/run.mjs coffre synchro` n'en lance que certains ; `npm run e2e:ci` lance le sous-ensemble de la
-CI (coffre, synchro, fermeture et stockage plein y sont bloquants, les autres pas encore) ; `--sans-fabrication` réutilise `dist/`. Un essai
+échouent ; `node e2e/run.mjs coffre synchro` n'en lance que certains ; `npm run e2e:ci` lance la liste de la
+CI, exactement celle de `.github/workflows/tests.yml` (tous bloquants) ; `--sans-fabrication` réutilise `dist/`. Un essai
 seul : `VITE_E2E=1 npx vite build` puis `node e2e/coffre.mjs`. Variables utiles (voir `e2e/env.mjs`) :
 `CHROMIUM_PATH` (navigateur à utiliser, sinon celui de Playwright : `npx playwright install chromium`),
 `E2E_PORT` (port du serveur, 5317 par défaut), `CHROME=1` (Chrome du système).
