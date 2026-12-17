@@ -97,3 +97,16 @@ export class Space {
     return this.check()
   }
 }
+
+/**
+ * La place revient (plein → presque plein ou ok, par la vérification régulière, sans « Réessayer ») : ce qui
+ * attendait en mémoire et dans le journal est écrit tout de suite, sans attendre la prochaine frappe.
+ */
+export function flushWhenFreed(space: Space, store: { isDirty(): boolean; flush(): Promise<void> }): () => void {
+  let was = space.level
+  return space.on(() => {
+    const freed = was === 'full' && !space.full
+    was = space.level
+    if (freed && store.isDirty()) void store.flush()
+  })
+}

@@ -23,7 +23,7 @@ import { loadModules } from '../modules/modules'
 import { startThemes } from './themes'
 import { isDesktop } from '../platform/desktop'
 import { fmtBytes } from '../store/persist'
-import { Space } from '../store/space'
+import { Space, flushWhenFreed } from '../store/space'
 import { onQuota, onOtherTabWrite } from '../store/db'
 import { openSpace } from './space'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
@@ -506,6 +506,7 @@ export class App {
     onQuota(() => this.space.hit())
     this.store.paused = () => this.space.full
     this.space.on(() => this.applySpace())
+    flushWhenFreed(this.space, this.store)
     void this.space.check().catch((e) => console.warn('Trame : lecture de la place', e))
     // relue de temps en temps (une synchro, un import peuvent remplir sans qu'on tape)
     setInterval(() => this.space.checkSoon(60_000), 60_000)

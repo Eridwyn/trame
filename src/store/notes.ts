@@ -113,9 +113,12 @@ export class NoteStore {
   async load() {
     const all = await db.getAll<Note>('notes')
     const fresh = new Map(all.map((n) => [n.id, n]))
-    // garantie 2 : une note non enregistrée garde sa version mémoire
-    for (const id of this.dirty) { const m = this.notes.get(id); if (m) fresh.set(id, m) }
-    for (const n of all) if (!this.dirty.has(n.id)) this.see(n)
+    // garantie 2 : une note non enregistrée garde sa version mémoire, de même que la note en cours de frappe
+    // (pas encore copiée dans la mémoire) : ni remplacée ni marquée « vue » ; son enregistrement verra que
+    // la base a changé et versera l'autre version dans l'historique (comme reload)
+    const keep = (id: string) => this.dirty.has(id) || this.isEditing(id)
+    for (const [id, m] of this.notes) if (keep(id)) fresh.set(id, m)
+    for (const n of all) if (!keep(n.id)) this.see(n)
     this.notes = fresh
     this.folders = (await db.get<string[]>('meta', 'folders')) ?? ['Général']
     // le journal de secours appartient à l'onglet qui écrit : l'onglet en lecture seule ne le rejoue pas

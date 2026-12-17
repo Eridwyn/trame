@@ -80,7 +80,10 @@ export async function loadTemplates(): Promise<TemplateStore> {
 export function forgetTemplates() { cache = null }
 
 export async function saveTemplate(t: Template) {
-  const s = await loadTemplates()
+  // relu dans la base : la synchro a pu y ranger une liste plus récente (modèle venu d'un autre appareil)
+  // avant que l'écran ne soit rafraîchi ; repartir de la liste en mémoire l'effacerait
+  const stored = await db.get<TemplateStore>('meta', KEY)
+  const s = stored ? (cache ? mergeTemplates(stored, cache) : stored) : await loadTemplates()
   cache = { list: [...s.list.filter((x) => x.id !== t.id), { ...t, updated: Math.max(Date.now(), t.updated + 1) }] }
   await db.put('meta', cache, KEY)
 }
