@@ -31,7 +31,7 @@ export const WIDGETS: Record<WType, WDef> = {
   reprendre: { name: 'Reprendre', icon: '🕘', desc: 'Les dernières notes modifiées', w: 2, h: 2 },
   epinglees: { name: 'Épinglées', icon: '📌', desc: 'Tes notes épinglées', w: 1, h: 2 },
   taches: { name: 'À faire', icon: '☑️', desc: 'Les cases pas encore cochées, toutes notes confondues, avec leurs échéances ; saisie rapide', w: 1, h: 2 },
-  calendrier: { name: 'Calendrier', icon: '📆', desc: 'Le mois avec tes rendez-vous Google Agenda et tes échéances ; clic sur un jour pour ajouter', mod: 'agenda', w: 2, h: 2 },
+  calendrier: { name: 'Calendrier', icon: '📆', desc: 'Le mois avec tes échéances ; clic sur un jour pour ajouter une tâche', mod: 'agenda', w: 2, h: 2 },
   jour: { name: 'Note du jour', icon: '📅', desc: 'Une note par jour, dans le dossier Journal', w: 1, h: 1 },
   ip: { name: 'Calcul IP', icon: '🧮', desc: 'Réseau, masque, plage, diffusion', mod: 'reseau', w: 1, h: 1 },
   commandes: { name: 'Commandes', icon: '🧩', desc: 'Tes commandes à variables favorites', mod: 'commandes', w: 1, h: 1 },

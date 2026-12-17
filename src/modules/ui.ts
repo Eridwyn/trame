@@ -5,6 +5,7 @@ import { MODULES, PROFILES, current, saveModules, profileOf, type ModuleId } fro
 import { loadTemplates, saveTemplate, deleteTemplate, visible, newTemplate, parseVars, fill, loadFavs, saveFavs, type Template } from './commandes'
 import { detect, toTemplate, validName, type Candidate, type Kind } from './detect'
 import { ctx } from '../editor/context'
+import { gcalTrial, setGcalTrial } from '../calendar/ui'
 
 function overlay(box: HTMLElement) {
   const ov = h('div', { class: 'overlay' }, box)
@@ -14,6 +15,15 @@ function overlay(box: HTMLElement) {
 }
 
 // ------------------------------------------------------------------ modules et profils
+/** Option discrète : Google Agenda en essai (appli pas encore validée par Google), sur cet appareil seulement. */
+function trialBox() {
+  const cb = h('input', { type: 'checkbox', checked: gcalTrial() })
+  cb.onchange = () => { setGcalTrial(cb.checked); toast(cb.checked ? 'Google Agenda (essai) activé sur cet appareil' : 'Google Agenda (essai) coupé sur cet appareil') }
+  return h('details', { class: 'md-trial' }, h('summary', { textContent: '🧪 Essais' }),
+    h('label', { class: 'md-item' }, cb, h('span', { class: 'md-ic', textContent: '📆' }), h('span', {}, h('b', { textContent: 'Google Agenda (essai)' }),
+      h('small', { textContent: 'Tes agendas Google dans le calendrier. En attente de validation par Google : la connexion affiche « appli non validée ». Sur cet appareil seulement.' }))))
+}
+
 export function openModules() {
   let on = new Set<ModuleId>(current().on)
   const profBox = h('div', { class: 'md-profiles' })
@@ -26,6 +36,7 @@ export function openModules() {
     h('div', { class: 'section-label', textContent: 'Profils' }), profBox,
     h('div', { class: 'section-label', textContent: 'Modules' }), list,
     h('p', { class: 'muted small', textContent: 'Toujours présents : texte, titres, listes, tableaux, images, liens web et liens [[ ]] entre notes, recherche, versions.' }),
+    trialBox(),
     h('div', { class: 'dlg-btns' }, cancel, save))
   const close = overlay(box)
   cancel.onclick = close

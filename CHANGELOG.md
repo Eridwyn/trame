@@ -9,7 +9,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### En bref
 
 - **Modèles de note** : compte rendu de TP, fiche équipement (interfaces, IP, VLAN), procédure, réunion, journal du jour, ou les tiens. Champs à remplir (`{date}`, `{hôte}`…), dossier de rangement choisi. Depuis le tableau de bord, `/modele` ou clic droit sur un dossier.
-- **Calendrier et « À faire »** : calendrier du mois sur le tableau de bord, clic sur un jour pour y mettre un rendez-vous ou une tâche ; tâches à échéance (📅) rangées par date. **Google Agenda** en option : tes agendas lus et modifiables depuis Trame.
+- **Calendrier et « À faire »** : calendrier du mois sur le tableau de bord, clic sur un jour pour y ajouter une tâche ou ouvrir sa note ; tâches à échéance (📅) rangées par date. **Google Agenda** arrive bientôt (en attente de validation par Google).
 - **✨ Ranger mes notes** : l'IA propose un plan de dossiers et des déplacements ; tu coches, et Ctrl+Z annule tout.
 - **Bloc de code → commande** : « ⚡ En commande » repère IP, masques, interfaces, VLAN et noms d'hôtes et en fait une commande à variables.
 - **Empreinte, Windows Hello ou passkey** pour déverrouiller (en plus du PIN), et **phrase de passe** proposée (6 mots).
@@ -26,7 +26,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### Détails
 
 - Modèles : notes normales rangées dans le dossier « Modèles » (synchronisées et chiffrées comme les autres), titre à motif (`{note-du-jour}`, `{hôte}`…), champs à choix (`{site=Paris|Lyon}`), `{{ }}` pour écrire une accolade. Un modèle « Journal du jour » sert aussi à la note du jour. Module « 📋 Modèles de note ».
-- Calendrier : module « 📆 Calendrier », widget sur le tableau de bord et `/agenda` ; jour cliqué : rendez-vous, tâches, note de ce jour. Google Agenda demandé seulement quand on le connecte (choix des agendas, déconnexion à tout moment), dans le navigateur et dans Trame.exe.
+- Calendrier : module « 📆 Calendrier », widget sur le tableau de bord et `/agenda` ; jour cliqué : tâches, note de ce jour. Google Agenda (lire et modifier ses agendas) est prêt mais en **essai** tant que Google n'a pas validé l'appli : option « 🧪 Essais » dans ⚙ Modules (ou `/google-agenda-essai`), à cocher sur chaque appareil ; l'accès n'est demandé qu'à la connexion.
 - Ranger mes notes : l'IA ne reçoit que les titres, les dossiers et le début de chaque note (300 notes au plus), on le dit avant d'envoyer ; jamais les modèles ni le journal ; « Annuler » ne remet en place que les notes restées où l'IA les avait mises.
 - Empreinte / passkey (WebAuthn, extension PRF) : la passkey donne, après ton empreinte ou Windows Hello, une clé qui ouvre le coffre, comme le PIN ; valable sur cet appareil seulement, jamais synchronisée, vérifiée à l'activation. Il faut un appareil et un navigateur récents (Android, Windows 11 à jour avec Chrome ou Edge, Bitwarden récent). Le mot de passe et la clé de secours marchent toujours.
 - Mises à jour : notes de version lisibles dans la fenêtre « Mettre à jour » de Trame.exe, sur la page d'accueil et dans les versions GitHub.

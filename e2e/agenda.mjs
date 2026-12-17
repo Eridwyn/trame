@@ -20,7 +20,13 @@ try {
   await page.click('#homeBtn')
   await page.waitForSelector('.w-calendrier .cal-grid')
   ok((await page.$$('.w-calendrier .cal-day-cell')).length === 42, 'calendrier du mois affiché')
-  ok(!!(await page.$('.w-calendrier button:has-text("Connecter Google Agenda")')), 'Google Agenda proposé, pas obligatoire')
+  ok(!(await page.$('.w-calendrier button:has-text("Connecter Google Agenda")')), 'Google Agenda caché tant que l’essai n’est pas activé')
+  await page.evaluate(() => window.trame.run('google-agenda-essai'))
+  await page.waitForSelector('.w-calendrier button:has-text("Connecter Google Agenda")', { timeout: 5000 })
+  ok(true, '/google-agenda-essai : « Connecter Google Agenda » proposé (pas obligatoire)')
+  await page.evaluate(() => window.trame.run('google-agenda-essai'))
+  await page.waitForSelector('.w-calendrier button:has-text("Connecter Google Agenda")', { state: 'detached', timeout: 5000 })
+  ok(true, 'essai recoupé : bouton retiré')
 
   // saisie rapide d'une tâche avec échéance demain
   const demain = new Date(); demain.setDate(demain.getDate() + 1)

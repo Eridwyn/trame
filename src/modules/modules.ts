@@ -20,7 +20,7 @@ export const MODULES: ModuleInfo[] = [
   { id: 'video', icon: '🎬', name: 'Vidéos YouTube', desc: 'Insérer une vidéo YouTube dans une note.' },
   { id: 'tableau', icon: '🏠', name: 'Tableau de bord', desc: 'Page d’accueil à widgets (reprendre, épinglées, tâches, note du jour, calcul IP…), à ton goût. Clic sur « Trame » en haut à gauche pour y revenir.' },
   { id: 'modeles', icon: '📋', name: 'Modèles de note', desc: 'Nouvelle note depuis un modèle (compte rendu de TP, fiche équipement, procédure…) ou tes propres modèles avec des {champs} à remplir.' },
-  { id: 'agenda', icon: '📆', name: 'Calendrier', desc: 'Le mois sur le tableau de bord : tes rendez-vous Google Agenda (à voir et modifier) et les échéances de tes tâches (📅).' },
+  { id: 'agenda', icon: '📆', name: 'Calendrier', desc: 'Le mois sur le tableau de bord avec les échéances de tes tâches (📅) ; clic sur un jour pour ajouter une tâche ou ouvrir sa note.' },
   { id: 'graphe', icon: '🕸', name: 'Graphe des liens', desc: 'Tes notes et leurs liens [[ ]] en carte, avec les équipements de tes schémas (Alt+G).' },
 ]
 

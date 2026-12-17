@@ -14,7 +14,7 @@ import { openAI } from '../ai/panel'
 import { openOrganize, undoOrganize, canUndoOrganize } from '../ai/organize'
 import { openTools } from '../tools/panel'
 import { openTemplatePicker, saveAsTemplate } from '../templates/ui'
-import { calendarWidget, addTask, TODO_TITLE } from '../calendar/ui'
+import { calendarWidget, addTask, TODO_TITLE, gcalTrial, setGcalTrial } from '../calendar/ui'
 
 /** Le calendrier dans une fenêtre (téléphone, ou tableau de bord coupé). */
 function openCalendar(a: App) {
@@ -48,6 +48,10 @@ export function appCommands(): Command[] {
     { name: 'modele', icon: '📋', label: 'Nouvelle note depuis un modèle', also: ['template', 'gabarit'], mod: 'modeles', when: (a) => !a.readOnly, run: (a, arg) => void openTemplatePicker(a, undefined, arg) },
     { name: 'enregistrer-modele', icon: '📋', label: 'Enregistrer la note ouverte comme modèle', also: ['template'], mod: 'modeles', when: (a) => note(a) && !a.readOnly, run: (a) => void saveAsTemplate(a) },
     { name: 'agenda', icon: '📆', label: 'Calendrier : rendez-vous et échéances', also: ['calendrier', 'rdv', 'rendez-vous'], mod: 'agenda', run: (a) => openCalendar(a) },
+    {
+      name: 'google-agenda-essai', icon: '🧪', label: 'Google Agenda (essai, en attente de validation par Google) : activer ou couper sur cet appareil', also: ['gcal'], mod: 'agenda',
+      run: () => { const on = !gcalTrial(); setGcalTrial(on); toast(on ? 'Google Agenda (essai) activé sur cet appareil : « Connecter Google Agenda » apparaît sous le calendrier' : 'Google Agenda (essai) coupé sur cet appareil') },
+    },
     {
       name: 'tache', icon: '☑️', label: 'Nouvelle tâche (dans « À faire »)', also: ['todo', 'a-faire'], when: (a) => !a.readOnly,
       run: async (a, arg) => {

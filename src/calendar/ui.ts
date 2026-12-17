@@ -113,7 +113,19 @@ async function getAuth(): Promise<GoogleAuth | null> {
 /** Oublie tout ce qui est en mémoire (verrouillage). */
 export function forgetCalendar() { cache.clear(); cals = null; auth = undefined; api = null }
 
-export async function calendarOn(): Promise<boolean> { return !!(await db.get<boolean>('meta', ON_KEY).catch(() => false)) }
+/**
+ * Google Agenda en ESSAI : tant que Google n'a pas validé l'appli (écran « appli non validée » sinon),
+ * la connexion n'est proposée que sur un appareil où l'option d'essai est cochée (⚙ Modules, ou /google-agenda-essai).
+ * Propre à l'appareil, jamais synchronisée. Sans elle : calendrier avec les tâches seulement.
+ */
+export const GCAL_TRIAL_KEY = 'trame-gcal-essai'
+export const gcalTrial = () => localStorage.getItem(GCAL_TRIAL_KEY) === '1'
+export function setGcalTrial(on: boolean) {
+  if (on) localStorage.setItem(GCAL_TRIAL_KEY, '1'); else localStorage.removeItem(GCAL_TRIAL_KEY)
+  cache.clear(); changed()
+}
+
+export async function calendarOn(): Promise<boolean> { return gcalTrial() && !!(await db.get<boolean>('meta', ON_KEY).catch(() => false)) }
 
 /** À appeler depuis un clic : fenêtre Google, puis liste des agendas. */
 export async function connectCalendar(): Promise<boolean> {
@@ -348,7 +360,7 @@ export function calendarWidget(app: App, body: HTMLElement): () => void {
 
     foot.replaceChildren()
     const st = state?.kind
-    if (st === 'off') {
+    if (st === 'off' && gcalTrial()) {
       const c = h('button', { type: 'button', class: 'btn small', textContent: '🔗 Connecter Google Agenda' })
       c.onclick = async () => { if (await connectCalendar()) load(true) }
       foot.append(c)
