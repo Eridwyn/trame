@@ -932,3 +932,12 @@ body.storage-full .paper{opacity:.92}
 .w-addtask .w-due{flex:0 1 auto;width:auto;font-size:12px;padding:3px 6px;color:var(--muted)}
 .w-due-l{color:var(--accent);font-weight:600}
 .w-due-l.late{color:var(--danger)}
+/* ---- ranger mes notes (IA) */
+.org-why{background:var(--accent-soft);border-radius:8px;padding:8px 10px}
+.org-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+.org-list{max-height:52vh;overflow:auto;display:grid;gap:8px}
+.org-group{border:1px solid var(--border);border-radius:10px;padding:6px 8px}
+.org-head{font-weight:600;display:flex;align-items:center;gap:6px}
+.org-new{font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:0 6px}
+.org-row{display:flex;align-items:baseline;gap:8px;padding:2px 0 2px 20px}
+.org-row small{margin-left:auto}

@@ -126,6 +126,31 @@ try {
   await page.waitForFunction(() => document.querySelector('#title').value.startsWith('Plan'))
   ok(true, 'clic sur le lien : la note s’ouvre')
 
+  // ---- ✨ Ranger mes notes : plan cochable, appliqué, puis annulé
+  reply = (prompt) => {
+    const num = (t) => prompt.split('\n').find((l) => l.includes(t)).split('.')[0]
+    return '```json\n' + JSON.stringify({ explication: 'Les procédures à part.', dossiers: ['Réseau / Procédures', 'Modèles'], deplacements: [{ note: Number(num('Installer le serveur')), vers: 'Réseau / Procédures' }, { note: Number(num('Plan d’adressage')), vers: 'Réseau' }, { note: 999, vers: 'X' }] }) + '\n```'
+  }
+  await page.keyboard.press('Escape')
+  await page.click('#folders >> text=Réseau', { button: 'right' })
+  await page.click('text=Ranger ce dossier avec l’IA')
+  await page.click('.dlg .btn.primary:has-text("Demander un plan")')
+  await page.waitForSelector('.org-list')
+  const sentOrg = seen.at(-1).body
+  ok(sentOrg.system.includes('ranger') || JSON.stringify(sentOrg.system).includes('ranger'), 'consigne de rangement envoyée')
+  ok(!JSON.stringify(sentOrg.messages).includes('base64'), 'aucune image envoyée')
+  ok((await page.$$('.org-row')).length === 1, 'un seul déplacement utile (déjà rangée, numéro inconnu et Modèles écartés)')
+  ok(!!(await page.$('.org-head:has-text("Réseau / Procédures") .org-new')), 'nouveau dossier signalé')
+  await page.screenshot({ path: 'e2e/out-ia-4-ranger.png' })
+  await page.click('.dlg .btn.primary:has-text("Ranger")')
+  await page.waitForTimeout(400)
+  const folderOf = (t) => page.evaluate((t) => window.trame.store.active.find((n) => n.title.startsWith(t)).folder, t)
+  ok(await folderOf('Installer') === 'Réseau / Procédures', 'note déplacée')
+  await page.click('#toast .toast-act')
+  await page.waitForTimeout(400)
+  ok(await folderOf('Installer') === 'Réseau', 'Annuler : note remise en place')
+  ok(!(await page.evaluate(() => window.trame.store.folders.includes('Réseau / Procédures'))), 'dossier créé retiré')
+
   // ---- Ollama (local)
   await page.route('http://localhost:11434/**', (route) => {
     const u = route.request().url()

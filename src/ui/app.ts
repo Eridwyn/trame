@@ -31,6 +31,7 @@ import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
 import { renderTemplateBar, openTemplatePicker } from '../templates/ui'
 import { openCodeToCommand } from '../modules/ui'
+import { openOrganize } from '../ai/organize'
 import { isTemplateFolder, userTemplates, instantiate, autoValues, JOURNAL_TPL } from '../templates/templates'
 import { openShare, startLinkPurge } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
@@ -874,6 +875,7 @@ export class App {
       { label: '📁 Nouveau sous-dossier…', act: () => void this.addFolder(f) },
       { label: '📝 Nouvelle note ici', act: () => { this.folder = f; void this.newNote() } },
       isOn('modeles') && !isTemplateFolder(f) ? { label: '📋 Nouvelle note depuis un modèle ici…', act: () => void openTemplatePicker(this, f) } : null,
+      isOn('ia') && !isTemplateFolder(f) && f !== JOURNAL && !this.readOnly ? { label: '✨ Ranger ce dossier avec l’IA…', act: () => void openOrganize(this, f) } : null,
       null,
       { label: '✎ Renommer…', act: () => void this.renameFolder(f) },
       { label: '↪ Déplacer dans…', act: () => void this.pickMoveFolder(f) },
