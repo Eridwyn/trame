@@ -69,6 +69,13 @@ export async function enroll(vaultId: string, label: string, kind: 'platform' | 
   try {
     cred = (await navigator.credentials.create({
       publicKey: {
+        // Pas de rp.id : c'est le domaine de la page. Web : trame.markcha.fr. Trame.exe (WebView2) :
+        // tauri.localhost, commun à toutes les applis Tauri (audit 0.3.0 n°4, laissé tel quel). On ne peut
+        // pas y mettre trame.markcha.fr (rp.id doit être un suffixe du domaine de la page), et changer
+        // l'origine de l'exe (schéma https, autre hôte) changerait aussi celle d'IndexedDB : la copie
+        // locale du coffre et les passkeys déjà créées seraient perdues. Risque faible : une autre appli
+        // Tauri pourrait demander la passkey, mais il faut la vérification de l'utilisateur (Windows
+        // Hello) ET la fiche « bio » de Trame (sel + clé enveloppée) pour en tirer quoi que ce soit.
         rp: { name: 'Trame' },
         user: { id: buf(random(16)), name: label, displayName: label },
         challenge: buf(random(32)),
