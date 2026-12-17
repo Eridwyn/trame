@@ -64,6 +64,9 @@ function ipKind(text: string, s: number, value: string, prevIsIp: boolean): Kind
   if (isWildcard(value)) return 'wildcard'
   const b = before(text, s).toLowerCase()
   const line = lineAt(text, s).toLowerCase()
+  // « ip route 0.0.0.0 0.0.0.0 … » : le 0.0.0.0 qui suit une adresse est son masque (/0), pas la même variable
+  // que le réseau (audit 0.3.0, M8) ; dans une ACL ou un « network » OSPF, c'est un masque inverse
+  if (value === '0.0.0.0' && prevIsIp) return /\b(access-list|permit|deny|network|wildcard)\b/.test(line) ? 'wildcard' : 'masque'
   if (/(gateway|passerelle|default-router|defaultgateway|ip route 0\.0\.0\.0 0\.0\.0\.0\s*$|via\s*$|gw\s*$)/.test(b)) return 'passerelle'
   if (/(dns|name-server|nameserver|serveraddresses)/.test(line) && !prevIsIp) return 'dns'
   if (/(dns|name-server|nameserver|serveraddresses)/.test(b)) return 'dns'

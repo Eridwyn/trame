@@ -64,7 +64,7 @@ export function openTools(editor: Editor, start?: Tab) {
         ['Adresse réseau', `<b>${i2ip(c.net)}/${r.p}</b>`], ['Broadcast', i2ip(c.bc)], ['1ʳᵉ adresse utilisable', i2ip(c.first)], ['Dernière adresse utilisable', i2ip(c.last)],
         ["Nombre d'hôtes", `<b>${c.hosts.toLocaleString('fr-FR')}</b>`], ['Classe', ipClass(r.ipN)], ['Type', ipType(r.ipN)],
         ['IP en binaire', `<code>${binTxt(r.ipN)}</code>`], ['Masque en binaire', `<code>${binTxt(c.m)}</code>`]]
-      let html = `<table><tbody>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</tbody></table>`
+      const html = `<table><tbody>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</tbody></table>`
       const s = splitEqual(c.net, r.p, +mem.n, mem.mode as 's' | 'h')
       let split = ''
       if ('err' in s) split = `<p class="merr">${s.err}</p>`

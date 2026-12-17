@@ -11,9 +11,8 @@ import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
 import { openAI } from '../ai/panel'
-import { openOrganize, undoOrganize, canUndoOrganize } from '../ai/organize'
+import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate } from './lazy'
 import { openTools } from '../tools/panel'
-import { openTemplatePicker, saveAsTemplate } from '../templates/ui'
 import { calendarWidget, addTask, TODO_TITLE, gcalTrial, setGcalTrial } from '../calendar/ui'
 
 /** Le calendrier dans une fenêtre (téléphone, ou tableau de bord coupé). */

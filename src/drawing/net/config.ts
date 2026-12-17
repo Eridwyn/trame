@@ -38,7 +38,7 @@ const ipMask = (f: Iface) => {
   return ip == null ? null : { ip: ipStr(ip), bits: b, mask: b == null ? null : ipStr(maskOfBits(b)) }
 }
 const vl = (v?: string) => String(v || '').replace(/\D/g, '')
-const safe = (s: string) => s.replace(/[^\w.\-]/g, '-')
+const safe = (s: string) => s.replace(/[^\w.-]/g, '-')
 
 export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(e)): string {
   const ifs = e.ifs || [], P = peers(doc, e), host = safe(e.p?.name || 'equipement'), gw = ipNum(e.p?.gw)

@@ -5,8 +5,10 @@
 import type { App } from '../ui/app'
 import { h, toast, dialog, fold } from '../ui/dom'
 import { withParents, folderTree } from '../clip/folder'
-import { BUILTINS, TEMPLATE_DIR, isTemplateFolder, userTemplates, templateVars, initialValues, instantiate, AUTO, type TemplateDef } from './templates'
+import { BUILTINS } from './builtins'
+import { TEMPLATE_DIR, isTemplateFolder, userTemplates, templateVars, initialValues, instantiate, AUTO, type TemplateDef } from './templates'
 import type { Variable } from '../modules/commandes'
+import type { Note } from '../model'
 
 /** Tous les modèles : ceux de l'utilisateur d'abord, puis ceux de Trame qu'il n'a pas déjà personnalisés. */
 export function allTemplates(app: App): TemplateDef[] {
@@ -54,6 +56,8 @@ export async function openTemplatePicker(app: App, folder?: string, arg = '') {
     grid, foot)
   const p = dialog({ title: '📋 Nouvelle note depuis un modèle' + (folder ? ` dans « ${folder} »` : ''), body, ok: 'Fermer', cancel: false, wide: true })
   close = () => (body.closest('.dlg')?.querySelector('.dlg-btns .btn') as HTMLButtonElement | null)?.click()
+  // focus sur le premier modèle (la fenêtre le met sinon sur « Fermer », tout en bas)
+  grid.querySelector<HTMLElement>('.tpl-card')?.focus()
   await p
   if (picked) await useTemplate(app, picked, folder)
   else (after as (() => void) | null)?.()
@@ -113,6 +117,15 @@ export async function useTemplate(app: App, tpl: TemplateDef, folder?: string) {
   toast(`Note créée depuis « ${fresh.name} »` + (fresh.folder || folder ? ` dans « ${target} »` : ''))
 }
 
+/**
+ * Réglages d'un modèle qu'on vient de créer, posés DANS LA MÊME ÉTAPE que la création : la note n'est pas
+ * encore écrite (l'écriture part juste après), donc pas de « modification » ni de version « Avant modification »
+ * inutile (créer puis modifier en faisait une à chaque fois).
+ */
+function setTemplateMeta(n: Note, meta: Pick<Note, 'tplTitle' | 'tplFolder'>) {
+  Object.assign(n, meta)
+}
+
 async function ensureTemplateDir(app: App) {
   if (!app.store.folders.includes(TEMPLATE_DIR)) await app.store.setFolders([...app.store.folders, TEMPLATE_DIR])
 }
@@ -123,7 +136,7 @@ export async function customize(app: App, tpl: TemplateDef) {
   await ensureTemplateDir(app)
   app.commitEditor()
   const n = app.store.create(TEMPLATE_DIR, tpl.name, structuredClone(tpl.doc))
-  app.store.update(n.id, { tplTitle: tpl.title, ...(tpl.folder ? { tplFolder: tpl.folder } : {}) })
+  setTemplateMeta(n, { tplTitle: tpl.title, ...(tpl.folder ? { tplFolder: tpl.folder } : {}) })
   app.open(n.id)
   toast(`« ${tpl.name} » est maintenant ton modèle : modifie-le comme une note.`, 6000)
 }
@@ -155,7 +168,7 @@ export async function saveAsTemplate(app: App) {
   await ensureTemplateDir(app)
   const fresh = app.store.get(cur.id) ?? cur
   const n = app.store.create(TEMPLATE_DIR, name.value.trim() || cur.title || 'Modèle', structuredClone(fresh.doc))
-  if (sel.value) app.store.update(n.id, { tplFolder: sel.value })
+  if (sel.value) setTemplateMeta(n, { tplFolder: sel.value })
   app.open(n.id)
   toast('Modèle créé : remplace ce qui change par des {champs}.', 7000)
 }

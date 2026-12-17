@@ -2,8 +2,18 @@
  * Dates du calendrier : échéance d'une tâche, grille d'un mois, conversions jour ⇄ « AAAA-MM-JJ ».
  *
  * Une case à cocher porte une échéance quand son texte contient « 📅 2026-12-20 » (même écriture que
- * l'extension Tasks d'Obsidian), ou « 📅 20/12/2026 », ou « 📅 20/12 » (année en cours, ou la suivante
- * si la date est déjà passée de plus de deux mois).
+ * l'extension Tasks d'Obsidian), ou « 📅 20/12/2026 » (ou /26), ou « 📅 20/12 » sans année.
+ *
+ * Sans année, la règle est fixe et ne dépend que du mois en cours (audit 0.3.0, M1) :
+ *   - c'est l'année civile en cours : « 📅 20/06 » encore ouvert en décembre est EN RETARD (il ne devient pas
+ *     « juin prochain ») ;
+ *   - seul pont, autour du jour de l'an : une date de janvier-février lue en novembre-décembre est de l'année
+ *     suivante (« 📅 05/01 » écrit le 10 décembre), une date de novembre-décembre lue en janvier-février est de
+ *     l'année précédente (« 📅 20/12 » relu le 10 janvier : en retard, pas dans onze mois) ;
+ *   - « 📅 29/02 » une année sans 29 février : l'année bissextile la plus proche (l'échéance ne disparaît pas).
+ * Une échéance ne change donc d'année qu'au passage du 1er mars (ou du 1er novembre pour janvier-février) :
+ * pour une échéance lointaine, écrire l'année. Les tâches ajoutées par Trame portent toujours la date complète.
+ * Une année à 3 chiffres (« /202 ») n'est pas une échéance.
  */
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -18,7 +28,25 @@ export function parseDay(s: string): Date | null {
 }
 export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
 
-const DUE_RE = /📅\s*(?:(\d{4})-(\d\d)-(\d\d)|(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?)/u
+const DUE_RE = /📅\s*(?:(\d{4})-(\d\d)-(\d\d)(?!\d)|(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?![/\d]))/u
+
+const leap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0
+
+/** Année d'une échéance écrite sans année (règle en tête du fichier). */
+export function yearOf(day: number, month: number, today = new Date()): number {
+  const y = today.getFullYear(), now = today.getMonth() + 1
+  let year = y
+  if (month <= 2 && now >= 11) year = y + 1
+  else if (month >= 11 && now <= 2) year = y - 1
+  if (month === 2 && day === 29 && !leap(year)) {
+    // l'année bissextile la plus proche (à égalité, la suivante)
+    let a = year, b = year
+    while (!leap(b)) b++
+    while (!leap(a)) a--
+    year = b - year <= year - a ? b : a
+  }
+  return year
+}
 
 /** Échéance d'un texte de tâche ; `text` = le texte sans la marque. */
 export function dueOf(text: string, today = new Date()): { due: string; text: string } | null {
@@ -28,14 +56,7 @@ export function dueOf(text: string, today = new Date()): { due: string; text: st
   if (m[1]) d = parseDay(`${m[1]}-${m[2]}-${m[3]}`)
   else {
     const day = Number(m[4]), month = Number(m[5])
-    let year = m[6] ? Number(m[6].length === 2 ? '20' + m[6] : m[6]) : today.getFullYear()
-    if (!m[6]) {
-      // sans année : la date la plus proche d'aujourd'hui (« 05/01 » écrit en décembre = janvier prochain,
-      // « 20/12 » relu le 10 janvier = en retard depuis décembre, pas dans un an)
-      const t = today.getTime()
-      const dist = (y: number) => Math.abs(new Date(y, month - 1, day).getTime() - t)
-      year = [year - 1, year, year + 1].reduce((best, y) => (dist(y) < dist(best) ? y : best))
-    }
+    const year = m[6] ? Number(m[6].length === 2 ? '20' + m[6] : m[6]) : yearOf(day, month, today)
     d = parseDay(`${year}-${pad(month)}-${pad(day)}`)
   }
   if (!d) return null
