@@ -73,7 +73,7 @@ export class NoteStore {
    * Si la base a changé entre-temps (la synchro a apporté une version d'un autre appareil pendant qu'on
    * tapait), cette version est versée dans l'historique avant d'être recouverte : jamais perdue.
    */
-  private known = new Map<string, number>()
+  private known = new Map<string, string>()
   /** Dossier, corbeille, épingle tels que la base les avait à ce moment-là (pour garder ceux changés ailleurs). */
   private knownMeta = new Map<string, Meta>()
   /** Note en cours de frappe, pas encore copiée dans la mémoire (fourni par l'interface) : jamais rechargée. */
@@ -148,7 +148,7 @@ export class NoteStore {
   }
 
   private see(n: Note) {
-    this.known.set(n.id, n.updated)
+    this.known.set(n.id, stampOf(n))
     this.knownMeta.set(n.id, { folder: n.folder, trashed: n.trashed, pinned: n.pinned })
   }
 
@@ -199,6 +199,31 @@ export class NoteStore {
     this.schedule()
     this.prepareJournal()
     if ('title' in patch || 'folder' in patch || 'pinned' in patch || 'trashed' in patch) this.emit()
+  }
+
+  /**
+   * Range des notes dans d'autres dossiers SANS les modifier : ni photo « Avant modification » (le texte ne
+   * change pas), ni nouvelle date « modifiée » (l'ordre « Reprendre » reste celui du travail). `moved` change,
+   * ce qui suffit à la synchro (nouvelle enveloppe, fusion partie par partie) et aux autres onglets.
+   * Une seule écriture pour toutes les notes, un seul rafraîchissement. Rend les notes vraiment déplacées.
+   */
+  async move(moves: { id: string; folder: string }[]): Promise<string[]> {
+    if (this.refuse()) return []
+    const done: string[] = []
+    for (const m of moves) {
+      const n = this.notes.get(m.id)
+      if (!n || n.folder === m.folder) continue
+      n.folder = m.folder
+      n.moved = Math.max(Date.now(), (n.moved ?? 0) + 1)
+      this.rev.set(m.id, (this.rev.get(m.id) ?? 0) + 1)
+      this.dirty.add(m.id)
+      done.push(m.id)
+    }
+    if (!done.length) return done
+    this.prepareJournal()
+    this.emit()
+    await this.flush()
+    return done
   }
 
   private pendingSnaps = new Map<string, Version>()
@@ -258,10 +283,11 @@ export class NoteStore {
         const k = this.known.get(c.id)
         if (k === undefined) continue
         const there = await db.get<Note>('notes', c.id).catch(() => undefined)
-        if (!there || there.updated === k) continue
+        if (!there || stampOf(there) === k) continue
         // la nôtre est écrite APRÈS avoir vu celle-là : toujours plus récente, même avec une horloge en
         // retard ici (sinon l'autre appareil la croit plus ancienne et les deux se renvoient leur version)
         c.updated = Math.max(c.updated, there.updated + 1)
+        if (there.moved !== undefined) c.moved = Math.max(c.moved ?? 0, there.moved)
         // dossier, corbeille, épingle changés ailleurs et pas ici : on garde ceux d'ailleurs
         const base = this.knownMeta.get(c.id), meta: Partial<Meta> = {}
         if (base) for (const f of META_FIELDS) if (c[f] === base[f] && there[f] !== base[f]) Object.assign(meta, { [f]: there[f] })
@@ -284,6 +310,7 @@ export class NoteStore {
         if (!m) continue
         if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id) && m.doc !== c.doc) m.doc = c.doc
         if (c.updated > m.updated) m.updated = c.updated // l'heure ne recule jamais
+        if (c.moved !== undefined && c.moved > (m.moved ?? 0)) m.moved = c.moved
         const meta = fromThere.get(c.id), base = this.knownMeta.get(c.id)
         for (const f of META_FIELDS) if (meta && f in meta && base && m[f] === base[f]) { Object.assign(m, { [f]: meta[f] }); metaChanged = true }
       }
@@ -556,6 +583,9 @@ export class NoteStore {
     await this.load()
   }
 }
+
+/** Repère de version d'une note (modification du texte ET rangement discret). */
+const stampOf = (n: Note) => `${n.updated}:${n.moved ?? 0}`
 
 export function isEmptyDoc(d: JSONContent | undefined): boolean {
   if (!d || !d.content || !d.content.length) return true

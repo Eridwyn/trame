@@ -66,10 +66,11 @@ export interface Merged {
 }
 
 /**
- * `base` : empreinte (fingerprint) de la note à la dernière synchro ; `theirsWins` : qui gagne une partie
- * changée des deux côtés (la plus récente, même règle sur chaque appareil).
+ * `base` : empreinte (fingerprint) de la note à la dernière synchro ; `theirsWins` : qui gagne un texte
+ * changé des deux côtés (le plus récent, même règle sur chaque appareil) ; `metaTheirsWins` : de même pour
+ * le dossier, la corbeille, l'épingle (heure du dernier rangement comprise).
  */
-export function mergeNotes(mine: Note, theirs: Note, base: string, theirsWins: boolean): Merged {
+export function mergeNotes(mine: Note, theirs: Note, base: string, theirsWins: boolean, metaTheirsWins = theirsWins): Merged {
   const b = base.split('.')
   const pm = parts(mine).map(hash), pt = parts(theirs).map(hash)
   if (b.length !== PARTS) return { note: theirsWins ? theirs : mine, lost: theirsWins ? mine : theirs }
@@ -81,7 +82,8 @@ export function mergeNotes(mine: Note, theirs: Note, base: string, theirsWins: b
     else if (pt[i] === b[i]) fromMine.push(i) // changée seulement ici
     else {
       // changée des deux côtés : la plus récente gagne
-      ;(theirsWins ? fromTheirs : fromMine).push(i)
+      const w = i === TEXT ? theirsWins : metaTheirsWins
+      ;(w ? fromTheirs : fromMine).push(i)
       if (i === TEXT) lost = theirsWins ? mine : theirs
     }
   }
@@ -90,5 +92,6 @@ export function mergeNotes(mine: Note, theirs: Note, base: string, theirsWins: b
   const note: Note = structuredClone(mine)
   for (const i of fromTheirs) take(note, theirs, i)
   note.updated = Math.max(mine.updated, theirs.updated)
+  if (mine.moved !== undefined || theirs.moved !== undefined) note.moved = Math.max(mine.moved ?? 0, theirs.moved ?? 0)
   return { note, lost }
 }

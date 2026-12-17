@@ -690,11 +690,13 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       }
       // modifiée des deux côtés : la plus récente gagne ; à égalité, la même règle sur chaque appareil (empreinte)
       const theirsWins = theirs.updated !== mine.updated ? theirs.updated > mine.updated : dh > L.hash
+      /** dernier changement, rangement discret compris (arbitre dossier, corbeille, épingle) */
+      const when = (n: Note) => Math.max(n.updated, n.moved ?? 0)
       // partie par partie quand la base les connaît (et que la nôtre a vraiment changé : sinon c'est une copie
       // plus ancienne apparue là-bas, traitée comme un conflit) : dossier déplacé d'un côté et texte tapé de
       // l'autre → la note garde les deux, sans conflit
       const { note: result, lost } = base?.c && L.hash !== base.l
-        ? mergeNotes(mine, theirs, base.c, theirsWins)
+        ? mergeNotes(mine, theirs, base.c, theirsWins, when(theirs) !== when(mine) ? when(theirs) > when(mine) : theirsWins)
         : { note: theirsWins ? theirs : mine, lost: theirsWins ? mine : theirs }
       if (lost) {
         // le texte perdant va TOUJOURS dans l'historique (une version par conflit, jamais à la place d'une autre)
