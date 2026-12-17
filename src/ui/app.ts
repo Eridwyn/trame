@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { isPhone, phoneQuery, setView, view } from './phone'
 import { NoteStore } from '../store/notes'
 import * as media from '../store/media'
@@ -74,6 +75,8 @@ export class App {
   private editTimer: ReturnType<typeof setTimeout> | null = null
   /** La note affichée vient d'une version plus récente de Trame : lecture seule, jamais réenregistrée. */
   private newer = false
+  /** Le document tel qu'affiché à l'ouverture (ou au dernier enregistrement) : s'il n'a pas bougé, rien à enregistrer. */
+  private shownDoc: PMNode | null = null
   /** Notes ouvertes avant / après celle-ci (précédent / suivant, comme Notion). */
   private history: string[] = []
   private fwd: string[] = []
@@ -103,7 +106,7 @@ export class App {
     buildToolbar($('#toolbar'), this.editor)
     this.find = new FindBar(() => this.editor, () => this.canEdit())
     $('#findHost').append(this.find.el)
-    this.editor.setEditable(!this.readOnly)
+    this.editor.setEditable(!this.readOnly, false)
     this.wirePhone()
     if (this.readOnly) this.banner('Trame est déjà ouverte dans un autre onglet : celui-ci est en lecture seule pour éviter d’écraser tes notes.', 'warn')
 
@@ -389,6 +392,7 @@ export class App {
   /** Affiche le document ; s'il vient d'une version plus récente de Trame, la note passe en lecture seule. */
   private showDoc(doc: Note['doc']) {
     this.newer = !loadDoc(this.editor, doc)
+    this.shownDoc = this.editor.state.doc
     if (this.newer) this.banner('Cette note vient d’une version plus récente de Trame : mets Trame à jour pour la modifier.', 'warn', 'newerNote')
     else document.getElementById('newerNote')?.remove()
   }
@@ -397,7 +401,8 @@ export class App {
 
   applyEditable() {
     const ok = this.canEdit()
-    this.editor.setEditable(ok)
+    // sans événement « update » : passer en lecture / écriture ne modifie pas la note
+    this.editor.setEditable(ok, false)
     ;($('#title') as HTMLInputElement).readOnly = !ok
     document.body.classList.toggle('editing', ok)
     const b = $('#editBtn') as HTMLButtonElement
@@ -579,7 +584,11 @@ export class App {
   commitEditor() {
     if (this.editTimer) { clearTimeout(this.editTimer); this.editTimer = null } else return
     if (!this.current || this.readOnly || this.newer) return
+    // contenu identique à celui affiché (passage lecture / écriture, frappe annulée…) : la note n'est pas modifiée
+    const doc = this.editor.state.doc
+    if (this.shownDoc && doc.eq(this.shownDoc)) return
     this.store.update(this.current.id, { doc: this.editor.getJSON() })
+    this.shownDoc = doc
   }
 
   newNote(title = '') {
