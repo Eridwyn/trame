@@ -80,6 +80,7 @@ export class App {
   folder = ALL
   query = ''
   readOnly = false
+  private toolbar?: { setOff(off: boolean): void }
   private roToast = 0
   /** téléphone : la note s'ouvre en lecture, ✏️ passe en modification */
   editing = false
@@ -124,7 +125,7 @@ export class App {
     // le sommaire suit tout changement du texte (frappe, collage, IA, synchro…)
     this.editor.on('update', () => this.toc.schedule())
     onDocLoaded.add((ed) => { if (ed === this.editor) this.toc.refresh(true) })
-    buildToolbar($('#toolbar'), this.editor)
+    this.toolbar = buildToolbar($('#toolbar'), this.editor)
     this.find = new FindBar(() => this.editor, () => this.canEdit())
     $('#findHost').append(this.find.el)
     this.editor.setEditable(!this.readOnly, false)
@@ -298,7 +299,7 @@ export class App {
     <div class="notes" id="notes"></div>
     <div class="side-foot">
       <button id="settingsBtn" title="Réglages et outils : synchro, coffre, modules, thème, import, sauvegarde" aria-label="Réglages et outils">⚙<span class="lbl"> Réglages et outils</span></button>
-      <button id="paletteBtn" title="Chercher une note ou lancer une commande (Ctrl+K)" aria-label="Palette de commandes">⌘<span class="lbl"> Ctrl+K</span></button>
+      <button id="paletteBtn" title="Chercher une note ou lancer une commande (Ctrl+K)" aria-label="Palette de commandes (Ctrl+K)">⌘<span class="lbl"> Ctrl+K</span></button>
     </div>
   </div>
   <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)" aria-label="Afficher la barre latérale">⟩⟩</button>
@@ -497,6 +498,7 @@ export class App {
     b.setAttribute('aria-label', b.title)
     // sans note modifiable, la barre de mise en forme est grisée et ignorée au clavier
     const tb = $('#toolbar'); tb.inert = !ok; tb.classList.toggle('off', !ok)
+    this.toolbar?.setOff(!ok)
     b.disabled = this.readOnly || this.newer || this.space.full || !this.current || !!this.current.trashed
   }
 

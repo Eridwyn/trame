@@ -1,7 +1,9 @@
 /** Lot « Interface et accessibilité » : fenêtres, palettes, toast « Annuler », focus des dossiers, vignettes. */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { askNewPassword } from '../src/share/ui'
-import { palette } from '../src/ui/toolbar'
+import { palette, buildToolbar } from '../src/ui/toolbar'
+import { Editor } from '@tiptap/core'
+import { schemaExtensions } from '../src/editor/schema'
 import { toast, h, dialog } from '../src/ui/dom'
 import { PRESETS, presetProblem } from '../src/sync/webdav-presets'
 import { wireSideKeys, rekeyFocus } from '../src/ui/sidekeys'
@@ -214,5 +216,24 @@ describe('formulaire WebDAV : messages et focus', () => {
     const inp = h('input', {})
     void dialog({ title: 'T', body: h('div', {}, inp), ok: 'Tester', focus: inp })
     expect(document.activeElement).toBe(inp)
+  })
+})
+
+describe('barre de mise en forme : note non modifiable', () => {
+  it('setOff(true) désactive tous les boutons ; setOff(false) rend leur état (Annuler reste grisé sans historique)', () => {
+    const root = h('div', {}); document.body.append(root)
+    const ed = new Editor({ extensions: schemaExtensions(), content: '<p>a</p>' })
+    const tb = buildToolbar(root, ed)
+    const bold = root.querySelector<HTMLButtonElement>('button[title^="Gras"]')!
+    const undo = root.querySelector<HTMLButtonElement>('button[title^="Annuler"]')!
+    expect(bold.disabled).toBe(false)
+    tb.setOff(true)
+    expect([...root.querySelectorAll<HTMLButtonElement>('button')].every((b) => b.disabled)).toBe(true)
+    ed.commands.setContent('<p>b</p>') // une transaction ne réactive rien
+    expect(undo.disabled).toBe(true)
+    tb.setOff(false)
+    expect(bold.disabled).toBe(false)
+    expect(undo.disabled).toBe(!ed.can().undo())
+    ed.destroy()
   })
 })
