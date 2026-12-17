@@ -54,7 +54,8 @@ try {
   await page.click('.editor p')
   await page.keyboard.press('Alt+KeyI')
   await page.waitForSelector('.ai-panel:not([hidden])')
-  ok(await page.isVisible('.ai-warn:has-text("clé Claude")'), 'Alt+I : panneau ouvert, il manque la clé')
+  // l'avertissement est rempli après la lecture (asynchrone) des réglages : on l'attend au lieu de le lire tout de suite
+  ok(await page.waitForSelector('.ai-warn:has-text("clé Claude")', { state: 'visible', timeout: 5000 }).then(() => true, () => false), 'Alt+I : panneau ouvert, il manque la clé')
   await page.click('.ai-warn button')
   await page.waitForSelector('.ai-set')
   await page.fill('.ai-set input[type=password]', 'sk-ant-test-123')
