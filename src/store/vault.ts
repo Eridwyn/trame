@@ -9,6 +9,8 @@
  *  - PIN : 5 essais faux et il est effacé ; il faut alors le mot de passe.
  *  - Empreinte / passkey : la clé maître n'est ouverte qu'avec le secret PRF de la passkey (vérification
  *    de l'utilisateur exigée par l'appareil) ; propre à cet appareil, jamais synchronisée.
+ *  - Ajouter un moyen d'ouverture (nouvelle clé de secours, PIN, passkey) exige le mot de passe, retapé
+ *    juste avant (audit 0.3.0) : une session laissée ouverte ne suffit pas à se fabriquer un double des clés.
  */
 import * as db from './db'
 import * as K from '../crypto/keys'
@@ -17,6 +19,8 @@ import * as envelope from '../crypto/envelope'
 import { bioKey } from '../crypto/bio'
 
 export const PIN_TRIES = 5
+/** Durée pendant laquelle le mot de passe retapé autorise UN ajout de moyen d'ouverture. */
+export const REAUTH_MS = 5 * 60_000
 const ENCRYPTED_FLAG = 'enc:v1'
 
 interface PinRecord {
@@ -50,9 +54,16 @@ export async function masterOf(h: K.VaultHeader, secret: string): Promise<Uint8A
   return K.unwrap(await K.passwordKey(secret, h.kdf), h.pw, aad('pw'))
 }
 
+/** Le mot de passe doit être retapé avant d'ajouter un moyen d'ouverture. */
+export class ReauthError extends Error {
+  constructor() { super('Retape ton mot de passe pour continuer.') }
+}
+
 export class Vault {
   header: K.VaultHeader | null = null
   private master: Uint8Array | null = null
+  /** Mot de passe retapé jusqu'à cette heure (0 : non) ; consommé par le premier ajout. */
+  private reauthUntil = 0
   /** Clé de données en octets (journal de secours écrit sans attendre à la fermeture). */
   private journalKey: Uint8Array | null = null
   /** pour les tests : Argon2 plus léger */
@@ -89,6 +100,7 @@ export class Vault {
     await db.put('meta', this.header, 'vault')
     await this.open(master, false)
     await this.encryptExisting(progress)
+    this.grantReauth() // le mot de passe vient d'être choisi : le PIN proposé juste après n'a pas à le redemander
     return K.formatRecovery(code)
   }
 
@@ -145,6 +157,7 @@ export class Vault {
 
   /** Oublie la clé (l'appli doit ensuite effacer ce qu'elle affiche : on recharge la page). */
   lock() {
+    this.reauthUntil = 0
     this.master?.fill(0)
     this.master = null
     this.journalKey?.fill(0)
@@ -160,6 +173,30 @@ export class Vault {
     const h = { ...this.header, kdf, changed: Date.now(), pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
     await this.saveHeader(h)
     return true
+  }
+
+  /**
+   * Vérifie, coffre ouvert, que `password` est bien le mot de passe de CE coffre (il doit redonner la clé
+   * maître déjà ouverte) ; s'il l'est, autorise un ajout de moyen d'ouverture pendant REAUTH_MS.
+   * Le PIN, la passkey ou la clé de secours ne comptent pas.
+   */
+  async confirmPassword(password: string): Promise<boolean> {
+    if (!this.header || !this.master || !password) return false
+    const m = await K.unwrap(await K.passwordKey(password, this.header.kdf), this.header.pw, this.aad('pw'))
+    const same = !!m && m.length === this.master.length && m.every((b, i) => b === this.master![i])
+    m?.fill(0)
+    if (same) this.grantReauth()
+    return same
+  }
+
+  private grantReauth() { this.reauthUntil = Date.now() + REAUTH_MS }
+  /** Oublie une autorisation non utilisée (PIN refusé à la création, fenêtre fermée). */
+  dropReauth() { this.reauthUntil = 0 }
+  /** Une autorisation récente est-elle là ? Elle est consommée : un ajout par mot de passe retapé. */
+  private takeReauth() {
+    const ok = this.reauthUntil > Date.now()
+    this.reauthUntil = 0
+    if (!ok) throw new ReauthError()
   }
 
   /** Range l'en-tête, scellé avec la clé maître. */
@@ -235,6 +272,7 @@ export class Vault {
     this.master = m
     this.header = h
     await this.deriveJournalKey()
+    this.grantReauth() // secret du coffre tapé à l'instant : le PIN proposé ensuite ne le redemande pas
     return true
   }
 
@@ -246,9 +284,10 @@ export class Vault {
     await this.saveHeader(h)
   }
 
-  /** Nouvelle clé de secours : l'ancienne ne marche plus. */
+  /** Nouvelle clé de secours : l'ancienne ne marche plus. Exige confirmPassword juste avant. */
   async newRecovery(): Promise<string> {
     if (!this.header || !this.master) throw new db.LockedError()
+    this.takeReauth()
     const code = random(K.RECOVERY_BYTES)
     const h = { ...this.header, changed: Date.now(), rec: await K.wrap(await K.recoveryKey(code, this.header.id), this.master, this.aad('rec')) }
     await this.saveHeader(h)
@@ -258,9 +297,11 @@ export class Vault {
   // ---------------------------------------------------------------- PIN (propre à cet appareil)
   async hasPin(): Promise<boolean> { return !!(await db.get<PinRecord>('meta', 'pin')) }
 
+  /** Exige confirmPassword juste avant (ou la création du coffre). */
   async setPin(pin: string) {
     if (!this.header || !this.master) throw new db.LockedError()
     if (!/^\d{6}$/.test(pin)) throw new Error('Le PIN doit faire 6 chiffres')
+    this.takeReauth()
     const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams, ...(this.pinKdf ?? {}) }
     const inner = await K.wrap(await K.passwordKey(pin, kdf), this.master, this.aad('pin'))
     const rec: PinRecord = { kdf, w: inner, tries: 0 }
@@ -311,10 +352,14 @@ export class Vault {
   // ---------------------------------------------------------------- empreinte / passkey (propre à cet appareil)
   async bioInfo(): Promise<BioRecord | null> { return (await db.get<BioRecord>('meta', 'bio').catch(() => undefined)) ?? null }
 
-  /** Enregistre le déverrouillage par passkey : `secret` = sortie PRF de la passkey pour `salt`. */
+  /**
+   * Enregistre le déverrouillage par passkey : `secret` = sortie PRF de la passkey pour `salt`.
+   * Exige confirmPassword juste avant.
+   */
   async setBio(cred: string, salt: string, secret: Uint8Array, label: string) {
     if (!this.header || !this.master) throw new db.LockedError()
     if (secret.length < 32) throw new Error('secret trop court')
+    this.takeReauth()
     const w = await K.wrap(await bioKey(secret, salt), this.master, this.aad('bio'))
     await db.put('meta', { cred, salt, w, label, created: Date.now() } satisfies BioRecord, 'bio')
   }

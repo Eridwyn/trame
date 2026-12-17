@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import * as db from '../src/store/db'
 import { NoteStore } from '../src/store/notes'
-import { Vault, PIN_TRIES } from '../src/store/vault'
+import { Vault, PIN_TRIES, ReauthError, REAUTH_MS } from '../src/store/vault'
 import { makeZipBackup, readZipBackup, restoreVaultContent } from '../src/store/backup'
 import { readZip, writeZip } from '../src/store/zip'
 import { fromDataUrl, load } from '../src/store/assets'
@@ -103,6 +103,8 @@ describe('coffre', () => {
     const v = await newVault(); const code = await v.create('pw')
     const v2 = await restart()
     expect(await v2.unlockRecovery(code.toLowerCase().replace(/0/g, 'o').replace(/-/g, ' '))).toBe(true)
+    await expect(v2.newRecovery()).rejects.toThrow(ReauthError) // ouvert par la clé de secours : mot de passe exigé
+    expect(await v2.confirmPassword('pw')).toBe(true)
     const fresh = await v2.newRecovery()
     const v3 = await restart()
     expect(await v3.unlockRecovery(code)).toBe(false)
@@ -195,5 +197,56 @@ describe('sauvegarde .zip chiffrée', () => {
     if (typeof c === 'string') throw new Error(c)
     expect(c.rejected).toEqual([victim.name])
     expect(c.notes.length).toBe(1)
+  })
+})
+
+describe('ajouter un moyen d’ouverture exige le mot de passe (audit 0.3.0)', () => {
+  it('session ouverte seule : clé de secours, PIN et passkey refusés', async () => {
+    const v = await newVault(); const code = await v.create('pw')
+    const v2 = await restart(); expect(await v2.unlockPassword('pw')).toBe(true)
+    await expect(v2.newRecovery()).rejects.toThrow(ReauthError)
+    await expect(v2.setPin('123456')).rejects.toThrow(ReauthError)
+    await expect(v2.setBio('Y3JlZA==', 'c2FsdA==', random(32), 'x')).rejects.toThrow(ReauthError)
+    expect(await v2.hasPin()).toBe(false)
+    expect(await v2.bioInfo()).toBeNull()
+    // l'ancienne clé de secours marche toujours
+    const v3 = await restart(); expect(await v3.unlockRecovery(code)).toBe(true)
+  })
+
+  it('ni un faux mot de passe, ni la clé de secours, ni un autre coffre ne comptent', async () => {
+    const v = await newVault(); const code = await v.create('pw')
+    const v2 = await restart(); expect(await v2.unlockPassword('pw')).toBe(true)
+    expect(await v2.confirmPassword('faux')).toBe(false)
+    expect(await v2.confirmPassword('')).toBe(false)
+    expect(await v2.confirmPassword(code)).toBe(false)
+    await expect(v2.setPin('123456')).rejects.toThrow(ReauthError)
+    v2.lock()
+    expect(await v2.confirmPassword('pw')).toBe(false) // coffre fermé : rien à comparer
+  })
+
+  it('le bon mot de passe autorise UN ajout, pendant 5 minutes', async () => {
+    const v = await newVault(); await v.create('pw')
+    const v2 = await restart(); expect(await v2.unlockPassword('pw')).toBe(true)
+    expect(await v2.confirmPassword('pw')).toBe(true)
+    await v2.setPin('123456')
+    await expect(v2.newRecovery()).rejects.toThrow(ReauthError) // consommé
+    expect(await v2.confirmPassword('pw')).toBe(true)
+    v2.dropReauth()
+    await expect(v2.newRecovery()).rejects.toThrow(ReauthError)
+    expect(await v2.confirmPassword('pw')).toBe(true)
+    const now = Date.now()
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + REAUTH_MS + 1)
+    try { await expect(v2.newRecovery()).rejects.toThrow(ReauthError) } finally { spy.mockRestore() }
+    expect(await v2.confirmPassword('pw')).toBe(true)
+    v2.lock(); expect(await v2.unlockPassword('pw')).toBe(true)
+    await expect(v2.newRecovery()).rejects.toThrow(ReauthError) // verrouiller oublie l'autorisation
+  })
+
+  it('après un changement de mot de passe, seul le nouveau compte', async () => {
+    const v = await newVault(); await v.create('ancien')
+    expect(await v.changePassword('ancien', 'nouveau')).toBe(true)
+    expect(await v.confirmPassword('ancien')).toBe(false)
+    expect(await v.confirmPassword('nouveau')).toBe(true)
+    expect(typeof (await v.newRecovery())).toBe('string')
   })
 })

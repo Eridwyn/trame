@@ -5,7 +5,7 @@
 import { h, dialog, toast, $ } from './dom'
 import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
-import { PIN_TRIES } from '../store/vault'
+import { PIN_TRIES, ReauthError } from '../store/vault'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
@@ -206,12 +206,18 @@ function pinOffer(v: Vault): Promise<void> {
     const submit = async () => {
       if (!/^\d{6}$/.test(p.value)) { m.textContent = 'Il faut exactement 6 chiffres.'; return }
       busy(go, true)
-      await v.setPin(p.value)
+      try {
+        await v.setPin(p.value)
+      } catch (e) {
+        // plus de 5 min depuis le mot de passe (clé de secours longue à ranger) : on ne bloque pas l'accueil
+        if (!(e instanceof ReauthError)) throw e
+        toast('PIN non activé (délai dépassé) : active-le depuis 🛡 Coffre et sécurité, avec ton mot de passe.', 8000)
+      }
       done()
     }
     go.onclick = () => void submit()
     p.onkeydown = (e) => { if (e.key === 'Enter') void submit() }
-    skip.onclick = () => done()
+    skip.onclick = () => { v.dropReauth(); done() }
   })
 }
 
@@ -381,8 +387,7 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
       bio ? act('Retirer l’empreinte / passkey', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') })
         : canBio ? act('🔐 Activer l’empreinte / Windows Hello / passkey', () => bioDialog(v)) : null,
       act('Nouvelle clé de secours', async () => {
-        const ok = await dialog({ title: 'Nouvelle clé de secours', body: 'L’ancienne clé ne marchera plus. Continuer ?', ok: 'Créer une nouvelle clé' })
-        if (!ok) return
+        if (!(await reauth(v, 'Nouvelle clé de secours', 'L’ancienne clé ne marchera plus.', 'Créer une nouvelle clé'))) return
         const code = await v.newRecovery()
         await showRecoveryDialog(code)
       }),
@@ -398,6 +403,25 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
   await dialog({ title: 'Coffre et sécurité', body, ok: 'Fermer', cancel: false, wide: true })
 }
 
+/**
+ * Redemande le mot de passe (pas le PIN, ni l'empreinte) avant d'ajouter un moyen d'ouverture : une session
+ * laissée ouverte ne doit pas suffire à se créer un double des clés (audit 0.3.0). `extra` : champs en plus,
+ * vérifiés par `check` (message d'erreur, ou null) avant le mot de passe. Rend false si on annule.
+ */
+async function reauth(v: Vault, title: string, intro: string | Node, ok: string, extra: Node[] = [], check?: () => string | null): Promise<boolean> {
+  const pw = pwInput(), m = msg()
+  const body = h('div', {}, typeof intro === 'string' ? h('p', { textContent: intro }) : intro, ...extra, field('Mot de passe du coffre', pw),
+    h('p', { class: 'muted small', textContent: 'Par sécurité, Trame redemande ton mot de passe (pas le PIN ni l’empreinte) avant d’ajouter un moyen d’ouvrir le coffre.' }), m)
+  for (;;) {
+    if (!(await dialog({ title, body, ok }))) { v.dropReauth(); return false }
+    const bad = check?.()
+    if (bad) { m.textContent = bad; continue }
+    if (await v.confirmPassword(pw.value)) { pw.value = ''; return true }
+    m.textContent = 'Mot de passe incorrect.'
+    pw.value = ''
+  }
+}
+
 /** Enregistre une passkey pour ce coffre, sur cet appareil seulement (comme le PIN). */
 async function bioDialog(v: Vault) {
   const kind = h('select', {},
@@ -407,7 +431,7 @@ async function bioDialog(v: Vault) {
     h('p', { textContent: 'Ouvre Trame avec ton empreinte, Windows Hello ou une passkey (Bitwarden…), sans taper ton mot de passe. Valable seulement sur cet appareil ; le mot de passe et la clé de secours marchent toujours.' }),
     h('p', { class: 'muted small', textContent: 'Il faut une passkey qui sait fournir une clé de déverrouillage (extension « PRF ») : Android récent, Windows 11 à jour avec Chrome ou Edge récents, Bitwarden récent. Sinon Trame te le dira, sans rien changer au coffre.' }),
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Passkey' }), kind))
-  if (!(await dialog({ title: 'Empreinte, Windows Hello ou passkey', body, ok: 'Créer la passkey' }))) return
+  if (!(await reauth(v, 'Empreinte, Windows Hello ou passkey', body, 'Créer la passkey'))) return
   let saved = false
   try {
     const label = `Trame · ${new Date().toLocaleDateString('fr-FR')}`
@@ -447,15 +471,12 @@ async function changePasswordDialog(v: Vault) {
 }
 
 async function pinDialog(v: Vault) {
-  const p = pinInput(), m = msg()
+  const p = pinInput()
   const warn = await portablePin(v)
-  const body = h('div', {}, h('p', { textContent: 'Valable seulement dans ce navigateur.' }), warn ? h('p', { class: 'muted small', textContent: warn }) : null, field('PIN (6 chiffres)', p), m)
-  for (;;) {
-    const ok = await dialog({ title: 'PIN', body, ok: 'Enregistrer' })
-    if (!ok) return
-    if (!/^\d{6}$/.test(p.value)) { m.textContent = 'Il faut exactement 6 chiffres.'; continue }
-    await v.setPin(p.value); toast('PIN enregistré ✅'); return
-  }
+  const intro = h('div', {}, h('p', { textContent: 'Valable seulement dans ce navigateur.' }), warn ? h('p', { class: 'muted small', textContent: warn }) : null)
+  const ok = await reauth(v, 'PIN', intro, 'Enregistrer', [field('PIN (6 chiffres)', p)], () => (/^\d{6}$/.test(p.value) ? null : 'Il faut exactement 6 chiffres.'))
+  if (!ok) return
+  await v.setPin(p.value); toast('PIN enregistré ✅')
 }
 
 /**
