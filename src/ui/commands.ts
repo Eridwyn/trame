@@ -12,6 +12,7 @@ import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
 import { openAI } from '../ai/panel'
 import { openTools } from '../tools/panel'
+import { openTemplatePicker, saveAsTemplate } from '../templates/ui'
 /** Le graphe est chargé à la demande (il n'alourdit pas le démarrage). */
 const openGraph = (a: App, o?: { local?: boolean }) => void import('../graph/page').then((m) => m.openGraph(a, o)).catch((e) => toast('Graphe indisponible : ' + (e instanceof Error ? e.message : String(e))))
 import { ctx } from '../editor/context'
@@ -35,6 +36,8 @@ let list: Command[] | null = null
 export function appCommands(): Command[] {
   return (list ??= [
     { name: 'nouvelle', icon: '＋', label: 'Nouvelle note (Ctrl+Alt+N)', also: ['note', 'creer'], when: (a) => !a.readOnly, run: (a, arg) => a.newNote(arg) },
+    { name: 'modele', icon: '📋', label: 'Nouvelle note depuis un modèle', also: ['template', 'gabarit'], mod: 'modeles', when: (a) => !a.readOnly, run: (a, arg) => void openTemplatePicker(a, undefined, arg) },
+    { name: 'enregistrer-modele', icon: '📋', label: 'Enregistrer la note ouverte comme modèle', also: ['template'], mod: 'modeles', when: (a) => note(a) && !a.readOnly, run: (a) => void saveAsTemplate(a) },
     { name: 'jour', icon: '📅', label: 'Note du jour', also: ['journal', 'aujourdhui'], run: (a) => a.dailyNote() },
     { name: 'accueil', icon: '🏠', label: 'Tableau de bord (clic sur « Trame »)', also: ['tableau', 'home'], mod: 'tableau', run: (a) => a.showHome() },
     { name: 'graphe', icon: '🕸', label: 'Graphe des liens (Alt+G)', also: ['carte', 'liens'], mod: 'graphe', run: (a) => openGraph(a) },
@@ -63,7 +66,7 @@ export function appCommands(): Command[] {
       run: (a) => { if (!noteToWrite(a)) return; ctx.editDrawing(null, (src, plan) => { a.editor.chain().focus().insertDrawing(src).run(); if (plan) a.editor.chain().focus().insertContent(plan).run() }) },
     },
     { name: 'calcul-ip', icon: '🧮', label: 'Outils réseau : calcul IP, VLSM, ports, OSI (Alt+O)', also: ['ip', 'vlsm', 'reseau', 'masque'], mod: 'reseau', run: (a) => openTools(a.editor) },
-    { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['modele', 'config'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
+    { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
     { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
     { name: 'ia', icon: '✨', label: 'Assistant IA (Alt+I)', also: ['assistant', 'claude'], mod: 'ia', run: (a) => openAI(a) },
     { name: 'dossier', icon: '📁', label: 'Nouveau dossier', when: (a) => !a.readOnly, run: (a, arg) => void a.addFolder(undefined, arg || undefined) },

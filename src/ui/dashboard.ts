@@ -11,6 +11,7 @@ import { attachPalette, available } from './palette'
 import { parseIp, calcNet, i2ip, maskOf } from '../tools/reseau'
 import { loadTemplates, visible as visibleTemplates } from '../modules/commandes'
 import { docText } from '../editor/text'
+import { isTemplateFolder } from '../templates/templates'
 import { themePicker } from './themes'
 import { storageInfo, fmtBytes } from '../store/persist'
 import { isDesktop } from '../platform/desktop'
@@ -334,6 +335,7 @@ export class Dashboard {
         const acts: [string, string, () => void, ModuleId?][] = [
           ['＋', 'Nouvelle note', () => app.newNote()],
           ['📅', 'Note du jour', () => app.dailyNote()],
+          ['📋', 'Depuis un modèle', () => app.run('modele'), 'modeles'],
           ['✏️', 'Dessin', () => app.run('dessin'), 'dessin'],
           ['📥', 'Capturer', () => app.run('capturer'), 'web'],
           ['🧮', 'Calcul IP', () => app.run('calcul-ip'), 'reseau'],
@@ -346,7 +348,7 @@ export class Dashboard {
         const g = h('div', { class: 'w-acts' })
         for (const [ic, label, f, mod] of acts) {
           if (mod && !isOn(mod)) continue
-          if (app.readOnly && /Nouvelle|jour|Dessin|Capturer|Importer/.test(label)) continue
+          if (app.readOnly && /Nouvelle|jour|modèle|Dessin|Capturer|Importer/.test(label)) continue
           if (label === 'Explorateur' && isPhone()) continue
           const b = h('button', { type: 'button', class: 'w-act' }, h('span', { textContent: ic }), h('small', { textContent: label }))
           b.onclick = f
@@ -441,6 +443,7 @@ function tasksWidget(app: App, body: HTMLElement, box: HTMLElement) {
   let total = 0
   const rows: HTMLElement[] = []
   for (const n of [...app.store.active].sort((a, b) => b.updated - a.updated)) {
+    if (isTemplateFolder(n.folder)) continue // les cases d'un modèle ne sont pas des choses à faire
     const tasks = openTasks(n.doc)
     total += tasks.length
     for (const t of tasks) {
