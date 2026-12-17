@@ -61,6 +61,20 @@ function applyInert() {
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"]),[contenteditable="true"]'
 
 /**
+ * L'élément qui avait le focus a disparu (note fermée, liste redessinée…) : le focus va à la fenêtre
+ * encore ouverte en dessous, sinon au contenu principal (<main> : la note ou le tableau de bord), jamais perdu dans le vide.
+ */
+export function focusFallback() {
+  const under = modals[modals.length - 1]
+  const target = under
+    ? under.querySelector<HTMLElement>(FOCUSABLE) ?? under
+    : document.querySelector<HTMLElement>('main')
+  if (!target) return
+  if (!target.matches(FOCUSABLE) && !target.hasAttribute('tabindex')) target.tabIndex = -1
+  target.focus({ preventScroll: true })
+}
+
+/**
  * Rend modale une fenêtre `.overlay` > `box` : rôle et nom pour les lecteurs d'écran (titre h2/h3),
  * focus gardé dedans (Tab boucle), reste de la page inerte, Échap = `cancel`, focus rendu à
  * l'élément d'origine à la fermeture. Un clic sur le voile annule, sauf si un champ a été modifié.
@@ -72,9 +86,13 @@ export function modal(ov: HTMLElement, box: HTMLElement, cancel: () => void): ()
   box.setAttribute('aria-modal', 'true')
   const title = box.querySelector('h1,h2,h3')
   if (title) { title.id ||= 'dlg-t' + ++dlgIds; box.setAttribute('aria-labelledby', title.id) }
-  let dirty = false
-  box.addEventListener('input', () => { dirty = true })
-  box.addEventListener('change', () => { dirty = true })
+  // texte tapé et pas encore validé (comparé à ce que le champ contenait en arrivant) : un clic à côté le perdrait
+  const initial = new WeakMap<HTMLInputElement | HTMLTextAreaElement, string>()
+  const fields = () => [...box.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input:not([type]), input[type=text], input[type=search], input[type=url], input[type=email], input[type=number], input[type=password], input[type=tel]')]
+  const remember = () => { for (const f of fields()) if (!initial.has(f)) initial.set(f, f.value) }
+  remember()
+  box.addEventListener('focusin', remember)
+  const unsaved = () => fields().some((f) => !f.readOnly && !f.disabled && f.value.trim() !== '' && f.value !== (initial.get(f) ?? f.defaultValue) && f.dataset.saved === undefined)
   const top = () => modals[modals.length - 1] === ov
   const onKey = (e: KeyboardEvent) => {
     if (!top()) return
@@ -86,7 +104,18 @@ export function modal(ov: HTMLElement, box: HTMLElement, cancel: () => void): ()
     if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus() }
     else if (!e.shiftKey && (i === -1 || i === f.length - 1)) { e.preventDefault(); f[0].focus() }
   }
-  ov.addEventListener('mousedown', (e) => { if (e.target !== ov) return; if (dirty) e.preventDefault(); else cancel() }) // saisie en cours : le clic à côté ne perd rien (ni le focus)
+  // clic à côté : ferme, même après avoir coché ou choisi quelque chose (enregistré aussitôt) ; seulement s'il reste
+  // du texte tapé et pas validé, on demande d'abord (sans perdre le focus ni la saisie)
+  let asking = false
+  ov.addEventListener('mousedown', (e) => {
+    if (e.target !== ov || !top()) return
+    if (!unsaved()) { cancel(); return }
+    e.preventDefault()
+    if (asking) return
+    asking = true
+    void dialog({ title: 'Fermer sans valider ?', body: 'Ce que tu as tapé dans cette fenêtre n’a pas été validé : il sera perdu.', ok: 'Fermer quand même', cancel: 'Continuer', danger: true })
+      .then((ok) => { asking = false; if (ok) cancel() })
+  })
   document.addEventListener('keydown', onKey)
   if (!ov.isConnected) document.body.append(ov)
   modals.push(ov)
@@ -105,6 +134,7 @@ export function modal(ov: HTMLElement, box: HTMLElement, cancel: () => void): ()
     ov.remove()
     applyInert()
     if (back && back.isConnected && back !== document.body && !back.closest('[inert]')) back.focus({ preventScroll: true })
+    else focusFallback()
   }
   return release
 }
@@ -148,7 +178,7 @@ export function popMenu(x: number, y: number, items: ({ label: string; act: () =
   // focus rendu à l'origine (Échap, ou avant l'action : une fenêtre ouverte par l'action le rendra là)
   const close = (restore = false) => {
     m.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', blur)
-    if (restore && prev?.isConnected && prev !== document.body) prev.focus({ preventScroll: true })
+    if (restore) { if (prev?.isConnected && prev !== document.body && !prev.closest('[inert]')) prev.focus({ preventScroll: true }); else focusFallback() }
   }
   const blur = () => close()
   const out = (e: MouseEvent) => { if (!m.contains(e.target as Node)) close() }

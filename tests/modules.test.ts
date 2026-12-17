@@ -60,3 +60,20 @@ describe('nouveau module après un choix déjà enregistré', () => {
     expect(resolve({ profile: 'perso', on: ['reseau'], t: 1, known: ['reseau', 'commandes', 'dessin', 'pdf', 'video', 'web', 'ia', 'tableau', 'graphe'] })).toEqual(['reseau'])
   })
 })
+
+describe('modules inconnus ici (B8)', () => {
+  it('un appareil pas à jour garde les modules qu’il ne connaît pas : ils ne se réactivent pas ailleurs', async () => {
+    const { withUnknown, resolve } = await import('../src/modules/modules')
+    // choix fait sur un appareil plus récent : « futur » connu et coupé, « autre » connu et allumé
+    const before = { profile: 'perso', on: ['reseau', 'autre'], t: 1, known: ['reseau', 'dessin', 'futur', 'autre'] } as never
+    const mine = { profile: 'perso', on: ['reseau'], t: 2, known: ['reseau', 'dessin'] } as never
+    const saved = withUnknown(mine, before)
+    expect(saved.known).toContain('futur')
+    expect(saved.on).toContain('autre')
+    expect(saved.on).not.toContain('futur')
+    // l'appareil récent relit : « futur » reste coupé (il était connu), « autre » reste allumé
+    const ids = resolve(saved)
+    expect(ids).not.toContain('futur' as never)
+    expect(withUnknown(mine, undefined)).toBe(mine)
+  })
+})

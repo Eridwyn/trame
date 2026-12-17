@@ -1,7 +1,10 @@
-import { describe, it, expect, afterEach, vi } from 'vitest'
+import { beforeAll, describe, it, expect, afterEach, vi } from 'vitest'
 import { Editor } from '@tiptap/core'
 import { schemaExtensions } from '../src/editor/schema'
-import { colorKey, guessed, IDLE_MS, LIVE_MAX } from '../src/editor/code'
+import { colorKey, guessed, IDLE_MS, LIVE_MAX , loadCodeColors } from '../src/editor/code'
+
+// couleurs chargées à la demande : chargées une fois avant les essais
+beforeAll(() => loadCodeColors())
 
 const open: Editor[] = []
 afterEach(() => { open.splice(0).forEach((e) => e.destroy()); vi.useRealTimers() })

@@ -9,6 +9,7 @@ import { isTrameBackup, restoreBackup, makeZipBackup, readZipBackup, restoreVaul
 
 /** Import de la sauvegarde JSON de l'ancien carnet, avec rapport de contrôle avant d'écrire quoi que ce soit. */
 export async function openImport(app: App) {
+  if (!app.roomToWrite()) return // stockage plein : rien de nouveau n'est écrit
   const [file] = await pickFiles('.json,application/json,.zip,application/zip,.trame', false)
   if (!file) return
   if (/\.trame$/i.test(file.name) || isPackage(await file.arrayBuffer())) return importPackage(app, file)

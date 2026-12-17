@@ -5,8 +5,8 @@
 
 export interface StorageInfo { persisted: boolean | null; usage: number | null; quota: number | null }
 
-/** Au-delà de cette part de la place permise, Trame prévient. */
-export const NEAR_FULL = 0.8
+/** Au-delà de cette part de la place permise, Trame prévient (bandeau bien visible, voir space.ts). */
+export const NEAR_FULL = 0.9
 
 export async function storageInfo(): Promise<StorageInfo> {
   const s = navigator.storage
@@ -43,7 +43,7 @@ export function describe(i: StorageInfo, hasSync: boolean): { text: string; warn
   if (i.persisted === true) parts.push('🔒 Protégé : le navigateur ne l’effacera pas tout seul.')
   else if (i.persisted === false) parts.push('⚠ Non protégé : si le disque est presque plein, le navigateur peut effacer les données de Trame.')
   const full = nearFull(i)
-  if (full) parts.push('⚠ La place est presque toute prise : fais le ménage des fichiers joints ou libère de la place sur le disque.')
+  if (full) parts.push('⚠ La place est presque toute prise : « Libérer de la place » (historique, notes lourdes), ou libère de la place sur le disque. Une fois plein, les notes passent en lecture seule pour ne rien perdre.')
   const risky = full || i.persisted === false
   if (risky && !hasSync) parts.push('Sans synchro, ce navigateur est la seule copie de ton coffre : ajoute Google Drive, ton NAS ou un dossier.')
   return { text: parts.join(' '), warn: risky && !hasSync || full }

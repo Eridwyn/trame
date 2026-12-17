@@ -30,6 +30,7 @@ import type { Vault } from '../store/vault'
 import type { Storage } from './storage'
 import type { Note, Version } from '../model'
 import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modules'
+import { KEY as GRAPH_KEY, mergeGraphPrefs, type GraphPrefs } from '../graph/prefs'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
@@ -608,10 +609,11 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           await upload(name, L)
           return false
         }
-        if (rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === LINKS_KEY) {
+        if (rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === LINKS_KEY || rec.k === GRAPH_KEY) {
           // réglages modifiés des deux côtés : fusion (le plus récent gagne, modèle par modèle)
           const mine = await db.get<never>('meta', rec.k)
-          const merged = rec.k === MOD_KEY ? mergeModules(mine, rec.v as ModuleState) : rec.k === TPL_KEY ? mergeTemplates(mine, rec.v as TemplateStore) : mergeLinks(mine, rec.v as LinkStore)
+          const merged = rec.k === MOD_KEY ? mergeModules(mine, rec.v as ModuleState) : rec.k === TPL_KEY ? mergeTemplates(mine, rec.v as TemplateStore)
+            : rec.k === GRAPH_KEY ? mergeGraphPrefs(mine, rec.v as GraphPrefs) : mergeLinks(mine, rec.v as LinkStore)
           if (JSON.stringify(merged) === JSON.stringify(rec.v)) {
             if ((await stillHere(L)) !== true) { rep.postponed++; return false }
             await storeRaw('meta', rec.k, data, rec.v); state.files[name] = { l: await sha(data), r: remote.get(name)! }; rep.changedNotes.push(''); return false

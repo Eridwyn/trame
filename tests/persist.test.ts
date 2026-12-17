@@ -25,7 +25,8 @@ d('stockage du navigateur', () => {
     expect(r.text).not.toContain('seule copie')
   })
   it('presque plein : alerte même avec synchro', () => {
-    const i = { persisted: true, usage: 85, quota: 100 }
+    const i = { persisted: true, usage: 92, quota: 100 }
+    expect(nearFull({ persisted: true, usage: 85, quota: 100 })).toBe(false)
     expect(nearFull(i)).toBe(true)
     expect(describe(i, true).warn).toBe(true)
   })

@@ -11,6 +11,7 @@
  * - Compression « deflate » du navigateur, seulement si elle fait gagner de la place
  *   (une photo JPEG est déjà compressée).
  */
+import { gcm } from '@noble/ciphers/aes.js'
 import { buf, concat, random } from './bytes'
 
 const MAGIC0 = 0x54, MAGIC1 = 0x52, VERSION = 1
@@ -53,6 +54,16 @@ export async function seal(key: CryptoKey, plain: Uint8Array, compress = true): 
   const iv = random(12)
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: buf(iv), additionalData: buf(head) }, key, buf(body)))
   return concat(head, iv, ct)
+}
+
+/**
+ * Même enveloppe, chiffrée SANS attendre (AES-256-GCM en JavaScript, sans compression) : pour la fermeture de
+ * l'onglet, où le navigateur n'attend pas la fin d'une opération asynchrone. Relue par open() comme les autres.
+ */
+export function sealSync(rawKey: Uint8Array, plain: Uint8Array): Uint8Array {
+  const head = new Uint8Array([MAGIC0, MAGIC1, VERSION, 0])
+  const iv = random(12)
+  return concat(head, iv, gcm(rawKey, iv, head).encrypt(plain))
 }
 
 export const isEnvelope = (b: Uint8Array): boolean => b.length >= 32 && b[0] === MAGIC0 && b[1] === MAGIC1

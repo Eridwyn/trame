@@ -23,6 +23,7 @@ const report = (c: Clip) => c.images.failed ? ` (${c.images.failed} image${c.ima
 
 export async function openClipper(app: App) {
   if (app.readOnly) { toast('Lecture seule'); return }
+  if (!app.roomToWrite()) return // stockage plein : rien de nouveau n'est écrit
   const relay = await hasRelay()
   const url = h('input', { class: 'dlg-in', type: 'url', placeholder: 'https://… colle l’adresse d’une page', spellcheck: false })
   const go = h('button', { class: 'btn primary', textContent: '📥 Capturer', disabled: !relay })

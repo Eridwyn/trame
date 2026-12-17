@@ -53,6 +53,8 @@ export const KEY = 'modules'
 const DEFAULT: ModuleState = { profile: 'tssr', on: PROFILES[0].on, t: 0 }
 
 let state: ModuleState = DEFAULT
+/** Choix tel que rangé dans le coffre (peut citer des modules d'une version plus récente de Trame). */
+let stored: ModuleState | undefined
 const listeners = new Set<() => void>()
 
 export const current = () => state
@@ -61,6 +63,7 @@ export function onModules(f: () => void) { listeners.add(f); return () => listen
 
 export async function loadModules() {
   const s = await db.get<ModuleState>('meta', KEY)
+  stored = s && Array.isArray(s.on) ? s : undefined
   state = s && Array.isArray(s.on) ? { ...s, on: resolve(s) } : DEFAULT
   listeners.forEach((f) => f())
 }
@@ -68,7 +71,23 @@ export async function loadModules() {
 export async function saveModules(on: ModuleId[]) {
   state = { profile: profileOf(on), on: [...on], t: Date.now(), known: MODULES.map((m) => m.id) }
   listeners.forEach((f) => f())
-  await db.put('meta', state, KEY)
+  stored = withUnknown(state, stored)
+  await db.put('meta', stored, KEY)
+}
+
+/**
+ * Ce qu'on range : le choix d'ici, plus les modules qu'une version PLUS RÉCENTE de Trame connaissait et que
+ * celle-ci ignore (gardés tels quels dans `known` et `on`). Sans ça, un appareil pas à jour qui enregistre
+ * ses modules ferait croire aux autres que ces modules sont nouveaux : ils se réactiveraient tout seuls.
+ */
+export function withUnknown(mine: ModuleState, before: ModuleState | undefined): ModuleState {
+  if (!before) return mine
+  const here = new Set<string>(MODULES.map((m) => m.id))
+  const foreignKnown = (before.known ?? []).filter((id) => !here.has(id))
+  const foreignOn = (before.on ?? []).filter((id) => !here.has(id))
+  if (!foreignKnown.length && !foreignOn.length) return mine
+  // le profil tout prêt n'a plus de sens avec des modules d'ailleurs : choix personnalisé
+  return { ...mine, profile: 'perso', on: [...mine.on, ...foreignOn], known: [...(mine.known ?? []), ...foreignKnown] }
 }
 
 /** Le profil qui correspond exactement à une liste de modules, ou « perso ». */

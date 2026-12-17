@@ -43,7 +43,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') (window as unknown 
 
 if (isDesktop()) {
   // Trame.exe : l'appli est dans l'exe (pas de service worker) ; à la fermeture on enregistre et on range dans le coffre
-  void onClose(async () => { app.commitEditor(); await app.store.flush(); await app.sync.syncNow() })
+  void onClose(async () => { app.commitEditor(); app.store.writeJournalNow(); await app.store.flush(); await app.sync.syncNow() })
   watchUpdates(app)
 } else {
   const updateSW = registerSW({

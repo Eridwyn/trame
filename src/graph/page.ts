@@ -1,11 +1,12 @@
 /**
  * Graphe des liens en pleine page (Alt+G, ou depuis le tableau de bord), et le petit graphe du tableau de bord.
  * Tout marche sans rien régler ; les réglages (filtres, groupes de couleurs, affichage, forces, vues enregistrées)
- * sont dans un panneau replié. Réglages gardés sur cet appareil.
+ * sont dans un panneau replié. Réglages rangés dans le coffre (chiffrés, synchronisés : voir prefs.ts).
  */
 import type { App } from '../ui/app'
 import { h, toast, fold } from '../ui/dom'
-import { buildGraph, filterGraph, factsOf, equipmentOfSvg, DEFAULT_FILTERS, type Filters, type GNode, type GroupKind } from './data'
+import { buildGraph, filterGraph, factsOf, equipmentOfSvg, type GNode, type GroupKind } from './data'
+import { loadGraphPrefs, saveGraphPrefs as savePrefs, flushGraphPrefs, type GraphPrefs, type Settings, type SavedView } from './prefs'
 import { GraphView, DEFAULT_LOOK, PALETTE, type Look } from './view'
 import * as assets from '../store/assets'
 import { folderTree } from '../clip/folder'
@@ -13,26 +14,8 @@ import { isOn } from '../modules/modules'
 import { isPhone } from '../ui/phone'
 import { modal } from '../ui/dom'
 
-export type Settings = Filters & Look & { local: boolean }
-export interface SavedView { name: string; s: Settings }
-interface Stored { s: Settings; views: SavedView[]; panel: boolean }
-
-const KEY = 'trame-graph'
-const DEFAULTS: Settings = { ...DEFAULT_FILTERS, ...DEFAULT_LOOK, local: false, depth: 2 }
-
-export function loadGraphPrefs(): Stored {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || 'null') as Partial<Stored> | null
-    const s = { ...DEFAULTS, ...(raw?.s ?? {}) }
-    s.groups = Array.isArray(s.groups) ? s.groups.filter((g) => g && typeof g.value === 'string' && /^#[0-9a-f]{6}$/i.test(g.color)) : []
-    s.folders = Array.isArray(s.folders) ? s.folders.filter((x) => typeof x === 'string') : []
-    s.tags = Array.isArray(s.tags) ? s.tags.filter((x) => typeof x === 'string') : []
-    return { s, views: Array.isArray(raw?.views) ? raw!.views.filter((v) => v && typeof v.name === 'string').map((v) => ({ name: v.name, s: { ...DEFAULTS, ...v.s } })) : [], panel: !!raw?.panel }
-  } catch { return { s: { ...DEFAULTS }, views: [], panel: false } }
-}
-// le texte tapé dans le filtre n'est pas gardé (un mot recherché ne reste pas en clair sur le disque) ;
-// une vue enregistrée, elle, garde le sien : c'est un choix explicite
-const savePrefs = (p: Stored) => { try { localStorage.setItem(KEY, JSON.stringify({ ...p, s: { ...p.s, search: '' } })) } catch { /* plein : tant pis */ } }
+export type { Settings, SavedView }
+type Stored = GraphPrefs
 
 // ------------------------------------------------------------------ équipements des schémas (lus une fois)
 const eqCache = new Map<string, string[]>()
@@ -109,7 +92,7 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
   closeB.setAttribute('aria-label', 'Fermer le graphe')
   const panel = h('aside', { class: 'gp-panel' })
   panel.hidden = !prefs.panel
-  const help = h('p', { class: 'gp-help', textContent: isPhone() ? 'Touche un point pour ouvrir la note.' : 'Clic : ouvrir · glisser : déplacer · molette : zoomer · survol : voisins' })
+  const help = h('p', { class: 'gp-help', textContent: isPhone() ? 'Touche un point pour ouvrir la note.' : 'Clic : ouvrir · glisser : déplacer · molette : zoomer · survol : voisins · clavier : flèches de point en point, Entrée ouvre' })
   const box = h('div', { class: 'graph-page' },
     h('div', { class: 'gp-top' }, h('h2', { textContent: '🕸 Graphe des liens' }), scope, search, viewSel, count, h('span', { class: 'gp-sp' }), zOut, zIn, fitB, setB, closeB),
     h('div', { class: 'gp-body' }, h('div', { class: 'gp-main' }, canvasHost, help), panel))
@@ -117,7 +100,7 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
   const release = modal(ov, box, () => close())
   const view = new GraphView(canvasHost)
   view.look = s
-  const close = () => { view.destroy(); release(); page = null }
+  const close = () => { view.destroy(); release(); page = null; void flushGraphPrefs() }
   page = { close }
   closeB.onclick = close
   fitB.onclick = () => view.fit()

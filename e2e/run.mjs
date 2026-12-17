@@ -13,7 +13,7 @@ import { ROOT } from './env.mjs'
 export const TOUS = [
   'coffre', 'synchro', 'nas', 'drive', 'smoke', 'fermeture', 'dessin', 'interfaces', 'pdf', 'modules', 'partage',
   'lien', 'clipper', 'mobile', 'telephone-nas', 'explorateur', 'recherche', 'recherche-vitesse', 'ia', 'youtube',
-  'dossier', 'sous-dossiers', 'barre-etroite', 'sommaire', 'raccourcis', 'stockage', 'interface', 'securite', 'accueil', 'ouverture',
+  'dossier', 'sous-dossiers', 'barre-etroite', 'sommaire', 'raccourcis', 'stockage', 'plein', 'interface', 'securite', 'accueil', 'ouverture',
 ]
 
 const args = process.argv.slice(2)

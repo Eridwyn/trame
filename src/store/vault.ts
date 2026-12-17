@@ -38,6 +38,8 @@ export async function masterOf(h: K.VaultHeader, secret: string): Promise<Uint8A
 export class Vault {
   header: K.VaultHeader | null = null
   private master: Uint8Array | null = null
+  /** Clé de données en octets (journal de secours écrit sans attendre à la fermeture). */
+  private journalKey: Uint8Array | null = null
   /** pour les tests : Argon2 plus léger */
   kdfParams = K.KDF_DEFAULT
   /**
@@ -96,6 +98,7 @@ export class Vault {
   private async open(master: Uint8Array, convert = true) {
     this.master = master
     db.setKey(await K.dataKey(master))
+    await this.deriveJournalKey()
     if (convert) await this.encryptExisting()
   }
 
@@ -129,6 +132,8 @@ export class Vault {
   lock() {
     this.master?.fill(0)
     this.master = null
+    this.journalKey?.fill(0)
+    this.journalKey = null
     db.setKey(null, true)
   }
 
@@ -214,6 +219,7 @@ export class Vault {
     this.master?.fill(0)
     this.master = m
     this.header = h
+    await this.deriveJournalKey()
     return true
   }
 
@@ -291,6 +297,16 @@ export class Vault {
   async sealText(s: string): Promise<string> {
     if (!this.master) throw new db.LockedError()
     return toB64(await envelope.seal(await K.dataKey(this.master), utf8.encode(s)))
+  }
+  /** Chiffre sans attendre (fermeture de l'onglet) ; null si le coffre n'est pas ouvert. Relu par openText. */
+  sealTextSync(s: string): string | null {
+    if (!this.master || !this.journalKey) return null
+    return toB64(envelope.sealSync(this.journalKey, utf8.encode(s)))
+  }
+  private async deriveJournalKey() {
+    const old = this.journalKey
+    this.journalKey = this.master ? await K.dataKeyRaw(this.master) : null
+    old?.fill(0)
   }
   async openText(b64: string): Promise<string> {
     if (!this.master) throw new db.LockedError()

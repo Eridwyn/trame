@@ -5,7 +5,7 @@
  */
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
-import { storageInfo, askPersist, describe as describeStorage } from '../store/persist'
+import { storageInfo, askPersist, nearFull, describe as describeStorage } from '../store/persist'
 import { syncOnce, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
@@ -44,6 +44,9 @@ export interface SyncHost {
   isEditing(id: string): boolean
   refreshAfterSync(ids: string[], full?: boolean): Promise<void>
   banner(msg: string, kind: 'warn' | 'error', id?: string): HTMLElement
+  /** « Libérer de la place » (stockage du navigateur presque plein ou plein). */
+  freeSpace?(): void
+  spaceLevel?(): 'ok' | 'near' | 'full'
 }
 
 type Status = { kind: 'off' } | { kind: 'wait' } | { kind: 'busy' } | { kind: 'ok'; at: number } | { kind: 'error'; msg: string } | { kind: 'reconnect' }
@@ -593,6 +596,7 @@ export class SyncManager {
         info.persisted === false ? h('div', { class: 'lock-btns left' }, act('Demander la protection', async () => {
           toast(await askPersist() ? 'Stockage protégé 🔒' : 'Le navigateur a refusé pour l’instant. Installer Trame (icône ⊕ dans la barre d’adresse) ou la mettre en favori aide souvent.')
         })) : null,
+        this.app.freeSpace && (nearFull(info) || (this.app.spaceLevel?.() ?? 'ok') !== 'ok') ? h('div', { class: 'lock-btns left' }, act('Libérer de la place…', async () => { this.app.freeSpace?.() })) : null,
       ]
     }
     const body = h('div', { class: 'vault-settings' },

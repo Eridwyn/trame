@@ -22,7 +22,10 @@ import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
 import { startThemes } from './themes'
 import { isDesktop } from '../platform/desktop'
-import { storageInfo, nearFull, fmtBytes } from '../store/persist'
+import { fmtBytes } from '../store/persist'
+import { Space } from '../store/space'
+import { onQuota } from '../store/db'
+import { openSpace } from './space'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
@@ -35,7 +38,7 @@ import { letter, ctrlKey, altKey } from './keys'
 import { Dashboard, settingsBlock, dayTitle, JOURNAL } from './dashboard'
 import { attachPalette, openPalette, setCommands, wirePalette } from './palette'
 import { appCommands } from './commands'
-import { openGraph } from '../graph/page'
+import { loadGraphPrefsFromVault, setGraphPrefsWritable } from '../graph/prefs'
 import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
 
 const ALL = '__all', TRASH = '__trash'
@@ -48,6 +51,8 @@ function toggleFolder(f: string) { const s = openFolders(); if (s.has(f)) s.dele
 
 export class App {
   store = new NoteStore()
+  /** Place disponible : presque plein (alerte), plein (lecture seule, rien n'est perdu). */
+  space = new Space()
   vault = new Vault()
   sync = new SyncManager(this)
   search = new Search()
@@ -89,12 +94,15 @@ export class App {
     await gate(this.vault)
     this.store.crypt = this.vault
     this.layout()
+    this.wireSpace()
     this.store.onOrphan = () => this.banner('⚠ Un journal de secours n’a pas pu être lu (il vient d’un autre coffre, ou il est abîmé). Il est gardé à part dans ce navigateur (« trame-journal-orphelin ») : rien n’est effacé.', 'warn', 'journalOrphan')
     this.readOnly = !(await this.takeWriterLock())
     // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
     if (!this.readOnly) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
     await this.store.load()
     await loadModules()
+    setGraphPrefsWritable(!this.readOnly)
+    await loadGraphPrefsFromVault().catch((e) => console.warn('Trame : réglages du graphe', e))
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
     this.store.isEditing = (id) => this.isEditing(id)
@@ -118,11 +126,12 @@ export class App {
     })
     this.sync.onRender = () => this.home.refreshState()
     onModules(() => { if (this.atHome) { if (isOn('tableau')) this.home.render(); else this.showEmpty() } })
-    this.store.onState(() => this.renderStatus())
+    this.store.onState(() => { this.renderStatus(); if (this.store.state.kind === 'saved') this.space.checkSoon() })
     this.renderSide()
     this.renderStatus()
 
-    const last = localStorage.getItem('trame-last')
+    let last: string | null = null
+    try { last = localStorage.getItem('trame-last') } catch { /* stockage illisible : première note */ }
     const first = (last && this.store.get(last) && !this.store.get(last)!.trashed) ? last : this.sorted(this.store.active)[0]?.id
     if (isOn('tableau') && (this.home.startOnHome || !first)) this.showHome()
     else if (first) this.open(first)
@@ -154,9 +163,6 @@ export class App {
         if (localStorage.getItem(OFFER_SYNC)) { localStorage.removeItem(OFFER_SYNC); void this.sync.offerFirstSync() }
       })
       startLinkPurge()
-      if (!isDesktop()) setTimeout(() => void storageInfo().then((i) => {
-        if (nearFull(i)) this.banner(`⚠ Le stockage de ce navigateur est presque plein (${fmtBytes(i.usage!)} sur ${fmtBytes(i.quota!)}). Fais le ménage des fichiers joints (☁ Synchronisation) ou libère de la place sur le disque.`, 'warn', 'storageFull')
-      }), 5000)
     }
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
@@ -195,6 +201,7 @@ export class App {
     ctx.openAI = () => openAI(this)
     ctx.editDrawing = (src, done) => {
       if (this.readOnly) { toast('Lecture seule'); return }
+      if (!this.roomToWrite()) return
       this.commitEditor()
       void openDrawing(src, done, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })))
     }
@@ -296,7 +303,7 @@ export class App {
       if (mod && !e.altKey && k === 's') { e.preventDefault(); this.commitEditor(); void this.store.flush() }
       if (ctrlKey(e, 'l')) { e.preventDefault(); void lockNow(this, this.vault) }
       if (mod && e.altKey && !e.shiftKey && k === 'n') { e.preventDefault(); this.newNote() }
-      if (altKey(e, 'g') && isOn('graphe') && !document.querySelector('.overlay:not(.gp-ov)')) { e.preventDefault(); openGraph(this) }
+      if (altKey(e, 'g') && isOn('graphe') && !document.querySelector('.overlay:not(.gp-ov)')) { e.preventDefault(); void import('../graph/page').then((m) => m.openGraph(this)) }
     })
     const title = $('#title') as HTMLInputElement
     title.oninput = () => {
@@ -326,9 +333,10 @@ export class App {
     addEventListener('mousedown', mouse); addEventListener('mouseup', mouse) // empêche le navigateur de quitter Trame
   }
 
-  banner(msg: string, kind: 'warn' | 'error', id?: string) {
+  banner(msg: string, kind: 'warn' | 'error', id?: string, action?: { label: string; run: () => void }) {
     if (id) document.getElementById(id)?.remove()
     const b = h('div', { class: 'banner ' + kind, textContent: msg })
+    if (action) { const x = h('button', { type: 'button', class: 'btn small', textContent: action.label }); x.onclick = action.run; b.append(x) }
     if (kind === 'error') b.setAttribute('role', 'alert') // arrêt de synchro, échec d'enregistrement : annoncés tout de suite
     if (id) b.id = id
     $('#banners').append(b)
@@ -353,12 +361,13 @@ export class App {
     void fromLink
     if (n.trashed && !fromLink) { /* consultation depuis la corbeille */ }
     this.current = n
-    localStorage.setItem('trame-last', id)
     this.leaveHome()
     $('#empty').hidden = true
     ;($('.paper') as HTMLElement).hidden = false
     ;($('#title') as HTMLInputElement).value = n.title
     this.showDoc(n.doc)
+    // après l'affichage, et sans jamais bloquer l'ouverture (stockage plein : tant pis pour « dernière note »)
+    try { localStorage.setItem('trame-last', id) } catch (e) { console.warn('Trame : dernière note non retenue', e) }
     if (this.query.trim()) this.searchMarksInNote()
     else this.find.refresh()
     this.editing = false
@@ -397,7 +406,7 @@ export class App {
     else document.getElementById('newerNote')?.remove()
   }
 
-  canEdit() { return !this.readOnly && !this.newer && !!this.current && !this.current.trashed && (!isPhone() || this.editing) }
+  canEdit() { return !this.readOnly && !this.newer && !this.space.full && !!this.current && !this.current.trashed && (!isPhone() || this.editing) }
 
   applyEditable() {
     const ok = this.canEdit()
@@ -412,7 +421,66 @@ export class App {
     b.setAttribute('aria-label', b.title)
     // sans note modifiable, la barre de mise en forme est grisée et ignorée au clavier
     const tb = $('#toolbar'); tb.inert = !ok; tb.classList.toggle('off', !ok)
-    b.disabled = this.readOnly || this.newer || !this.current || !!this.current.trashed
+    b.disabled = this.readOnly || this.newer || this.space.full || !this.current || !!this.current.trashed
+  }
+
+  // ------------------------------------------------------------------ place
+  /** Stockage presque plein / plein : bandeau, lecture seule, message si on essaie d'écrire. */
+  private wireSpace() {
+    this.space.estimate = !isDesktop()
+    onQuota(() => this.space.hit())
+    this.store.paused = () => this.space.full
+    this.space.on(() => this.applySpace())
+    void this.space.check().catch((e) => console.warn('Trame : lecture de la place', e))
+    // relue de temps en temps (une synchro, un import peuvent remplir sans qu'on tape)
+    setInterval(() => this.space.checkSoon(60_000), 60_000)
+    // plein : toute tentative d'écrire dans la note explique pourquoi (au lieu de ne rien faire)
+    const typing = (e: KeyboardEvent | ClipboardEvent | DragEvent) => {
+      if (!this.space.full || !this.current || this.atHome) return
+      const t = e.target as HTMLElement | null
+      if (t?.closest('.overlay, .dlg, .ctxmenu, #findHost, .search, .side')) return
+      if (e instanceof KeyboardEvent) {
+        if (e.ctrlKey || e.metaKey || e.altKey) { if (!(letter(e) === 'v' && !e.altKey)) return }
+        else if (e.key.length !== 1 && !['Enter', 'Backspace', 'Delete', 'Tab'].includes(e.key)) return
+        if (e.key === 'Tab' && !t?.closest('.paper')) return
+        if (!t?.closest('.paper') && t !== document.body) return
+      } else if (!t?.closest('.paper')) return
+      e.preventDefault()
+      void openSpace(this, 'typing')
+    }
+    document.addEventListener('keydown', typing, true)
+    document.addEventListener('paste', typing, true)
+    document.addEventListener('drop', typing, true)
+  }
+
+  private applySpace() {
+    const l = this.space.level
+    document.body.classList.toggle('storage-full', l === 'full')
+    const i = this.space.info
+    const pct = i.usage != null && i.quota ? ` (${fmtBytes(i.usage)} sur ${fmtBytes(i.quota)}, ${Math.min(100, Math.round((i.usage / i.quota) * 100))} %)` : ''
+    const act = { label: 'Libérer de la place…', run: () => void openSpace(this) }
+    if (l === 'full') this.banner(`⛔ Stockage plein${pct} : tes notes sont en lecture seule pour ne rien perdre. Rien de ce qui est enregistré n’est touché.`, 'error', 'storageFull', act)
+    else if (l === 'near') this.banner(`⚠ Le stockage de ce navigateur est presque plein${pct}. Au-delà de 97 %, les notes passeront en lecture seule.`, 'warn', 'storageFull', act)
+    else document.getElementById('storageFull')?.remove()
+    if (this.editor) { this.applyEditable(); this.renderStatus() }
+  }
+
+  freeSpace() { void openSpace(this) }
+  spaceLevel() { return this.space.level }
+
+  /** Après un ménage : relit la place, et enregistre ce qui attendait si elle est revenue. */
+  async retrySpace() {
+    await this.space.retry()
+    if (!this.space.full && this.store.isDirty()) await this.store.flush()
+  }
+
+  /** Suppression définitive d'une note (depuis « Libérer de la place »). */
+  async purgeNote(id: string) {
+    this.commitEditor()
+    await this.store.purge(id)
+    this.history = this.history.filter((x) => x !== id); this.fwd = this.fwd.filter((x) => x !== id)
+    if (this.current?.id === id) this.showEmpty()
+    this.renderSide(); this.renderNav()
   }
 
   setEditing(on: boolean) {
@@ -513,9 +581,18 @@ export class App {
   /** Note du jour (dossier Journal) : ouverte, ou créée. */
   dailyNote() {
     const title = dayTitle()
-    const n = this.store.active.find((x) => x.title === title)
-    if (n) { this.open(n.id); return }
+    // créée hors ligne sur deux appareils : deux notes du jour. On ouvre la plus récente du dossier Journal
+    // (sinon la plus récente tout court) et on signale le doublon (rien n'est fusionné ni effacé tout seul)
+    const same = this.store.active.filter((x) => x.title === title)
+      .sort((a, b) => Number(b.folder === JOURNAL) - Number(a.folder === JOURNAL) || b.updated - a.updated)
+    const n = same[0]
+    if (n) {
+      this.open(n.id)
+      if (same.length > 1) toast(`${same.length} notes du jour portent ce titre (créées sur deux appareils hors ligne) : la plus récente est ouverte. Les autres sont dans « ${same[1].folder} » ; copie ce qu’il te faut puis mets-les à la corbeille.`, 9000)
+      return
+    }
     if (this.readOnly) { toast('Lecture seule'); return }
+    if (!this.roomToWrite()) return
     if (!this.store.folders.includes(JOURNAL)) void this.store.setFolders([...this.store.folders, JOURNAL]).catch((e) => console.warn('Trame : dossier Journal', e))
     this.commitEditor()
     const created = this.store.create(JOURNAL, title)
@@ -543,9 +620,10 @@ export class App {
 
   private onEdit() {
     if (!this.current || this.readOnly || this.newer) return
-    // le document est lu (getJSON) au plus toutes les 300 ms, et toujours avant de changer de note
+    // le document est lu (getJSON) au plus toutes les 200 ms, et toujours avant de changer de note ou de fermer :
+    // avec l'enregistrement (SAVE_DELAY), une frappe est en base environ une demi-seconde après
     if (this.editTimer) return
-    this.editTimer = setTimeout(() => this.commitEditor(), 300)
+    this.editTimer = setTimeout(() => this.commitEditor(), 200)
     this.renderStatus('…')
   }
 
@@ -565,6 +643,7 @@ export class App {
     if (full || ids.includes('')) {
       forgetTemplates()
       await loadModules()
+      await loadGraphPrefsFromVault().catch((e) => console.warn('Trame : réglages du graphe', e))
     }
     this.renderSide()
     const cur = this.current
@@ -591,7 +670,15 @@ export class App {
     this.shownDoc = doc
   }
 
+  /** Stockage plein : rien de nouveau n'est écrit (la fenêtre explique pourquoi). Vrai si on peut écrire. */
+  roomToWrite(): boolean {
+    if (!this.space.full) return true
+    void openSpace(this, 'typing')
+    return false
+  }
+
   newNote(title = '') {
+    if (!this.roomToWrite()) return
     this.commitEditor()
     const folder = this.folder !== ALL && this.folder !== TRASH ? this.folder : this.current?.folder ?? this.store.folders[0] ?? 'Général'
     const n = this.store.create(folder, title)
@@ -963,7 +1050,12 @@ export class App {
     const s = this.store.state
     const el = $('#status')
     el.className = 'status ' + s.kind
-    if (s.kind === 'error') {
+    if (this.space.full) {
+      // le bandeau « stockage plein » explique déjà tout (et ce qui attend est gardé en mémoire et dans le journal)
+      el.className = 'status error'
+      el.textContent = this.store.isDirty() ? '⛔ Plein : en attente' : '⛔ Stockage plein'
+      document.getElementById('saveErr')?.remove()
+    } else if (s.kind === 'error') {
       el.textContent = '⚠ Non enregistré'
       this.banner(`⚠ L'enregistrement a échoué (${s.message}). Tes modifications sont gardées en mémoire et dans un journal de secours ; ne ferme pas l'onglet. Nouvel essai automatique à la prochaine modification.`, 'error', 'saveErr')
     } else {
