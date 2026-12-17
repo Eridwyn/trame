@@ -37,8 +37,10 @@ export const LOCAL_STATE_KEY = 'sync:state:local'
 const EVERY = 60_000
 /** … et toutes les 10 s quand une note est ouverte dans une fenêtre visible (passage éclair : une requête si rien n'a bougé) */
 const WATCH_EVERY = 10_000
-/** envoi juste après l'enregistrement (une frappe continue ne fait partir qu'un envoi par seconde environ) */
+/** envoi juste après un enregistrement (première écriture après une pause : environ 1 s)… */
 const AFTER_SAVE = 1_000
+/** … et pendant une frappe continue, au plus un envoi toutes les 4 s (la relecture de toute la base coûte) */
+const SAVE_GAP = 4_000
 /** renouvellement du jeton Google au prochain clic, 5 min avant l'échéance */
 const RENEW_BEFORE = 5 * 60_000
 
@@ -81,6 +83,9 @@ export class SyncManager {
   private timer: ReturnType<typeof setTimeout> | null = null
   /** début du dernier passage (relecture régulière) */
   private lastStart = 0
+  /** écritures déjà couvertes par une synchro (NoteStore.writes) et heure du dernier envoi après enregistrement */
+  private seenWrites = 0
+  private lastSaveSync = 0
 
   constructor(private app: SyncHost) {
     if (typeof document !== 'undefined') document.addEventListener('click', (e) => this.renewOnClick(e), true)
@@ -150,11 +155,17 @@ export class SyncManager {
       const watching = document.visibilityState === 'visible' && !!this.app.noteOpen?.()
       if (watching || Date.now() - this.lastStart >= EVERY - 1000) void this.syncNow(true)
     }, WATCH_EVERY)
+    this.seenWrites = this.app.store.writes
     this.app.store.onState(() => {
-      if (this.app.store.state.kind !== 'saved' || !this.active()) return
-      // déjà prévu : on ne repousse pas (pendant une frappe continue, un envoi part quand même chaque seconde)
+      const store = this.app.store
+      if (store.state.kind !== 'saved' || !this.active()) return
+      // seulement après une VRAIE écriture (un enregistrement sans rien à écrire ne relance rien)
+      if (store.writes === this.seenWrites) return
+      this.seenWrites = store.writes
+      // déjà prévu : on ne repousse pas (pendant une frappe continue, un envoi part quand même)
       if (this.timer) return
-      this.timer = setTimeout(() => { this.timer = null; void this.syncNow(true) }, AFTER_SAVE)
+      const wait = Math.max(AFTER_SAVE, this.lastSaveSync + SAVE_GAP - Date.now())
+      this.timer = setTimeout(() => { this.timer = null; this.lastSaveSync = Date.now(); void this.syncNow(true) }, wait)
     })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void this.syncNow(true) })
     this.render()
@@ -294,6 +305,9 @@ export class SyncManager {
       if (!this.app.vault.unlocked) return
       this.app.commitEditor()
       await this.app.store.flush()
+      // ce qui vient d'être écrit part avec ce passage : l'envoi prévu après l'enregistrement est inutile
+      if (this.timer) { clearTimeout(this.timer); this.timer = null }
+      this.seenWrites = this.app.store.writes
       // 1. le coffre local (Trame.exe), toujours ; 2. l'endroit en plus
       const okLocal = this.local ? await this.runLocal() : true
       const okPlus = await this.runPlus(auto)

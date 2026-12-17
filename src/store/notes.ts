@@ -187,9 +187,9 @@ export class NoteStore {
     if (!Object.keys(patch).length) return
     const last = this.lastSnap.get(id)
     if (last === undefined || Date.now() - last > SNAP_EVERY) {
-      // garantie 3 : photo de l'état AVANT cette modification
+      // garantie 3 : photo de l'état AVANT cette modification (une note encore vide n'a rien à garder)
       this.lastSnap.set(id, Date.now())
-      this.pendingSnaps.set(id, { noteId: id, t: Date.now(), title: n.title, doc: n.doc, why: 'Avant modification' })
+      if (!isEmptyDoc(n.doc) || n.title) this.pendingSnaps.set(id, { noteId: id, t: Date.now(), title: n.title, doc: n.doc, why: 'Avant modification' })
     }
     // l'heure d'une note ne recule jamais (horloge en retard ici, version venue d'un appareil en avance) :
     // une modification faite après avoir vu une version est toujours « plus récente » qu'elle
@@ -202,6 +202,11 @@ export class NoteStore {
   }
 
   private pendingSnaps = new Map<string, Version>()
+  /**
+   * Nombre d'écritures réellement faites dans la base (notes ou versions). La synchro ne repart qu'après
+   * une vraie écriture : un enregistrement sans rien à écrire ne la relance pas.
+   */
+  writes = 0
 
   private schedule() {
     if (this.timer) clearTimeout(this.timer)
@@ -226,6 +231,8 @@ export class NoteStore {
 
   private async writeDirty() {
     if (this.readOnly) return
+    // photos vides (note neuve sans titre) : rien à garder, elles ne doivent pas rester en attente
+    for (const [id, v] of this.pendingSnaps) if (isEmptyDoc(v.doc) && !v.title) this.pendingSnaps.delete(id)
     if (!this.dirty.size && !this.pendingSnaps.size) return
     if (this.paused()) {
       // garantie 6 : stockage plein, on ne tente rien (l'échec serait sûr) ; le journal garde tout
@@ -234,7 +241,8 @@ export class NoteStore {
       return
     }
     const ids = [...this.dirty]
-    const snaps = [...this.pendingSnaps.values()].filter((v) => !isEmptyDoc(v.doc) || v.title)
+    const taken = [...this.pendingSnaps.values()]
+    const snaps = [...taken]
     // copie figée de ce qu'on écrit : si l'utilisateur tape pendant l'écriture, la note restera sale
     const copies = ids.map((id) => structuredClone(this.notes.get(id))).filter(Boolean) as Note[]
     const stamp = new Map(copies.map((c) => [c.id, this.rev.get(c.id) ?? 0]))
@@ -279,7 +287,9 @@ export class NoteStore {
         const meta = fromThere.get(c.id), base = this.knownMeta.get(c.id)
         for (const f of META_FIELDS) if (meta && f in meta && base && m[f] === base[f]) { Object.assign(m, { [f]: meta[f] }); metaChanged = true }
       }
-      snaps.forEach((v) => this.pendingSnaps.delete(v.noteId))
+      // seulement les photos écrites (une photo prise pendant l'écriture attend la suivante)
+      for (const v of taken) if (this.pendingSnaps.get(v.noteId) === v) this.pendingSnaps.delete(v.noteId)
+      this.writes++
       for (const c of copies) {
         this.see(c)
         this.failed.delete(c.id)
