@@ -14,7 +14,7 @@ import type { Storage } from '../sync/storage'
 import { DriveStorage } from '../sync/gdrive'
 import { GoogleAuth, NeedsLogin, builtInClientId } from '../sync/google-auth'
 import { DesktopGoogleAuth, desktopGoogleAvailable } from '../platform/desktop-google'
-import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere } from '../platform/desktop'
+import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere, dossierInfo } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
 import type { VaultHeader } from '../crypto/keys'
@@ -562,9 +562,24 @@ export class SyncManager {
     const root = await pickNativeFolder().catch(() => null)
     if (!root || !this.local || root === this.local.root) return
     if (this.storage instanceof NativeFolderStorage && this.storage.root === root) { toast('Ce dossier sert déjà de copie en plus.'); return }
+    const st = new NativeFolderStorage(root)
+    // comme pour l'endroit en plus (use) : revenir au MÊME endroit garde la base. Sinon elle repart de zéro,
+    // et si le dossier contient déjà une copie de ce coffre (ancienne clé USB…), ce qui a été supprimé ici
+    // depuis y reviendrait : on prévient avant
+    if (!(await samePlace(st, LOCAL_STATE_KEY))) {
+      const old = await dossierInfo(root).then((i) => i.coffre, () => false)
+      if (old) {
+        const ok = await dialog({
+          title: 'Ce dossier contient déjà un coffre',
+          body: `« ${st.label} » contient déjà une copie de coffre Trame (une ancienne clé USB, une ancienne sauvegarde ?). Si c’est une ancienne copie de celui-ci, les notes supprimées ici depuis vont réapparaître (rien n’est perdu, tu pourras les supprimer de nouveau). S’il s’agit d’un autre coffre, il n’est pas touché : le tien est rangé à côté.`,
+          ok: 'Utiliser ce dossier',
+        })
+        if (!ok) return
+      }
+      await forgetState(LOCAL_STATE_KEY)
+    }
     await db.put('meta', root, NATIVE_KEY)
-    await forgetState(LOCAL_STATE_KEY)
-    this.local = new NativeFolderStorage(root)
+    this.local = st
     toast(`Coffre local : « ${this.local.label} ». Première synchro…`)
     await this.syncNow()
     if (this.localStatus.kind === 'ok') toast('Synchro faite ✅ (l’ancien dossier n’est pas touché)')
