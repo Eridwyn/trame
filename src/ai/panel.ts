@@ -136,7 +136,7 @@ function build(app: App): Panel {
   const composer = (ta: HTMLTextAreaElement, send: HTMLButtonElement, ...left: HTMLElement[]) => {
     ta.rows = 3
     ta.addEventListener('input', () => autoGrow(ta, Math.max(80, el.clientHeight / 2)))
-    const box = h('div', { class: 'ai-composer' }, ta, h('div', { class: 'ai-cfoot' }, ...left, h('span', { class: 'ai-hint', textContent: 'Entrée : envoyer · Maj+Entrée : à la ligne' }), send))
+    const box = h('div', { class: 'ai-composer' }, ta, h('div', { class: 'ai-cfoot' }, ...left, h('span', { class: 'ai-hint', textContent: 'Maj+Entrée : à la ligne', title: 'Entrée : envoyer · Maj+Entrée : nouvelle ligne' }), send))
     box.addEventListener('pointerdown', (e) => { if (e.target === box || (e.target as HTMLElement).classList.contains('ai-cfoot')) { e.preventDefault(); ta.focus() } })
     ta.addEventListener('keydown', (e) => { if (isSendKey(e)) { e.preventDefault(); if (!ctrl) send.click() } })
     return box
