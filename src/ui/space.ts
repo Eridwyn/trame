@@ -74,12 +74,16 @@ async function show(app: App, why: 'typing' | 'menu') {
   lightenB.onclick = async () => {
     const p = plan
     if (!p?.versions) return
-    const ok = await dialog({ title: 'Alléger l’historique ?', body: `${p.versions} ancienne(s) version(s) seront supprimées (environ ${fmtBytes(planBytes(p))}). Tes notes ne changent pas, et les versions de sauvetage restent. Impossible d’annuler.`, ok: 'Alléger', danger: true })
+    const synced = app.sync.connected()
+    const body = synced
+      ? `${p.versions} ancienne(s) version(s) seront retirées de cet appareil seulement (environ ${fmtBytes(planBytes(p))} gagnés ici). Ton stockage synchronisé (Google Drive, NAS ou dossier) garde tout l’historique, et tes autres appareils aussi : si tu ouvres une de ces versions, Trame ira la chercher là-bas. Tes notes ne changent pas, et les versions de sauvetage restent.`
+      : `${p.versions} ancienne(s) version(s) seront supprimées de cet appareil (environ ${fmtBytes(planBytes(p))}). Aucune synchro n’est réglée : elles n’existent nulle part ailleurs, impossible de les retrouver ensuite. Tes notes ne changent pas, et les versions de sauvetage restent.`
+    const ok = await dialog({ title: synced ? 'Alléger l’historique sur cet appareil ?' : 'Alléger l’historique ?', body, ok: 'Alléger', danger: !synced })
     if (!ok) return
     lightenB.disabled = true
     try {
       const r = await applyLighten(p, app.store.memoryDocs())
-      toast(`Historique allégé : ${r.versions} version(s)${r.assets ? `, ${r.assets} fichier(s) joint(s)` : ''} retirés`)
+      toast(`Historique allégé sur cet appareil : ${r.versions} version(s)${r.assets ? `, ${r.assets} fichier(s) joint(s)` : ''} retirés`)
       await after()
     } catch (e) { toast('Allègement impossible : ' + (e instanceof Error ? e.message : String(e))) }
     void compute()
@@ -129,7 +133,10 @@ async function show(app: App, why: 'typing' | 'menu') {
   retry.onclick = async () => { await after(true) }
   const body = h('div', { class: 'space-dlg' },
     intro,
-    h('h4', { textContent: '1. Alléger l’historique' }),
+    h('h4', { textContent: '1. Alléger l’historique (sur cet appareil)' }),
+    h('p', { class: 'muted small', textContent: app.sync.connected()
+      ? 'Seulement ici : ton stockage synchronisé et tes autres appareils gardent tout l’historique ; une version retirée d’ici s’y relit quand tu l’ouvres.'
+      : 'Aucune synchro n’est réglée : les versions retirées n’existeront plus nulle part.' }),
     h('label', { class: 'gp-field' }, h('span', { textContent: 'Garder ' }), keepSel),
     planOut, h('div', { class: 'lock-btns left' }, lightenB),
     h('h4', { textContent: '2. Notes les plus lourdes' }), heavy,

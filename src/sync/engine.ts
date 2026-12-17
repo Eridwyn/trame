@@ -20,6 +20,8 @@
  *  - Un enregistrement d'ici n'est remplacé ou effacé que s'il est encore celui examiné en début de
  *    passage (relu juste avant) : modifié entre-temps, il attend le tour suivant.
  *  - Un stockage incomplet (sous-dossier absent, famille de fichiers vidée) arrête la synchro.
+ *  - Une version « retirée ici seulement » (Alléger l'historique, store/trimmed.ts) n'est ni effacée du
+ *    stockage ni retéléchargée, pas plus que les fichiers joints qu'elle utilise.
  */
 import * as db from '../store/db'
 import * as K from '../crypto/keys'
@@ -37,6 +39,7 @@ import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/c
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
 import { fingerprint, mergeNotes } from './merge'
+import { readTrimmed } from '../store/trimmed'
 
 /** état de la synchro avec l'endroit principal ; un autre endroit a le sien (`sync:state:<nom>`) */
 export const STATE_KEY = 'sync:state'
@@ -272,6 +275,14 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     const rinfo = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f]))
     const remote = new Map([...rinfo].map(([n, f]) => [n, f.fp]))
     let again = false
+    // versions retirées d'ici seulement (et leurs fichiers joints) : laissées telles quelles dans le stockage
+    const kept = new Set<string>()
+    for (const [noteId, list] of Object.entries(await readTrimmed())) {
+      for (const v of list) {
+        kept.add(await memoName(vault.header.id, names, 'versions', `${noteId}\u0000${v.t}`))
+        for (const a of v.a ?? []) kept.add(await memoName(vault.header.id, names, 'assets', a))
+      }
+    }
     // un sous-dossier ABSENT (pas vide) alors que la base en attendait des fichiers : stockage incomplet
     // (NAS à moitié monté, dossier déplacé) → on ne touche à rien, jamais une « liste vide »
     for (const d of st.missing ?? []) if (Object.keys(state.files).some((n) => n.startsWith(d + '/'))) throw new StorageEmptied(d)
@@ -475,7 +486,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     for (const name of sorted) {
       const L = local.get(name), R = remote.get(name), B = state.files[name]
       if (L && !R && B && L.hash === B.l) delHere.push(name)
-      else if (!L && R && B && R === B.r) delThere.push(name)
+      else if (!L && R && B && R === B.r && !kept.has(name)) delThere.push(name)
     }
     const guard = (dels: string[], of: Record<string, number>, where: 'ici' | 'là-bas') => {
       const by = count(dels)
@@ -506,6 +517,11 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           rep.deleted++
         } else await upload(name, L)
       } else if (!L && R) {
+        if (kept.has(name)) {
+          // retiré d'ici seulement : le stockage le garde, on ne le retélécharge pas (base gardée à jour)
+          if (!B || B.r !== R) state.files[name] = { l: B?.l ?? '', r: R }
+          return
+        }
         if (B && R === B.r) {
           // supprimé ici, inchangé là-bas → supprimé là-bas… sauf un fichier joint qu'une note d'ici utilise encore
           if (name.startsWith('a/')) {
@@ -728,4 +744,37 @@ export async function freeT(noteId: string, t: number): Promise<number> {
   const taken = new Set((await db.getAllByIndex<Version>('versions', 'byNote', noteId)).map((v) => v.t))
   while (taken.has(t)) t++
   return t
+}
+
+/**
+ * Relit dans un stockage synchronisé une version retirée de cet appareil (« Alléger l'historique »), avec
+ * les fichiers joints qui manquent ici pour l'afficher (rangés ici, toujours protégés côté stockage).
+ * Vérifiée comme à la synchro (déchiffrée, bon nom, bon magasin). null : absente de ce stockage.
+ */
+export async function fetchVersion(vault: Vault, st: Storage, noteId: string, t: number): Promise<Version | null> {
+  if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  const master = vault.masterCopy()
+  try {
+    const dataKey = await K.dataKey(master), names = await K.nameKey(master)
+    const open = async (store: db.StoreName, k: string) => {
+      const name = await fileName(names, store, k)
+      const data = await st.read(name)
+      if (!data) return null
+      const r = decode(await envelope.open(dataKey, data))
+      if (r.s !== store || r.k !== k) throw new Error('fichier du stockage abîmé ou déplacé')
+      return { data, v: r.v }
+    }
+    const got = await open('versions', `${noteId}\u0000${t}`)
+    if (!got) return null
+    const v = got.v as Version
+    if (v.noteId !== noteId || v.t !== t) throw new Error('fichier du stockage abîmé ou déplacé')
+    // images de la version absentes ici : relues aussi (sinon l'aperçu et la restauration seraient vides)
+    for (const m of JSON.stringify(v.doc ?? null).matchAll(/asset:([0-9a-f]{40})/g)) {
+      const id = m[1]
+      if ((await db.rawGet('assets', id).catch(() => undefined)) !== undefined) continue
+      const a = await open('assets', id).catch(() => null)
+      if (a) await db.putRaw('assets', [{ key: id, rec: { id, [db.ENC]: a.data } }]).catch((e) => console.warn('Trame : fichier joint d’une ancienne version', e))
+    }
+    return v
+  } finally { master.fill(0) }
 }

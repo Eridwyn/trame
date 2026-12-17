@@ -22,6 +22,7 @@ import { EMPTY_DOC, uid, type Note, type Version } from '../model'
 import { externalizeDoc, type Sink } from './externalize'
 import { LOG_KEY, record, type FolderLog } from './folder-log'
 import { freeT, isRescue, versionsToDrop } from './versions'
+import { forgetTrimmed } from './trimmed'
 
 export { isRescue }
 
@@ -500,6 +501,8 @@ export class NoteStore {
     await this.flush()
     const vs = await this.versions(id)
     await db.del('versions', vs.map((v) => [v.noteId, v.t]))
+    // ses versions retirées d'ici seulement partent aussi du stockage synchronisé
+    await forgetTrimmed(id)
     await db.del('notes', [id])
     this.notes.delete(id)
     this.dirty.delete(id)

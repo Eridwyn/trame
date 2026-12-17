@@ -6,7 +6,7 @@
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
 import { storageInfo, askPersist, nearFull, describe as describeStorage } from '../store/persist'
-import { syncOnce, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
+import { syncOnce, fetchVersion, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
 import { PRESETS, presetOf, serverOf, presetError, TRAME_DIR } from '../sync/webdav-presets'
@@ -19,6 +19,7 @@ import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
 import type { VaultHeader } from '../crypto/keys'
 import type { NoteStore } from '../store/notes'
+import type { Version } from '../model'
 
 export const FOLDER_KEY = 'sync:folder'
 /** réglages WebDAV (adresse, identifiant, mot de passe du NAS) : CHIFFRÉS comme le reste */
@@ -533,6 +534,27 @@ export class SyncManager {
     document.getElementById('syncBanner')?.remove()
     this.setStatus({ kind: 'off' })
     toast(this.local ? 'Copie arrêtée (son contenu n’est pas touché). Le coffre local continue.' : 'Synchro arrêtée (le contenu du dossier ou du NAS n’est pas touché)')
+  }
+
+  /** Y a-t-il un stockage synchronisé (coffre local de Trame.exe, Drive, NAS, dossier) ? */
+  connected(): boolean { return !!this.local || !!this.storage }
+
+  /**
+   * Relit une version retirée de cet appareil (« Alléger l'historique ») dans le stockage synchronisé :
+   * coffre local de Trame.exe d'abord, puis l'endroit en plus. Rend la version, ou un message clair.
+   */
+  async fetchVersion(noteId: string, t: number): Promise<{ version: Version } | { error: string }> {
+    const places = [this.local, this.storage].filter((x): x is Storage => !!x)
+    if (!places.length) return { error: 'Cette version a été retirée de cet appareil pour libérer de la place. Elle est gardée dans ton stockage synchronisé, mais aucune synchro n’est réglée ici : règle-la (☁) pour la consulter.' }
+    let failed = ''
+    for (const st of places) {
+      try {
+        const v = await fetchVersion(this.app.vault, st, noteId, t)
+        if (v) return { version: v }
+      } catch (e) { failed = e instanceof Error ? e.message : String(e) }
+    }
+    if (failed) return { error: `Cette version a été retirée de cet appareil. Impossible de la relire dans le stockage synchronisé pour l’instant (${failed}) : vérifie la connexion (☁) puis réessaie.` }
+    return { error: 'Cette version a été retirée de cet appareil, et elle n’est plus non plus dans le stockage synchronisé (l’historique y a été éclairci entre-temps).' }
   }
 
   /** Trame.exe : ranger le coffre local ailleurs (autre dossier, autre disque). */

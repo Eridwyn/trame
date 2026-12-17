@@ -4,11 +4,19 @@ import type { Note, Version } from '../model'
 import { schemaExtensions } from '../editor/schema'
 import { h, toast, modal } from './dom'
 import { loadDoc } from '../editor/editor'
+import { trimmedOf, type TrimmedVersion } from '../store/trimmed'
 
-/** Historique d'une note : liste des photos, aperçu, restauration (l'état actuel est photographié avant). */
+/**
+ * Historique d'une note : liste des photos, aperçu, restauration (l'état actuel est photographié avant).
+ * Les versions retirées de cet appareil (« Alléger l'historique ») sont listées aussi : ouvertes, elles sont
+ * relues dans le stockage synchronisé.
+ */
 export async function openVersions(app: App, note: Note) {
   await app.store.flush()
-  const list = await app.store.versions(note.id)
+  const here = await app.store.versions(note.id)
+  const away = await trimmedOf(note.id).catch(() => [] as TrimmedVersion[])
+  const list: (Version | (TrimmedVersion & { away: true }))[] = [...here, ...away.filter((a) => !here.some((v) => v.t === a.t)).map((a) => ({ ...a, away: true as const }))]
+    .sort((a, b) => b.t - a.t)
   const preview = h('div', { class: 'ver-preview' })
   const restoreBtn = h('button', { class: 'btn primary', textContent: 'Restaurer cette version', disabled: true })
   const closeBtn = h('button', { class: 'btn', textContent: 'Fermer' })
@@ -23,13 +31,32 @@ export async function openVersions(app: App, note: Note) {
   closeBtn.onclick = close
   let chosen: Version | null = null
   if (!list.length) items.append(h('p', { class: 'muted', textContent: 'Pas encore de version : une photo est prise avant ta première modification, puis toutes les 5 minutes.' }))
+  const info = h('p', { class: 'muted small ver-away', hidden: true })
+  info.setAttribute('role', 'status')
+  box.querySelector('.ver-body')?.before(info)
+  let seq = 0
   for (const v of list) {
-    const b = h('button', { class: 'ver-item', type: 'button' }, h('b', { textContent: new Date(v.t).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) }), h('small', { textContent: v.why + (v.title !== note.title ? ` · « ${v.title} »` : '') }))
-    b.onclick = () => {
+    const away = 'away' in v
+    const b = h('button', { class: 'ver-item' + (away ? ' away' : ''), type: 'button' }, h('b', { textContent: new Date(v.t).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }) }),
+      h('small', { textContent: (away ? '☁ retirée de cet appareil · ' : '') + v.why + (v.title !== note.title ? ` · « ${v.title} »` : '') }))
+    b.onclick = async () => {
+      const my = ++seq
       items.querySelectorAll('.on').forEach((x) => x.classList.remove('on'))
       b.classList.add('on')
-      chosen = v
-      loadDoc(ed, v.doc)
+      chosen = null
+      restoreBtn.disabled = true
+      info.hidden = true
+      if (!away) { chosen = v; loadDoc(ed, v.doc); restoreBtn.disabled = false; return }
+      // retirée d'ici pour libérer de la place : relue dans le stockage synchronisé
+      loadDoc(ed, { type: 'doc', content: [{ type: 'paragraph' }] })
+      info.hidden = false
+      info.textContent = 'Version retirée de cet appareil : recherche dans le stockage synchronisé…'
+      const r = await app.sync.fetchVersion(note.id, v.t)
+      if (my !== seq || closed) return
+      if ('error' in r) { info.textContent = r.error; return }
+      info.textContent = 'Version relue dans le stockage synchronisé.'
+      chosen = r.version
+      loadDoc(ed, r.version.doc)
       restoreBtn.disabled = false
     }
     items.append(b)
