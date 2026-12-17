@@ -15,6 +15,8 @@ import Superscript from '@tiptap/extension-superscript'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
 import { CodeBlock } from '@tiptap/extension-code-block'
+import { codeColors, codeBlockView } from './code'
+import { ctx } from './context'
 import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView, ytUrl } from './views'
 
 // ---------------------------------------------------------------- utilitaires
@@ -332,6 +334,8 @@ const TrameCodeBlock = CodeBlock.extend({
       keep: { default: false, parseHTML: (el) => el.classList.contains('pkeep'), renderHTML: (a) => (a.keep ? { class: 'pkeep' } : {}) },
     }
   },
+  addProseMirrorPlugins() { return [...(this.parent?.() ?? []), codeColors(this.name)] },
+  addNodeView() { return codeBlockView({ toast: (m) => ctx.toast(m) }) as never },
 })
 
 /** Le style rendu d'une marque passe la liste blanche CSS (couleur ou taille venues d'un paquet reçu). */

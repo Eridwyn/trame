@@ -1,6 +1,6 @@
 // Import d'une vraie sauvegarde dans Chrome : REAL=chemin node e2e/real-ui.mjs (après build)
 import { preview } from 'vite'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ouvrirCoffre, reglage } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
 const b = await launch()
@@ -10,7 +10,7 @@ try {
   await p.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(p)
   const t0 = Date.now()
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#importBtn')])
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), reglage(p, '#importBtn')])
   await fc.setFiles(process.env.REAL)
   await p.waitForSelector('.dlg.wide', { timeout: 120000 })
   console.log('conversion', Date.now() - t0, 'ms :', (await p.textContent('.imp-report')).slice(0, 300))

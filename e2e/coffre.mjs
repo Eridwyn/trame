@@ -1,7 +1,7 @@
 // Essai de bout en bout du coffre : node e2e/coffre.mjs (après npm run build)
 import { preview } from 'vite'
 import { readFileSync } from 'node:fs'
-import { ouvrirCoffre, MDP } from './coffre-ui.mjs'
+import { ouvrirCoffre, MDP, reglage } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
@@ -37,7 +37,7 @@ try {
   })
   ok(!dump.includes('R0uteur') && !dump.includes('Note secrète'), 'IndexedDB et localStorage ne contiennent rien en clair')
   // sauvegarde zip
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exportBtn')])
+  const [dl] = await Promise.all([page.waitForEvent('download'), reglage(page, '#exportBtn')])
   const zipPath = 'e2e/out-coffre.zip'
   await dl.saveAs(zipPath)
   const zip = readFileSync(zipPath)
@@ -51,12 +51,12 @@ try {
   await page.waitForSelector('.lock-msg:has-text("incorrect")')
   await shot('3-pin-faux')
   await page.fill('#lockScreen input.pin', '246810')
-  await page.waitForSelector('#importBtn')
+  await page.waitForSelector('#homeBtn')
   await page.waitForSelector('.note-item:has-text("Note secrète")')
   await page.click('.note-item:has-text("Note secrète")')
   ok((await page.textContent('.editor')).includes('R0uteur'), 'PIN : coffre rouvert, note intacte')
   // réglages
-  await page.click('#vaultBtn')
+  await reglage(page, '#vaultBtn')
   await page.waitForSelector('.vault-settings')
   await shot('4-reglages')
   await page.keyboard.press('Escape')
@@ -76,12 +76,12 @@ try {
   await p2.screenshot({ path: 'e2e/out-coffre-5-secours.png' })
   await p2.check('#lockScreen input[type=checkbox]'); await p2.click('#lockScreen .btn.primary')
   await p2.click('#lockScreen .btn:not(.primary)')
-  await p2.waitForSelector('#importBtn')
+  await p2.waitForSelector('#homeBtn')
   // coffre neuf : Trame propose tout de suite la synchro
   await p2.waitForSelector('.dlg:has-text("Où ranger ton coffre")')
   ok((await p2.textContent('.dlg')).includes('Google Drive'), 'coffre neuf : synchro proposée tout de suite (Drive, NAS, dossier)')
   await p2.click('.dlg:has-text("Où ranger ton coffre") .dlg-btns .btn')
-  const [fc] = await Promise.all([p2.waitForEvent('filechooser'), p2.click('#importBtn')])
+  const [fc] = await Promise.all([p2.waitForEvent('filechooser'), reglage(p2, '#importBtn')])
   await fc.setFiles(zipPath)
   await p2.waitForSelector('.dlg input[type=password]')
   await p2.fill('.dlg input[type=password]', MDP)

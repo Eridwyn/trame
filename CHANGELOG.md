@@ -4,6 +4,15 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.2.19
+
+- **Tableau de bord** (nouvelle page d'accueil, clic sur « Trame » en haut à gauche) : widgets Recherche, Raccourcis, Reprendre, Épinglées, Cases à cocher (cochables sur place), Note du jour (dossier Journal), Calcul IP, Commandes favorites, État, Graphe et Réglages et outils. « ✎ Modifier » : glisser, agrandir, masquer, ajouter, plusieurs tableaux (Cours, Boulot…), ouvrir Trame sur le tableau ou sur la dernière note. Module « Tableau de bord » dans ⚙ Modules.
+- **Barre latérale allégée** : import, sauvegarde, modules, thème, coffre et version bureau passent dans « ⚙ Réglages et outils » (sur le tableau de bord, ou en fenêtre depuis une note).
+- **Palette** (Ctrl+K hors du texte, Ctrl+P partout) : chercher une note, ou « / » pour une commande (/synchro, /theme sombre, /graphe, /jour…) avec suggestions, Tab pour compléter, flèches et Entrée. Le « / » marche aussi dans la recherche de la barre latérale.
+- **Graphe des liens** (Alt+G, module « Graphe ») : notes et liens [[ ]], tout le carnet ou autour de la note, zoom, déplacement, voisins au survol ; filtres (dossiers, tags, orphelines, pièces jointes, équipements des schémas réseau), groupes de couleurs, affichage, forces et vues enregistrées dans un panneau replié.
+- **Blocs de code colorés** : PowerShell, Cisco IOS, bash, cmd, Python, SQL, YAML, JSON… (choix du langage ou « Auto »), bouton Copier ; couleurs aussi dans les pages partagées et l'aperçu.
+- **Thèmes** : fonds clair, sombre, papier, nuit noire ou comme le système, et couleur des boutons au choix (9 prêtes ou libre), contrastes vérifiés.
+
 ## 0.2.18
 
 Corrections du 2ᵉ audit (v0.2.17) :

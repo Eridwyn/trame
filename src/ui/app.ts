@@ -11,16 +11,15 @@ import { Search, snippet } from './search'
 import { AfterPaint, appendInChunks } from './later'
 import { FindBar } from './findbar'
 import { $, h, toast, dialog, fold, fmtDate, popMenu } from './dom'
-import { openImport, exportBackup } from './import'
+import { openImport } from './import'
 import { openVersions } from './versions'
 import { openDrawing } from '../drawing/bridge'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
-import { gate, lockNow, openVaultSettings, startAutoLock, OFFER_SYNC } from './lock'
+import { gate, lockNow, startAutoLock, OFFER_SYNC } from './lock'
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
-import { openModules } from '../modules/ui'
-import { openDesktopDownload } from './desktop-download'
+import { startThemes } from './themes'
 import { isDesktop } from '../platform/desktop'
 import { storageInfo, nearFull, fmtBytes } from '../store/persist'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
@@ -31,7 +30,11 @@ import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
 import { wireShortcuts } from './shortcuts'
 import { wireSideKeys, rekeyFocus } from './sidekeys'
-import { letter, ctrlKey } from './keys'
+import { letter, ctrlKey, altKey } from './keys'
+import { Dashboard, settingsBlock, dayTitle, JOURNAL } from './dashboard'
+import { attachPalette, openPalette, setCommands, wirePalette } from './palette'
+import { appCommands } from './commands'
+import { openGraph } from '../graph/page'
 import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
 
 const ALL = '__all', TRASH = '__trash'
@@ -58,6 +61,9 @@ export class App {
   private typingTitle = false
   find!: FindBar
   toc!: Toc
+  /** tableau de bord (page d'accueil) */
+  home = new Dashboard(this)
+  atHome = false
   editor!: Editor
   current: Note | null = null
   folder = ALL
@@ -75,7 +81,7 @@ export class App {
 
   async start(clip: Pending | null = null) {
     // rien n'est lu avant l'ouverture du coffre (création au premier lancement)
-    document.documentElement.dataset.theme = localStorage.getItem('trame-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+    startThemes()
     await this.vault.init()
     await gate(this.vault)
     this.store.crypt = this.vault
@@ -105,14 +111,18 @@ export class App {
       // frappe dans le titre : seul l'élément de la liste change tout de suite, la liste entière un peu après
       if (this.typingTitle) { this.renderSideSoon(); return }
       this.renderSide(); repaintNoteLinks()
+      this.home.refreshSoon()
     })
+    this.sync.onRender = () => this.home.refreshState()
+    onModules(() => { if (this.atHome) { if (isOn('tableau')) this.home.render(); else this.showEmpty() } })
     this.store.onState(() => this.renderStatus())
     this.renderSide()
     this.renderStatus()
 
     const last = localStorage.getItem('trame-last')
     const first = (last && this.store.get(last) && !this.store.get(last)!.trashed) ? last : this.sorted(this.store.active)[0]?.id
-    if (first) this.open(first)
+    if (isOn('tableau') && (this.home.startOnHome || !first)) this.showHome()
+    else if (first) this.open(first)
     else this.showEmpty()
     // sur téléphone, on arrive sur la liste (sauf lien direct vers une note)
     const direct = /^#note=(.+)$/.exec(location.hash)
@@ -194,19 +204,16 @@ export class App {
   <header class="sr-only"><h1>Trame</h1></header>
   <div class="side" role="complementary" aria-label="Dossiers et notes">
     <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
-    <div class="brand"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">☁</button><button id="vaultBtn" title="Coffre et sécurité : mot de passe, PIN, clé de secours, verrouillage automatique" aria-label="Coffre et sécurité">🛡</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">🔒</button></span></div>
-    <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="Rechercher dans toutes les notes" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot" autocomplete="off"></div>
+    <div class="brand"><button class="brand-home" id="homeBtn" title="Accueil : tableau de bord" aria-label="Trame : accueil"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span></button><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">☁</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">🔒</button></span></div>
+    <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="Rechercher dans toutes les notes, ou / pour une commande" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot. / en tête : les commandes (/synchro, /theme…)" autocomplete="off"><div class="pal-list side-pal" id="qPal" hidden></div></div>
     <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)" aria-label="Nouvelle note">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Alt+E)" aria-label="Explorateur pleine page">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF" aria-label="Capturer une page web ou un document">📥</button></div>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier" aria-label="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
     <div class="section-title" id="listTitle">Notes</div>
     <div class="notes" id="notes"></div>
     <div class="side-foot">
-      <button id="importBtn" title="Importer la sauvegarde de l'ancien carnet (.json), ou restaurer une sauvegarde Trame (.zip ou .json)" aria-label="Importer">⇪<span class="lbl"> Importer</span></button>
-      <button id="exportBtn" title="Télécharger une sauvegarde complète et chiffrée de Trame (.zip : notes, dessins, images, versions)" aria-label="Sauvegarder">💾<span class="lbl"> Sauvegarder</span></button>
-      <button id="modulesBtn" title="Modules : choisir les outils affichés (profils)" aria-label="Modules">🧩</button>
-      <button id="themeBtn" title="Thème clair / sombre" aria-label="Thème clair / sombre">◐</button>
-      <button id="desktopBtn" title="Télécharger la version bureau (Windows)" aria-label="Version bureau (Windows)">🖥</button>
+      <button id="settingsBtn" title="Réglages et outils : synchro, coffre, modules, thème, import, sauvegarde" aria-label="Réglages et outils">⚙<span class="lbl"> Réglages et outils</span></button>
+      <button id="paletteBtn" title="Chercher une note ou lancer une commande (Ctrl+K)" aria-label="Palette de commandes">⌘<span class="lbl"> Ctrl+K</span></button>
     </div>
   </div>
   <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)" aria-label="Afficher la barre latérale">⟩⟩</button>
@@ -238,24 +245,20 @@ export class App {
       </div>
       <nav class="toc" id="toc" aria-label="Sommaire de la note"></nav>
       </div>
+      <div id="homeHost"></div>
       <div class="empty" id="empty" hidden><p>Aucune note ici.</p><button class="btn primary" id="emptyNew">＋ Nouvelle note</button><button class="btn" id="emptyImport">⇪ Importer des notes</button></div>
     </div>
   </main>
 </div>`
-    const theme = localStorage.getItem('trame-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    document.documentElement.dataset.theme = theme
-    $('#themeBtn').onclick = () => {
-      const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
-      document.documentElement.dataset.theme = t
-      localStorage.setItem('trame-theme', t)
-    }
     $('#newNote').onclick = $('#emptyNew').onclick = () => this.newNote()
-    $('#importBtn').onclick = $('#emptyImport').onclick = () => void openImport(this)
+    $('#emptyImport').onclick = () => void openImport(this)
     $('#addFolder').onclick = () => void this.addFolder()
-    $('#exportBtn').onclick = () => void exportBackup(this)
-    $('#modulesBtn').onclick = () => openModules()
-    if (isDesktop()) $('#desktopBtn').remove()
-    else $('#desktopBtn').onclick = () => openDesktopDownload()
+    $('#homeHost').replaceWith(this.home.el)
+    $('#homeBtn').onclick = () => this.showHome()
+    $('#settingsBtn').onclick = () => this.openSettings()
+    $('#paletteBtn').onclick = () => openPalette(this)
+    setCommands(appCommands())
+    wirePalette(this)
     $('#clipBtn').onclick = () => void openClipper(this)
     $('#xpBtn').onclick = () => openExplorer(this)
     wireSide(this)
@@ -263,15 +266,16 @@ export class App {
     wireSideKeys()
     $('#moreBtn').onclick = () => this.moreMenu()
     $('#syncBtn').onclick = () => void this.sync.openPanel()
-    $('#vaultBtn').onclick = () => void openVaultSettings(this, this.vault)
     $('#lockBtn').onclick = () => void lockNow(this, this.vault)
     const q = $('#q') as HTMLInputElement
     // pas de raccourci clavier à afficher sur un téléphone
     const qPh = () => { q.placeholder = isPhone() ? 'Rechercher…' : 'Rechercher (Ctrl+Maj+F)…' }
     qPh(); phoneQuery?.addEventListener('change', qPh)
     // la lettre tapée s'affiche d'abord ; la liste suit juste après (la dernière frappe gagne)
-    q.oninput = () => { this.query = q.value; this.typed.schedule() }
+    const qPal = attachPalette(this, q, $('#qPal'), { notes: false })
+    q.oninput = () => { if (qPal.active()) return; this.query = q.value; this.typed.schedule() }
     q.onkeydown = (e) => {
+      if (qPal.active()) return // « / » : la palette gère Tab, flèches, Entrée
       if (e.key === 'Escape' && q.value) { e.preventDefault(); this.typed.cancel(); q.value = ''; this.query = ''; this.renderSide(); this.searchMarksInNote() }
       else if (e.key === 'Enter') { e.preventDefault(); this.typed.flush(); const first = this.visibleNotes()[0]; if (first) this.open(first.id); else this.searchMarksInNote() }
     }
@@ -289,6 +293,7 @@ export class App {
       if (mod && !e.altKey && k === 's') { e.preventDefault(); this.commitEditor(); void this.store.flush() }
       if (ctrlKey(e, 'l')) { e.preventDefault(); void lockNow(this, this.vault) }
       if (mod && e.altKey && !e.shiftKey && k === 'n') { e.preventDefault(); this.newNote() }
+      if (altKey(e, 'g') && isOn('graphe') && !document.querySelector('.overlay:not(.gp-ov)')) { e.preventDefault(); openGraph(this) }
     })
     const title = $('#title') as HTMLInputElement
     title.oninput = () => {
@@ -335,7 +340,7 @@ export class App {
   open(id: string, fromLink = false) {
     const n = this.store.get(id)
     if (!n) { toast('Note introuvable'); return }
-    if (this.current?.id === id) { this.showNoteView(); if (this.query.trim()) this.searchMarksInNote(); return }
+    if (this.current?.id === id && !this.atHome) { this.showNoteView(); if (this.query.trim()) this.searchMarksInNote(); return }
     this.commitEditor()
     if (this.current && !this.navigating) { // ouverture normale : la note quittée devient « précédente »
       if (this.history[this.history.length - 1] !== this.current.id) this.history.push(this.current.id)
@@ -346,6 +351,7 @@ export class App {
     if (n.trashed && !fromLink) { /* consultation depuis la corbeille */ }
     this.current = n
     localStorage.setItem('trame-last', id)
+    this.leaveHome()
     $('#empty').hidden = true
     ;($('.paper') as HTMLElement).hidden = false
     ;($('#title') as HTMLInputElement).value = n.title
@@ -432,6 +438,8 @@ export class App {
   }
 
   showEmpty() {
+    if (isOn('tableau')) { this.showHome(); return }
+    this.leaveHome()
     this.current = null
     this.newer = false
     document.getElementById('newerNote')?.remove()
@@ -440,6 +448,92 @@ export class App {
     this.toc?.refresh(true)
     this.applyEditable()
     this.renderTop()
+  }
+
+  // ------------------------------------------------------------------ accueil
+  /** Tableau de bord : la note ouverte est enregistrée et devient « précédente » (← y revient). */
+  showHome() {
+    if (!this.editor) return // démarrage pas fini (clic sur « Trame » pendant le chargement)
+    if (!isOn('tableau')) { if (!this.current) this.showEmpty(); return }
+    this.commitEditor()
+    if (this.current && !this.current.trashed) {
+      if (this.history[this.history.length - 1] !== this.current.id) this.history.push(this.current.id)
+      if (this.history.length > 100) this.history.shift()
+      this.fwd = []
+    }
+    this.current = null
+    this.newer = false
+    document.getElementById('newerNote')?.remove()
+    ;($('.paper') as HTMLElement).hidden = true
+    $('#empty').hidden = true
+    this.atHome = true
+    document.body.classList.add('at-home')
+    $('#homeBtn').setAttribute('aria-current', 'page')
+    if (this.find?.isOpen) this.find.close()
+    this.toc?.refresh(true)
+    this.applyEditable()
+    this.renderTop()
+    this.renderSide()
+    this.renderNav()
+    this.home.render()
+    $('#scroll').scrollTop = 0
+    if (isPhone()) this.showNoteView()
+  }
+
+  private leaveHome() {
+    if (!this.atHome) return
+    this.atHome = false
+    document.body.classList.remove('at-home')
+    $('#homeBtn').removeAttribute('aria-current')
+    this.home.hide()
+  }
+
+  /** Dernière note ouverte (graphe local, mini-graphe). */
+  lastNoteId(): string | null {
+    const id = this.current?.id ?? localStorage.getItem('trame-last')
+    const n = id ? this.store.get(id) : null
+    return n && !n.trashed ? n.id : null
+  }
+
+  /** Lance une recherche dans la barre latérale (clic sur un tag du graphe…). */
+  searchFor(text: string) {
+    const q = $('#q') as HTMLInputElement
+    q.value = text; this.query = text
+    if (document.body.classList.contains('sidecol')) $('#sideOpen').click()
+    if (isPhone()) this.showList()
+    this.renderSide()
+    q.focus()
+  }
+
+  /** Note du jour (dossier Journal) : ouverte, ou créée. */
+  dailyNote() {
+    const title = dayTitle()
+    const n = this.store.active.find((x) => x.title === title)
+    if (n) { this.open(n.id); return }
+    if (this.readOnly) { toast('Lecture seule'); return }
+    if (!this.store.folders.includes(JOURNAL)) void this.store.setFolders([...this.store.folders, JOURNAL]).catch((e) => console.warn('Trame : dossier Journal', e))
+    this.commitEditor()
+    const created = this.store.create(JOURNAL, title)
+    this.open(created.id)
+    if (isPhone()) this.setEditing(true)
+    this.editor.commands.focus('end')
+  }
+
+  /** Réglages et outils : sur le tableau de bord quand il est affiché, sinon dans une fenêtre (la note reste ouverte). */
+  openSettings() {
+    if (this.atHome && this.home.focusSettings()) return
+    if (document.querySelector('.settings-dlg')) return
+    let close = () => {}
+    const body = settingsBlock(this, () => close())
+    body.classList.add('settings-dlg')
+    void dialog({ title: '⚙ Réglages et outils', body, ok: 'Fermer', cancel: false })
+    close = () => (body.closest('.dlg')?.querySelector('.dlg-btns .btn') as HTMLButtonElement | null)?.click()
+  }
+
+  /** Lance une commande de la palette par son nom (boutons du tableau de bord). */
+  run(name: string, arg = '') {
+    const c = appCommands().find((x) => x.name === name)
+    if (c) c.run(this, arg)
   }
 
   private onEdit() {
@@ -551,11 +645,11 @@ export class App {
 
   // ------------------------------------------------------------------ dossiers
   /** Nouveau dossier, ou sous-dossier de `parent`. « A / B » tapé à la main crée aussi « A » s'il manque. */
-  async addFolder(parent?: string): Promise<string | null> {
+  async addFolder(parent?: string, typed = ''): Promise<string | null> {
     const raw = await dialog({
       title: parent ? `Nouveau sous-dossier dans « ${leafName(parent)} »` : 'Nouveau dossier',
       body: parent ? undefined : 'Astuce : « Réseau / VLAN » crée VLAN dans Réseau.',
-      input: '', placeholder: 'Nom du dossier', ok: 'Créer',
+      input: typed, placeholder: 'Nom du dossier', ok: 'Créer',
     })
     const leaf = normFolder(raw ?? '')
     if (!leaf) return null

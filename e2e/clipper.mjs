@@ -1,7 +1,7 @@
 // Essai de bout en bout : clipper (adresse, favori), Word, commentaires. node e2e/clipper.mjs (après npm run build)
 import { preview } from 'vite'
 import { createServer } from 'node:http'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ouvrirCoffre, reglage } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 // un faux site, servi en local (le relais de Trame va le chercher comme un vrai site)
@@ -90,7 +90,7 @@ try {
 
   const page_ = page
   // 5) module coupé → bouton masqué
-  await page_.click('#modulesBtn'); await page_.click('.md-prof:has-text("Notes simples")'); await page_.click('.mods .btn.primary')
+  await reglage(page_, '#modulesBtn'); await page_.click('.md-prof:has-text("Notes simples")'); await page_.click('.mods .btn.primary')
   ok(await page_.isHidden('#clipBtn'), 'module « Capture web » coupé : bouton masqué')
   if (errors.length) throw new Error(errors.join('\n'))
   console.log('TOUT EST OK')

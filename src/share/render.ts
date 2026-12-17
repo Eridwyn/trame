@@ -6,6 +6,7 @@
 import { cleanElement, RAW_FORBID } from '../sanitize'
 import { generateHTML, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
+import { colorize } from '../editor/code'
 import * as media from '../store/media'
 import type { Note } from '../model'
 import { backlinks } from './collect'
@@ -38,6 +39,27 @@ export function sanitize(root: ParentNode) {
   box.append(...root.childNodes)
   cleanElement(box)
   ;(root as Element | DocumentFragment).append(...box.childNodes)
+}
+
+/** Couleurs des blocs de code dans une page partagée, l'aperçu ou l'impression (après le nettoyage : on n'ajoute que des <span class>). */
+function colorCode(box: HTMLElement) {
+  for (const code of box.querySelectorAll<HTMLElement>('pre > code')) {
+    const lang = /(?:^|\s)language-(\S+)/.exec(code.className)?.[1] ?? null
+    const text = code.textContent ?? ''
+    const { spans } = colorize(text, lang)
+    if (!spans.length) continue
+    const d = box.ownerDocument
+    const frag = d.createDocumentFragment()
+    let at = 0
+    for (const [a, b, cls] of spans) {
+      if (a < at) continue // classes imbriquées : déjà couvert
+      if (a > at) frag.append(text.slice(at, a))
+      const s = d.createElement('span'); s.className = cls; s.textContent = text.slice(a, b)
+      frag.append(s); at = b
+    }
+    frag.append(text.slice(at))
+    code.replaceChildren(frag)
+  }
 }
 
 /** HTML du contenu d'une note, liens [[ ]] réécrits vers les ancres de la page. */
@@ -75,6 +97,7 @@ export function noteBodyNode(doc: JSONContent, shared: Set<string>): HTMLElement
   for (const a of box.querySelectorAll<HTMLAnchorElement>('a.yt')) { a.target = '_blank'; a.rel = 'noopener noreferrer' }
   for (const t of box.querySelectorAll('table')) { const w = box.ownerDocument.createElement('div'); w.className = 'tableWrapper'; t.replaceWith(w); w.append(t) }
   sanitize(box)
+  colorCode(box)
   // rien ne déborde d'un bloc brut (lien géant posé sur la page)
   for (const raw of box.querySelectorAll<HTMLElement>('div.raw')) raw.style.contain = 'paint'
   return box

@@ -1,7 +1,7 @@
 // Essai de bout en bout dans Chrome : node e2e/smoke.mjs (après une fabrication e2e, voir e2e/run.mjs ; lance « vite preview »)
 // Parcours rapide de l'appli (import, édition, rechargement, lien, dessin, recherche, versions) : code de sortie 1 au premier échec.
 import { preview } from 'vite'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ouvrirCoffre, reglage } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
@@ -15,9 +15,9 @@ const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('�
 try {
   await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
-  await page.waitForSelector('#importBtn')
+  await page.waitForSelector('#homeBtn')
   await shot('1-vide')
-  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#importBtn')])
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), reglage(page, '#importBtn')])
   await fc.setFiles('e2e/sample-backup.json')
   await page.waitForSelector('.dlg.wide')
   const rapport = await page.textContent('.dlg.wide')

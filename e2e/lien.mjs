@@ -70,7 +70,7 @@ try {
   await page.context().route('https://stockage.exemple/**', handler)
   await page.goto(`http://localhost:${PORT}/`)
   await ouvrirCoffre(page)
-  await page.waitForSelector('#shareBtn')
+  await page.waitForSelector('#shareBtn', { state: 'attached' })
   await page.evaluate(async () => {
     const L = await import('/src/share/link.ts')
     let n = 0

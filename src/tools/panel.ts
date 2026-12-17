@@ -19,7 +19,7 @@ export function openTools(editor: Editor, start?: Tab) {
   const tabs = h('div', { class: 'tl-tabs' })
   const body = h('div', { class: 'tl-body' })
   const out = h('div', { class: 'tl-out' })
-  const ins = h('button', { class: 'btn primary', textContent: '📥 Insérer dans la note' })
+  const ins = h('button', { class: 'btn primary', textContent: '📥 Insérer dans la note', disabled: !editor.isEditable, title: editor.isEditable ? '' : 'Ouvre une note pour y insérer le résultat' })
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const box = h('div', { class: 'dlg wide tools' }, h('h3', { textContent: '🧰 Outils réseau' }), tabs, body, out, h('div', { class: 'dlg-btns' }, close, ins))
   const ov = h('div', { class: 'overlay' }, box)

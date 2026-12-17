@@ -25,7 +25,13 @@ const mouseBtn = async (button) => {
   await p.waitForTimeout(400)
 }
 const esc = async () => { for (let i = 0; i < 2; i++) await press([], 'Escape', 'Escape', 27); await p.evaluate(() => document.querySelectorAll('.overlay').forEach((o) => o.remove())) }
-const html = () => p.$eval('.ProseMirror', (e) => e.innerHTML.replace(/<br[^>]*>/g, ''))
+// HTML de la note, sans la barre des blocs de code (langage, Copier) ni leurs couleurs
+const html = () => p.$eval('.ProseMirror', (e) => {
+  const c = e.cloneNode(true)
+  c.querySelectorAll('.codeblock').forEach((d) => { d.querySelector('.cb-bar')?.remove(); d.replaceWith(...d.childNodes) })
+  c.querySelectorAll('pre code').forEach((x) => { x.replaceChildren(x.textContent) })
+  return c.innerHTML.replace(/<br[^>]*>/g, '')
+})
 const reset = async (text = 'Bonjour le monde') => {
   await p.click('.ProseMirror'); await p.keyboard.press('Control+a'); await p.keyboard.press('Delete')
   if (text) await p.keyboard.type(text)
@@ -134,9 +140,9 @@ try {
   await md('[] faire', /data-type="taskList".*data-checked="false"/, '[] tâche')
   await md('- [ ] faire', /^<ul data-type="taskList"><li data-checked="false".*faire/, '- [ ] tâche (style Obsidian)')
   await md('- [x] fait', /^<ul data-type="taskList"><li data-checked="true".*fait/, '- [x] tâche cochée')
-  await md('```\nshow run', /^<pre><code>show run/, '``` puis Entrée : bloc de code')
-  await md('```powershell Get-Item', /^<pre><code class="language-powershell">Get-Item/, '```powershell')
-  await md('```cisco-ios conf t', /^<pre><code class="language-cisco-ios">conf t/, '```cisco-ios (avec tiret)')
+  await md('```\nshow run', /^<pre[^>]*><code[^>]*>show run/, '``` puis Entrée : bloc de code')
+  await md('```powershell Get-Item', /^<pre[^>]*><code class="language-powershell">Get-Item/, '```powershell')
+  await md('```cisco-ios conf t', /^<pre[^>]*><code class="language-cisco(-ios)?">conf t/, '```cisco-ios (avec tiret)')
   await md('> [!warning] Attention', /^<div class="callout warn"><p>Attention/, '> [!warning] : encadré attention')
   await md('> [!note] Info', /^<div class="callout info"><p>Info/, '> [!note] : encadré info')
   await md('> [!success] ok', /^<div class="callout ok"><p>ok/, '> [!success] : encadré validé')
