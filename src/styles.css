@@ -759,7 +759,8 @@ button.toc-tw:hover{color:var(--accent)}
 body.at-home .brand-home{color:var(--accent)}
 body.at-home #toolbar,body.at-home #findHost,body.at-home #tocPop{display:none!important}
 body.at-home .topbar>:not(#listBtn):not(#backBtn):not(#fwdBtn):not(.status){display:none!important}
-.home{max-width:1240px;margin:0 auto;padding:22px 28px 60px}
+/* pleine largeur : la grille ajoute des colonnes selon la place (3 sur un portable, 4 à 6 sur grand écran) */
+.home{padding:22px 28px 60px;container-type:inline-size;container-name:home}
 .home[hidden]{display:none}
 .home-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .home-greet h1{margin:0;font-size:26px}
@@ -827,7 +828,10 @@ body.at-home .topbar>:not(#listBtn):not(#backBtn):not(#fwdBtn):not(.status){disp
 .w-add{outline:2px dashed var(--accent)!important;background:var(--accent-soft)}
 .w-add-list{display:flex;flex-wrap:wrap;gap:6px}
 .home-emptyb{grid-column:1/-1}
-@media (max-width:1100px){.home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.widget.ww3,.widget.ww4{grid-column:span 2}}
+@container home (max-width:819px){.home-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.widget.ww3,.widget.ww4{grid-column:span 2}}
+@container home (min-width:820px) and (max-width:1399px){.home-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.widget.ww4{grid-column:span 3}}
+@container home (min-width:1800px){.home-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@container home (min-width:2150px){.home-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media (max-width:640px){.home{padding:14px 12px 40px}.home-grid{grid-template-columns:minmax(0,1fr)}.widget.ww2,.widget.ww3,.widget.ww4{grid-column:span 1}.widget.wh2,.widget.wh3{grid-row:span 1}}
 
 /* ---------- palette (Ctrl+K, / dans la recherche) ---------- */
