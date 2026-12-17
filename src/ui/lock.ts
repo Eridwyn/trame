@@ -256,8 +256,12 @@ async function unlockFlow(v: Vault) {
           }
           pendingBio = false
           busy(bioBtn, false, '🔐 Réessayer')
+          // le bouton désactivé pendant l'attente a perdu le focus : on le lui rend pour réessayer au clavier
+          if (bioBtn.isConnected) bioBtn.focus()
         }
         bioBtn.onclick = () => void tryBio()
+        // focus de départ : Entrée ou Espace relance la demande d'empreinte, Tab mène au PIN / mot de passe
+        bioBtn.focus()
         if (autoBio) { autoBio = false; void tryBio() }
         return
       }
