@@ -30,6 +30,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Ranger mes notes : l'IA ne reçoit que les titres, les dossiers et le début de chaque note (300 notes au plus), on le dit avant d'envoyer ; jamais les modèles ni le journal ; « Annuler » ne remet en place que les notes restées où l'IA les avait mises.
 - Empreinte / passkey (WebAuthn, extension PRF) : la passkey donne, après ton empreinte ou Windows Hello, une clé qui ouvre le coffre, comme le PIN ; valable sur cet appareil seulement, jamais synchronisée, vérifiée à l'activation. Il faut un appareil et un navigateur récents (Android, Windows 11 à jour avec Chrome ou Edge, Bitwarden récent). Le mot de passe et la clé de secours marchent toujours.
 - Mises à jour : notes de version lisibles dans la fenêtre « Mettre à jour » de Trame.exe, sur la page d'accueil et dans les versions GitHub.
+- Surligneur et couleur du texte : un clic applique la dernière couleur choisie (▾ pour en changer, couleur perso comprise) ; texte surligné lisible en thème sombre.
 - Dépendance Rust `base64` 0.23.
 
 ## 0.2.23
