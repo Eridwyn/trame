@@ -8,6 +8,7 @@ import { watchUpdates } from './ui/update'
 import { askPersist } from './store/persist'
 import { wireFileOpening } from './share/open-file'
 import { installErrorNet } from './ui/errors'
+import { startSharing } from './share/p2p/service'
 
 // filet global : erreurs et promesses rejetées sans catch → journal + bandeau discret
 installErrorNet()
@@ -15,6 +16,8 @@ installErrorNet()
 // demande au navigateur de ne pas effacer le coffre tout seul (état visible dans ☁ Synchronisation)
 void askPersist()
 if (isDesktop()) { await setupDesktopRelay(); routeExternalLinks() }
+// partages par lien en cours : servis dès maintenant, même avant l'ouverture du coffre (et coffre verrouillé)
+void startSharing().catch((e) => console.warn('Trame : partages', e))
 const app = new App()
 // favori « Envoyer à Trame » : si Trame est déjà ouverte ailleurs, la page lui est passée et cet onglet se ferme
 const clip = await takeEarlyClip()

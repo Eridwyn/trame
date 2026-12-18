@@ -222,8 +222,9 @@ jobs:
           }
           exit $LASTEXITCODE
         env:
-          # adresse de Trame en ligne : c'est elle qui ouvre les liens de partage créés dans l'exe
-          VITE_PUBLIC_URL: ${{ vars.TRAME_URL || 'https://trame.markcha.fr/' }}app/
+          # adresse de Trame en ligne : c'est elle qui ouvre les liens de partage créés dans l'exe.
+          # Aperçu d'une PR : le site d'aperçu de la même PR (apercu-site.yml), pour essayer avant la fusion.
+          VITE_PUBLIC_URL: ${{ github.event_name == 'pull_request' && format('https://apercu-pr{0}.trame-30o.pages.dev/app/', github.event.number) || format('{0}app/', vars.TRAME_URL || 'https://trame.markcha.fr/') }}
           # client OAuth Google « Application de bureau » (Google Drive permanent dans l'exe)
           TRAME_GOOGLE_DESKTOP_ID: ${{ secrets.GOOGLE_DESKTOP_CLIENT_ID }}
           TRAME_GOOGLE_DESKTOP_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}

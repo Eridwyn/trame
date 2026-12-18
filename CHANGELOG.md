@@ -4,6 +4,35 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.3.7
+
+### En bref
+
+- **Partage par lien en direct, sans rien déposer nulle part** : le lien contient une version allégée lisible tout de suite (texte, schémas, aperçus des images) ; la version complète (images au pixel près) arrive en direct de ton appareil quand Trame y est ouverte. Plus besoin de Google Drive pour partager.
+- **Au moment de créer le lien, tu choisis** : durée (24 h, 7 jours, 30 jours, sans limite), « toujours à jour » ou « version figée », impression / PDF autorisés ou non (non par défaut), mot de passe facultatif, QR code.
+- **Trame.exe reste dans la barre des tâches** tant qu'un partage est en cours : fermer la fenêtre ne coupe pas les partages (clic droit sur l'icône → Quitter pour tout arrêter).
+- **Windows Hello ne se lance plus dans le vide après un verrouillage** : il attend que tu reviennes (souris, clavier, fenêtre qui reprend la main), et une simple annulation n'affiche plus d'erreur rouge.
+
+### Ce qu'il faut savoir (limites, dites aussi dans Trame)
+
+- La version complète n'arrive que si un de tes appareils a Trame ouverte (Trame.exe dans la barre des tâches suffit). Appareil éteint : la personne lit la version allégée et peut cliquer « Prévenez-moi » pour une notification quand il revient.
+- Certains réseaux (entreprise, école, partage de connexion 4G) bloquent la connexion directe : la personne voit alors la version allégée. Pas de relais : rien ne passe par un serveur.
+- Révoquer (ou l'échéance) rend le lien illisible pour tout le monde, version allégée comprise, sur tous tes appareils (même un Trame.exe resté ouvert et verrouillé ailleurs) : la clé du lien est coupée en deux, et la moitié gardée par le point de rendez-vous (32 octets, aucun contenu) est effacée. Une page déjà ouverte chez quelqu'un garde ce qu'elle affiche jusqu'à ce qu'elle soit rechargée ; une capture d'écran déjà faite ne s'efface pas.
+- Pour s'ouvrir, un lien a besoin du point de rendez-vous de Trame : s'il est injoignable, le lien attend qu'il revienne.
+- « Toujours à jour » : tes modifications sont servies quelques secondes après l'enregistrement, sur un appareil où le coffre est ouvert ; la personne les reçoit en rechargeant la page ou avec ↻ Actualiser.
+- La personne qui a le lien voit l'adresse réseau de l'appareil qui le sert (comme pour tout échange direct).
+
+### Détails
+
+- Connexion directe chiffrée (WebRTC) ; un petit point de rendez-vous (Cloudflare, offre gratuite) met seulement en relation les deux appareils : aucun contenu n'y passe ni n'y reste, seulement l'adresse de notification d'un lecteur qui a demandé « Prévenez-moi » (effacée dès qu'elle a servi, au plus 7 jours). Preuve de travail (≈ 2 s de calcul) contre les abus.
+- La clé est dans le lien, après le « # », jamais envoyée à un serveur ; avec un mot de passe (Argon2), sans lui personne ne lit rien, pas même la version allégée.
+- Trame.exe demande à la box d'ouvrir un port (UPnP) quand la connexion directe en a besoin ; jamais de tunnel.
+- « Mes liens de partage » refait : état du partage (en ligne ou non), type de lien, copier, QR code, révoquer. L'ancien mode (fichier chiffré déposé sur Google Drive) reste proposé quand le Drive est branché.
+- Page du lien refaite dans le style de Trame, avec ↻ Réessayer / ↻ Actualiser, 🔔 Prévenez-moi, 📄 PDF (si autorisé) et ⓘ explications. Actualiser garde l'endroit où on en était, dit « Déjà à jour » ou la date de la nouvelle version, et une actualisation impossible garde la version reçue (avec son heure).
+- Plusieurs de tes appareils en ligne : le point de rendez-vous garde la réponse de celui qui a la version la plus récente. Il retient les liens révoqués jusqu'à leur échéance, pour qu'aucun appareil en retard ne les serve encore.
+- « Mes liens de partage » : un lien révoqué ou expiré se retire de la liste avec ✕.
+- Horloge de l'appareil du lecteur décalée : corrigée toute seule, sinon un message clair (au lieu de « point de rendez-vous injoignable »).
+
 ## 0.3.6
 
 ### En bref

@@ -35,6 +35,7 @@ import { renderTemplateBar, openTemplatePicker, openOrganize } from './lazy'
 import { openCodeToCommand } from '../modules/ui'
 import { isTemplateFolder, userTemplates, instantiate, autoValues, JOURNAL_TPL } from '../templates/templates'
 import { openShare, startLinkPurge } from '../share/ui'
+import { maintainServed } from '../share/p2p/create'
 import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
 import { wireShortcuts } from './shortcuts'
@@ -189,7 +190,24 @@ export class App {
       if (localStorage.getItem(OFFER_SYNC)) { localStorage.removeItem(OFFER_SYNC); void this.sync.offerFirstSync() }
     })
     startLinkPurge()
+    // partages pair à pair : versions « toujours à jour » refaites, liens révoqués ailleurs retirés
+    // un seul entretien à la fois ; chaque enregistrement (frappe, dossier, corbeille) ou synchro venue d'un autre
+    // appareil le relance 1 s après, pour qu'un lien « toujours à jour » serve aussitôt la nouvelle version
+    let running: Promise<void> | null = null, again = false
+    const keepServed = () => {
+      if (running) { again = true; return }
+      running = maintainServed((id) => this.store.get(id)).catch((e) => console.warn('Trame : partages servis', e))
+        .finally(() => { running = null; if (again) { again = false; keepServed() } })
+    }
+    this.servedSoon = () => { clearTimeout(this.servedTimer); this.servedTimer = setTimeout(keepServed, 1000) }
+    setTimeout(keepServed, 3000)
+    setInterval(keepServed, 60_000)
+    this.store.onState(() => { if (this.store.state.kind === 'saved') this.servedSoon() })
+    this.store.onChange(() => this.servedSoon())
   }
+  /** relance l'entretien des partages servis (après un enregistrement ou une synchro) */
+  private servedSoon = () => {}
+  private servedTimer: ReturnType<typeof setTimeout> | undefined
 
   /**
    * Onglet en lecture seule : il suit l'onglet qui écrit. Chaque enregistrement fait là-bas (frappe,
@@ -733,6 +751,7 @@ export class App {
     this.commitEditor()
     if (full) await this.store.load()
     else await this.store.reload(ids)
+    this.servedSoon()
     if (full || ids.includes('')) {
       forgetTemplates()
       await loadModules()

@@ -1,6 +1,6 @@
 [package]
 name = "trame"
-version = "0.3.6"
+version = "0.3.7"
 description = "Trame : carnet de notes local-first, version bureau portable"
 edition = "2021"
 publish = false
@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,6 +29,8 @@ sha2 = "0.11"
 ring = "0.17"
 base64 = "0.23"
 tokio = { version = "1", features = ["net", "time", "io-util"] }
+# partage direct : demander à la box d'ouvrir un port (UPnP), jamais de tunnel ni de relais
+igd-next = { version = "0.18", default-features = false, features = ["aio_tokio"] }
 
 [dev-dependencies]
 tempfile = "3"

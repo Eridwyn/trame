@@ -226,6 +226,9 @@ async function unlockFlow(v: Vault) {
   const bio = (await v.bioInfo()) && (await bioAvailable())
   let mode: 'bio' | 'pin' | 'pw' | 'rec' = bio ? 'bio' : (await v.hasPin()) ? 'pin' : 'pw'
   let autoBio = true // la demande d'empreinte part toute seule une fois, pas après un retour en arrière
+  // verrouillé par Trame (minuteur ou bouton) : personne n'est forcément devant l'écran. On attend son retour
+  // (fenêtre qui reprend la main, souris, clavier) au lieu de lancer Windows Hello dans le vide (délai dépassé).
+  const waitReturn = takeLockMark()
   await new Promise<void>((done) => {
     const render = async () => {
       const m = msg()
@@ -242,6 +245,7 @@ async function unlockFlow(v: Vault) {
           if (pendingBio) return
           pendingBio = true
           m.textContent = ''
+          m.classList.remove('soft')
           busy(bioBtn, true, 'En attente de la confirmation…')
           try {
             const rec = await v.bioInfo()
@@ -252,7 +256,11 @@ async function unlockFlow(v: Vault) {
             if (opened) return done()
             m.textContent = 'Cette passkey n’ouvre pas ce coffre. Utilise le mot de passe (puis réactive l’empreinte dans 🛡 Coffre et sécurité).'
           } catch (e) {
-            m.textContent = bioErr(e)
+            // simple annulation / délai dépassé (ou passkey absente : impossible à distinguer) : pas d'erreur rouge,
+            // une indication discrète et le bouton « Réessayer »
+            const soft = e instanceof BioError && e.cancelled
+            m.classList.toggle('soft', soft)
+            m.textContent = soft ? 'Annulé, ou passkey introuvable sur cet appareil : réessaie, ou utilise le mot de passe.' : bioErr(e)
           }
           pendingBio = false
           busy(bioBtn, false, '🔐 Réessayer')
@@ -262,7 +270,11 @@ async function unlockFlow(v: Vault) {
         bioBtn.onclick = () => void tryBio()
         // focus de départ : Entrée ou Espace relance la demande d'empreinte, Tab mène au PIN / mot de passe
         bioBtn.focus()
-        if (autoBio) { autoBio = false; void tryBio() }
+        if (autoBio) {
+          autoBio = false
+          if (waitReturn) onReturn(() => { if (bioBtn.isConnected) void tryBio() })
+          else void tryBio()
+        }
         return
       }
       if (mode === 'pin') {
@@ -339,6 +351,55 @@ function newPasswordScreen(v: Vault): Promise<void> {
 }
 
 // ------------------------------------------------------------------ verrouillage
+const LOCK_MARK = 'trame-verrouillee'
+
+/** Lu (et effacé) à l'ouverture : vrai si la page vient d'être rechargée par un verrouillage. */
+function takeLockMark(): boolean {
+  try {
+    // l'heure du verrouillage : une marque restée là (rechargement raté, onglet dupliqué) ne compte plus après 30 s
+    const at = Number(sessionStorage.getItem(LOCK_MARK))
+    sessionStorage.removeItem(LOCK_MARK)
+    return at > 0 && Date.now() - at < 30_000
+  } catch { return false }
+}
+
+/** Appelle `go` une fois, au retour de la personne : fenêtre qui reprend la main ou redevient visible, souris, clavier. */
+export function onReturn(go: () => void, target: Window = window) {
+  const doc = target.document
+  let fired = false
+  // au rechargement, la fenêtre déjà active peut annoncer un « focus » : on l'ignore les premiers instants
+  const since = Date.now()
+  const fire = () => {
+    if (fired || Date.now() - since < 1200) return
+    // fenêtre pas au premier plan (souris passée dessus depuis une autre appli) : Windows Hello échouerait aussitôt ;
+    // on attend qu'elle ait vraiment la main (clic, Alt+Tab : l'événement « focus » suivra)
+    if (!doc.hasFocus()) return
+    fired = true
+    target.removeEventListener('focus', fire)
+    doc.removeEventListener('visibilitychange', onVis)
+    doc.removeEventListener('pointerdown', onPointer, true)
+    doc.removeEventListener('pointermove', onMove, true)
+    doc.removeEventListener('keydown', onKey, true)
+    go()
+  }
+  const onVis = () => { if (doc.visibilityState === 'visible') fire() }
+  // un clic sur « Utiliser le PIN / le mot de passe » ne doit pas lancer Windows Hello à la place
+  const onPointer = (e: Event) => { if (!(e.target instanceof Element && e.target.closest('.lock-links'))) fire() }
+  // la souris qui bouge vraiment (pas un tremblement) : on additionne le chemin parcouru
+  let moved = 0, last: { x: number; y: number } | null = null
+  const onMove = (e: PointerEvent) => {
+    if (last) moved += Math.hypot(e.clientX - last.x, e.clientY - last.y)
+    last = { x: e.clientX, y: e.clientY }
+    if (moved > 150) onPointer(e)
+  }
+  const onKey = (e: KeyboardEvent) => { if (e.key !== 'Tab' && e.key !== 'Shift') fire() }
+  target.addEventListener('focus', fire)
+  doc.addEventListener('visibilitychange', onVis)
+  doc.addEventListener('pointerdown', onPointer, true)
+  doc.addEventListener('pointermove', onMove, true)
+  doc.addEventListener('keydown', onKey, true)
+}
+
 export interface Lockable { commitEditor(): void; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean> } }
 
 /** Verrouille : enregistre tout, oublie la clé, recharge la page (plus rien en mémoire). */
@@ -350,6 +411,7 @@ export async function lockNow(app: Lockable, v: Vault): Promise<boolean> {
     return false
   }
   v.lock()
+  try { sessionStorage.setItem(LOCK_MARK, String(Date.now())) } catch { /* navigation privée stricte : Windows Hello partira tout de suite */ }
   document.body.innerHTML = ''
   location.reload()
   return true

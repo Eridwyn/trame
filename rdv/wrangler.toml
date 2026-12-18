@@ -1,0 +1,13 @@
+# Trame Partage : point de rendez-vous (aucun contenu stocké). Mise en ligne : voir rdv/LISEZ-MOI.md
+name = "trame-rdv"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "SALON"
+class_name = "Salon"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Salon"]

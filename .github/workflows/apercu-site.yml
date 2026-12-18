@@ -1,0 +1,46 @@
+# Site d'aperçu d'une PR : l'appli et la page des liens de partage, mises en ligne sur une adresse À PART
+# (https://apercu-prN.trame-30o.pages.dev, déploiement « preview » de Cloudflare Pages), jamais sur
+# trame.markcha.fr (production = branche main seulement, voir deploy.yml).
+# L'aperçu Trame.exe de la même PR (bureau.yml) crée ses liens de partage vers cette adresse : on peut
+# ainsi essayer la lecture des liens avant la fusion.
+# Seulement pour les branches du dépôt lui-même (jamais un fork ni Dependabot : pas de jeton pour eux).
+name: Site d'aperçu
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: apercu-site-pr-${{ github.event.number }}
+  cancel-in-progress: true
+jobs:
+  apercu:
+    name: Site d'aperçu (Cloudflare Pages, hors production)
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BRANCHE: apercu-pr${{ github.event.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx vite build
+        env:
+          VITE_PUBLIC_URL: https://${{ env.BRANCHE }}.trame-30o.pages.dev/app/
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+      - name: Page d'accueil à la racine, appli sous /app/
+        run: node scripts/site.mjs
+      - name: wrangler (tools/deploy)
+        run: npm ci --prefix tools/deploy --no-audit --no-fund
+      # --branch autre que main : déploiement d'aperçu, la production (trame.markcha.fr) n'est pas touchée
+      - name: Mise en ligne de l'aperçu
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || '99186053064e55c2e6857da27045fd71' }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          [ "$BRANCHE" != main ] || exit 1
+          tools/deploy/node_modules/.bin/wrangler pages deploy dist --project-name=trame --branch="$BRANCHE" --commit-dirty=true
+          echo "::notice::Site d'aperçu : https://$BRANCHE.trame-30o.pages.dev/app/"
