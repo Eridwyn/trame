@@ -49,20 +49,24 @@ async function show(app: App, why: 'typing' | 'menu') {
   keepSel.value = '5'
   const planOut = h('p', { class: 'muted small space-gain', textContent: 'Calcul de la place gagnée…' })
   planOut.setAttribute('aria-live', 'polite')
+  const waitOut = h('p', { class: 'muted small space-waiting', hidden: true })
   const lightenB = h('button', { type: 'button', class: 'btn primary', textContent: 'Alléger', disabled: true })
   let plan: LightenPlan | null = null
   let seq = 0
   const compute = async () => {
     const my = ++seq
-    plan = null; lightenB.disabled = true; planOut.textContent = 'Calcul de la place gagnée…'
+    plan = null; lightenB.disabled = true; planOut.textContent = 'Calcul de la place gagnée…'; waitOut.hidden = true
     try {
-      const p = await planLighten(Number(keepSel.value), app.store.memoryDocs())
+      // synchro réglée : seules les versions déjà envoyées au stockage synchronisé peuvent être retirées d'ici
+      const p = await planLighten(Number(keepSel.value), app.store.memoryDocs(), await app.sync.sentTest())
       if (my !== seq) return
       plan = p
       const kept = p.rescued ? ` Les ${p.rescued} versions de sauvetage (conflits, journal de secours, avant restauration…) sont toujours gardées.` : ' Les versions de sauvetage (conflits, journal de secours…) sont toujours gardées.'
       planOut.textContent = p.versions
         ? `${p.versions} version(s) retirée(s)${p.assets.length ? ` et ${p.assets.length} fichier(s) joint(s) qu’elles seules utilisaient` : ''} : environ ${fmtBytes(planBytes(p))} gagnés.${kept}`
-        : `Rien à retirer : aucune note n’a plus de ${p.keep} versions.${kept}`
+        : p.waiting ? `Rien à retirer pour l’instant.${kept}` : `Rien à retirer : aucune note n’a plus de ${p.keep} versions.${kept}`
+      waitOut.textContent = p.waiting ? `${p.waiting} version(s) attendent d’être synchronisées : elles ne sont encore que sur cet appareil, elles restent donc ici (non comptées). Synchronise (☁) puis reviens ici pour les alléger aussi.` : ''
+      waitOut.hidden = !p.waiting
       lightenB.textContent = p.versions ? `Alléger (gagner ${fmtBytes(planBytes(p))})` : 'Alléger'
       lightenB.disabled = !p.versions
     } catch (e) {
@@ -138,7 +142,7 @@ async function show(app: App, why: 'typing' | 'menu') {
       ? 'Seulement ici : ton stockage synchronisé et tes autres appareils gardent tout l’historique ; une version retirée d’ici s’y relit quand tu l’ouvres.'
       : 'Aucune synchro n’est réglée : les versions retirées n’existeront plus nulle part.' }),
     h('label', { class: 'gp-field' }, h('span', { textContent: 'Garder ' }), keepSel),
-    planOut, h('div', { class: 'lock-btns left' }, lightenB),
+    planOut, waitOut, h('div', { class: 'lock-btns left' }, lightenB),
     h('h4', { textContent: '2. Notes les plus lourdes' }), heavy,
     exe,
     full ? h('div', { class: 'lock-btns left space-retry' }, retry) : null)

@@ -1,6 +1,7 @@
 // Essai de bout en bout : assistant IA (faux fournisseur Claude, interception réseau).
 // Réglages + clé, « Améliorer » toute la note (changements à cocher, images intactes), schéma depuis le texte,
-// questions à mes notes (liens), Ollama. node e2e/ia.mjs (après npm run build)
+// questions à mes notes (liens, notes envoyées), panneau sous la barre, zone de saisie, réponse en flux + ⏹ Arrêter,
+// Ollama. node e2e/ia.mjs (après npm run build)
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
@@ -121,20 +122,109 @@ try {
   await page.waitForSelector('.ai-a .ai-ref')
   ok((await page.textContent('.ai-kw')).includes('adressage'), 'mots-clés de l’IA affichés avant la réponse')
   ok(seen.some((x) => JSON.stringify(x.body.system).includes('mots-clés de recherche')), 'question reformulée en mots-clés')
-  ok((await page.textContent('.ai-a')).includes('192.168.50.10') && (await page.textContent('.ai-ref')).includes('Plan d’adressage'), 'réponse tirée de mes notes, avec lien vers la note')
+  ok((await page.textContent('.ai-a')).includes('192.168.50.10') && (await page.textContent('.ai-a .ai-ref')).includes('Plan d’adressage'), 'réponse tirée de mes notes, avec lien vers la note')
   await page.screenshot({ path: 'e2e/out-ia-3-questions.png' })
   await page.click('.ai-a .btn:has-text("Insérer")')
   await page.waitForFunction(() => JSON.stringify(window.trame.editor.getJSON()).includes('"noteLink"'))
   ok(true, 'réponse insérée avec un vrai lien de note')
-  await page.click('.ai-ref')
+  await page.click('.ai-a .ai-ref')
   await page.waitForFunction(() => document.querySelector('#title').value.startsWith('Plan'))
   ok(true, 'clic sur le lien : la note s’ouvre')
+
+  // ---- note citée ouverte AU CLAVIER, notes envoyées affichées (repliable)
+  await page.click('.ai-head .ai-x[title^="Fermer"]')
+  await page.keyboard.press('Alt+KeyI')
+  await page.waitForSelector('.ai-panel:not([hidden])')
+  ok(await page.isVisible('.ai-sent summary') && (await page.textContent('.ai-sent summary')).includes('Notes envoyées à Claude'), 'ligne « Notes envoyées à Claude : N » sous la question')
+  ok((await page.$$eval('.ai-sent .ai-ref', (b) => b.map((x) => x.textContent))).some((t) => t.includes('Plan d’adressage')), 'les notes envoyées sont listées')
+  await page.evaluate(() => window.trame.open(window.trame.store.active.find((n) => n.title.startsWith('Installer')).id))
+  await page.waitForFunction(() => document.querySelector('#title').value.startsWith('Installer'))
+  await page.focus('.ai-a .ai-ref')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('#title').value.startsWith('Plan'))
+  ok(true, 'note citée ouverte au clavier (Entrée)')
+  await page.evaluate(() => window.trame.open(window.trame.store.active.find((n) => n.title.startsWith('Installer')).id))
+  await page.waitForFunction(() => document.querySelector('#title').value.startsWith('Installer'))
+
+  // ---- panneau SOUS la barre du haut : Partager, Versions, Corbeille et « Enregistré » restent visibles
+  const lay = await page.evaluate(() => {
+    const tb = document.querySelector('.main .topbar').getBoundingClientRect()
+    const pn = document.querySelector('.ai-panel').getBoundingClientRect()
+    const free = (sel) => { const e = document.querySelector(sel); const r = e.getBoundingClientRect(); return r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(sel) === e }
+    const paper = document.querySelector('.paper').getBoundingClientRect()
+    return { gap: Math.round(pn.top - tb.bottom), share: free('#shareBtn'), versions: free('#versionsBtn'), del: free('#delBtn'), status: free('#status') || document.querySelector('#status').getBoundingClientRect().right <= innerWidth, paperRight: paper.right, panelLeft: pn.left }
+  })
+  ok(Math.abs(lay.gap) <= 1 && lay.share && lay.versions && lay.del && lay.status, 'panneau sous la barre : Partager, Versions, Corbeille, état visibles ' + JSON.stringify(lay))
+  ok(lay.paperRight <= lay.panelLeft + 1, 'la note rétrécit à côté du panneau (pas recouverte)')
+
+  // ---- zone de saisie : Maj+Entrée = nouvelle ligne (rien n'est envoyé), grandit jusqu'à la moitié du panneau
+  await page.click('.ai-tab:has-text("Questions")')
+  const nSeen = seen.length
+  const qa = '.ai-pane:not([hidden]) .ai-in'
+  await page.click(qa)
+  const h0 = await page.$eval(qa, (t) => t.getBoundingClientRect().height)
+  await page.keyboard.type('ligne 1')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('ligne 2')
+  ok(await page.inputValue(qa) === 'ligne 1\nligne 2' && seen.length === nSeen, 'Maj+Entrée : nouvelle ligne, rien envoyé')
+  for (let i = 3; i < 40; i++) { await page.keyboard.press('Shift+Enter'); await page.keyboard.type('ligne ' + i) }
+  const grow = await page.evaluate((qa) => { const t = document.querySelector(qa); return { h: t.getBoundingClientRect().height, half: document.querySelector('.ai-panel').clientHeight / 2, oy: getComputedStyle(t).overflowY } }, qa)
+  ok(grow.h > h0 && grow.h <= grow.half + 2 && grow.oy === 'auto', `la zone grandit (${Math.round(h0)} → ${Math.round(grow.h)} px), plafonnée à la moitié du panneau, puis défile`)
+  await page.fill(qa, '')
+
+  // ---- réponse en flux (paquets coupés n'importe où), mise en forme au fil de l'eau, puis ⏹ Arrêter
+  const long = Array.from({ length: 40 }, (_, i) => `<p>Paragraphe ${i + 1} : le serveur <b>DHCP</b> &amp; la passerelle.</p>`).join('')
+  await page.evaluate((body) => {
+    window.__slowBody = body
+    if (window.__fetchPatched) return
+    window.__fetchPatched = true
+    const orig = window.fetch
+    window.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url
+      if (!window.__slowBody || !url.startsWith('https://api.anthropic.com/v1/messages') || String(init?.body).includes('mots-clés de recherche')) return orig(input, init)
+      const bytes = new TextEncoder().encode(window.__slowBody)
+      let i = 0, timer = 0
+      const stream = new ReadableStream({
+        start(c) {
+          init?.signal?.addEventListener('abort', () => { clearInterval(timer); c.error(new DOMException('arrêté', 'AbortError')) })
+          timer = setInterval(() => { if (i >= bytes.length) { clearInterval(timer); c.close(); return } c.enqueue(bytes.slice(i, i + 23)); i += 23 }, 15)
+        },
+      })
+      return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream', 'request-id': 'req_1' } })
+    }
+  }, sse(long))
+  await page.fill(qa, 'que dit la note sur le DHCP ?')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.ai-a:last-child p', { timeout: 15000 })
+  const mid = await page.evaluate(() => { const a = [...document.querySelectorAll('.ai-a')].at(-1); return { n: a.querySelectorAll('p').length, raw: a.textContent.includes('<') || a.textContent.includes('&amp;'), stop: !!document.querySelector('.ai-pane:not([hidden]) .ai-send.stop'), bold: !!a.querySelector('b, strong') } })
+  ok(mid.n >= 1 && mid.n < 40 && !mid.raw && mid.bold && mid.stop, `${JSON.stringify(mid)} réponse affichée au fil de l'eau, déjà mise en forme (${mid.n} paragraphes sur 40), bouton ⏹ Arrêter`)
+  // pas de clignotement : le 1er paragraphe affiché reste le MÊME élément pendant que la suite arrive
+  await page.evaluate(() => { window.__p1 = [...document.querySelectorAll('.ai-a')].at(-1).querySelector('p') })
+  await page.waitForFunction(() => [...document.querySelectorAll('.ai-a')].at(-1).querySelectorAll('p').length > 3)
+  ok(await page.evaluate(() => [...document.querySelectorAll('.ai-a')].at(-1).querySelector('p') === window.__p1), 'les paragraphes déjà affichés ne sont pas refaits (pas de clignotement)')
+  await page.click('.ai-pane:not([hidden]) .ai-send.stop')
+  await page.waitForSelector('.ai-a:last-child .ai-stopped')
+  const after = await page.evaluate(() => [...document.querySelectorAll('.ai-a')].at(-1).querySelectorAll('p:not(.ai-stopped)').length)
+  ok(after > 0 && after < 40 && await page.isVisible('.ai-pane:not([hidden]) .ai-send:has-text("Demander")'), `⏹ Arrêter : la réponse s'arrête (${after}/40 gardés), le bouton redevient « Demander »`)
+
+  // ---- « Cette note » en flux : aperçu au fil de l'eau, RIEN n'est appliqué avant validation
+  await page.evaluate((body) => { window.__slowBody = body }, sse(`<h2>Installation</h2><p>Première étape : brancher le câble.</p><p>[img:1]</p><p>Ensuite on configure l’IP.</p>${'<p>Complément.</p>'.repeat(30)}`))
+  await page.click('.ai-tab:has-text("Cette note")')
+  await page.click('.ai-chips button[data-a="ameliorer"]')
+  const before = await page.evaluate(() => JSON.stringify(window.trame.editor.getJSON()))
+  await page.click('.ai-go:has-text("Générer")')
+  await page.waitForSelector('.ai-live:not([hidden]) p', { timeout: 15000 })
+  ok(await page.evaluate((b) => JSON.stringify(window.trame.editor.getJSON()) === b, before), 'aperçu en flux affiché, la note n’a pas bougé')
+  await page.waitForSelector('.ai-hunk', { timeout: 30000 })
+  ok(await page.evaluate((b) => JSON.stringify(window.trame.editor.getJSON()) === b, before) && await page.isHidden('.ai-live'), 'fin du flux : changements à cocher, note toujours intacte')
+  await page.evaluate(() => { window.__slowBody = null })
 
   // ---- ✨ Ranger mes notes : plan cochable, appliqué, puis annulé
   reply = (prompt) => {
     const num = (t) => prompt.split('\n').find((l) => l.includes(t)).split('.')[0]
     return '```json\n' + JSON.stringify({ explication: 'Les procédures à part.', dossiers: ['Réseau / Procédures', 'Modèles'], deplacements: [{ note: Number(num('Installer le serveur')), vers: 'Réseau / Procédures' }, { note: Number(num('Plan d’adressage')), vers: 'Réseau' }, { note: 999, vers: 'X' }] }) + '\n```'
   }
+  await page.click('.editor h2') // focus hors du panneau : Échap ne le ferme pas
   await page.keyboard.press('Escape')
   await page.click('#folders >> text=Réseau', { button: 'right' })
   await page.click('text=Ranger ce dossier avec l’IA')

@@ -6,7 +6,7 @@
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
 import { storageInfo, askPersist, nearFull, describe as describeStorage } from '../store/persist'
-import { syncOnce, fetchVersion, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
+import { syncOnce, fetchVersion, sentTest, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
 import { PRESETS, presetOf, serverOf, presetError, presetProblem, TRAME_DIR } from '../sync/webdav-presets'
@@ -51,12 +51,26 @@ export interface SyncHost {
   commitEditor(): void
   isEditing(id: string): boolean
   refreshAfterSync(ids: string[], full?: boolean): Promise<void>
-  banner(msg: string, kind: 'warn' | 'error', id?: string): HTMLElement
+  banner(msg: string, kind: 'warn' | 'error', id?: string, action?: { label: string; run: () => void }): HTMLElement
+  /** Ouvre l'écran « Nouvelle clé de secours » (mot de passe redemandé, comme depuis les réglages du coffre). */
+  newRecovery?(): void
   /** « Libérer de la place » (stockage du navigateur presque plein ou plein). */
   freeSpace?(): void
   spaceLevel?(): 'ok' | 'near' | 'full'
   /** Une note est-elle affichée (on relit alors l'endroit plus souvent, pour voir vite les modifs d'ailleurs) ? */
   noteOpen?(): boolean
+}
+
+/**
+ * Message après une synchro où une version est partie dans l'historique (modifiée des deux côtés, ou copie
+ * « en conflit » d'un outil de synchro) : la personne sait où la retrouver.
+ */
+export function conflictMessage(titles: string[]): string {
+  const list = [...new Set(titles)]
+  const names = list.slice(0, 3).map((t) => `« ${t} »`).join(', ') + (list.length > 3 ? ` et ${list.length - 3} autre(s)` : '')
+  return list.length === 1
+    ? `Une version de ${names} a été gardée dans l’historique (conflit de synchro avec un autre appareil) : 🕘 Versions pour la retrouver.`
+    : `Une version de ${names} a été gardée dans l’historique de chaque note (conflit de synchro avec un autre appareil) : 🕘 Versions pour les retrouver.`
 }
 
 type Status = { kind: 'off' } | { kind: 'wait' } | { kind: 'busy' } | { kind: 'ok'; at: number } | { kind: 'error'; msg: string } | { kind: 'reconnect' }
@@ -436,8 +450,14 @@ export class SyncManager {
   /** Ce qui suit une synchro réussie : rafraîchir, prévenir des conflits, ménage. */
   private async after(rep: SyncReport, from: string) {
     await this.refreshChanged(rep)
-    if (rep.conflicts.length) toast(`Modifiée aussi sur un autre appareil : « ${rep.conflicts.slice(0, 3).join(' », « ')} ». L’autre version est dans l’historique (🕘 Versions).`, 9000)
-    if (rep.headerAdopted) toast('Ton mot de passe a été changé sur un autre appareil : c’est le nouveau qu’il faudra saisir ici.', 9000)
+    if (rep.conflicts.length) toast(conflictMessage(rep.conflicts), 9000)
+    if (rep.headerAdopted) toast(rep.headerLost.includes('password')
+      ? 'Le mot de passe a aussi été changé sur un autre appareil, juste avant la synchro : c’est celui de l’autre appareil qui compte maintenant, c’est lui qu’il faudra saisir ici.'
+      : 'Ton mot de passe a été changé sur un autre appareil : c’est le nouveau qu’il faudra saisir ici.', 9000)
+    if (rep.headerLost.includes('recovery')) {
+      this.app.banner('⚠ La clé de secours créée sur cet appareil ne marche plus : la sécurité du coffre a aussi été changée sur un autre appareil avant la synchro, et c’est son réglage qui a été gardé. Crée une nouvelle clé de secours et range-la à la place de l’ancienne. ',
+        'warn', 'recoveryLost', this.app.newRecovery ? { label: 'Créer une nouvelle clé de secours', run: () => { document.getElementById('recoveryLost')?.remove(); this.app.newRecovery?.() } } : undefined)
+    }
     if (rep.rejected.length) this.app.banner(`⚠ ${rep.rejected.length} fichier(s) ${from} sont abîmés ou ne viennent pas de ce coffre : ignorés (rien n’a été modifié ici).`, 'warn', 'syncRejected')
   }
 
@@ -542,6 +562,15 @@ export class SyncManager {
   connected(): boolean { return !!this.local || !!this.storage }
 
   /**
+   * « Alléger l'historique » : test « cette version est déjà dans un stockage synchronisé » (coffre local de
+   * Trame.exe ou endroit réglé). undefined : aucune synchro réglée (l'allègement ne dépend alors de rien).
+   */
+  async sentTest(): Promise<((key: [string, number], rec: unknown) => Promise<boolean>) | undefined> {
+    const keys = [...(this.local ? [LOCAL_STATE_KEY] : []), ...(this.storage ? [STATE_KEY] : [])]
+    return keys.length ? sentTest(this.app.vault, keys) : undefined
+  }
+
+  /**
    * Relit une version retirée de cet appareil (« Alléger l'historique ») dans le stockage synchronisé :
    * coffre local de Trame.exe d'abord, puis l'endroit en plus. Rend la version, ou un message clair.
    */
@@ -556,7 +585,7 @@ export class SyncManager {
       } catch (e) { failed = e instanceof Error ? e.message : String(e) }
     }
     if (failed) return { error: `Cette version a été retirée de cet appareil. Impossible de la relire dans le stockage synchronisé pour l’instant (${failed}) : vérifie la connexion (☁) puis réessaie.` }
-    return { error: 'Cette version a été retirée de cet appareil, et elle n’est plus non plus dans le stockage synchronisé (l’historique y a été éclairci entre-temps).' }
+    return { error: 'Cette version a été retirée de cet appareil, et elle n’est pas non plus dans le stockage synchronisé : soit elle y a été supprimée entre-temps (historique éclairci sur un autre appareil), soit elle n’y avait jamais été envoyée quand elle a été retirée d’ici (avant Trame 0.3.5).' }
   }
 
   /** Trame.exe : ranger le coffre local ailleurs (autre dossier, autre disque). */

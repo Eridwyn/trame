@@ -25,6 +25,9 @@ button{font:inherit;color:inherit;cursor:pointer}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--text);color:var(--bg);
   padding:10px 18px;border-radius:10px;transition:.25s;z-index:200;font-size:14px}
 .toast.show{transform:translateX(-50%) translateY(0)}
+/* boutons de l'astuce (OK, ✕) : texte de la couleur de la bulle, sur fond transparent (blanc sur gris clair avant) */
+.toast .toastbtn,.toast .toastx{background:transparent;color:inherit;border:1px solid currentColor;border-radius:8px;padding:3px 10px;margin-left:10px;font-weight:600}
+.toast .toastx{padding:3px 8px}
 .modal{position:fixed;inset:0;background:rgba(10,12,25,.55);display:none;place-items:center;z-index:150}
 .modal.open{display:grid}
 .mbox{background:var(--panel);border-radius:14px;width:min(820px,94vw);max-height:88vh;overflow:auto;padding:20px 24px;box-shadow:0 20px 60px rgba(0,0,0,.35)}

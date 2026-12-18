@@ -331,7 +331,8 @@ export class NoteStore {
       // (sinon, page tuée juste après, la dernière frappe serait perdue)
       await this.clearJournal(copies.map((c) => c.id).filter((id) => !this.dirty.has(id)))
       if (this.dirty.size) this.prepareJournal(); else this.prepared = null
-      if (snaps.length) void this.prune(snaps.map((s) => s.noteId))
+      // ménage en arrière-plan : coffre verrouillé entre-temps, il sera refait au prochain enregistrement
+      if (snaps.length) this.prune(snaps.map((s) => s.noteId)).catch((e) => console.warn('Trame : ménage de l’historique', e))
       this.setState(this.failed.size ? this.errorState() : { kind: 'saved' })
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
@@ -477,7 +478,24 @@ export class NoteStore {
     const done: string[] = [], failed: string[] = []
     for (const n of Object.values(j)) {
       const cur = this.notes.get(n.id)
-      if (!cur || n.updated >= cur.updated) { this.notes.set(n.id, n); this.dirty.add(n.id); k++ }
+      if (!cur || n.updated >= cur.updated) {
+        // la base peut contenir une version arrivée d'ailleurs juste avant la fermeture (synchro, autre onglet) :
+        // load() l'a déjà « vue », l'enregistrement ne la verserait pas dans l'historique → copie gardée ici,
+        // écrite avec la note (même transaction). Même texte : rien à garder.
+        if (cur && (JSON.stringify(n.doc) !== JSON.stringify(cur.doc) || n.title !== cur.title) && (!isEmptyDoc(cur.doc) || cur.title)) {
+          const v: Version = { noteId: n.id, t: await freeT(n.id, cur.updated), saved: Date.now(), title: cur.title, doc: cur.doc, why: 'Journal de secours : version remplacée au redémarrage' }
+          if (!this.pendingSnaps.has(n.id)) this.pendingSnaps.set(n.id, v)
+          else {
+            try { await db.put('versions', v) } catch (e) {
+              // copie impossible : on ne remplace pas la base ; le journal est gardé et rejoué au prochain lancement
+              console.warn('Trame : copie avant le journal de secours non écrite', e)
+              failed.push(n.id)
+              continue
+            }
+          }
+        }
+        this.notes.set(n.id, n); this.dirty.add(n.id); k++
+      }
       else if (JSON.stringify(n.doc) !== JSON.stringify(cur.doc) || n.title !== cur.title) {
         // journal plus ancien que la base : rien n'est jeté, il rejoint l'historique de la note
         try {

@@ -42,8 +42,16 @@ function parts(n: Note): string[] {
   return [stable([n.title, n.doc]), stable(n.folder), stable(n.trashed ?? null), stable(!!n.pinned), stable(restOf(n))]
 }
 
-/** Empreinte des parties d'une note, rangée dans la base de la synchro. */
-export const fingerprint = (n: Note): string => parts(n).map(hash).join('.')
+/**
+ * Empreinte des parties d'une note, rangée dans la base de la synchro. Mémorisée par objet : une même note
+ * (jamais modifiée sur place par la synchro) n'est pas resérialisée deux fois (une grosse note : 0,1 s).
+ */
+const prints = new WeakMap<Note, string>()
+export function fingerprint(n: Note): string {
+  let f = prints.get(n)
+  if (f === undefined) { f = parts(n).map(hash).join('.'); prints.set(n, f) }
+  return f
+}
 
 /** Recopie dans `to` la partie `i` de `from`. */
 function take(to: Note, from: Note, i: number) {
@@ -72,7 +80,7 @@ export interface Merged {
  */
 export function mergeNotes(mine: Note, theirs: Note, base: string, theirsWins: boolean, metaTheirsWins = theirsWins): Merged {
   const b = base.split('.')
-  const pm = parts(mine).map(hash), pt = parts(theirs).map(hash)
+  const pm = fingerprint(mine).split('.'), pt = fingerprint(theirs).split('.')
   if (b.length !== PARTS) return { note: theirsWins ? theirs : mine, lost: theirsWins ? mine : theirs }
   const fromTheirs: number[] = [], fromMine: number[] = []
   let lost: Note | null = null

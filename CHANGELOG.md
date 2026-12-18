@@ -4,6 +4,25 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.3.5
+
+### En bref
+
+- **Synchro plus sûre** : renommer un dossier ou « Ranger » sur un appareil ne retire plus le texte tapé sur un autre, même pour les notes d'avant la 0.3.2. Quand une version part quand même dans l'historique après un conflit, un message le dit.
+- **« Alléger l'historique » ne supprime plus les versions pas encore envoyées** au stockage synchronisé, et dit combien attendent la synchro.
+- **Assistant IA refait** : il s'ouvre sous la barre du haut (Sommaire, Versions, Partager… restent visibles), les réponses s'affichent au fur et à mesure avec un bouton ⏹ Arrêter, et la zone de saisie grandit avec le texte (Entrée envoie, Maj+Entrée va à la ligne).
+- **Tableaux** : les adresses IP et les noms d'interface ne sont plus coupés au milieu sur PC.
+- **« Largeur du texte » marche aussi avec le sommaire** : s'il manque de place, le sommaire passe dans le bouton 📑 Sommaire.
+
+### Détails
+
+- Si une nouvelle clé de secours créée sur cet appareil est annulée par un changement de mot de passe fait sur un autre, Trame prévient et propose d'en créer une nouvelle.
+- Au redémarrage, le journal de secours garde dans l'historique la version qu'il remplace.
+- Synchro plus légère : une note qui n'a pas changé n'est plus déchiffrée de nouveau à chaque passage.
+- « Questions à mes notes » répond plus vite sur un gros carnet : la recherche se prépare dès l'ouverture du panneau, en même temps que les mots-clés. On voit quelles notes partent à l'IA, et les notes citées s'ouvrent au clavier.
+- Menu Sommaire utilisable au clavier (Échap pour fermer) ; cases des tâches annoncées en français ; boutons de l'astuce du dessin lisibles ; compteur du dossier choisi plus lisible en sombre ; avec l'empreinte, le bouton de déverrouillage a le focus ; « Ranger les notes cochées » grisé quand rien n'est coché.
+- Publication : une version de Trame.exe n'est publiée, et le site mis en ligne, qu'après la réussite de tous les essais (e2e, lint, npm audit, Rust, fabrication Windows) ; la clé de signature des mises à jour n'est plus accessible que depuis main, dans l'environnement GitHub « publication ».
+
 ## 0.3.4
 
 ### En bref
