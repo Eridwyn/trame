@@ -21,6 +21,8 @@ export interface ShareLink {
   expires: number | null
   /** date de retrait (révoqué à la main ou purgé à l'expiration) */
   removed?: number
+  /** retiré de la liste à la main (lien déjà révoqué ou expiré) : gardé caché pour que la synchro ne le ramène pas */
+  hidden?: number
   updated: number
 }
 export interface LinkStore { list: ShareLink[] }
@@ -70,15 +72,25 @@ export async function revoke(id: string, hosts: LinkHost[]): Promise<void> {
   const l = s.list.find((x) => x.id === id)
   if (!l || l.removed) return
   if (l.p2p) {
-    const { delServed } = await import('./p2p/served')
-    await delServed(l.p2p.share).catch(() => undefined)
+    // d'abord marqué révoqué (l'entretien ne le resservira plus), puis retiré ici et annoncé à mes autres appareils
     await mark(id, Date.now())
+    const { revokeServed } = await import('./p2p/create')
+    await revokeServed(l.p2p, l.expires)
     return
   }
   const host = hosts.find((h) => h.id === l.host)
   if (!host?.ready()) throw new Error(`Connecte d’abord ${host?.name ?? 'le stockage'} pour pouvoir retirer le fichier`)
   if (l.src) await host.remove(l.src)
   await mark(id, Date.now())
+}
+
+/** Retire de la liste un lien déjà révoqué ou expiré (un lien encore actif se révoque d'abord). */
+export async function forget(id: string): Promise<void> {
+  const s = await loadLinks()
+  const l = s.list.find((x) => x.id === id)
+  if (!l || isActive(l)) return
+  const now = Date.now()
+  await save({ list: s.list.map((x) => (x.id === id ? { ...x, removed: x.removed ?? now, hidden: now, updated: now } : x)) })
 }
 
 async function mark(id: string, removed: number) {
@@ -120,7 +132,8 @@ export function mergeLinks(mine: LinkStore | undefined, theirs: LinkStore): Link
     if (!o) { m.set(l.id, l); continue }
     const removed = o.removed && l.removed ? Math.min(o.removed, l.removed) : o.removed ?? l.removed
     const newer = l.updated > o.updated ? l : o
-    m.set(l.id, removed ? { ...newer, removed } : newer)
+    const hidden = o.hidden ?? l.hidden
+    m.set(l.id, removed ? { ...newer, removed, ...(hidden ? { hidden } : {}) } : newer)
   }
   return { list: [...m.values()] }
 }

@@ -12,7 +12,7 @@ import { RDV, VAPID_PUBLIC } from './config'
 import type { FullDoc } from './create'
 
 const CSS = `
-html,body{margin:0;height:100%;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:#f8f7f4;color:#1d2033}
+html,body{margin:0;height:100%;height:100dvh;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:#f8f7f4;color:#1d2033}
 @media (prefers-color-scheme:dark){html,body{background:#14161f;color:#e4e6f0}.lp-bar{background:#1b1e2a!important}.lp-info{background:#1b1e2a!important}}
 .lp-bar{display:flex;align-items:center;gap:10px;padding:7px 14px;font-size:13px;border-bottom:1px solid rgba(127,127,160,.25);background:#fff;min-height:42px;box-sizing:border-box;flex-wrap:wrap}
 .lp-bar img{width:22px;height:22px}
@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;font-family:"Segoe UI",system-ui,-apple-system,Ro
 @media (prefers-color-scheme:dark){.lp-info{color:#b6b9cc}}
 .lp-info[hidden]{display:none}
 iframe{border:none;width:100%;flex:1;display:block;background:transparent}
-.lp-wrap{display:flex;flex-direction:column;height:100%}
+.lp-wrap{display:flex;flex-direction:column;height:100%;height:100dvh}
 .msg{max-width:520px;margin:12vh auto;padding:28px;text-align:center;line-height:1.5}
 .msg h1{font-size:21px}
 .msg input{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid rgba(127,127,160,.5);width:100%;box-sizing:border-box;margin:8px 0}
@@ -50,8 +50,9 @@ function message(title: string, text: string, ...extra: Node[]) {
 
 function askPassword(again: boolean): Promise<string> {
   return new Promise((res) => {
-    const inp = h('input', { type: 'password', placeholder: 'Mot de passe du partage', autocomplete: 'off' })
+    const inp = h('input', { type: 'password', placeholder: 'Mot de passe du partage', autocomplete: 'off', ariaLabel: 'Mot de passe du partage' })
     const err = h('p', { className: 'err', textContent: again ? 'Mot de passe incorrect.' : '' })
+    err.setAttribute('role', 'alert')
     const ok = h('button', { className: 'lp-btn primary', textContent: 'Ouvrir' })
     const go = () => { if (inp.value) res(inp.value) }
     ok.onclick = go
@@ -74,11 +75,14 @@ function frame(html: string, pdf: boolean): HTMLIFrameElement {
 const FAIL: Record<string, string> = {
   absent: 'L’appareil de l’auteur est éteint ou Trame y est fermé (ou bien il ne partage plus rien). Tu lis la version allégée, rangée dans le lien.',
   unknown: 'Ce partage n’est plus servi : l’auteur l’a révoqué, ou il a expiré. La version allégée reste lisible.',
-  timeout: 'L’appareil de l’auteur n’a pas répondu à temps. Réessaie dans un moment.',
+  timeout: 'L’appareil de l’auteur n’a pas répondu à temps (en veille ? réseau qui vient de changer ?). Réessaie dans un moment.',
+  clock: 'L’horloge de ton appareil semble décalée : règle la date et l’heure (mode automatique), puis réessaie.',
   network: 'Connexion directe impossible entre ton réseau et celui de l’auteur (réseau d’entreprise ou d’école, partage de connexion 4G…). Essaie depuis un autre réseau.',
   rdv: 'Le point de rendez-vous de Trame est injoignable pour l’instant (connexion ?).',
   denied: 'L’appareil de l’auteur a refusé ce lien.',
 }
+const ABOUT = 'Ce lien contient une version allégée de la note (texte, schémas, aperçus des images), lisible même quand l’auteur est hors ligne. La version complète arrive en direct de l’appareil de l’auteur, quand Trame y est ouverte.'
+const hour = (t: number) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
 export async function openP2P(hash: string) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`)
@@ -100,64 +104,125 @@ export async function openP2P(hash: string) {
     message('Partage expiré', `Ce lien n’est plus valable depuis le ${when(liteDoc.meta.expires)}. Demande un nouveau lien à la personne qui te l’a envoyé.`); return
   }
 
-  const pill = h('span', { className: 'lp-pill' })
+  const pill = h('span', { className: 'lp-pill', role: 'status' })
+  pill.setAttribute('aria-live', 'polite')
   const title = h('span', { className: 'lp-title', textContent: liteDoc?.meta.title ?? 'Partage Trame' })
   const retry = h('button', { className: 'lp-btn', textContent: '↻ Réessayer', hidden: true })
   const notify = h('button', { className: 'lp-btn', textContent: '🔔 Prévenez-moi', hidden: true, title: 'Une notification quand la version complète est disponible' })
   const print = h('button', { className: 'lp-btn', textContent: '📄 PDF', hidden: !pdf, title: 'Imprimer ou enregistrer en PDF' })
-  const infoBtn = h('button', { className: 'lp-btn', textContent: 'ⓘ', title: 'Comment marche ce lien' })
-  const info = h('div', { className: 'lp-info', hidden: true })
-  const wrap = h('div', { className: 'lp-wrap' }, h('div', { className: 'lp-bar' }, h('img', { src: 'icon.svg', alt: '' }), title, pill, h('span', { className: 'lp-sp' }), notify, retry, print, infoBtn), info)
+  const infoBtn = h('button', { className: 'lp-btn', textContent: 'ⓘ', title: 'Comment marche ce lien', ariaLabel: 'Comment marche ce lien' })
+  infoBtn.setAttribute('aria-expanded', 'false')
+  const info = h('div', { className: 'lp-info', hidden: true, textContent: ABOUT })
+  const bar = h('div', { className: 'lp-bar' }, h('img', { src: 'icon.svg', alt: '' }), title, pill, h('span', { className: 'lp-sp' }), notify, retry, print, infoBtn)
+  const wrap = h('div', { className: 'lp-wrap' }, bar, info)
   document.body.replaceChildren(wrap)
-  infoBtn.onclick = () => { info.hidden = !info.hidden }
+  const showInfo = (on: boolean) => { info.hidden = !on; infoBtn.setAttribute('aria-expanded', String(on)) }
+  infoBtn.onclick = () => showInfo(info.hidden !== false)
   const say = (text: string, cls = '') => { pill.textContent = text; pill.className = 'lp-pill' + (cls ? ' ' + cls : '') }
-  const explain = (t: string) => { info.textContent = t + ' Tout est chiffré : la clé est dans le lien, après le « # », et n’est envoyée à aucun serveur.'; info.hidden = false }
+  const explain = (t: string) => { info.textContent = t + ' Tout est chiffré : la clé est dans le lien, après le « # », et n’est envoyée à aucun serveur.'; showInfo(true) }
   let current: HTMLIFrameElement | null = null
-  const show = (f: HTMLIFrameElement) => { f.title = title.textContent ?? ''; if (current) current.replaceWith(f); else wrap.append(f); current = f }
+  const show = (f: HTMLIFrameElement, keepScroll = false) => {
+    f.title = title.textContent ?? ''
+    const old = current
+    // actualisation : on garde l'endroit où le lecteur en était
+    const y = keepScroll ? old?.contentWindow?.scrollY ?? 0 : 0
+    if (y) f.addEventListener('load', () => f.contentWindow?.scrollTo(0, y), { once: true })
+    if (old) old.replaceWith(f); else wrap.append(f)
+    if (old?.src.startsWith('blob:')) URL.revokeObjectURL(old.src)
+    current = f
+  }
   print.onclick = () => current?.contentWindow?.print()
 
+  let liteFrame: () => HTMLIFrameElement = () => { throw new Error('pas de version allégée') }
   if (liteDoc) {
     document.title = liteDoc.meta.title
-    const thumbs = await thumbUrls(liteDoc.meta, liteDoc.data)
+    const thumbs = await thumbUrls(liteDoc.meta, liteDoc.data).catch(() => [])
     const lost = liteDoc.meta.thumbs && !thumbs.length
-    show(frame(litePage(liteDoc.meta, thumbs, 'Version allégée (rangée dans le lien) : les images sont des aperçus. La version complète arrive de l’appareil de l’auteur quand il est allumé.' + (lost ? ' Ce navigateur ne sait pas afficher les aperçus.' : '')), pdf))
+    const html = litePage(liteDoc.meta, thumbs, 'Version allégée (rangée dans le lien) : les images sont des aperçus. La version complète arrive de l’appareil de l’auteur quand il est allumé.' + (lost ? ' Ce navigateur ne sait pas afficher les aperçus.' : ''))
+    liteFrame = () => frame(html, pdf)
+    show(liteFrame())
   } else message('Connexion…', 'Ce lien court ne contient pas de version allégée : il faut que l’appareil de l’auteur soit allumé.')
 
   const steps: Record<Step, string> = { pow: 'Préparation…', rdv: 'Recherche de l’appareil de l’auteur…', connect: 'Connexion directe…', auth: 'Vérification…', download: 'Réception…' }
   const share = hexOf(link.share), host = hexOf(link.host)
+  const live = !!(link.flags & F_LIVE)
+  /** version complète affichée : sa date (dernière modification de l'auteur) et l'heure où elle est arrivée */
+  let got: { updated: number; at: number } | null = null
+  let busy = false
   async function full() {
+    if (busy) return
+    busy = true
     retry.hidden = true; notify.hidden = true
-    retry.textContent = '↻ Réessayer'; retry.title = ''
     try {
       const data = await fetchFull({ rdv: RDV, host, share, auth: keys.auth, onStep: (s, d, t) => say(s === 'download' && t ? `Réception… ${Math.round(100 * (d ?? 0) / t)} %` : steps[s]) })
       const doc = JSON.parse(new TextDecoder().decode(await envelope.open(keys.full, data))) as FullDoc
-      if (doc.expires !== null && Date.now() > doc.expires) { say('Expiré', 'warn'); return }
-      if (!liteDoc) { document.body.replaceChildren(wrap); title.textContent = doc.title; document.title = doc.title }
-      show(frame(doc.html, doc.pdf))
+      if (doc.expires !== null && Date.now() > doc.expires) {
+        if (!liteDoc) message('Partage expiré', `Ce lien n’est plus valable depuis le ${when(doc.expires)}.`)
+        else { say('Expiré', 'warn'); explain(`Ce lien n’est plus valable depuis le ${when(doc.expires)}.`) }
+        return
+      }
+      if (!liteDoc && !got) { document.body.replaceChildren(wrap); title.textContent = doc.title; document.title = doc.title }
+      const same = got && got.updated === doc.updated
+      if (!same) show(frame(doc.html, doc.pdf), !!got)
+      const before = got
+      got = { updated: doc.updated, at: Date.now() }
       print.hidden = !doc.pdf; document.body.classList.toggle('noprint', !doc.pdf)
-      say(link!.flags & F_LIVE ? 'Version complète, à jour' : 'Version complète', 'ok')
-      info.hidden = true
+      say(live ? 'Version complète, à jour' : 'Version complète', 'ok')
+      if (!info.hidden && !before) showInfo(false)
       // « toujours à jour » : la dernière version de l'auteur se récupère à la demande (pas en direct)
-      if (link!.flags & F_LIVE) { retry.textContent = '↻ Actualiser'; retry.title = 'Récupérer la dernière version de l’auteur'; retry.hidden = false }
+      if (live) {
+        retry.textContent = '↻ Actualiser'; retry.title = 'Récupérer la dernière version de l’auteur'; retry.hidden = false
+        if (before) explain(same ? `Déjà à jour : dernière modification de l’auteur le ${when(doc.updated)}.` : `Nouvelle version reçue : modifiée par l’auteur le ${when(doc.updated)}.`)
+      }
     } catch (e) {
       const kind = e instanceof P2PError ? e.kind : 'network'
       // lien court protégé : sans version allégée, le mot de passe ne se vérifie que sur l'appareil de l'auteur.
       // Refusé = mot de passe faux (le plus probable) : on le redemande.
-      if (kind === 'denied' && link!.salt && !liteDoc) {
+      if (kind === 'denied' && link!.salt && !liteDoc && !got) {
         const again = await passwordBytes(await askPassword(true), link!.salt)
         keys = await shareKeys(link!.key, again)
         message('Connexion…', 'Nouvel essai avec ce mot de passe.')
+        busy = false
         return full()
       }
-      say(kind === 'absent' ? 'Auteur hors ligne' : kind === 'unknown' ? 'Plus servi' : 'Version allégée', 'warn')
-      if (!liteDoc) message(kind === 'unknown' ? 'Partage retiré' : 'Partage indisponible', FAIL[kind] ?? FAIL.network, retry)
-      else explain(FAIL[kind] ?? FAIL.network)
-      retry.hidden = kind === 'unknown'
-      notify.hidden = !(kind === 'absent' && pushOk())
-    }
+      const canNotify = (kind === 'absent' || kind === 'timeout') && pushOk()
+      if (kind === 'unknown') {
+        // révoqué ou expiré : la version complète déjà reçue n'est plus montrée
+        got = null
+        say('Plus servi', 'warn')
+        if (liteDoc) { show(liteFrame()); explain(FAIL.unknown) } else message('Partage retiré', 'Ce partage n’est plus servi : l’auteur l’a révoqué, ou il a expiré.')
+        retry.hidden = true
+        return
+      }
+      if (got) {
+        // actualisation impossible : on garde la version reçue, et on le dit
+        say(`Version complète (reçue à ${hour(got.at)})`, 'warn')
+        explain(`Impossible d’actualiser : ${FAIL[kind] ?? FAIL.network} Tu lis la version reçue à ${hour(got.at)}.`)
+        retry.textContent = '↻ Actualiser'
+      } else {
+        say(kind === 'absent' ? 'Auteur hors ligne' : 'Version allégée', 'warn')
+        retry.textContent = '↻ Réessayer'
+        if (!liteDoc) message('Partage indisponible', FAIL[kind] ?? FAIL.network, retry, notify)
+        else explain(FAIL[kind] ?? FAIL.network)
+      }
+      retry.hidden = false
+      notify.hidden = !canNotify
+    } finally { busy = false }
   }
   retry.onclick = () => void full()
-  notify.onclick = () => void notifyMe({ host, share, title: title.textContent ?? 'Partage Trame' }).then((ok) => { notify.hidden = ok; if (ok) explain('C’est noté : tu recevras une notification quand l’appareil de l’auteur sera de nouveau en ligne (au plus tard dans 7 jours). Ton adresse de notification est effacée dès qu’elle a servi.') }).catch((e) => explain('Notification impossible : ' + (e instanceof Error ? e.message : String(e))))
+  notify.onclick = async () => {
+    notify.disabled = true; notify.textContent = '🔔 Un instant…'
+    try {
+      const r = await notifyMe({ host, share, title: title.textContent ?? 'Partage Trame' })
+      if (r === 'ok') { notify.hidden = true; explain('C’est noté : tu recevras une notification quand l’appareil de l’auteur sera de nouveau en ligne (au plus tard dans 7 jours). Ton adresse de notification est effacée dès qu’elle a servi.') }
+      else explain('Notifications refusées par ton navigateur : autorise-les pour ce site (icône à gauche de l’adresse), puis réessaie.')
+    } catch (e) {
+      const why = e instanceof P2PError && e.message === 'plein' ? 'trop de personnes attendent déjà ce partage, réessaie plus tard.' : e instanceof P2PError ? 'le point de rendez-vous est injoignable pour l’instant.' : String(e instanceof Error ? e.message : e)
+      explain('Notification impossible : ' + why)
+    } finally { notify.disabled = false; notify.textContent = '🔔 Prévenez-moi' }
+  }
+  // page revenue du cache « précédent / suivant » : on redemande l'état à l'auteur (lien peut-être révoqué)
+  addEventListener('pageshow', (e) => { if (e.persisted) void full() })
   void full()
 }
 
@@ -171,8 +236,8 @@ async function readLite(link: LinkParts, key: CryptoKey) {
 
 const pushOk = () => !!VAPID_PUBLIC && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
 
-async function notifyMe(o: { host: string; share: string; title: string }): Promise<boolean> {
-  if ((await Notification.requestPermission()) !== 'granted') return false
+async function notifyMe(o: { host: string; share: string; title: string }): Promise<'ok' | 'refused'> {
+  if ((await Notification.requestPermission()) !== 'granted') return 'refused'
   const reg = await navigator.serviceWorker.register('lire-sw.js', { scope: './lire' })
   await navigator.serviceWorker.ready
   const key = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((VAPID_PUBLIC.length + 3) % 4)), (c) => c.charCodeAt(0))
@@ -180,5 +245,5 @@ async function notifyMe(o: { host: string; share: string; title: string }): Prom
   // la page qui sera rouverte au clic sur la notification : rangée chez moi seulement (service worker)
   ;(reg.active ?? reg.waiting ?? reg.installing)?.postMessage({ t: 'attente', url: location.href, title: o.title })
   await askNotify({ rdv: RDV, host: o.host, share: o.share, endpoint: sub.endpoint })
-  return true
+  return 'ok'
 }

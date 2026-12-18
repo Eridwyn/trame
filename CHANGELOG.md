@@ -17,7 +17,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 - La version complète n'arrive que si un de tes appareils a Trame ouverte (Trame.exe dans la barre des tâches suffit). Appareil éteint : la personne lit la version allégée et peut cliquer « Prévenez-moi » pour une notification quand il revient.
 - Certains réseaux (entreprise, école, partage de connexion 4G) bloquent la connexion directe : la personne voit alors la version allégée. Pas de relais : rien ne passe par un serveur.
-- La version allégée est dans le lien lui-même : elle reste lisible même après révocation. Révoquer coupe la version complète.
+- La version allégée est dans le lien lui-même : elle reste lisible même après révocation. Révoquer coupe la version complète sur tous tes appareils (même un Trame.exe resté ouvert et verrouillé ailleurs) ; une page déjà ouverte chez quelqu'un garde ce qu'elle affiche.
+- « Toujours à jour » : tes modifications sont servies quelques secondes après l'enregistrement, sur un appareil où le coffre est ouvert ; la personne les reçoit en rechargeant la page ou avec ↻ Actualiser.
+- La personne qui a le lien voit l'adresse réseau de l'appareil qui le sert (comme pour tout échange direct).
 
 ### Détails
 
@@ -25,7 +27,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - La clé est dans le lien, après le « # », jamais envoyée à un serveur ; avec un mot de passe (Argon2), sans lui personne ne lit rien, pas même la version allégée.
 - Trame.exe demande à la box d'ouvrir un port (UPnP) quand la connexion directe en a besoin ; jamais de tunnel.
 - « Mes liens de partage » refait : état du partage (en ligne ou non), type de lien, copier, QR code, révoquer. L'ancien mode (fichier chiffré déposé sur Google Drive) reste proposé quand le Drive est branché.
-- Page du lien refaite dans le style de Trame, avec ↻ Réessayer, 🔔 Prévenez-moi, 📄 PDF (si autorisé) et ⓘ explications.
+- Page du lien refaite dans le style de Trame, avec ↻ Réessayer / ↻ Actualiser, 🔔 Prévenez-moi, 📄 PDF (si autorisé) et ⓘ explications. Actualiser garde l'endroit où on en était, dit « Déjà à jour » ou la date de la nouvelle version, et une actualisation impossible garde la version reçue (avec son heure).
+- Plusieurs de tes appareils en ligne : le point de rendez-vous garde la réponse de celui qui a la version la plus récente. Il retient les liens révoqués jusqu'à leur échéance, pour qu'aucun appareil en retard ne les serve encore.
+- « Mes liens de partage » : un lien révoqué ou expiré se retire de la liste avec ✕.
+- Horloge de l'appareil du lecteur décalée : corrigée toute seule, sinon un message clair (au lieu de « point de rendez-vous injoignable »).
 
 ## 0.3.6
 

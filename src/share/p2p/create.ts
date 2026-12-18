@@ -10,9 +10,9 @@ import { makePage } from '../render'
 import { addLink, loadLinks, isActive, P2P_HOST, type ShareLink } from '../links'
 import { encodeLink, shortLink, shareKeys, passwordBytes, newIds, hexOf, aesKey, b64u, F_LIVE, F_PDF } from './format'
 import { buildLite, LINK_BUDGET, type LiteResult } from './lite'
-import { putServed, getServed, delServed, listServed } from './served'
+import { putServed, getServed, delServed, listServed, queueRevoke } from './served'
 import { hostIdOf } from '../../../rdv/src/room'
-import { startSharing } from './service'
+import { startSharing, flushRevokes } from './service'
 import { cleanForShare } from '../collect'
 
 export interface FullDoc { v: 2; title: string; html: string; expires: number | null; pdf: boolean; updated: number }
@@ -30,7 +30,8 @@ export async function sealFull(notes: Note[], title: string, expires: number | n
   return envelope.seal(full, utf8.encode(JSON.stringify(doc)))
 }
 
-export interface CreateOpts { title: string; expires: number | null; live: boolean; pdf: boolean; password?: string; base: string }
+/** stop : abandon demandé (trop long) ; vérifié avant d'enregistrer quoi que ce soit */
+export interface CreateOpts { title: string; expires: number | null; live: boolean; pdf: boolean; password?: string; base: string; stop?: { cancelled: boolean } }
 export interface Created { link: ShareLink; url: string; short: string; lite: LiteResult; chars: number }
 
 export async function createP2PLink(notes: Note[], o: CreateOpts): Promise<Created> {
@@ -48,8 +49,10 @@ export async function createP2PLink(notes: Note[], o: CreateOpts): Promise<Creat
   const url = encodeLink(o.base, parts)
   const short = shortLink(o.base, parts)
   const shareHex = hexOf(share)
+  const sig = await signature(notes, o.title, o.expires, o.pdf)
   const sealed = await sealFull(clean, o.title, o.expires, o.pdf, keys.full)
-  await putServed({ share: shareHex, host: hostId, secret, auth: keys.auth, sealed, expires: o.expires, updated: Date.now(), live: o.live, title: o.title })
+  if (o.stop?.cancelled) throw new Error('Création abandonnée')
+  await putServed({ share: shareHex, host: hostId, secret, auth: keys.auth, sealed, expires: o.expires, v: versionOf(notes), sig, live: o.live })
   const link = await addLink({
     title: o.title, notes: notes.length, host: P2P_HOST, url, expires: o.expires,
     p2p: { host: hostId, secret, share: shareHex, full: toB64(keys.fullRaw), auth: toB64(keys.auth), live: o.live, pdf: o.pdf, password: !!o.password, noteIds: notes.map((n) => n.id), short, chars: url.length },
@@ -58,10 +61,24 @@ export async function createP2PLink(notes: Note[], o: CreateOpts): Promise<Creat
   return { link, url, short, lite, chars: url.length }
 }
 
+/** version servie : la dernière modification parmi les notes du lien */
+const versionOf = (notes: Note[]) => Math.max(0, ...notes.map((n) => n.updated))
+
+/**
+ * Empreinte de ce qu'on scelle : notes (identifiant, date, titre), titre du lien, échéance, PDF.
+ * Comparée à l'égalité (pas « plus récent que ») : une modification venue d'un appareil à l'horloge en retard,
+ * une note mise à la corbeille ou une modification faite pendant le scellement sont toutes vues.
+ */
+async function signature(notes: Note[], title: string, expires: number | null, pdf: boolean): Promise<string> {
+  const raw = JSON.stringify([title, expires, pdf, notes.map((n) => [n.id, n.updated, n.title])])
+  return hexOf(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8.encode(raw))))
+}
+
 /**
  * Entretien (coffre ouvert) : remet les partages servis d'accord avec ma liste de liens (synchronisée).
- * - lien révoqué / expiré (ici ou sur un autre appareil) : plus servi ;
+ * - lien révoqué / expiré / inconnu de ma liste (ici ou sur un autre appareil) : plus servi ;
  * - « toujours à jour » : version complète refaite si une note a changé (ou si cet appareil ne l'a pas encore) ;
+ *   plus aucune note (toutes à la corbeille) : plus servi ;
  * - « version figée » : servie seulement par l'appareil qui l'a créée.
  */
 export async function maintainServed(getNote: (id: string) => Note | undefined): Promise<void> {
@@ -69,20 +86,33 @@ export async function maintainServed(getNote: (id: string) => Note | undefined):
   const byShare = new Map(links.map((l) => [l.p2p!.share, l]))
   for (const r of await listServed()) {
     const l = byShare.get(r.share)
-    if (l && !isActive(l)) await delServed(r.share)
+    if (!l || !isActive(l)) await delServed(r.share)
   }
   for (const l of links) {
     if (!isActive(l) || !l.p2p!.live) continue
     const p = l.p2p!
     const notes = p.noteIds.map(getNote).filter((n): n is Note => !!n && !n.trashed)
-    if (!notes.length) continue
-    const latest = Math.max(...notes.map((n) => n.updated))
+    if (!notes.length) { await delServed(p.share); continue }
+    // empreinte et version prises AVANT de sceller : une modification faite pendant le scellement relancera
+    const sig = await signature(notes, l.title, l.expires, p.pdf)
     const cur = await getServed(p.share)
-    if (cur && cur.updated >= latest) continue
+    if (cur?.sig === sig) continue
+    const v = versionOf(notes)
     const sealed = await sealFull(notes.map(cleanForShare), l.title, l.expires, p.pdf, await aesKey(fromB64(p.full)))
-    await putServed({ share: p.share, host: p.host, secret: p.secret, auth: fromB64(p.auth), sealed, expires: l.expires, updated: Date.now(), live: true, title: l.title })
+    // révoqué pendant le scellement : on n'écrit pas (sinon le lien serait de nouveau servi)
+    const now = (await loadLinks()).list.find((x) => x.id === l.id)
+    if (!now || !isActive(now)) continue
+    await putServed({ share: p.share, host: p.host, secret: p.secret, auth: fromB64(p.auth), sealed, expires: l.expires, v, sig, live: true })
   }
   await startSharing()
+}
+
+/** Révocation d'un lien direct : plus servi ici, et annoncée au point de rendez-vous (mes autres appareils, même verrouillés). */
+export async function revokeServed(p: { share: string; host: string; secret: string }, expires: number | null): Promise<void> {
+  await delServed(p.share).catch(() => undefined)
+  await queueRevoke({ share: p.share, host: p.host, secret: p.secret, until: expires }).catch(() => undefined)
+  void flushRevokes()
+  void startSharing()
 }
 
 const fromHex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16))

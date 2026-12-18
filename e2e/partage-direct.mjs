@@ -119,17 +119,79 @@ try {
     const n = [...window.trame.store.notes.values()].find((x) => x.title === 'Fiche vivante')
     return (await C.createP2PLink([n], { title: 'Fiche vivante', expires: null, live: true, pdf: false, base: location.origin + '/lire.html' })).url
   })
-  await auteur2.click('.editor'); await auteur2.keyboard.press('End'); await auteur2.keyboard.type(' puis version deux')
-  await auteur2.waitForTimeout(6000) // enregistrement + entretien 3 s après la dernière modification
+  // le lecteur ouvre la page AVANT la modification, puis clique ↻ Actualiser quelques secondes après
   await lecteur.goto('about:blank'); await lecteur.goto(vivant)
-  await fr.locator('text=Version un').first().waitFor()
   await pill(lecteur).filter({ hasText: 'Version complète' }).waitFor({ timeout: 30000 })
-  await fr.locator('text=puis version deux').first().waitFor({ timeout: 5000 })
-  ok(await lecteur.locator('button', { hasText: 'Actualiser' }).isVisible(), '« toujours à jour » : la modification est servie, bouton ↻ Actualiser')
+  await fr.locator('text=Version un').first().waitFor()
+  // copie de la version servie AVANT la modification : un « vieil appareil » de l'auteur la servira
+  const stale = await auteur2.evaluate(async (url) => {
+    const F = await import('/src/share/p2p/format.ts')
+    const S = await import('/src/share/p2p/served.ts')
+    const H = await import('/src/share/p2p/create.ts')
+    const l = F.decodeLink(url.slice(url.indexOf('#')))
+    const r = await S.getServed(F.hexOf(l.share))
+    const { secret } = await H.hostSecret()
+    return { share: r.share, host: r.host, secret, auth: [...r.auth], sealed: [...r.sealed], v: r.v }
+  }, vivant)
+  await auteur2.click('.editor'); await auteur2.keyboard.press('End'); await auteur2.keyboard.type(' puis version deux')
+  await auteur2.waitForTimeout(3500) // enregistrement (≤ 1,5 s) + entretien 1 s après
+  await lecteur.locator('button', { hasText: 'Actualiser' }).click()
+  await fr.locator('text=puis version deux').first().waitFor({ timeout: 30000 })
+  ok(await lecteur.locator('.lp-info', { hasText: 'Nouvelle version reçue' }).isVisible(), '« toujours à jour » : modifiée il y a 3 s, ↻ Actualiser montre la nouvelle version')
+  await lecteur.locator('button', { hasText: 'Actualiser' }).click()
+  await lecteur.locator('.lp-info', { hasText: 'Déjà à jour' }).waitFor({ timeout: 30000 })
+  ok(true, 'Actualiser sans modification : « Déjà à jour »')
+
+  // ---------- un autre appareil de l'auteur, resté sur l'ancienne version (coffre verrouillé) : la plus récente gagne
+  const vieux = await (await browser.newContext()).newPage()
+  await vieux.goto(`http://localhost:${PORT}/lire.html`)
+  await vieux.evaluate(async (o) => {
+    const H = await import('/src/share/p2p/host.ts')
+    const { RDV } = await import('/src/share/p2p/config.ts')
+    window.revoques = []
+    const h = new H.ShareHost({
+      rdv: RDV, hostId: o.host, secret: o.secret,
+      lookup: async (s) => s === o.share && !window.revoques.includes(s) ? { auth: Uint8Array.from(o.auth), expires: null, v: o.v, sealed: async () => Uint8Array.from(o.sealed) } : null,
+      onRevoked: (l) => window.revoques.push(...l),
+    })
+    h.start()
+    await new Promise((r) => { const t = setInterval(() => { if (h.state === 'online') { clearInterval(t); r() } }, 100) })
+  }, stale)
+  for (let i = 0; i < 3; i++) {
+    await lecteur.goto('about:blank'); await lecteur.goto(vivant)
+    await pill(lecteur).filter({ hasText: 'Version complète' }).waitFor({ timeout: 30000 })
+    await fr.locator('text=puis version deux').first().waitFor({ timeout: 5000 })
+  }
+  ok(true, 'deux appareils de l’auteur, dont un en retard : la version la plus récente est servie (3 fois sur 3)')
+
+  // ---------- révoqué sur un appareil : l'appareil en retard ne le sert plus, la page déjà ouverte le retire
+  await auteur2.evaluate(async () => {
+    const L = await import('/src/share/links.ts')
+    const l = (await L.loadLinks()).list.find((x) => x.title === 'Fiche vivante')
+    await L.revoke(l.id, [])
+  })
+  await vieux.waitForFunction(() => window.revoques.length > 0, null, { timeout: 15000 })
+  ok(true, 'la révocation arrive à l’autre appareil de l’auteur (même verrouillé)')
+  await lecteur.locator('button', { hasText: 'Actualiser' }).click()
+  await pill(lecteur).filter({ hasText: 'Plus servi' }).waitFor({ timeout: 30000 })
+  ok(await fr.locator('text=Version allégée').count() >= 1 && !(await lecteur.locator('button', { hasText: 'Actualiser' }).isVisible()), 'page déjà ouverte : la version complète révoquée disparaît (retour à l’allégée)')
+  await vieux.context().close()
+
+  // ---------- horloge du lecteur décalée : corrigée toute seule
+  rdv.skew.ms = 10 * 60_000
+  const montre = await auteur2.evaluate(async () => {
+    const C = await import('/src/share/p2p/create.ts')
+    const note = { id: 'e', title: 'Horloge', folder: '', doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Heure juste' }] }] }, created: 1, updated: 2, pinned: false }
+    return (await C.createP2PLink([note], { title: 'Horloge', expires: null, live: false, pdf: false, base: location.origin + '/lire.html' })).url
+  })
+  await lecteur.goto('about:blank'); await lecteur.goto(montre)
+  await pill(lecteur).filter({ hasText: 'Version complète' }).waitFor({ timeout: 40000 })
+  ok(true, 'horloge du lecteur décalée de 10 min : recalculée à l’heure du point de rendez-vous')
+  rdv.skew.ms = 0
 
   // ---------- lien abîmé
-  await lecteur.goto(`http://localhost:${PORT}/lire.html#2.abc`)
-  await lecteur.reload()
+  // collé dans la même page (seul le « # » change) : la page repart de zéro
+  await lecteur.evaluate(() => { location.hash = '#2.abc' })
   await lecteur.waitForSelector('h1:has-text("Lien incomplet")')
   ok(true, 'lien abîmé : message clair')
   ok(!errors.length, 'aucune erreur de page' + (errors.length ? ' : ' + errors.join(' | ') : ''))

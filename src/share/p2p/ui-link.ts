@@ -15,11 +15,12 @@ export const suggestPassword = () => passphrase(4)
 
 export const LIMITS = (live: boolean) => [
   live
-    ? 'La version complète (images au pixel près, toujours à jour) arrive en direct de ton appareil : il faut que Trame y soit ouverte. Trame.exe peut rester dans la barre des tâches, fenêtre fermée. Tes modifications arrivent quand la personne recharge la page ou clique ↻ Actualiser (pas en direct).'
-    : 'La version complète (images au pixel près) arrive en direct de CE PC (version figée) : il faut que Trame y soit ouverte. Trame.exe peut rester dans la barre des tâches, fenêtre fermée.',
+    ? 'La version complète (images au pixel près, toujours à jour) arrive en direct de tes appareils : il faut que Trame soit ouverte sur l’un d’eux. Trame.exe peut rester dans la barre des tâches, fenêtre fermée. Tes modifications sont prêtes quelques secondes après l’enregistrement (sur un appareil où le coffre est ouvert) ; la personne les reçoit en rechargeant la page ou avec ↻ Actualiser (pas en direct). Seules les notes choisies maintenant en font partie.'
+    : 'La version complète (images au pixel près) arrive en direct de cette installation de Trame (version figée : ce navigateur, ou ce Trame.exe) : il faut qu’elle soit ouverte. Trame.exe peut rester dans la barre des tâches, fenêtre fermée.',
   'PC éteint : la personne lit la version allégée rangée dans le lien (texte, schémas, aperçus des images) et peut demander à être prévenue.',
   'Certains réseaux (entreprise, école, partage de connexion 4G) bloquent la connexion directe : la personne voit alors la version allégée.',
-  'La version allégée est dans le lien lui-même : elle reste lisible même après révocation. La révocation coupe la version complète.',
+  'La version allégée est dans le lien lui-même : elle reste lisible même après révocation. La révocation coupe la version complète sur tous tes appareils (une page déjà ouverte chez quelqu’un garde ce qu’elle affiche).',
+  'La personne qui a le lien voit l’adresse réseau de l’appareil qui le sert (comme pour tout échange direct).',
 ]
 
 /** Réglages du lien. null = annulé. */
@@ -107,7 +108,10 @@ export async function showCreated(c: Created, choice: LinkChoice) {
 
 export async function createAndShow(notes: Note[], title: string, base: string, choice: LinkChoice) {
   toast('Préparation du lien… (aperçus des images)', 4000)
-  const c = await within(createP2PLink(notes, { title, expires: choice.expires, live: choice.live, pdf: choice.pdf, password: choice.password, base }), 90_000)
+  const stop = { cancelled: false }
+  const c = await within(createP2PLink(notes, { title, expires: choice.expires, live: choice.live, pdf: choice.pdf, password: choice.password, base, stop }), 90_000)
+  // trop long : la création continue en arrière-plan, mais elle s'arrêtera avant d'enregistrer le lien
+  if (!c) stop.cancelled = true
   if (!c) throw new Error('La préparation du lien a pris trop de temps (plus d’une minute et demie). Réessaie avec moins de notes ou d’images, ou envoie une page web (.html).')
   await showCreated(c, choice)
   return c

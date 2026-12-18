@@ -45,3 +45,18 @@ export async function sendBytes(ch: RTCDataChannel, data: Uint8Array) {
 }
 
 export const wsUrl = (base: string, path: string) => base.replace(/^http/, 'ws').replace(/\/$/, '') + path
+
+/**
+ * Sépare les candidats (adresses) d'une offre. L'appareil de l'auteur ne vise les adresses du lecteur
+ * qu'une fois choisi par le point de rendez-vous : plusieurs de ses appareils qui tenteraient la connexion
+ * en même temps se gêneraient.
+ */
+export function splitCandidates(sdp: string): { sdp: string; cands: RTCIceCandidateInit[] } {
+  const mid = /\r?\na=mid:(\S+)/.exec(sdp)?.[1] ?? '0'
+  const cands: RTCIceCandidateInit[] = []
+  const lines = sdp.split(/\r\n/).filter((l) => {
+    if (l.startsWith('a=candidate:')) { cands.push({ candidate: l.slice(2), sdpMid: mid, sdpMLineIndex: 0 }); return false }
+    return l !== 'a=end-of-candidates'
+  })
+  return { sdp: lines.join('\r\n'), cands }
+}

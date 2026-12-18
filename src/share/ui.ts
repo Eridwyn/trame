@@ -11,9 +11,9 @@ import { DriveLinkHost } from './drive-host'
 import { printTarget, printHtml } from '../ui/print'
 import { isDesktop } from '../platform/desktop'
 import { DesktopGoogleAuth, DESKTOP_CLIENT, desktopGoogleAvailable } from '../platform/desktop-google'
-import { loadLinks, addLink, revoke, purgeExpired, isActive } from './links'
+import { loadLinks, addLink, revoke, forget, purgeExpired, isActive } from './links'
 import { askLinkOptions, createAndShow, qrSvg } from './p2p/ui-link'
-import { sharingStatus, onSharing, startSharing } from './p2p/service'
+import { sharingStatus, onSharing } from './p2p/service'
 
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
 const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'partage').slice(0, 80)
@@ -90,13 +90,13 @@ export function openShare(app: App) {
   ;(modes.querySelector<HTMLInputElement>('input:checked') ?? title).focus()
 
   async function renderLinks() {
-    const all = (await loadLinks()).list.sort((a, b) => b.created - a.created)
+    const all = (await loadLinks()).list.filter((l) => !l.hidden).sort((a, b) => b.created - a.created)
     mine.innerHTML = ''
     if (!all.length) return
     const active = all.filter((l) => isActive(l))
     const st = sharingStatus()
     const svc = active.some((l) => l.p2p)
-      ? h('p', { class: 'muted small sh-svc', textContent: st.state === 'online' ? `✅ Cet appareil sert tes liens en direct${st.served ? ` (${st.served} ouverture${st.served > 1 ? 's' : ''} depuis le lancement)` : ''}.` : st.state === 'connecting' ? '⏳ Connexion au point de rendez-vous…' : '⚠ Point de rendez-vous injoignable : tes liens n’affichent que leur version allégée pour l’instant.' })
+      ? h('p', { class: 'muted small sh-svc', textContent: st.elsewhere ? '✅ Un autre onglet Trame ouvert dans ce navigateur sert tes liens en direct.' : st.state === 'online' ? `✅ Cet appareil sert tes liens en direct${st.served ? ` (${st.served} ouverture${st.served > 1 ? 's' : ''} depuis le lancement)` : ''}.` : st.state === 'connecting' ? '⏳ Connexion au point de rendez-vous…' : '⚠ Point de rendez-vous injoignable : tes liens n’affichent que leur version allégée pour l’instant.' })
       : null
     mine.append(h('div', { class: 'section-label', textContent: `Mes liens de partage (${active.length} actif${active.length > 1 ? 's' : ''})` }), svc ?? '')
     const ul = h('div', { class: 'sh-linklist' })
@@ -118,11 +118,15 @@ export function openShare(app: App) {
         }
         const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: l.p2p ? 'La version complète ne sera plus servie (la version allégée, dans le lien, reste lisible)' : 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
         rv.onclick = async () => {
-          if (!(await dialog({ title: 'Révoquer ce lien ?', body: l.p2p ? `« ${l.title} » : la version complète ne sera plus servie par aucun de tes appareils. La version allégée, rangée dans le lien, reste lisible par ceux qui l’ont.` : `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
-          try { await revoke(l.id, linkHosts); toast('Lien révoqué'); if (l.p2p) void startSharing() } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
+          if (!(await dialog({ title: 'Révoquer ce lien ?', body: l.p2p ? `« ${l.title} » : la version complète ne sera plus servie, par aucun de tes appareils (même Trame.exe resté ouvert et verrouillé ailleurs). Une page déjà ouverte chez quelqu’un garde ce qu’elle affiche, et la version allégée, rangée dans le lien, reste lisible.` : `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
+          try { await revoke(l.id, linkHosts); toast('Lien révoqué') } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
           void renderLinks()
         }
         row.append(rv)
+      } else {
+        const del = h('button', { class: 'btn small', textContent: '✕', title: 'Retirer de la liste', ariaLabel: `Retirer « ${l.title} » de la liste` })
+        del.onclick = async () => { await forget(l.id); void renderLinks() }
+        row.append(del)
       }
       ul.append(row)
     }

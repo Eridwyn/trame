@@ -82,6 +82,9 @@ export async function pickNativeFolder(): Promise<string | null> {
 /** Fermeture de la fenêtre : on laisse le temps d'enregistrer (et de ranger dans le coffre). */
 export async function onClose(save: () => Promise<void>) {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  // « Quitter » dans la barre des tâches : même chemin que la fermeture (on enregistre), sans se ranger
+  const { listen } = await import('@tauri-apps/api/event')
+  await listen('trame-quitter', () => { keepInTray = false; void getCurrentWindow().close() })
   await getCurrentWindow().onCloseRequested(async (e) => {
     await Promise.race([save().catch((e) => console.error('Trame : enregistrement à la fermeture', e)), new Promise((r) => setTimeout(r, 6000))])
     // partages en cours : la fenêtre se range dans la barre des tâches, Trame continue de les servir
@@ -93,9 +96,15 @@ let keepInTray = false
 /** Trame.exe : icône dans la barre des tâches (zone de notification) tant qu'un partage par lien est en cours. */
 export async function setKeepInTray(on: boolean) {
   if (keepInTray === on) return
-  keepInTray = on
   const { invoke } = await import('@tauri-apps/api/core')
-  await invoke('barre_taches', { actif: on }).catch((e) => console.warn('Trame : barre des tâches', e))
+  try {
+    await invoke('barre_taches', { actif: on })
+    keepInTray = on
+  } catch (e) {
+    // pas d'icône : fermer la fenêtre ferme Trame (sinon elle tournerait cachée, sans moyen de la retrouver)
+    console.warn('Trame : barre des tâches', e)
+    keepInTray = false
+  }
 }
 
 /** Le relais (NAS, capture web) passe par l'exe : à appeler avant le démarrage de l'appli. */

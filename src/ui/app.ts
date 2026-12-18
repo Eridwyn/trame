@@ -191,18 +191,23 @@ export class App {
     })
     startLinkPurge()
     // partages pair à pair : versions « toujours à jour » refaites, liens révoqués ailleurs retirés
-    // un seul entretien à la fois ; une modification de note relance l'entretien 3 s après la dernière frappe,
-    // pour qu'un lien « toujours à jour » serve la nouvelle version au prochain chargement de la page
-    let running: Promise<void> | null = null, again = false, soon: ReturnType<typeof setTimeout> | undefined
+    // un seul entretien à la fois ; chaque enregistrement (frappe, dossier, corbeille) ou synchro venue d'un autre
+    // appareil le relance 1 s après, pour qu'un lien « toujours à jour » serve aussitôt la nouvelle version
+    let running: Promise<void> | null = null, again = false
     const keepServed = () => {
       if (running) { again = true; return }
       running = maintainServed((id) => this.store.get(id)).catch((e) => console.warn('Trame : partages servis', e))
         .finally(() => { running = null; if (again) { again = false; keepServed() } })
     }
-    setTimeout(keepServed, 8000)
+    this.servedSoon = () => { clearTimeout(this.servedTimer); this.servedTimer = setTimeout(keepServed, 1000) }
+    setTimeout(keepServed, 3000)
     setInterval(keepServed, 60_000)
-    this.store.onChange(() => { clearTimeout(soon); soon = setTimeout(keepServed, 3000) })
+    this.store.onState(() => { if (this.store.state.kind === 'saved') this.servedSoon() })
+    this.store.onChange(() => this.servedSoon())
   }
+  /** relance l'entretien des partages servis (après un enregistrement ou une synchro) */
+  private servedSoon = () => {}
+  private servedTimer: ReturnType<typeof setTimeout> | undefined
 
   /**
    * Onglet en lecture seule : il suit l'onglet qui écrit. Chaque enregistrement fait là-bas (frappe,
@@ -746,6 +751,7 @@ export class App {
     this.commitEditor()
     if (full) await this.store.load()
     else await this.store.reload(ids)
+    this.servedSoon()
     if (full || ids.includes('')) {
       forgetTemplates()
       await loadModules()

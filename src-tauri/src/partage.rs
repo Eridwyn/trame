@@ -4,17 +4,64 @@
 //!
 //! Aucun tunnel, aucun relais : si la box refuse, le lecteur garde la version lisible du lien.
 
+use std::collections::HashMap;
+use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use igd_next::aio::tokio::Tokio;
+use igd_next::aio::Gateway;
+use igd_next::PortMappingProtocol;
 
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-/// Bail du port ouvert sur la box : renouvelé par l'appli tant que le partage tourne.
-const BAIL_UPNP: u32 = 3600;
+/// Bail du port ouvert sur la box. Un lecteur n'a besoin du port que le temps de se connecter et de recevoir
+/// la note (une nouvelle connexion, donc un nouveau port, à chaque lecture) : pas de renouvellement. Le port est
+/// refermé dès la fin de la lecture (`upnp_fermer`) ; le bail court referme de lui-même un port oublié.
+const BAIL_UPNP: u32 = 600;
+/// Box trouvée (ou pas) pour une adresse locale : gardée un moment, pour ne pas la rechercher à chaque lecture.
+const GARDE_BOX: Duration = Duration::from_secs(600);
+const GARDE_SANS_BOX: Duration = Duration::from_secs(300);
+/// Chaque échange avec la box : 3 s au plus (sans réponse, le lecteur n'attend pas).
+const DELAI_BOX: Duration = Duration::from_secs(3);
+
+type Box_ = Option<(Gateway<Tokio>, IpAddr)>;
+/// box (et adresse publique) par adresse locale, avec l'heure où on l'a cherchée
+type Boxes = HashMap<Ipv4Addr, (Box_, Instant)>;
+static BOXES: Mutex<Option<Boxes>> = Mutex::new(None);
+/// ports ouverts : port local -> (box, port externe)
+type Ouverts = HashMap<u16, (Gateway<Tokio>, u16)>;
+static OUVERTS: Mutex<Option<Ouverts>> = Mutex::new(None);
+
+async fn borne<T, E>(f: impl Future<Output = Result<T, E>>) -> Option<T> {
+    tokio::time::timeout(DELAI_BOX, f).await.ok()?.ok()
+}
+
+/// La box de cette adresse locale, depuis la mémoire si on l'a cherchée récemment.
+async fn box_de(locale: Ipv4Addr) -> Box_ {
+    if let Some((b, quand)) = BOXES.lock().ok().and_then(|m| m.as_ref().and_then(|m| m.get(&locale).cloned())) {
+        let garde = if b.is_some() { GARDE_BOX } else { GARDE_SANS_BOX };
+        if quand.elapsed() < garde {
+            return b;
+        }
+    }
+    let mut options = igd_next::SearchOptions::default();
+    options.bind_addr = SocketAddr::new(IpAddr::V4(locale), 0);
+    options.timeout = Some(Duration::from_secs(3));
+    options.single_search_timeout = Some(Duration::from_secs(2));
+    let trouvee = match igd_next::aio::tokio::search_gateway(options).await {
+        Ok(b) => borne(b.get_external_ip()).await.map(|ip| (b, ip)),
+        Err(_) => None,
+    };
+    if let Ok(mut m) = BOXES.lock() {
+        m.get_or_insert_with(HashMap::new).insert(locale, (trouvee.clone(), Instant::now()));
+    }
+    trouvee
+}
 
 #[derive(Default)]
 pub struct Barre(Mutex<bool>);
@@ -27,6 +74,20 @@ fn montrer<R: Runtime>(app: &AppHandle<R>) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+}
+
+/// « Quitter » : la page enregistre d'abord (comme en fermant la fenêtre) puis ferme Trame ;
+/// si elle ne répond pas, Trame quitte quand même au bout de 8 s.
+fn quitter_proprement<R: Runtime>(app: &AppHandle<R>) {
+    if app.emit("trame-quitter", ()).is_err() {
+        app.exit(0);
+        return;
+    }
+    let h = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        h.exit(0);
+    });
 }
 
 /// Affiche (ou retire) l'icône « Trame partage tes notes » dans la zone de notification.
@@ -52,7 +113,7 @@ pub fn barre_taches<R: Runtime>(app: AppHandle<R>, etat: tauri::State<'_, Barre>
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| match ev.id().as_ref() {
             "ouvrir" => montrer(app),
-            "quitter" => app.exit(0),
+            "quitter" => quitter_proprement(app),
             _ => {}
         })
         .on_tray_icon_event(|icone, ev| {
@@ -80,29 +141,42 @@ fn adresse_locale(ip: &str) -> Option<Ipv4Addr> {
     (v4.is_private() && !v4.is_loopback()).then_some(v4)
 }
 
+/// Ports que la page peut faire ouvrir : ceux de WebRTC (jamais un port système, < 1024).
+fn port_permis(port: u16) -> bool {
+    port >= 1024
+}
+
 /// Demande à la box (UPnP) d'ouvrir `port` UDP vers ce PC. `None` : pas de box UPnP, refus, ou adresse refusée.
 #[tauri::command]
 pub async fn upnp_ouvrir(ip: String, port: u16) -> Result<Option<PortOuvert>, String> {
     let Some(locale) = adresse_locale(&ip) else { return Ok(None) };
-    if port == 0 {
+    if !port_permis(port) {
         return Ok(None);
     }
-    let mut options = igd_next::SearchOptions::default();
-    options.bind_addr = SocketAddr::new(IpAddr::V4(locale), 0);
-    options.timeout = Some(Duration::from_secs(3));
-    options.single_search_timeout = Some(Duration::from_secs(2));
-    let Ok(box_) = igd_next::aio::tokio::search_gateway(options).await else { return Ok(None) };
-    let Ok(publique) = box_.get_external_ip().await else { return Ok(None) };
+    let Some((box_, publique)) = box_de(locale).await else { return Ok(None) };
     let local = SocketAddr::new(IpAddr::V4(locale), port);
     // même numéro dehors que dedans si libre, sinon celui que la box choisit
-    let externe = match box_.add_port(igd_next::PortMappingProtocol::UDP, port, local, BAIL_UPNP, "Trame partage").await {
-        Ok(()) => port,
-        Err(_) => match box_.add_any_port(igd_next::PortMappingProtocol::UDP, local, BAIL_UPNP, "Trame partage").await {
-            Ok(p) => p,
-            Err(_) => return Ok(None),
+    let externe = match borne(box_.add_port(PortMappingProtocol::UDP, port, local, BAIL_UPNP, "Trame partage")).await {
+        Some(()) => port,
+        None => match borne(box_.add_any_port(PortMappingProtocol::UDP, local, BAIL_UPNP, "Trame partage")).await {
+            Some(p) => p,
+            None => return Ok(None),
         },
     };
+    if let Ok(mut m) = OUVERTS.lock() {
+        m.get_or_insert_with(HashMap::new).insert(port, (box_, externe));
+    }
     Ok(Some(PortOuvert { ip: publique.to_string(), port: externe }))
+}
+
+/// Referme sur la box le port ouvert pour ce port local (lecture terminée).
+#[tauri::command]
+pub async fn upnp_fermer(port: u16) -> Result<(), String> {
+    let ouvert = OUVERTS.lock().ok().and_then(|mut m| m.as_mut().and_then(|m| m.remove(&port)));
+    if let Some((box_, externe)) = ouvert {
+        let _ = borne(box_.remove_port(PortMappingProtocol::UDP, externe)).await;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -118,5 +192,13 @@ mod tests {
         assert!(adresse_locale("127.0.0.1").is_none());
         assert!(adresse_locale("fe80::1").is_none());
         assert!(adresse_locale("pas une adresse").is_none());
+    }
+
+    #[test]
+    fn jamais_un_port_systeme() {
+        assert!(!port_permis(0));
+        assert!(!port_permis(137));
+        assert!(!port_permis(1023));
+        assert!(port_permis(54321));
     }
 }

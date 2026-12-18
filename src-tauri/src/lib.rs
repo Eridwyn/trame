@@ -108,6 +108,7 @@ pub fn run() {
             ouvrir::fichier_ouvert_lire,
             partage::barre_taches,
             partage::upnp_ouvrir,
+            partage::upnp_fermer,
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())

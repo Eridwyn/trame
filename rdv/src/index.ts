@@ -7,6 +7,7 @@
  */
 import { DurableObject } from 'cloudflare:workers'
 import { Room, type RoomIO, type Sock, type Sub } from './room'
+import { powOk } from '../../src/share/p2p/pow'
 import { vapidPush } from './vapid'
 
 interface Env {
@@ -14,32 +15,82 @@ interface Env {
   VAPID_PUBLIC?: string
   VAPID_PRIVATE_JWK?: string
 }
-type Att = { role: 'host' | 'reader'; hostId: string; ok?: boolean; sid?: string }
+type Att = { role: 'host' | 'reader'; hostId: string; at: number; ok?: boolean; sid?: string; shares?: string[]; offer?: boolean; notify?: boolean }
+
+/** le ping des appareils de l'auteur, répondu sans réveiller le salon (rien à payer) */
+const PING = '{"t":"ping"}', PONG = '{"t":"pong"}'
+/** un appareil de l'auteur muet depuis plus longtemps (veille, réseau changé) ne compte plus */
+const HOST_STALE = 130_000
+/** un appareil qui ne s'est pas présenté au bout de 10 s est mis dehors */
+const HELLO_WAIT = 10_000
+const MAX_HOST_SOCKETS = 16
+const POW_KEEP = 6 * 60_000
+
+/**
+ * Connexion refusée avec une raison lisible (au lieu d'un 429 que le navigateur ne montre pas) :
+ * `now` permet au lecteur de corriger une horloge décalée.
+ */
+function refused(e: string): Response {
+  const pair = new WebSocketPair()
+  pair[1].accept()
+  pair[1].send(JSON.stringify({ t: 'error', e, now: Date.now() }))
+  pair[1].close(4029, e)
+  return new Response(null, { status: 101, webSocket: pair[0] })
+}
 
 export class Salon extends DurableObject<Env> {
   private room: Room | null = null
 
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG))
+  }
+
+  private att = (ws: WebSocket) => (ws.deserializeAttachment() ?? {}) as Att
+  private setAtt = (ws: WebSocket, more: Partial<Att>) => ws.serializeAttachment({ ...this.att(ws), ...more })
+
+  /** appareils de l'auteur vivants ; met dehors ceux qui ne se sont jamais présentés */
+  private liveHosts(): WebSocket[] {
+    const now = Date.now()
+    return this.ctx.getWebSockets('host').filter((ws) => {
+      const a = this.att(ws)
+      if (!a.ok) { if (now - a.at > HELLO_WAIT) try { ws.close(4008, 'hello') } catch { /* */ } return false }
+      const last = Math.max(a.at, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0)
+      return now - last < HOST_STALE
+    })
+  }
+
+  private async ensureAlarm(at: number) {
+    const cur = await this.ctx.storage.getAlarm()
+    if (!cur || cur > at) await this.ctx.storage.setAlarm(at)
+  }
+
   private roomFor(hostId: string): Room {
     if (this.room) return this.room
     const ctx = this.ctx
-    const att = (ws: WebSocket) => (ws.deserializeAttachment() ?? {}) as Att
     const io: RoomIO = {
-      hosts: () => ctx.getWebSockets('host').filter((ws) => att(ws).ok) as unknown as Sock[],
-      reader: (sid) => ctx.getWebSockets('reader').find((ws) => att(ws).sid === sid) as unknown as Sock | undefined,
-      setReaderSid: (s, sid) => { const ws = s as unknown as WebSocket; ws.serializeAttachment({ ...att(ws), sid }) },
-      setHost: (s) => { const ws = s as unknown as WebSocket; ws.serializeAttachment({ ...att(ws), ok: true }) },
-      isHost: (s) => !!att(s as unknown as WebSocket).ok,
+      hosts: () => this.liveHosts() as unknown as Sock[],
+      reader: (sid) => ctx.getWebSockets('reader').find((ws) => this.att(ws).sid === sid) as unknown as Sock | undefined,
+      setReaderSid: (s, sid) => this.setAtt(s as unknown as WebSocket, { sid }),
+      setHost: (s, shares) => this.setAtt(s as unknown as WebSocket, { ok: true, at: Date.now(), shares }),
+      isHost: (s) => !!this.att(s as unknown as WebSocket).ok,
+      flag: (s, key) => { const ws = s as unknown as WebSocket; const was = !!this.att(ws)[key]; if (!was) this.setAtt(ws, { [key]: true }); return was },
       subs: {
-        list: async () => (await ctx.storage.get<Sub[]>('subs')) ?? [],
-        add: async (s) => {
-          await ctx.storage.put('subs', [...((await ctx.storage.get<Sub[]>('subs')) ?? []), s])
-          if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + 7 * 864e5 + 60_000)
-        },
-        remove: async (ids) => {
-          const left = ((await ctx.storage.get<Sub[]>('subs')) ?? []).filter((x) => !ids.includes(x.id))
-          if (left.length) await ctx.storage.put('subs', left)
-          else await ctx.storage.delete('subs')
-        },
+        list: async () => [...(await ctx.storage.list<Sub>({ prefix: 'sub:' })).values()],
+        add: async (s) => { await ctx.storage.put(`sub:${s.id}`, s); await this.ensureAlarm(Date.now() + 864e5) },
+        remove: async (ids) => { for (let i = 0; i < ids.length; i += 128) await ctx.storage.delete(ids.slice(i, i + 128).map((id) => `sub:${id}`)) },
+      },
+      revoked: {
+        list: async () => [...(await ctx.storage.list({ prefix: 'rv:' })).keys()].map((k) => k.slice(3)),
+        has: async (share) => (await ctx.storage.get<number>(`rv:${share}`)) !== undefined,
+        add: async (r) => { await ctx.storage.put(Object.fromEntries(r.map((x) => [`rv:${x.share}`, x.until]))); await this.ensureAlarm(Date.now() + 864e5) },
+      },
+      seen: async (stamp) => {
+        const k = `pw:${stamp}`
+        if ((await ctx.storage.get(k)) !== undefined) return true
+        await ctx.storage.put(k, Date.now())
+        await this.ensureAlarm(Date.now() + POW_KEEP + 60_000)
+        return false
       },
       push: (endpoint) => vapidPush(endpoint, this.env.VAPID_PUBLIC, this.env.VAPID_PRIVATE_JWK),
       now: () => Date.now(),
@@ -53,29 +104,43 @@ export class Salon extends DurableObject<Env> {
     const [, role, hostId] = u.pathname.split('/')
     if (!Room.idOk(hostId ?? '')) return new Response('salon', { status: 400 })
     const room = this.roomFor(hostId)
-    if (role === 'r' && !(await room.admitReader(u.searchParams.get('pow') ?? ''))) return new Response('preuve de travail', { status: 429 })
+    if (role === 'r' && !(await room.admitReader(u.searchParams.get('pow') ?? ''))) return refused('pow')
+    if (role === 'h' && this.ctx.getWebSockets('host').length >= MAX_HOST_SOCKETS) {
+      this.liveHosts() // met dehors les muets
+      if (this.ctx.getWebSockets('host').length >= MAX_HOST_SOCKETS) return new Response('trop d’appareils', { status: 429 })
+    }
     const pair = new WebSocketPair()
     const r = role === 'h' ? 'host' : 'reader'
     this.ctx.acceptWebSocket(pair[1], [r])
-    pair[1].serializeAttachment({ role: r, hostId } satisfies Att)
+    pair[1].serializeAttachment({ role: r, hostId, at: Date.now() } satisfies Att)
+    if (r === 'reader') pair[1].send('{"t":"hi"}')
     return new Response(null, { status: 101, webSocket: pair[0] })
   }
 
   async webSocketMessage(ws: WebSocket, msg: string | ArrayBuffer) {
-    const a = (ws.deserializeAttachment() ?? {}) as Att
+    const a = this.att(ws)
     if (typeof msg !== 'string') { ws.close(4000, 'texte'); return }
     const room = this.roomFor(a.hostId)
     if (a.role === 'host') await room.onHostMessage(ws as unknown as Sock, msg)
     else await room.onReaderMessage(ws as unknown as Sock, msg)
   }
 
-  async webSocketClose(ws: WebSocket, code: number) { try { ws.close(code === 1005 ? 1000 : code) } catch { /* déjà fermé */ } }
+  async webSocketClose(ws: WebSocket, code: number) { try { if (code === 1005 || code === 1006 || code === 1015) ws.close(); else ws.close(code) } catch { /* déjà fermé */ } }
 
+  /** Ménage : notifications de plus de 7 jours, révocations échues, tampons de preuve de travail périmés. */
   async alarm() {
-    const list = (await this.ctx.storage.get<Sub[]>('subs')) ?? []
-    const left = list.filter((x) => Date.now() - x.at <= 7 * 864e5)
-    if (left.length) { await this.ctx.storage.put('subs', left); await this.ctx.storage.setAlarm(Date.now() + 864e5) }
-    else await this.ctx.storage.deleteAll()
+    const now = Date.now()
+    const st = this.ctx.storage
+    const gone: string[] = []
+    for (const [k, s] of await st.list<Sub>({ prefix: 'sub:' })) if (now - s.at > 7 * 864e5) gone.push(k)
+    for (const [k, until] of await st.list<number>({ prefix: 'rv:' })) if (until < now) gone.push(k)
+    let stamps = 0
+    for (const [k, t] of await st.list<number>({ prefix: 'pw:' })) { if (now - t > POW_KEEP) gone.push(k); else stamps++ }
+    for (let i = 0; i < gone.length; i += 128) await st.delete(gone.slice(i, i + 128))
+    const left = (await st.list({ prefix: 'sub:', limit: 1 })).size + (await st.list({ prefix: 'rv:', limit: 1 })).size
+    if (stamps) await st.setAlarm(now + POW_KEEP)
+    else if (left) await st.setAlarm(now + 864e5)
+    else await st.deleteAll()
   }
 }
 
@@ -85,6 +150,8 @@ export default {
     const m = /^\/([hr])\/([0-9a-f]{32})$/.exec(u.pathname)
     if (!m) return new Response('Trame Partage : point de rendez-vous. Aucun contenu ne passe ni ne reste ici.\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } })
     if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket attendu', { status: 426 })
+    // preuve de travail vérifiée ici, avant de réveiller le salon (une mauvaise preuve ne coûte presque rien)
+    if (m[1] === 'r' && !(await powOk(u.searchParams.get('pow') ?? '', m[2]))) return refused('pow')
     return env.SALON.get(env.SALON.idFromName(m[2])).fetch(req)
   },
 } satisfies ExportedHandler<Env>

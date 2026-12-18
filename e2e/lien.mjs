@@ -44,7 +44,7 @@ try {
   ok((await fr.locator('section:target h1').textContent()) === 'Trunk', 'lien [[ ]] cliquable dans le lien partagé')
   const sandbox = await page.getAttribute('iframe', 'sandbox')
   ok(!sandbox.includes('allow-scripts'), 'contenu isolé : aucun script')
-  await page.goto(`http://localhost:${PORT}/lire.html#1.xx`); await page.reload()
+  await page.goto('about:blank'); await page.goto(`http://localhost:${PORT}/lire.html#1.xx`); await page.waitForSelector('h1')
   ok((await page.textContent('h1')) === 'Lien incomplet', 'lien abîmé : message clair')
   await page.goto('about:blank'); await page.goto(bad)
   await page.waitForSelector('h1:has-text("Lien incorrect")')

@@ -29,10 +29,13 @@ export async function thumbUrls(meta: LiteMeta, data: Uint8Array): Promise<strin
     },
     error: () => { err = true },
   })
-  dec.configure(cfg)
-  parts.forEach((p, i) => dec.decode(new EncodedVideoChunk({ type: (t.keys?.[i] ?? i === 0) ? 'key' : 'delta', timestamp: i * 1_000_000, data: p })))
-  try { await dec.flush() } catch { err = true }
-  dec.close()
+  // une erreur de décodage ne doit jamais bloquer la page : sans aperçus, le texte reste lisible
+  try {
+    dec.configure(cfg)
+    parts.forEach((p, i) => dec.decode(new EncodedVideoChunk({ type: (t.keys?.[i] ?? i === 0) ? 'key' : 'delta', timestamp: i * 1_000_000, data: p })))
+    await dec.flush()
+  } catch { err = true }
+  if (dec.state !== 'closed') try { dec.close() } catch { /* déjà fermé */ }
   return err ? [] : out
 }
 

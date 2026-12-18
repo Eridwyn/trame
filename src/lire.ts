@@ -74,4 +74,5 @@ function main() {
   else void mainDrive()
 }
 main()
-addEventListener('hashchange', main)
+// autre lien collé dans la même page : on repart de zéro (l'ancien partage ne doit rien laisser derrière lui)
+addEventListener('hashchange', () => location.reload())

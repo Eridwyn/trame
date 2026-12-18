@@ -56,7 +56,7 @@ try {
   await page.waitForSelector('#lockScreen button:has-text("Déverrouiller")', { timeout: 30000 })
   await page.waitForTimeout(2500)
   ok(await page.isVisible('#lockScreen') && !(await page.textContent('#lockScreen .lock-msg')), 'après verrouillage : Windows Hello attend le retour (aucune erreur)')
-  await page.mouse.move(200, 200); await page.mouse.move(260, 240)
+  await page.mouse.move(200, 200); await page.mouse.move(260, 240); await page.mouse.move(420, 320)
   await page.waitForSelector('#homeBtn', { timeout: 30000 })
   ok(true, 'au retour, rouvert par la passkey sans mot de passe')
 
