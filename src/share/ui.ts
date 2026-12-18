@@ -14,6 +14,7 @@ import { DesktopGoogleAuth, DESKTOP_CLIENT, desktopGoogleAvailable } from '../pl
 import { loadLinks, addLink, revoke, forget, purgeExpired, isActive } from './links'
 import { askLinkOptions, createAndShow, qrSvg } from './p2p/ui-link'
 import { sharingStatus, onSharing } from './p2p/service'
+import { pendingRevokes } from './p2p/served'
 
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
 const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'partage').slice(0, 80)
@@ -91,6 +92,7 @@ export function openShare(app: App) {
 
   async function renderLinks() {
     const all = (await loadLinks()).list.filter((l) => !l.hidden).sort((a, b) => b.created - a.created)
+    const waiting = new Set((await pendingRevokes().catch(() => [])).map((r) => r.share))
     mine.innerHTML = ''
     if (!all.length) return
     const active = all.filter((l) => isActive(l))
@@ -102,7 +104,7 @@ export function openShare(app: App) {
     const ul = h('div', { class: 'sh-linklist' })
     for (const l of all) {
       const on = isActive(l)
-      const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}`)
+      const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}` + (l.p2p && waiting.has(l.p2p.share) ? ' (révocation en attente de connexion)' : ''))
         : !on ? 'expiré, en attente de purge' : l.expires ? `jusqu’au ${fmt(l.expires)}` : 'sans limite'
       const kind = l.p2p ? (l.p2p.live ? 'direct, à jour' : 'direct, figé') + (l.p2p.password ? ', 🔒' : '') + (l.p2p.pdf ? ', PDF' : '') : 'Drive'
       const row = h('div', { class: 'sh-link' + (on ? '' : ' off') },
@@ -116,10 +118,10 @@ export function openShare(app: App) {
           qr.onclick = () => void dialog({ title: '▦ ' + l.title, cancel: false, ok: 'Fermer', body: h('div', {}, h('div', { class: 'p2p-qr', innerHTML: qrSvg(l.p2p!.short) }), h('p', { class: 'muted small', textContent: 'Lien court : il ne s’ouvre que si ton appareil est allumé (pas de version allégée dedans).' })) })
           row.append(qr)
         }
-        const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: l.p2p ? 'La version complète ne sera plus servie (la version allégée, dans le lien, reste lisible)' : 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
+        const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: l.p2p ? 'Le lien ne s’ouvrira plus, version allégée comprise' : 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
         rv.onclick = async () => {
-          if (!(await dialog({ title: 'Révoquer ce lien ?', body: l.p2p ? `« ${l.title} » : la version complète ne sera plus servie, par aucun de tes appareils (même Trame.exe resté ouvert et verrouillé ailleurs). Une page déjà ouverte chez quelqu’un garde ce qu’elle affiche, et la version allégée, rangée dans le lien, reste lisible.` : `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
-          try { await revoke(l.id, linkHosts); toast('Lien révoqué') } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
+          if (!(await dialog({ title: 'Révoquer ce lien ?', body: l.p2p ? (l.p2p.half ? `« ${l.title} » ne s’ouvrira plus pour personne, version allégée comprise, et aucun de tes appareils ne le servira plus (même Trame.exe resté ouvert et verrouillé ailleurs). Une page déjà ouverte chez quelqu’un garde ce qu’elle affiche jusqu’à ce qu’elle soit rechargée.` : `« ${l.title} » : la version complète ne sera plus servie, par aucun de tes appareils. Ce lien d’essai est d’avant la clé coupée en deux : sa version allégée reste lisible.`) : `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
+          try { toast(await revoke(l.id, linkHosts) ? 'Lien révoqué' : 'Lien révoqué ici. Pas de connexion : la révocation partira dès que possible (tant qu’elle n’est pas partie, le lien s’ouvre encore).', 7000) } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
           void renderLinks()
         }
         row.append(rv)

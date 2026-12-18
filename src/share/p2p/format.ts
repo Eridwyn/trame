@@ -4,10 +4,13 @@
  *   https://<trame>/app/lire.html#2.<base64url>
  *
  *   octet 0      2 (version)
- *   octet 1      options : 1 = mot de passe, 2 = PDF autorisé, 4 = toujours à jour, 8 = version allégée incluse
+ *   octet 1      options : 1 = mot de passe, 2 = PDF autorisé, 4 = toujours à jour, 8 = version allégée incluse,
+ *                16 = clé coupée en deux
  *   16 octets    hôte (salon du point de rendez-vous : appareils de l'auteur)
  *   16 octets    partage
- *   32 octets    clé du lien
+ *   32 octets    clé du lien (option 16 : une moitié seulement ; l'autre moitié, 32 octets sans aucun contenu,
+ *                est gardée par le point de rendez-vous jusqu'à la révocation ou l'échéance du lien : sans elle,
+ *                plus rien n'est lisible, pas même la version allégée)
  *   (16 octets   sel du mot de passe, si option 1)
  *   le reste     version allégée chiffrée (texte, schémas, vignettes), si option 8
  *
@@ -16,7 +19,7 @@
  */
 import { buf, concat, random, utf8 } from '../../crypto/bytes'
 
-export const F_PASSWORD = 1, F_PDF = 2, F_LIVE = 4, F_LITE = 8
+export const F_PASSWORD = 1, F_PDF = 2, F_LIVE = 4, F_LITE = 8, F_SPLIT = 16
 export interface LinkParts { flags: number; host: Uint8Array; share: Uint8Array; key: Uint8Array; salt?: Uint8Array; lite?: Uint8Array }
 
 export const b64u = (b: Uint8Array) => {
@@ -62,8 +65,10 @@ async function hkdf(raw: Uint8Array, info: string): Promise<Uint8Array> {
 export const aesKey = (raw: Uint8Array) => crypto.subtle.importKey('raw', buf(raw), 'AES-GCM', false, ['encrypt', 'decrypt'])
 
 /** Clés d'un partage : la clé du lien (et le mot de passe s'il y en a un) donnent les clés de chaque partie. */
-export async function shareKeys(linkKey: Uint8Array, passwordKey?: Uint8Array): Promise<ShareKeys> {
-  const master = passwordKey ? await hkdf(concat(linkKey, passwordKey), 'trame-lien-mdp') : linkKey
+export async function shareKeys(linkKey: Uint8Array, passwordKey?: Uint8Array, half?: Uint8Array): Promise<ShareKeys> {
+  // clé coupée en deux : la moitié du lien et celle du point de rendez-vous, mêlées
+  const whole = half ? await hkdf(concat(linkKey, half), 'trame-lien-coupe') : linkKey
+  const master = passwordKey ? await hkdf(concat(whole, passwordKey), 'trame-lien-mdp') : whole
   const liteRaw = await hkdf(master, 'trame-lien-allege')
   const fullRaw = await hkdf(master, 'trame-lien-complet')
   const auth = await hkdf(master, 'trame-lien-acces')

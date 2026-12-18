@@ -8,11 +8,13 @@ import { fromB64, random, toB64, utf8 } from '../../crypto/bytes'
 import type { Note } from '../../model'
 import { makePage } from '../render'
 import { addLink, loadLinks, isActive, P2P_HOST, type ShareLink } from '../links'
-import { encodeLink, shortLink, shareKeys, passwordBytes, newIds, hexOf, aesKey, b64u, F_LIVE, F_PDF } from './format'
+import { encodeLink, shortLink, shareKeys, passwordBytes, newIds, hexOf, aesKey, b64u, F_LIVE, F_PDF, F_SPLIT } from './format'
 import { buildLite, LINK_BUDGET, type LiteResult } from './lite'
-import { putServed, getServed, delServed, listServed, queueRevoke } from './served'
+import { putServed, getServed, delServed, listServed, queueRevoke, pendingRevokes, confirmedRevokes } from './served'
 import { hostIdOf } from '../../../rdv/src/room'
-import { startSharing, flushRevokes } from './service'
+import { startSharing, flushRevokes, setVaultHalves } from './service'
+import { storeHalves } from './host'
+import { RDV } from './config'
 import { cleanForShare } from '../collect'
 
 export interface FullDoc { v: 2; title: string; html: string; expires: number | null; pdf: boolean; updated: number }
@@ -38,24 +40,31 @@ export async function createP2PLink(notes: Note[], o: CreateOpts): Promise<Creat
   const { secret, hostId } = await hostSecret()
   const { share, key } = newIds()
   const salt = o.password ? random(16) : undefined
-  const keys = await shareKeys(key, o.password && salt ? await passwordBytes(o.password, salt) : undefined)
+  // clé coupée en deux : la moitié `key` va dans le lien, `half` au point de rendez-vous (révocable)
+  const half = random(32)
+  const keys = await shareKeys(key, o.password && salt ? await passwordBytes(o.password, salt) : undefined, half)
   const clean = notes.map(cleanForShare)
   // place pour la version allégée : le budget du lien, moins l'adresse et l'en-tête
   const head = encodeLink(o.base, { flags: 0, host: new Uint8Array(16), share, key, salt }).length
   const maxBytes = Math.floor((LINK_BUDGET - head) * 3 / 4)
   const lite = await buildLite(clean, { title: o.title, expires: o.expires, maxBytes, seal: (p) => envelope.seal(keys.lite, p) })
   const liteSealed = await envelope.seal(keys.lite, lite.bytes)
-  const parts = { flags: (o.pdf ? F_PDF : 0) | (o.live ? F_LIVE : 0), host: fromHex(hostId), share, key, salt, lite: liteSealed }
+  const parts = { flags: (o.pdf ? F_PDF : 0) | (o.live ? F_LIVE : 0) | F_SPLIT, host: fromHex(hostId), share, key, salt, lite: liteSealed }
   const url = encodeLink(o.base, parts)
   const short = shortLink(o.base, parts)
   const shareHex = hexOf(share)
   const sig = await signature(notes, o.title, o.expires, o.pdf)
   const sealed = await sealFull(clean, o.title, o.expires, o.pdf, keys.full)
   if (o.stop?.cancelled) throw new Error('Création abandonnée')
-  await putServed({ share: shareHex, host: hostId, secret, auth: keys.auth, sealed, expires: o.expires, v: versionOf(notes), sig, live: o.live })
+  // sans sa moitié rangée au point de rendez-vous, le lien ne s'ouvrirait pas : on ne le donne qu'une fois rangée
+  const halfB = b64u(half)
+  const stored = await storeHalves(RDV, hostId, secret, [{ share: shareHex, k: halfB, until: o.expires }])
+  if (!stored.includes(shareHex)) throw new Error('Le point de rendez-vous a refusé ce lien. Réessaie.')
+  if (o.stop?.cancelled) throw new Error('Création abandonnée')
+  await putServed({ share: shareHex, host: hostId, secret, auth: keys.auth, sealed, expires: o.expires, v: versionOf(notes), sig, live: o.live, half: halfB })
   const link = await addLink({
     title: o.title, notes: notes.length, host: P2P_HOST, url, expires: o.expires,
-    p2p: { host: hostId, secret, share: shareHex, full: toB64(keys.fullRaw), auth: toB64(keys.auth), live: o.live, pdf: o.pdf, password: !!o.password, noteIds: notes.map((n) => n.id), short, chars: url.length },
+    p2p: { host: hostId, secret, share: shareHex, full: toB64(keys.fullRaw), auth: toB64(keys.auth), live: o.live, pdf: o.pdf, password: !!o.password, noteIds: notes.map((n) => n.id), short, chars: url.length, half: halfB },
   })
   void startSharing()
   return { link, url, short, lite, chars: url.length }
@@ -88,6 +97,18 @@ export async function maintainServed(getNote: (id: string) => Note | undefined):
     const l = byShare.get(r.share)
     if (!l || !isActive(l)) await delServed(r.share)
   }
+  // révoqué sur un autre de mes appareils (appris par la synchro) : on l'annonce aussi d'ici, au cas où
+  // l'appareil qui a révoqué n'ait pas pu le faire (hors ligne, onglet fermé aussitôt)
+  const confirmed = await confirmedRevokes(), pending = new Set((await pendingRevokes()).map((r) => r.share))
+  for (const l of links) {
+    const p = l.p2p!
+    if (l.removed && !l.hidden && p.half && !confirmed.has(p.share) && !pending.has(p.share)) {
+      const expired = l.expires !== null && l.removed >= l.expires
+      if (!expired) await queueRevoke({ share: p.share, host: p.host, secret: p.secret, until: l.expires })
+    }
+  }
+  // moitiés de clé de mes liens en cours : redonnées au point de rendez-vous à la connexion (s'il les avait perdues)
+  setVaultHalves(links.filter((l) => isActive(l) && l.p2p!.half).map((l) => ({ host: l.p2p!.host, share: l.p2p!.share, k: l.p2p!.half!, until: l.expires })))
   for (const l of links) {
     if (!isActive(l) || !l.p2p!.live) continue
     const p = l.p2p!
@@ -102,17 +123,22 @@ export async function maintainServed(getNote: (id: string) => Note | undefined):
     // révoqué pendant le scellement : on n'écrit pas (sinon le lien serait de nouveau servi)
     const now = (await loadLinks()).list.find((x) => x.id === l.id)
     if (!now || !isActive(now)) continue
-    await putServed({ share: p.share, host: p.host, secret: p.secret, auth: fromB64(p.auth), sealed, expires: l.expires, v, sig, live: true })
+    await putServed({ share: p.share, host: p.host, secret: p.secret, auth: fromB64(p.auth), sealed, expires: l.expires, v, sig, live: true, half: p.half })
   }
+  void flushRevokes()
   await startSharing()
 }
 
 /** Révocation d'un lien direct : plus servi ici, et annoncée au point de rendez-vous (mes autres appareils, même verrouillés). */
-export async function revokeServed(p: { share: string; host: string; secret: string }, expires: number | null): Promise<void> {
+export async function revokeServed(p: { share: string; host: string; secret: string }, expires: number | null): Promise<boolean> {
   await delServed(p.share).catch(() => undefined)
   await queueRevoke({ share: p.share, host: p.host, secret: p.secret, until: expires }).catch(() => undefined)
-  void flushRevokes()
+  await flushRevokes()
+  // un envoi déjà en cours (commencé avant cette révocation) : on en refait un
+  if ((await pendingRevokes()).some((r) => r.share === p.share)) await flushRevokes()
   void startSharing()
+  // reçue par le point de rendez-vous ? (sinon : renvoyée dès que possible, par cet appareil ou un autre)
+  return !(await pendingRevokes()).some((r) => r.share === p.share)
 }
 
 const fromHex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16))

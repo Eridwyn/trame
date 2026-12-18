@@ -10,6 +10,8 @@ export interface ServedRec {
   /** empreinte de ce qui a été scellé (notes, dates, titre, options) : refaite seulement si elle change */
   sig?: string
   live: boolean
+  /** moitié de clé du lien (base64url) : redonnée au point de rendez-vous s'il l'avait perdue (jamais après révocation) */
+  half?: string
   /** anciens enregistrements (0.3.7 d'essai) : titre en clair, plus écrit */
   title?: string
   updated?: number
@@ -59,4 +61,10 @@ export async function queueRevoke(r: RevokeRec) {
 export async function doneRevokes(shares: string[]) {
   const list = (await pendingRevokes()).filter((x) => !shares.includes(x.share))
   await tx('hote', 'readwrite', (s) => s.put(list, REVOKES))
+  const done = await confirmedRevokes()
+  for (const s of shares) done.add(s)
+  await tx('hote', 'readwrite', (s) => s.put([...done], DONE))
 }
+/** révocations que le point de rendez-vous a reçues (depuis cet appareil) : pas besoin de les redire */
+const DONE = 'revoques-recues'
+export const confirmedRevokes = async () => new Set((await tx<string[] | undefined>('hote', 'readonly', (s) => s.get(DONE))) ?? [])

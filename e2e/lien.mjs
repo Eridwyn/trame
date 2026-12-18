@@ -85,7 +85,7 @@ try {
   const D = '.dlg:has-text("Créer un lien")'
   await page.waitForSelector(D)
   ok((await page.$eval(`${D} select >> nth=0`, (s) => s.selectedOptions[0].textContent)) === '7 jours', 'durée par défaut : 7 jours')
-  ok((await page.textContent(D)).includes('éteint') && (await page.textContent(D)).includes('révocation'), 'les limites du partage direct sont expliquées')
+  ok((await page.textContent(D)).includes('éteint') && (await page.textContent(D)).toLowerCase().includes('révocation'), 'les limites du partage direct sont expliquées')
   await page.selectOption(`${D} select >> nth=0`, { label: '24 heures' })
   // ancien mode, toujours proposé quand un Drive est branché : fichier chiffré déposé dessus
   await page.selectOption(`${D} select >> nth=1`, 'drive')

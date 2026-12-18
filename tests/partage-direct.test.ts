@@ -35,6 +35,14 @@ describe('lien format 2', () => {
     const url = encodeLink(BASE, { flags: 0, host: random(16), share: random(16), key: random(32) })
     expect(decodeLink(new URL(url).hash.slice(0, 40))).toBeNull()
   })
+  it('clé coupée en deux : sans la moitié du point de rendez-vous, rien ne s’ouvre', async () => {
+    const key = random(32), half = random(32)
+    const whole = await shareKeys(key, undefined, half)
+    const sealed = await envelope.seal(whole.lite, new TextEncoder().encode('note'))
+    await expect(envelope.open((await shareKeys(key)).lite, sealed)).rejects.toThrow()
+    await expect(envelope.open((await shareKeys(key, undefined, random(32))).lite, sealed)).rejects.toThrow()
+    expect(new TextDecoder().decode(await envelope.open((await shareKeys(key, undefined, half)).lite, sealed))).toBe('note')
+  })
   it('clés : le mot de passe change tout, la preuve dépend du partage', async () => {
     const key = random(32)
     const a = await shareKeys(key), b = await shareKeys(key, random(32))
@@ -72,19 +80,20 @@ describe('preuve de travail', () => {
 class FakeSock implements Sock { got: Record<string, unknown>[] = []; closed: number | null = null; send(s: string) { this.got.push(JSON.parse(s)) } close(c?: number) { this.closed = c ?? 1000 } }
 function fakeRoom(hostId: string, pow = true) {
   const hosts = new Set<Sock>(), sids = new Map<Sock, string>(), subs: Sub[] = [], pushed: string[] = []
-  const timers: (() => void)[] = [], flags = new Map<Sock, Set<string>>(), revoked = new Map<string, number>(), seen = new Set<string>()
+  const timers: (() => void)[] = [], flags = new Map<Sock, Set<string>>(), revoked = new Map<string, number | null>(), seen = new Set<string>(), halves = new Map<string, { k: string; until: number | null }>()
   const io: RoomIO = {
     hosts: () => [...hosts], reader: (sid) => [...sids].find(([, s]) => s === sid)?.[0], setReaderSid: (s, sid) => sids.set(s, sid),
     setHost: (s) => hosts.add(s), isHost: (s) => hosts.has(s),
     flag: (s, k) => { const f = flags.get(s) ?? new Set(); flags.set(s, f); const was = f.has(k); f.add(k); return was },
-    revoked: { list: async () => [...revoked.keys()], has: async (x) => revoked.has(x), add: async (r) => { for (const x of r) revoked.set(x.share, x.until) } },
+    revoked: { list: async () => [...revoked.keys()], has: async (x) => revoked.has(x), some: async (l) => new Set(l.filter((x) => revoked.has(x))), add: async (r) => { for (const x of r) revoked.set(x.share, x.until) } },
+    halves: { get: async (x) => halves.get(x), getMany: async (l) => new Map(l.filter((x) => halves.has(x)).map((x) => [x, halves.get(x)!])), put: async (r) => { for (const x of r) halves.set(x.share, { k: x.k, until: x.until }) }, del: async (l) => { for (const x of l) halves.delete(x) } },
     seen: async (st) => { const was = seen.has(st); seen.add(st); return was },
     subs: { list: async () => [...subs], add: async (s) => { subs.push(s) }, remove: async (ids) => { for (const id of ids) { const i = subs.findIndex((x) => x.id === id); if (i >= 0) subs.splice(i, 1) } } },
     push: async (e) => { pushed.push(e); return true }, now: () => Date.now(), later: (_ms, f) => { timers.push(f) },
   }
   const room = new Room(hostId, io)
   if (!pow) (room as unknown as { admitReader: () => Promise<boolean> }).admitReader = async () => true
-  return { room, subs, pushed, timers, revoked }
+  return { room, subs, pushed, timers, revoked, halves }
 }
 const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 
@@ -151,11 +160,42 @@ describe('point de rendez-vous', () => {
     expect(b.got.at(-1)).toEqual({ t: 'revoked', shares: [share] })
     const r = new FakeSock()
     await room.onReaderMessage(r, JSON.stringify({ t: 'offer', share, sdp: 'o' }))
-    expect(r.got.at(-1)).toEqual({ t: 'unknown' })
+    expect(r.got.at(-1)).toEqual({ t: 'gone' })
     // un appareil qui se reconnecte plus tard l'apprend aussitôt
     const c = new FakeSock()
     await room.onHostMessage(c, JSON.stringify({ t: 'hello', secret }))
     expect(c.got[0]).toEqual({ t: 'ok', revoked: [share] })
+  })
+  it('moitié de clé : rangée par l’auteur, donnée une fois par connexion, effacée à la révocation, jamais rendue après', async () => {
+    const secret = b64u(random(32))
+    const { room, halves } = fakeRoom(await hostIdOf(secret))
+    const a = new FakeSock(), share = 'ef'.repeat(16), k = b64u(random(32))
+    await room.onHostMessage(a, JSON.stringify({ t: 'hello', secret }))
+    await room.onHostMessage(a, JSON.stringify({ t: 'keys', list: [{ share, k, until: null }, { share: 'zz', k, until: null }] }))
+    expect(a.got.at(-1)).toEqual({ t: 'stored', shares: [share] })
+    const r = new FakeSock()
+    await room.onReaderMessage(r, JSON.stringify({ t: 'key', share }))
+    expect(r.got.at(-1)).toEqual({ t: 'key', k })
+    await room.onReaderMessage(r, JSON.stringify({ t: 'key', share }))
+    expect(r.closed).toBe(4000)
+    await room.onHostMessage(a, JSON.stringify({ t: 'revoke', shares: [{ share, until: null }] }))
+    expect(halves.has(share)).toBe(false)
+    const r2 = new FakeSock()
+    await room.onReaderMessage(r2, JSON.stringify({ t: 'key', share }))
+    expect(r2.got.at(-1)).toEqual({ t: 'gone', why: 'revoked' })
+    // un appareil en retard qui la redonne : refusée
+    await room.onHostMessage(a, JSON.stringify({ t: 'keys', list: [{ share, k, until: null }] }))
+    expect(halves.has(share)).toBe(false)
+    // échue : plus rendue
+    const old = 'ab'.repeat(16)
+    halves.set(old, { k, until: Date.now() - 1 })
+    const r3 = new FakeSock()
+    await room.onReaderMessage(r3, JSON.stringify({ t: 'key', share: old }))
+    expect(r3.got.at(-1)).toEqual({ t: 'gone', why: 'expired' })
+    // jamais rangée (ou perdue) : « manquante », pas « retirée »
+    const r4 = new FakeSock()
+    await room.onReaderMessage(r4, JSON.stringify({ t: 'key', share: 'cd'.repeat(16) }))
+    expect(r4.got.at(-1)).toEqual({ t: 'missing' })
   })
   it('lecteur sans preuve de travail, ou preuve rejouée : refusé', async () => {
     const id = 'cd'.repeat(16)

@@ -15,6 +15,8 @@ export interface Served {
   /** version servie (date de la dernière modification des notes) : plusieurs appareils, la plus récente gagne */
   v: number
 }
+/** moitié de clé d'un lien, gardée par le point de rendez-vous jusqu'à la révocation ou l'échéance */
+export interface HalfRec { share: string; k: string; until: number | null }
 export type HostState = 'off' | 'connecting' | 'online' | 'error'
 export interface HostOpts {
   rdv: string
@@ -23,6 +25,8 @@ export interface HostOpts {
   lookup(share: string): Promise<Served | null>
   /** partages servis (le point de rendez-vous ne réveille que les lecteurs qui attendent l'un d'eux) */
   shares?(): Promise<string[]>
+  /** moitiés de clé des liens servis : redonnées au point de rendez-vous à chaque connexion (s'il les avait perdues) */
+  halves?(): Promise<HalfRec[]>
   /** révoqués (ici ou sur un autre de mes appareils) : ne plus les servir */
   onRevoked?(shares: string[]): void
   /** Trame.exe : ouvre un port sur la box (UPnP) pour une adresse locale ; rend l'adresse vue d'Internet */
@@ -87,6 +91,7 @@ export class ShareHost {
     if (m.t === 'ok') {
       this.retry = 2000; this.set('online')
       if (m.revoked?.length) this.o.onRevoked?.(m.revoked)
+      void this.o.halves?.().then((list) => { for (let i = 0; i < list.length; i += 100) this.send({ t: 'keys', list: list.slice(i, i + 100) }) }).catch(() => undefined)
       // garde la connexion vivante derrière les box qui coupent les connexions muettes
       this.ping = setInterval(() => this.ws?.readyState === WebSocket.OPEN && this.ws.send(JSON.stringify({ t: 'ping' })), 50_000)
     } else if (m.t === 'offer' && m.sid && m.share && m.sdp) await this.answer(m.sid, m.share, m.sdp)
@@ -195,5 +200,27 @@ export function announceRevoke(rdv: string, hostId: string, secret: string, shar
     }
     ws.onerror = () => { clearTimeout(t); res(false) }
     ws.onclose = () => { clearTimeout(t); res(false) }
+  })
+}
+
+/**
+ * Confie au point de rendez-vous les moitiés de clé de nouveaux liens (création). Rend la liste des partages
+ * qu'il a bien rangés : un lien n'est donné que si sa moitié y est (sinon il ne s'ouvrirait pas).
+ */
+export function storeHalves(rdv: string, hostId: string, secret: string, list: HalfRec[]): Promise<string[]> {
+  return new Promise((res, rej) => {
+    let ws: WebSocket
+    const fail = () => rej(new Error('Point de rendez-vous injoignable : le lien ne peut pas être créé pour l’instant (connexion ?). Réessaie dans un moment.'))
+    try { ws = new WebSocket(wsUrl(rdv, `/h/${hostId}`)) } catch { fail(); return }
+    let done = false
+    const t = setTimeout(() => { if (!done) { done = true; ws.close(); fail() } }, 15_000)
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', secret, shares: [] }))
+    ws.onmessage = (e) => {
+      let m: { t?: string; shares?: string[] }
+      try { m = JSON.parse(String(e.data)) } catch { return }
+      if (m.t === 'ok') ws.send(JSON.stringify({ t: 'keys', list }))
+      else if (m.t === 'stored' && !done) { done = true; clearTimeout(t); ws.close(); res(m.shares ?? []) }
+    }
+    ws.onclose = () => { if (!done) { done = true; clearTimeout(t); fail() } }
   })
 }

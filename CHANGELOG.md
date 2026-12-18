@@ -17,7 +17,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 - La version complète n'arrive que si un de tes appareils a Trame ouverte (Trame.exe dans la barre des tâches suffit). Appareil éteint : la personne lit la version allégée et peut cliquer « Prévenez-moi » pour une notification quand il revient.
 - Certains réseaux (entreprise, école, partage de connexion 4G) bloquent la connexion directe : la personne voit alors la version allégée. Pas de relais : rien ne passe par un serveur.
-- La version allégée est dans le lien lui-même : elle reste lisible même après révocation. Révoquer coupe la version complète sur tous tes appareils (même un Trame.exe resté ouvert et verrouillé ailleurs) ; une page déjà ouverte chez quelqu'un garde ce qu'elle affiche.
+- Révoquer (ou l'échéance) rend le lien illisible pour tout le monde, version allégée comprise, sur tous tes appareils (même un Trame.exe resté ouvert et verrouillé ailleurs) : la clé du lien est coupée en deux, et la moitié gardée par le point de rendez-vous (32 octets, aucun contenu) est effacée. Une page déjà ouverte chez quelqu'un garde ce qu'elle affiche jusqu'à ce qu'elle soit rechargée ; une capture d'écran déjà faite ne s'efface pas.
+- Pour s'ouvrir, un lien a besoin du point de rendez-vous de Trame : s'il est injoignable, le lien attend qu'il revienne.
 - « Toujours à jour » : tes modifications sont servies quelques secondes après l'enregistrement, sur un appareil où le coffre est ouvert ; la personne les reçoit en rechargeant la page ou avec ↻ Actualiser.
 - La personne qui a le lien voit l'adresse réseau de l'appareil qui le sert (comme pour tout échange direct).
 

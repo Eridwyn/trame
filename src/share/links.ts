@@ -43,6 +43,8 @@ export interface P2PInfo {
   short: string
   /** longueur du lien complet */
   chars: number
+  /** moitié de clé gardée par le point de rendez-vous (base64url) ; absente : lien d'essai sans clé coupée */
+  half?: string
 }
 export const P2P_HOST = 'p2p'
 
@@ -67,21 +69,22 @@ export async function addLink(l: Omit<ShareLink, 'id' | 'updated' | 'created'> &
 export const isActive = (l: ShareLink, now = Date.now()) => !l.removed && (l.expires === null || l.expires > now)
 
 /** Révoque un lien : le fichier est supprimé du stockage, le lien ne s'ouvre plus. */
-export async function revoke(id: string, hosts: LinkHost[]): Promise<void> {
+/** Rend false si la révocation d'un lien direct n'a pas encore pu être annoncée (hors ligne) : elle le sera plus tard. */
+export async function revoke(id: string, hosts: LinkHost[]): Promise<boolean> {
   const s = await loadLinks()
   const l = s.list.find((x) => x.id === id)
-  if (!l || l.removed) return
+  if (!l || l.removed) return true
   if (l.p2p) {
     // d'abord marqué révoqué (l'entretien ne le resservira plus), puis retiré ici et annoncé à mes autres appareils
     await mark(id, Date.now())
     const { revokeServed } = await import('./p2p/create')
-    await revokeServed(l.p2p, l.expires)
-    return
+    return revokeServed(l.p2p, l.expires)
   }
   const host = hosts.find((h) => h.id === l.host)
   if (!host?.ready()) throw new Error(`Connecte d’abord ${host?.name ?? 'le stockage'} pour pouvoir retirer le fichier`)
   if (l.src) await host.remove(l.src)
   await mark(id, Date.now())
+  return true
 }
 
 /** Retire de la liste un lien déjà révoqué ou expiré (un lien encore actif se révoque d'abord). */

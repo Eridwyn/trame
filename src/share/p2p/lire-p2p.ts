@@ -4,10 +4,10 @@
  */
 import * as envelope from '../../crypto/envelope'
 import { cleanPage } from '../../sanitize'
-import { decodeLink, shareKeys, passwordBytes, hexOf, F_PDF, F_LIVE, type LinkParts } from './format'
+import { decodeLink, shareKeys, passwordBytes, hexOf, F_PDF, F_LIVE, F_SPLIT, type LinkParts } from './format'
 import { unpackLite } from './lite'
 import { thumbUrls, litePage } from './lite-read'
-import { fetchFull, askNotify, P2PError, type Step } from './receive'
+import { fetchFull, fetchHalf, openRdv, askNotify, P2PError, type Step } from './receive'
 import { RDV, VAPID_PUBLIC } from './config'
 import type { FullDoc } from './create'
 
@@ -74,25 +74,33 @@ function frame(html: string, pdf: boolean): HTMLIFrameElement {
 
 const FAIL: Record<string, string> = {
   absent: 'L’appareil de l’auteur est éteint ou Trame y est fermé (ou bien il ne partage plus rien). Tu lis la version allégée, rangée dans le lien.',
-  unknown: 'Ce partage n’est plus servi : l’auteur l’a révoqué, ou il a expiré. La version allégée reste lisible.',
+  unknown: 'L’appareil de l’auteur en ligne ne sert pas la version complète de ce lien (version figée créée sur un autre de ses appareils, ou partage expiré).',
   timeout: 'L’appareil de l’auteur n’a pas répondu à temps (en veille ? réseau qui vient de changer ?). Réessaie dans un moment.',
   clock: 'L’horloge de ton appareil semble décalée : règle la date et l’heure (mode automatique), puis réessaie.',
   network: 'Connexion directe impossible entre ton réseau et celui de l’auteur (réseau d’entreprise ou d’école, partage de connexion 4G…). Essaie depuis un autre réseau.',
   rdv: 'Le point de rendez-vous de Trame est injoignable pour l’instant (connexion ?).',
   denied: 'L’appareil de l’auteur a refusé ce lien.',
 }
-const ABOUT = 'Ce lien contient une version allégée de la note (texte, schémas, aperçus des images), lisible même quand l’auteur est hors ligne. La version complète arrive en direct de l’appareil de l’auteur, quand Trame y est ouverte.'
+const GONE = 'L’auteur a retiré ce partage, ou il a expiré : il ne se lit plus. Demande un nouveau lien à la personne qui te l’a envoyé.'
+const ABOUT = 'Ce lien contient une version allégée de la note (texte, schémas, aperçus des images), lisible même quand l’auteur est hors ligne, tant qu’il ne l’a pas révoquée. La version complète arrive en direct de l’appareil de l’auteur, quand Trame y est ouverte.'
 const hour = (t: number) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
 export async function openP2P(hash: string) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`)
   const link = decodeLink(hash)
   if (!link) { message('Lien incomplet', 'Ce lien de partage Trame est incomplet ou abîmé. Vérifie que tu l’as copié en entier, y compris la fin après le « # ».'); return }
+  const share = hexOf(link.share), host = hexOf(link.host)
+  // clé coupée en deux : l'autre moitié est au point de rendez-vous, tant que le lien n'est ni révoqué ni expiré
+  const opened = await openKey(link, share, host)
+  if (!opened) return
+  const { half } = opened
+  let { ws: rdvWs } = opened
+  const rdvAt = Date.now()
   let pw: Uint8Array | undefined
-  let keys = await shareKeys(link.key)
+  let keys = await shareKeys(link.key, undefined, half)
   let liteDoc: Awaited<ReturnType<typeof readLite>> = null
   for (let again = false; ;) {
-    if (link.salt) { message('Ouverture…', 'Vérification du mot de passe.'); pw = await passwordBytes(await askPassword(again), link.salt); message('Ouverture…', 'Déchiffrement dans ton navigateur.'); keys = await shareKeys(link.key, pw) }
+    if (link.salt) { message('Ouverture…', 'Vérification du mot de passe.'); pw = await passwordBytes(await askPassword(again), link.salt); message('Ouverture…', 'Déchiffrement dans ton navigateur.'); keys = await shareKeys(link.key, pw, half) }
     try { liteDoc = await readLite(link, keys.lite); break } catch {
       if (link.salt) { again = true; continue }
       message('Lien incorrect', 'La clé du lien ne permet pas de l’ouvrir. Vérifie que tu l’as copié en entier.'); return
@@ -119,7 +127,7 @@ export async function openP2P(hash: string) {
   const showInfo = (on: boolean) => { info.hidden = !on; infoBtn.setAttribute('aria-expanded', String(on)) }
   infoBtn.onclick = () => showInfo(info.hidden !== false)
   const say = (text: string, cls = '') => { pill.textContent = text; pill.className = 'lp-pill' + (cls ? ' ' + cls : '') }
-  const explain = (t: string) => { info.textContent = t + ' Tout est chiffré : la clé est dans le lien, après le « # », et n’est envoyée à aucun serveur.'; showInfo(true) }
+  const explain = (t: string) => { info.textContent = t + ' Tout est chiffré : la clé est coupée en deux, une moitié dans le lien (après le « # », jamais envoyée à un serveur), l’autre gardée par le point de rendez-vous de Trame jusqu’à ce que l’auteur révoque le lien.'; showInfo(true) }
   let current: HTMLIFrameElement | null = null
   const show = (f: HTMLIFrameElement, keepScroll = false) => {
     f.title = title.textContent ?? ''
@@ -144,7 +152,6 @@ export async function openP2P(hash: string) {
   } else message('Connexion…', 'Ce lien court ne contient pas de version allégée : il faut que l’appareil de l’auteur soit allumé.')
 
   const steps: Record<Step, string> = { pow: 'Préparation…', rdv: 'Recherche de l’appareil de l’auteur…', connect: 'Connexion directe…', auth: 'Vérification…', download: 'Réception…' }
-  const share = hexOf(link.share), host = hexOf(link.host)
   const live = !!(link.flags & F_LIVE)
   /** version complète affichée : sa date (dernière modification de l'auteur) et l'heure où elle est arrivée */
   let got: { updated: number; at: number } | null = null
@@ -154,7 +161,12 @@ export async function openP2P(hash: string) {
     busy = true
     retry.hidden = true; notify.hidden = true
     try {
-      const data = await fetchFull({ rdv: RDV, host, share, auth: keys.auth, onStep: (s, d, t) => say(s === 'download' && t ? `Réception… ${Math.round(100 * (d ?? 0) / t)} %` : steps[s]) })
+      // première demande : par la connexion déjà ouverte pour la moitié de clé (une seule preuve de travail)
+      // (pas si elle est restée muette trop longtemps, mot de passe tapé lentement : elle a pu être coupée sans bruit)
+      const ws = rdvWs && Date.now() - rdvAt < 20_000 ? rdvWs : undefined
+      if (rdvWs && !ws) try { rdvWs.close() } catch { /* */ }
+      rdvWs = undefined
+      const data = await fetchFull({ rdv: RDV, host, share, auth: keys.auth, ws, onStep: (s, d, t) => say(s === 'download' && t ? `Réception… ${Math.round(100 * (d ?? 0) / t)} %` : steps[s]) })
       const doc = JSON.parse(new TextDecoder().decode(await envelope.open(keys.full, data))) as FullDoc
       if (doc.expires !== null && Date.now() > doc.expires) {
         if (!liteDoc) message('Partage expiré', `Ce lien n’est plus valable depuis le ${when(doc.expires)}.`)
@@ -180,18 +192,16 @@ export async function openP2P(hash: string) {
       // Refusé = mot de passe faux (le plus probable) : on le redemande.
       if (kind === 'denied' && link!.salt && !liteDoc && !got) {
         const again = await passwordBytes(await askPassword(true), link!.salt)
-        keys = await shareKeys(link!.key, again)
+        keys = await shareKeys(link!.key, again, half)
         message('Connexion…', 'Nouvel essai avec ce mot de passe.')
         busy = false
         return full()
       }
       const canNotify = (kind === 'absent' || kind === 'timeout') && pushOk()
-      if (kind === 'unknown') {
-        // révoqué ou expiré : la version complète déjà reçue n'est plus montrée
+      if (kind === 'gone') {
+        // révoqué : plus rien n'est montré, ni version complète ni version allégée
         got = null
-        say('Plus servi', 'warn')
-        if (liteDoc) { show(liteFrame()); explain(FAIL.unknown) } else message('Partage retiré', 'Ce partage n’est plus servi : l’auteur l’a révoqué, ou il a expiré.')
-        retry.hidden = true
+        message('Partage retiré', GONE)
         return
       }
       if (got) {
@@ -224,6 +234,39 @@ export async function openP2P(hash: string) {
   // page revenue du cache « précédent / suivant » : on redemande l'état à l'auteur (lien peut-être révoqué)
   addEventListener('pageshow', (e) => { if (e.persisted) void full() })
   void full()
+}
+
+/**
+ * Moitié de clé du lien, au point de rendez-vous (et connexion gardée ouverte pour la suite).
+ * null : révoqué ou expiré (message déjà affiché).
+ */
+async function openKey(link: LinkParts, share: string, host: string): Promise<{ half?: Uint8Array; ws?: WebSocket } | null> {
+  let rdvWs: WebSocket | undefined
+  // lien coupé en deux : sans la moitié du point de rendez-vous, rien ne se lit. Lien plus ancien (sans clé coupée) :
+  // on demande quand même s'il a été révoqué, pour ne pas l'afficher (blocage de courtoisie, pas cryptographique)
+  const split = !!(link.flags & F_SPLIT)
+  for (;;) {
+    message('Ouverture…', 'Recherche de la clé du partage (2 ou 3 secondes)…')
+    let why = ''
+    try {
+      rdvWs = await openRdv(RDV, host)
+      const got = await fetchHalf(rdvWs, share)
+      if (got instanceof Uint8Array) return { half: split ? got : undefined, ws: rdvWs }
+      if (got === 'revoked' || got === 'expired') { rdvWs.close(); message(got === 'expired' ? 'Partage expiré' : 'Partage retiré', GONE); return null }
+      if (!split) return { ws: rdvWs }
+      rdvWs.close(); rdvWs = undefined
+      why = 'La clé de ce partage n’est pas disponible pour l’instant : elle revient dès qu’un appareil de l’auteur se connecte. Réessaie plus tard.'
+    } catch (e) {
+      try { rdvWs?.close() } catch { /* déjà fermée */ }
+      rdvWs = undefined
+      const kind = e instanceof P2PError ? e.kind : 'rdv'
+      // lien ancien : le point de rendez-vous injoignable n'empêche pas de lire la version allégée
+      if (!split) return {}
+      why = kind === 'clock' ? FAIL.clock : 'Le point de rendez-vous de Trame, qui garde la moitié de la clé de ce lien, est injoignable pour l’instant (connexion ?).'
+    }
+    const again = h('button', { className: 'lp-btn primary', textContent: '↻ Réessayer' })
+    await new Promise<void>((res) => { again.onclick = () => res(); message('Partage indisponible', why, again) })
+  }
 }
 
 async function readLite(link: LinkParts, key: CryptoKey) {

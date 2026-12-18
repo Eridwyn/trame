@@ -83,9 +83,8 @@ try {
     await L.revoke(id, [])
   }, made.id)
   await lecteur.reload()
-  await pill(lecteur).filter({ hasText: 'Plus servi' }).waitFor({ timeout: 30000 })
-  await fr.locator('text=Le VLAN 10 porte la voix.').first().waitFor()
-  ok(true, 'lien révoqué : ' + await pill(lecteur).textContent() + ', la version allégée reste lisible')
+  await lecteur.waitForSelector('h1:has-text("Partage retiré")', { timeout: 30000 })
+  ok(!(await lecteur.content()).includes('VLAN 10'), 'lien révoqué : « Partage retiré », la version allégée ne se lit plus non plus')
 
   // ---------- lien court (QR code) protégé par mot de passe : vérifié par l'appareil de l'auteur
   const court = await auteur2.evaluate(async () => {
@@ -173,8 +172,8 @@ try {
   await vieux.waitForFunction(() => window.revoques.length > 0, null, { timeout: 15000 })
   ok(true, 'la révocation arrive à l’autre appareil de l’auteur (même verrouillé)')
   await lecteur.locator('button', { hasText: 'Actualiser' }).click()
-  await pill(lecteur).filter({ hasText: 'Plus servi' }).waitFor({ timeout: 30000 })
-  ok(await fr.locator('text=Version allégée').count() >= 1 && !(await lecteur.locator('button', { hasText: 'Actualiser' }).isVisible()), 'page déjà ouverte : la version complète révoquée disparaît (retour à l’allégée)')
+  await lecteur.waitForSelector('h1:has-text("Partage retiré")', { timeout: 30000 })
+  ok(await lecteur.locator('iframe').count() === 0, 'page déjà ouverte : Actualiser après révocation, tout disparaît (« Partage retiré »)')
   await vieux.context().close()
 
   // ---------- horloge du lecteur décalée : corrigée toute seule

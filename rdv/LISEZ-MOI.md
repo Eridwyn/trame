@@ -5,7 +5,8 @@ l'auteur (Trame.exe, ou un onglet Trame ouvert), pour qu'ils se connectent **en 
 
 - Il ne relaie que les messages de connexion (SDP) : jamais le contenu des notes, qui passe en direct, chiffré.
 - Il ne stocke rien, sauf l'adresse de notification d'un lecteur qui a cliqué « Prévenez-moi » (effacée dès
-  que l'auteur se reconnecte, ou au bout de 7 jours), le numéro des liens révoqués (jusqu'à leur échéance, pour
+  que l'auteur se reconnecte, ou au bout de 7 jours), la moitié de clé de chaque lien (32 octets sans contenu,
+  effacée à la révocation ou à l'échéance : le lien devient illisible, version allégée comprise), le numéro des liens révoqués (jusqu'à leur échéance, pour
   qu'aucun appareil de l'auteur resté verrouillé ne les serve encore) et, quelques minutes, les preuves de travail
   déjà utilisées (anti-rejeu).
 - Plusieurs appareils de l'auteur en ligne : il attend un court instant leurs réponses et garde la version la plus récente.

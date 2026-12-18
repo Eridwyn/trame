@@ -11,6 +11,9 @@ import { RDV } from './config'
 const hosts = new Map<string, ShareHost>()
 const listeners = new Set<(s: SharingStatus) => void>()
 let served = 0
+/** moitiés de clé connues par la liste de liens (coffre ouvert) : y compris les liens que cet appareil ne sert pas */
+let vaultHalves: { host: string; share: string; k: string; until: number | null }[] = []
+export function setVaultHalves(l: typeof vaultHalves) { vaultHalves = l }
 let lockHeld = false, lockAsked = false
 let expiryTimer: ReturnType<typeof setTimeout> | undefined
 /** elsewhere : un autre onglet de ce navigateur sert les liens (celui-ci attend son tour) */
@@ -76,11 +79,10 @@ async function dropRevoked(shares: string[]) {
 /** Démarre (ou complète) le service : un lien de connexion par identifiant d'hôte utilisé par un partage en cours. */
 export async function startSharing(): Promise<void> {
   if (typeof RTCPeerConnection === 'undefined') return
-  let recs: ServedRec[]
   let all: ServedRec[]
   try { all = await listServed() } catch { return }
   void flushRevokes()
-  recs = all.filter((r) => isLive(r))
+  const recs = all.filter((r) => isLive(r))
   active = recs.length
   // prochaine échéance : le service se remet à jour (et Trame.exe quitte la barre des tâches s'il n'y a plus rien)
   clearTimeout(expiryTimer)
@@ -101,6 +103,11 @@ export async function startSharing(): Promise<void> {
         return { auth: r.auth, expires: r.expires, v: servedVersion(r), sealed: async () => r.sealed }
       },
       shares: async () => (await listServed()).filter((r) => r.host === hostId && isLive(r)).map((r) => r.share),
+      halves: async () => {
+        const m = new Map((await listServed()).filter((r) => r.host === hostId && isLive(r) && r.half).map((r) => [r.share, { share: r.share, k: r.half!, until: r.expires }]))
+        for (const h of vaultHalves) if (h.host === hostId && !m.has(h.share) && (h.until === null || h.until > Date.now())) m.set(h.share, { share: h.share, k: h.k, until: h.until })
+        return [...m.values()]
+      },
       onRevoked: (shares) => void dropRevoked(shares),
       openPort: isDesktop() ? openPort : undefined,
       closePort: isDesktop() ? closePort : undefined,

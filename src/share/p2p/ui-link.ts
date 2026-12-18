@@ -19,7 +19,8 @@ export const LIMITS = (live: boolean) => [
     : 'La version complète (images au pixel près) arrive en direct de cette installation de Trame (version figée : ce navigateur, ou ce Trame.exe) : il faut qu’elle soit ouverte. Trame.exe peut rester dans la barre des tâches, fenêtre fermée.',
   'PC éteint : la personne lit la version allégée rangée dans le lien (texte, schémas, aperçus des images) et peut demander à être prévenue.',
   'Certains réseaux (entreprise, école, partage de connexion 4G) bloquent la connexion directe : la personne voit alors la version allégée.',
-  'La version allégée est dans le lien lui-même : elle reste lisible même après révocation. La révocation coupe la version complète sur tous tes appareils (une page déjà ouverte chez quelqu’un garde ce qu’elle affiche).',
+  'Révocation ou échéance : le lien ne s’ouvre plus du tout, version allégée comprise (la moitié de sa clé, gardée par le point de rendez-vous de Trame, est effacée). Une page déjà ouverte chez quelqu’un garde ce qu’elle affiche jusqu’à ce qu’elle soit rechargée, et une capture d’écran déjà faite ne s’efface pas.',
+  'Pour s’ouvrir, le lien a besoin du point de rendez-vous de Trame (en ligne) : s’il est injoignable, le lien attend qu’il revienne.',
   'La personne qui a le lien voit l’adresse réseau de l’appareil qui le sert (comme pour tout échange direct).',
 ]
 

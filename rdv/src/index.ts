@@ -15,7 +15,8 @@ interface Env {
   VAPID_PUBLIC?: string
   VAPID_PRIVATE_JWK?: string
 }
-type Att = { role: 'host' | 'reader'; hostId: string; at: number; ok?: boolean; sid?: string; shares?: string[]; offer?: boolean; notify?: boolean }
+type Att = { role: 'host' | 'reader'; hostId: string; at: number; ok?: boolean; sid?: string; shares?: string[]; offer?: boolean; notify?: boolean; key?: boolean }
+type Half = { k: string; until: number | null }
 
 /** le ping des appareils de l'auteur, répondu sans réveiller le salon (rien à payer) */
 const PING = '{"t":"ping"}', PONG = '{"t":"pong"}'
@@ -82,8 +83,26 @@ export class Salon extends DurableObject<Env> {
       },
       revoked: {
         list: async () => [...(await ctx.storage.list({ prefix: 'rv:' })).keys()].map((k) => k.slice(3)),
-        has: async (share) => (await ctx.storage.get<number>(`rv:${share}`)) !== undefined,
+        has: async (share) => (await ctx.storage.get<number | null>(`rv:${share}`)) !== undefined,
+        some: async (shares) => {
+          const out = new Set<string>()
+          for (let i = 0; i < shares.length; i += 128) for (const k of (await ctx.storage.get(shares.slice(i, i + 128).map((x) => `rv:${x}`))).keys()) out.add(k.slice(3))
+          return out
+        },
         add: async (r) => { await ctx.storage.put(Object.fromEntries(r.map((x) => [`rv:${x.share}`, x.until]))); await this.ensureAlarm(Date.now() + 864e5) },
+      },
+      halves: {
+        get: async (share) => ctx.storage.get<Half>(`k:${share}`),
+        getMany: async (shares) => {
+          const out = new Map<string, Half>()
+          for (let i = 0; i < shares.length; i += 128) for (const [k, v] of await ctx.storage.get<Half>(shares.slice(i, i + 128).map((x) => `k:${x}`))) out.set(k.slice(2), v)
+          return out
+        },
+        put: async (r) => {
+          await ctx.storage.put(Object.fromEntries(r.map((x) => [`k:${x.share}`, { k: x.k, until: x.until } satisfies Half])))
+          await this.ensureAlarm(Date.now() + 864e5)
+        },
+        del: async (shares) => { for (let i = 0; i < shares.length; i += 128) await ctx.storage.delete(shares.slice(i, i + 128).map((x) => `k:${x}`)) },
       },
       seen: async (stamp) => {
         const k = `pw:${stamp}`
@@ -127,17 +146,19 @@ export class Salon extends DurableObject<Env> {
 
   async webSocketClose(ws: WebSocket, code: number) { try { if (code === 1005 || code === 1006 || code === 1015) ws.close(); else ws.close(code) } catch { /* déjà fermé */ } }
 
-  /** Ménage : notifications de plus de 7 jours, révocations échues, tampons de preuve de travail périmés. */
+  /** Ménage : notifications de plus de 7 jours, moitiés de clé et révocations échues, tampons de preuve de travail périmés. */
   async alarm() {
     const now = Date.now()
     const st = this.ctx.storage
     const gone: string[] = []
     for (const [k, s] of await st.list<Sub>({ prefix: 'sub:' })) if (now - s.at > 7 * 864e5) gone.push(k)
-    for (const [k, until] of await st.list<number>({ prefix: 'rv:' })) if (until < now) gone.push(k)
+    for (const [k, until] of await st.list<number | null>({ prefix: 'rv:' })) if (until !== null && until < now) gone.push(k)
+    for (const [k, h] of await st.list<Half>({ prefix: 'k:' })) if (h.until !== null && h.until < now) gone.push(k)
     let stamps = 0
     for (const [k, t] of await st.list<number>({ prefix: 'pw:' })) { if (now - t > POW_KEEP) gone.push(k); else stamps++ }
     for (let i = 0; i < gone.length; i += 128) await st.delete(gone.slice(i, i + 128))
-    const left = (await st.list({ prefix: 'sub:', limit: 1 })).size + (await st.list({ prefix: 'rv:', limit: 1 })).size
+    // jamais deleteAll tant qu'il reste une moitié de clé (même sans limite) : les liens en dépendent
+    const left = (await st.list({ prefix: 'sub:', limit: 1 })).size + (await st.list({ prefix: 'rv:', limit: 1 })).size + (await st.list({ prefix: 'k:', limit: 1 })).size
     if (stamps) await st.setAlarm(now + POW_KEEP)
     else if (left) await st.setAlarm(now + 864e5)
     else await st.deleteAll()

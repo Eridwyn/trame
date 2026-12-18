@@ -21,6 +21,7 @@ export async function startRdv(port, vite) {
     let subs = []
     const revoked = new Map()
     const seen = new Set()
+    const halves = new Map()
     const io = {
       hosts: () => [...socks].filter((s) => s.role === 'host' && s.ok),
       reader: (sid) => [...socks].find((s) => s.role === 'reader' && s.sid === sid),
@@ -28,14 +29,15 @@ export async function startRdv(port, vite) {
       setHost: (s, shares) => { s.ok = true; s.shares = shares },
       isHost: (s) => !!s.ok,
       flag: (s, k) => { const was = !!s[k]; s[k] = true; return was },
-      revoked: { list: async () => [...revoked.keys()], has: async (x) => revoked.has(x), add: async (r) => { for (const x of r) revoked.set(x.share, x.until) } },
+      revoked: { list: async () => [...revoked.keys()], has: async (x) => revoked.has(x), some: async (l) => new Set(l.filter((x) => revoked.has(x))), add: async (r) => { for (const x of r) revoked.set(x.share, x.until) } },
+      halves: { get: async (x) => halves.get(x), getMany: async (l) => new Map(l.filter((x) => halves.has(x)).map((x) => [x, halves.get(x)])), put: async (r) => { for (const x of r) halves.set(x.share, { k: x.k, until: x.until }) }, del: async (l) => { for (const x of l) halves.delete(x) } },
       seen: async (stamp) => { if (seen.has(stamp)) return true; seen.add(stamp); return false },
       subs: { list: async () => subs, add: async (x) => { subs = [...subs, x] }, remove: async (ids) => { subs = subs.filter((x) => !ids.includes(x.id)) } },
       push: async (endpoint) => { pushes.push(endpoint); return true },
       now: () => Date.now() + skew.ms,
       later: (ms, f) => { setTimeout(f, ms) },
     }
-    const room = { room: new Room(id, io), socks }
+    const room = { room: new Room(id, io), socks, halves }
     rooms.set(id, room)
     return room
   }
@@ -61,5 +63,5 @@ export async function startRdv(port, vite) {
     })
   })
   await new Promise((res) => http.listen(port, res))
-  return { pushes, skew, debug: () => [...rooms.values()].map((r) => [...r.socks].map((s) => s.role + (s.ok ? '+' : '')).join(',')), close: () => { for (const c of wss.clients) c.terminate(); http.close() } }
+  return { pushes, skew, halves: (id) => rooms.get(id)?.halves, debug: () => [...rooms.values()].map((r) => [...r.socks].map((s) => s.role + (s.ok ? '+' : '')).join(',')), close: () => { for (const c of wss.clients) c.terminate(); http.close() } }
 }
