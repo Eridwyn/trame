@@ -138,6 +138,14 @@ export async function openP2P(hash: string) {
       info.hidden = true
     } catch (e) {
       const kind = e instanceof P2PError ? e.kind : 'network'
+      // lien court protégé : sans version allégée, le mot de passe ne se vérifie que sur l'appareil de l'auteur.
+      // Refusé = mot de passe faux (le plus probable) : on le redemande.
+      if (kind === 'denied' && link!.salt && !liteDoc) {
+        const again = await passwordBytes(await askPassword(true), link!.salt)
+        keys = await shareKeys(link!.key, again)
+        message('Connexion…', 'Nouvel essai avec ce mot de passe.')
+        return full()
+      }
       say(kind === 'absent' ? 'Auteur hors ligne' : kind === 'unknown' ? 'Plus servi' : 'Version allégée', 'warn')
       if (!liteDoc) message(kind === 'unknown' ? 'Partage retiré' : 'Partage indisponible', FAIL[kind] ?? FAIL.network, retry)
       else explain(FAIL[kind] ?? FAIL.network)

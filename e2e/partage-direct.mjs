@@ -87,6 +87,23 @@ try {
   await fr.locator('text=Le VLAN 10 porte la voix.').first().waitFor()
   ok(true, 'lien révoqué : ' + await pill(lecteur).textContent() + ', la version allégée reste lisible')
 
+  // ---------- lien court (QR code) protégé par mot de passe : vérifié par l'appareil de l'auteur
+  const court = await auteur2.evaluate(async () => {
+    const C = await import('/src/share/p2p/create.ts')
+    const note = { id: 'd', title: 'Secrète', folder: '', doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Mot de passe du switch' }] }] }, created: 1, updated: 2, pinned: false }
+    return (await C.createP2PLink([note], { title: 'Secrète', expires: null, live: false, pdf: false, password: 'cheval-bleu-42', base: location.origin + '/lire.html' })).short
+  })
+  ok(court.length < 300, 'lien court : ' + court.length + ' caractères')
+  await lecteur.goto('about:blank'); await lecteur.goto(court)
+  await lecteur.fill('input[type=password]', 'mauvais-mdp')
+  await lecteur.keyboard.press('Enter')
+  await lecteur.waitForSelector('text=Mot de passe incorrect.', { timeout: 40000 })
+  ok(true, 'lien court, mauvais mot de passe : redemandé')
+  await lecteur.fill('input[type=password]', 'cheval-bleu-42')
+  await lecteur.keyboard.press('Enter')
+  await fr.locator('text=Mot de passe du switch').first().waitFor({ timeout: 40000 })
+  ok(true, 'lien court, bon mot de passe : version complète')
+
   // ---------- lien abîmé
   await lecteur.goto(`http://localhost:${PORT}/lire.html#2.abc`)
   await lecteur.reload()

@@ -149,7 +149,7 @@ export function modal(ov: HTMLElement, box: HTMLElement, cancel: () => void): ()
 }
 
 /** Petite fenêtre de dialogue (remplace prompt/confirm du navigateur). `plain` : bouton OK sans mise en avant. */
-export function dialog(opts: { title: string; body?: Node | string; input?: string; placeholder?: string; password?: boolean; ok?: string; cancel?: string | false; danger?: boolean; wide?: boolean; plain?: boolean; /** élément du corps à focaliser à l'ouverture (ex. le champ à corriger) */ focus?: HTMLElement | null }): Promise<string | null> {
+export function dialog(opts: { title: string; body?: Node | string; input?: string; placeholder?: string; password?: boolean; ok?: string; cancel?: string | false; danger?: boolean; wide?: boolean; plain?: boolean; /** élément du corps à focaliser à l'ouverture (ex. le champ à corriger) */ focus?: HTMLElement | null; /** appelé au clic sur OK : false = la fenêtre reste ouverte (l'appelant affiche l'erreur) */ validate?: () => boolean }): Promise<string | null> {
   return new Promise((res) => {
     const input = opts.input !== undefined ? h('input', { class: 'dlg-in', value: opts.input, placeholder: opts.placeholder ?? '', type: opts.password ? 'password' : 'text' }) : null
     input?.setAttribute('aria-label', opts.placeholder || opts.title)
@@ -160,7 +160,7 @@ export function dialog(opts: { title: string; body?: Node | string; input?: stri
     const ov = h('div', { class: 'overlay' }, box)
     const close = (v: string | null) => { release(); res(v) }
     const release = modal(ov, box, () => close(null))
-    okB.onclick = () => close(input ? input.value : 'ok')
+    okB.onclick = () => { if (opts.validate && !opts.validate()) return; close(input ? input.value : 'ok') }
     if (noB) noB.onclick = () => close(null)
     ov.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && input && document.activeElement === input) { e.preventDefault(); close(input.value) }

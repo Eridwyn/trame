@@ -53,9 +53,15 @@ export function askLinkOptions(driveName: string | null): Promise<LinkChoice | n
       driveName ? h('div', {}, h('div', { class: 'section-label', textContent: 'Servi par' }), via) : null,
       h('div', { class: 'section-label', textContent: 'Bon à savoir' }), limits, err)
     via.onchange = () => { limits.hidden = via.value !== 'p2p' }
-    void dialog({ title: '🔗 Créer un lien', body, ok: 'Créer le lien', wide: true }).then((r) => {
+    // mot de passe trop court : la fenêtre reste ouverte, avec l'erreur sous les options et le champ à corriger
+    const validate = () => {
+      if (pw.checked && pw1.value.length < 8) { err.textContent = 'Mot de passe trop court : au moins 8 caractères (ou clique 🎲 Proposer).'; pw1.focus(); return false }
+      err.textContent = ''
+      return true
+    }
+    pw1.oninput = () => { if (err.textContent) validate() }
+    void dialog({ title: '🔗 Créer un lien', body, ok: 'Créer le lien', wide: true, validate }).then((r) => {
       if (r === null) return res(null)
-      if (pw.checked && pw1.value.length < 8) { toast('Mot de passe : au moins 8 caractères'); return res(null) }
       const ms = DURATIONS[+dur.value][1]
       res({ expires: ms === null ? null : Date.now() + ms, live: live.checked, pdf: pdf.checked, password: pw.checked ? pw1.value : undefined, via: via.value === 'drive' ? 'drive' : 'p2p' })
     })
