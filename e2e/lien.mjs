@@ -82,10 +82,14 @@ try {
   await page.waitForTimeout(500)
   await page.click('#shareBtn')
   await page.click('.sh-out:has-text("Lien à envoyer")')
-  await page.waitForSelector('.dlg:has-text("Durée du lien")')
-  ok((await page.$eval('.dlg:has-text("Durée du lien") select', (s) => s.selectedOptions[0].textContent)) === '7 jours', 'durée par défaut : 7 jours')
-  await page.selectOption('.dlg:has-text("Durée du lien") select', { label: '24 heures' })
-  await page.click('.dlg:has-text("Durée du lien") .btn.primary')
+  const D = '.dlg:has-text("Créer un lien")'
+  await page.waitForSelector(D)
+  ok((await page.$eval(`${D} select >> nth=0`, (s) => s.selectedOptions[0].textContent)) === '7 jours', 'durée par défaut : 7 jours')
+  ok((await page.textContent(D)).includes('éteint') && (await page.textContent(D)).includes('révocation'), 'les limites du partage direct sont expliquées')
+  await page.selectOption(`${D} select >> nth=0`, { label: '24 heures' })
+  // ancien mode, toujours proposé quand un Drive est branché : fichier chiffré déposé dessus
+  await page.selectOption(`${D} select >> nth=1`, 'drive')
+  await page.click(`${D} .btn.primary`)
   await page.waitForSelector('.dlg:has-text("Lien prêt")')
   const url2 = await page.inputValue('.dlg:has-text("Lien prêt") input')
   ok(url2.startsWith(`http://localhost:${PORT}/lire.html#1.u`), 'lien créé depuis l’appli')

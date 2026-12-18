@@ -35,6 +35,7 @@ import { renderTemplateBar, openTemplatePicker, openOrganize } from './lazy'
 import { openCodeToCommand } from '../modules/ui'
 import { isTemplateFolder, userTemplates, instantiate, autoValues, JOURNAL_TPL } from '../templates/templates'
 import { openShare, startLinkPurge } from '../share/ui'
+import { maintainServed } from '../share/p2p/create'
 import { openExplorer, wireSide } from './explorer'
 import { openAI } from '../ai/panel'
 import { wireShortcuts } from './shortcuts'
@@ -189,6 +190,10 @@ export class App {
       if (localStorage.getItem(OFFER_SYNC)) { localStorage.removeItem(OFFER_SYNC); void this.sync.offerFirstSync() }
     })
     startLinkPurge()
+    // partages pair à pair : versions « toujours à jour » refaites, liens révoqués ailleurs retirés
+    const keepServed = () => void maintainServed((id) => this.store.get(id)).catch((e) => console.warn('Trame : partages servis', e))
+    setTimeout(keepServed, 8000)
+    setInterval(keepServed, 60_000)
   }
 
   /**

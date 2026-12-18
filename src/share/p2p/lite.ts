@@ -1,0 +1,167 @@
+/**
+ * Version allégée d'un partage, rangée DANS le lien : le texte des notes (mis en page), les schémas en
+ * vectoriel, et des vignettes des images (vidéo AV1 : des captures qui se suivent se ressemblent, la suivante
+ * ne coûte que ses différences). Elle se lit même si l'appareil de l'auteur est éteint.
+ * Elle doit tenir dans un message Teams ou WhatsApp : ≈ 60 000 caractères de lien au plus.
+ */
+import type { JSONContent } from '@tiptap/core'
+import type { Note } from '../../model'
+import { inlineDoc, noteBody } from '../render'
+import { backlinks } from '../collect'
+import type { Body } from '../page'
+import { concat, utf8 } from '../../crypto/bytes'
+
+/** Caractères de lien visés : passe dans Teams (≈ 80 Ko par message) et WhatsApp (65 536). */
+export const LINK_BUDGET = 60_000
+/** Un schéma vectoriel plus lourd que ça part en vignette (au pixel près dans la version complète). */
+const SVG_MAX = 24_000
+export const PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+const ph = (i: number) => `${PLACEHOLDER}#T${i}`
+
+export type LiteNote = Body
+export interface Thumbs { codec: 'av1' | 'webp'; codecString?: string; w: number; h: number; frames: { w: number; h: number }[]; sizes: number[]; keys?: boolean[] }
+export interface LiteMeta { v: 2; title: string; when: number; expires: number | null; notes: LiteNote[]; thumbs?: Thumbs; dropped: number }
+
+/** [longueur du JSON sur 4 octets][JSON][octets des vignettes] */
+export function packLite(meta: LiteMeta, data: Uint8Array = new Uint8Array(0)): Uint8Array {
+  const j = utf8.encode(JSON.stringify(meta))
+  const head = new Uint8Array(4)
+  new DataView(head.buffer).setUint32(0, j.length)
+  return concat(head, j, data)
+}
+export function unpackLite(b: Uint8Array): { meta: LiteMeta; data: Uint8Array } {
+  const n = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(0)
+  const meta = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))) as LiteMeta
+  if (meta.v !== 2 || !Array.isArray(meta.notes)) throw new Error('version allégée illisible')
+  return { meta, data: b.subarray(4 + n) }
+}
+
+/** Remplace les images (et les gros schémas) par des repères numérotés ; rend leurs adresses, dans l'ordre. */
+export function markImages(doc: JSONContent, srcs: string[]): JSONContent {
+  const walk = (n: JSONContent): JSONContent => {
+    const src = typeof n.attrs?.src === 'string' ? n.attrs.src : ''
+    if ((n.type === 'image' || n.type === 'drawing') && src) {
+      if (n.type === 'drawing' && src.startsWith('data:image/svg') && src.length <= SVG_MAX) return n
+      srcs.push(src)
+      return { ...n, attrs: { ...n.attrs, src: ph(srcs.length - 1) } }
+    }
+    if (n.type === 'video' || n.type === 'pdfAttachment') {
+      return { type: 'paragraph', content: [{ type: 'text', text: n.type === 'video' ? '🎬 Vidéo : dans la version complète' : `📄 PDF « ${String(n.attrs?.name ?? 'document')} » : dans la version complète` }] }
+    }
+    return n.content ? { ...n, content: n.content.map(walk) } : n
+  }
+  return walk(doc)
+}
+
+async function bitmap(src: string): Promise<ImageBitmap | null> {
+  try { return await createImageBitmap(await (await fetch(src)).blob()) } catch {
+    // SVG : passe par une balise <img>
+    try {
+      const img = new Image(); img.src = src; await img.decode()
+      return await createImageBitmap(img)
+    } catch { return null }
+  }
+}
+
+function fit(b: { width: number; height: number }, maxW: number, maxH: number) {
+  const s = Math.min(1, maxW / b.width, maxH / b.height)
+  return { w: Math.max(2, Math.round(b.width * s)), h: Math.max(2, Math.round(b.height * s)) }
+}
+const even = (x: number) => x + (x & 1)
+
+export const AV1 = 'av01.0.08M.08'
+
+/** Vignettes en vidéo AV1 (WebCodecs). null si le navigateur ne sait pas coder l'AV1. */
+export async function av1Thumbs(bms: ImageBitmap[], maxW: number, maxH: number, q: number): Promise<{ thumbs: Thumbs; data: Uint8Array } | null> {
+  if (typeof VideoEncoder === 'undefined' || !bms.length) return null
+  const frames = bms.map((b) => fit(b, maxW, maxH))
+  const w = even(Math.max(...frames.map((f) => f.w))), h = even(Math.max(...frames.map((f) => f.h)))
+  const cfg: VideoEncoderConfig = { codec: AV1, width: w, height: h, bitrateMode: 'quantizer', latencyMode: 'quality' }
+  try { if (!(await VideoEncoder.isConfigSupported(cfg)).supported) return null } catch { return null }
+  const chunks: Uint8Array[] = [], keys: boolean[] = []
+  let err: unknown = null
+  const enc = new VideoEncoder({ output: (c) => { const b = new Uint8Array(c.byteLength); c.copyTo(b); chunks.push(b); keys.push(c.type === 'key') }, error: (e) => { err = e } })
+  enc.configure(cfg)
+  const cv = new OffscreenCanvas(w, h)
+  const g = cv.getContext('2d')!
+  g.imageSmoothingQuality = 'high'
+  for (let i = 0; i < bms.length; i++) {
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h)
+    g.drawImage(bms[i], 0, 0, frames[i].w, frames[i].h)
+    const vf = new VideoFrame(cv, { timestamp: i * 1_000_000, duration: 1_000_000 })
+    enc.encode(vf, { keyFrame: i === 0, av1: { quantizer: q } } as VideoEncoderEncodeOptions)
+    vf.close()
+  }
+  await enc.flush(); enc.close()
+  if (err || chunks.length !== bms.length) return null
+  return { thumbs: { codec: 'av1', codecString: AV1, w, h, frames, sizes: chunks.map((c) => c.length), keys }, data: concat(...chunks) }
+}
+
+/** Repli : vignettes WebP une par une. */
+export async function webpThumbs(bms: ImageBitmap[], maxW: number, maxH: number, quality: number): Promise<{ thumbs: Thumbs; data: Uint8Array } | null> {
+  const parts: Uint8Array[] = [], frames: { w: number; h: number }[] = []
+  for (const b of bms) {
+    const f = fit(b, maxW, maxH)
+    const cv = new OffscreenCanvas(f.w, f.h)
+    cv.getContext('2d')!.drawImage(b, 0, 0, f.w, f.h)
+    const blob = await cv.convertToBlob({ type: 'image/webp', quality })
+    if (blob.type !== 'image/webp') return null
+    parts.push(new Uint8Array(await blob.arrayBuffer())); frames.push(f)
+  }
+  return { thumbs: { codec: 'webp', w: 0, h: 0, frames, sizes: parts.map((p) => p.length) }, data: concat(...parts) }
+}
+
+/** Longueur du lien (caractères) pour une version allégée de n octets une fois chiffrée. */
+export const linkChars = (sealedBytes: number, extra = 180) => extra + Math.ceil((sealedBytes + 66 + 16) * 4 / 3)
+
+export interface LiteResult { bytes: Uint8Array; images: number; thumbs: number; dropped: number; codec: Thumbs['codec'] | null }
+
+/**
+ * Fabrique la version allégée la plus riche qui tient dans le budget (en octets chiffrés, `seal` fait le reste).
+ * Ordre des sacrifices : qualité des vignettes, taille des vignettes, vignettes, puis les dernières notes
+ * (gardées en titre seul : « dans la version complète »).
+ */
+export async function buildLite(notes: Note[], opts: { title: string; expires: number | null; maxBytes: number; seal: (plain: Uint8Array) => Promise<Uint8Array>; inline?: (src: string) => Promise<string> }): Promise<LiteResult> {
+  const shared = new Set(notes.map((n) => n.id))
+  const back = backlinks(notes)
+  const srcs: string[] = []
+  const bodies: LiteNote[] = []
+  for (const n of notes) {
+    const doc = markImages(await inlineDoc(n.doc, opts.inline), srcs)
+    bodies.push({ id: n.id, title: n.title || 'Sans titre', folder: n.folder, updated: n.updated, html: noteBody(doc, shared), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })
+  }
+  const base = (list: LiteNote[], thumbs?: Thumbs, dropped = 0): LiteMeta => ({ v: 2, title: opts.title, when: Date.now(), expires: opts.expires, notes: list, thumbs, dropped })
+  const size = async (m: LiteMeta, d?: Uint8Array) => (await opts.seal(packLite(m, d))).length
+  const done = (m: LiteMeta, d: Uint8Array | undefined, codec: Thumbs['codec'] | null) => ({ bytes: packLite(m, d), images: srcs.length, thumbs: m.thumbs?.frames.length ?? 0, dropped: m.dropped, codec })
+
+  const textOnly = await size(base(bodies))
+  if (srcs.length && textOnly < opts.maxBytes) {
+    const bms = (await Promise.all(srcs.map(bitmap)))
+    const ok = bms.every(Boolean) ? (bms as ImageBitmap[]) : null
+    if (ok) {
+      const room = opts.maxBytes - textOnly
+      // AV1 : quantificateur (0 = parfait, 63 = très compressé) puis taille
+      const tries: [number, number, number][] = [[683, 512, 40], [683, 512, 50], [683, 512, 58], [512, 384, 58], [683, 512, 63], [400, 300, 63]]
+      for (const [mw, mh, q] of tries) {
+        const t = await av1Thumbs(ok, mw, mh, q)
+        if (!t) break
+        if (t.data.length <= room - 200) return done(base(bodies, t.thumbs), t.data, 'av1')
+      }
+      for (const [mw, mh, q] of [[683, 512, 0.5], [512, 384, 0.4], [400, 300, 0.3]] as const) {
+        const t = await webpThumbs(ok, mw, mh, q)
+        if (t && t.data.length <= room - 200) return done(base(bodies, t.thumbs), t.data, 'webp')
+      }
+    }
+  }
+  if (textOnly <= opts.maxBytes) return done(base(bodies), undefined, null)
+  // trop de texte : les premières notes entières, les autres en titre seul
+  let lo = 0, hi = bodies.length
+  const cut = (k: number) => bodies.map((b, i) => (i < k ? b : { ...b, html: '', cut: true }))
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if ((await size(base(cut(mid), undefined, bodies.length - mid))) <= opts.maxBytes) lo = mid
+    else hi = mid - 1
+  }
+  return done(base(cut(lo), undefined, bodies.length - lo), undefined, null)
+}
+

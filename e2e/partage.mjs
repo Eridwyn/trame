@@ -40,12 +40,13 @@ try {
   ok((await page.textContent('.share .muted.small')).includes('3 notes partagées'), 'tout ce qui est relié = 3 notes')
   await shot(page, '1-fenetre')
 
-  // 0) lien : pas encore de stockage branché → explication claire
+  // 0) lien : fabrication sans adresse en ligne (essai) → explication claire et autres moyens proposés
+  // (la fenêtre d'options du partage direct est vérifiée par e2e/lien.mjs et e2e/partage-direct.mjs)
   await page.click('.sh-out:has-text("Lien à envoyer")')
-  await page.waitForSelector('.dlg:has-text("bientôt")')
-  ok((await page.textContent('.dlg:has-text("bientôt")')).includes('Google Drive'), 'lien : explique ce qu’il manque')
-  await shot(page, '1b-lien-bientot')
-  await page.click('.dlg:has-text("bientôt") .btn.primary')
+  await page.waitForSelector('.dlg:has-text("sans l’adresse")')
+  ok((await page.textContent('.dlg:has-text("sans l’adresse")')).includes('page web'), 'lien : explique ce qu’il manque')
+  await shot(page, '1b-lien-sans-adresse')
+  await page.click('.dlg:has-text("sans l’adresse") .btn.primary')
 
   // 1) page web
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.sh-out:has-text("Page web")')])

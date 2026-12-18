@@ -11,7 +11,11 @@
  */
 import { buf, fromB64, random, toB64 } from './bytes'
 
-export class BioError extends Error { constructor(msg: string) { super(msg); this.name = 'BioError' } }
+export class BioError extends Error {
+  /** Simple annulation ou délai dépassé (personne devant l'écran) : pas une vraie erreur à afficher en rouge. */
+  readonly cancelled: boolean
+  constructor(msg: string, cancelled = false) { super(msg); this.name = 'BioError'; this.cancelled = cancelled }
+}
 
 interface PrfOut { enabled?: boolean; results?: { first?: ArrayBuffer | ArrayBufferView } }
 type Ext = { prf?: PrfOut }
@@ -31,7 +35,7 @@ export async function bioAvailable(): Promise<boolean> {
 
 function explain(e: unknown): BioError {
   const name = (e as { name?: string })?.name
-  if (name === 'NotAllowedError') return new BioError('Annulé, délai dépassé, ou passkey introuvable sur cet appareil.')
+  if (name === 'NotAllowedError') return new BioError('Annulé, délai dépassé, ou passkey introuvable sur cet appareil.', true)
   if (name === 'InvalidStateError') return new BioError('Cette passkey est déjà enregistrée pour Trame sur cet appareil.')
   if (name === 'SecurityError') return new BioError('Cette page ne peut pas utiliser les passkeys (adresse non sûre).')
   if (name === 'NotSupportedError') return new BioError('Cet appareil ne propose pas de passkey compatible.')

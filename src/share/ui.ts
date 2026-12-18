@@ -11,7 +11,9 @@ import { DriveLinkHost } from './drive-host'
 import { printTarget, printHtml } from '../ui/print'
 import { isDesktop } from '../platform/desktop'
 import { DesktopGoogleAuth, DESKTOP_CLIENT, desktopGoogleAvailable } from '../platform/desktop-google'
-import { loadLinks, addLink, revoke, purgeExpired, isActive, DURATIONS, DEFAULT_DURATION } from './links'
+import { loadLinks, addLink, revoke, purgeExpired, isActive } from './links'
+import { askLinkOptions, createAndShow, qrSvg } from './p2p/ui-link'
+import { sharingStatus, onSharing, startSharing } from './p2p/service'
 
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
 const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'partage').slice(0, 80)
@@ -92,28 +94,42 @@ export function openShare(app: App) {
     mine.innerHTML = ''
     if (!all.length) return
     const active = all.filter((l) => isActive(l))
-    mine.append(h('div', { class: 'section-label', textContent: `Mes liens de partage (${active.length} actif${active.length > 1 ? 's' : ''})` }))
+    const st = sharingStatus()
+    const svc = active.some((l) => l.p2p)
+      ? h('p', { class: 'muted small sh-svc', textContent: st.state === 'online' ? `✅ Cet appareil sert tes liens en direct${st.served ? ` (${st.served} ouverture${st.served > 1 ? 's' : ''} depuis le lancement)` : ''}.` : st.state === 'connecting' ? '⏳ Connexion au point de rendez-vous…' : '⚠ Point de rendez-vous injoignable : tes liens n’affichent que leur version allégée pour l’instant.' })
+      : null
+    mine.append(h('div', { class: 'section-label', textContent: `Mes liens de partage (${active.length} actif${active.length > 1 ? 's' : ''})` }), svc ?? '')
     const ul = h('div', { class: 'sh-linklist' })
     for (const l of all) {
       const on = isActive(l)
-      const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré, supprimé le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}`)
+      const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}`)
         : !on ? 'expiré, en attente de purge' : l.expires ? `jusqu’au ${fmt(l.expires)}` : 'sans limite'
-      const row = h('div', { class: 'sh-link' + (on ? '' : ' off') }, h('span', {}, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · créé le ${fmt(l.created)} · ${state}` })))
+      const kind = l.p2p ? (l.p2p.live ? 'direct, à jour' : 'direct, figé') + (l.p2p.password ? ', 🔒' : '') + (l.p2p.pdf ? ', PDF' : '') : 'Drive'
+      const row = h('div', { class: 'sh-link' + (on ? '' : ' off') },
+        h('span', { class: 'sh-link-txt' }, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · ${kind} · créé le ${fmt(l.created)} · ${state}` })))
       if (on) {
         const cp = h('button', { class: 'btn small', textContent: '📋', title: 'Copier le lien' })
         cp.onclick = async () => { await navigator.clipboard.writeText(l.url); toast('Lien copié') }
-        const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
+        row.append(cp)
+        if (l.p2p) {
+          const qr = h('button', { class: 'btn small', textContent: '▦', title: 'QR code (lien court)' })
+          qr.onclick = () => void dialog({ title: '▦ ' + l.title, cancel: false, ok: 'Fermer', body: h('div', {}, h('div', { class: 'p2p-qr', innerHTML: qrSvg(l.p2p!.short) }), h('p', { class: 'muted small', textContent: 'Lien court : il ne s’ouvre que si ton appareil est allumé (pas de version allégée dedans).' })) })
+          row.append(qr)
+        }
+        const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: l.p2p ? 'La version complète ne sera plus servie (la version allégée, dans le lien, reste lisible)' : 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
         rv.onclick = async () => {
-          if (!(await dialog({ title: 'Révoquer ce lien ?', body: `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
-          try { await revoke(l.id, linkHosts); toast('Lien révoqué') } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
+          if (!(await dialog({ title: 'Révoquer ce lien ?', body: l.p2p ? `« ${l.title} » : la version complète ne sera plus servie par aucun de tes appareils. La version allégée, rangée dans le lien, reste lisible par ceux qui l’ont.` : `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
+          try { await revoke(l.id, linkHosts); toast('Lien révoqué'); if (l.p2p) void startSharing() } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
           void renderLinks()
         }
-        row.append(cp, rv)
+        row.append(rv)
       }
       ul.append(row)
     }
     mine.append(ul)
   }
+  // fenêtre fermée : on ne suit plus l'état du service
+  const offSharing = onSharing(() => { if (!mine.isConnected) offSharing(); else void renderLinks() })
   void renderLinks()
 
   const busy = async (b: HTMLButtonElement, f: () => Promise<void>) => {
@@ -130,22 +146,20 @@ export function openShare(app: App) {
     toast(`Page téléchargée (${(html.length / 1048576).toFixed(1)} Mo) : envoie-la par mail, clé USB… Elle s’ouvre dans n’importe quel navigateur.`, 6000)
   })
   bLink.onclick = () => busy(bLink, async () => {
-    const host = linkHosts.find((x) => x.ready())
     const base = publicBase()
-    if (!host || !base) {
-      await dialog({ title: '🔗 Lien à envoyer : bientôt', cancel: false, body: h('div', {},
-        h('p', { textContent: 'Le lien chiffré est prêt côté Trame. Il manque encore :' }),
-        h('ul', {}, h('li', { textContent: host ? '✅ Google Drive pour déposer le fichier' : '⏳ un stockage qui publie le fichier : Google Drive (identifiant Google à régler)' }), h('li', { textContent: base ? '✅ Trame en ligne pour ouvrir les liens' : '⏳ l’adresse de Trame en ligne, qui ouvre les liens : cette version de Trame a été fabriquée sans' })),
-        h('p', { class: 'muted', textContent: 'En attendant : page web (.html) ou paquet chiffré (.trame).' })) })
+    if (!base) {
+      await dialog({ title: '🔗 Lien à envoyer', cancel: false, body: 'Cette version de Trame a été fabriquée sans l’adresse de Trame en ligne, qui ouvre les liens. En attendant : page web (.html) ou paquet chiffré (.trame).' })
       return
     }
-    const dur = h('select', { class: 'dlg-in' })
-    DURATIONS.forEach(([label], i) => dur.append(h('option', { value: String(i), textContent: label, selected: i === DEFAULT_DURATION })))
-    if ((await dialog({ title: '🔗 Durée du lien', ok: 'Créer le lien', body: h('div', {}, h('p', { textContent: 'Passé ce délai, le lien ne s’ouvre plus, et Trame supprime le fichier de ' + host.name + ' à sa prochaine ouverture. Tu peux aussi le révoquer avant.' }), dur) })) === null) return
-    await host.prepare?.() // tout de suite après le clic : la fenêtre Google n'est pas bloquée
-    const ms = DURATIONS[+dur.value][1]
-    const expires = ms === null ? null : Date.now() + ms
+    const drive = linkHosts.find((x) => x.ready()) ?? null
+    const choice = await askLinkOptions(drive ? drive.name : null)
+    if (!choice) return
     const t = title.value.trim() || 'Partage'
+    if (choice.via === 'p2p' || !drive) { await createAndShow(chosen(), t, base, choice); void renderLinks(); return }
+    // ancien mode : fichier chiffré déposé sur le Drive
+    const host = drive
+    await host.prepare?.() // tout de suite après le clic : la fenêtre Google n'est pas bloquée
+    const expires = choice.expires
     const html = await makePage(chosen(), { title: t })
     const { data, key } = await sealPage(html, expires)
     // nom neutre : le titre de la note ne doit pas se lire dans le Drive (ni chez Google)

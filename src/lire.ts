@@ -5,6 +5,7 @@
  */
 import { parseLink, openPage, type Source } from './share/link'
 import { cleanPage } from './sanitize'
+import { openP2P } from './share/p2p/lire-p2p'
 
 const DRIVE_KEY = (import.meta.env.VITE_GOOGLE_API_KEY || import.meta.env.VITE_DRIVE_API_KEY) as string | undefined
 
@@ -35,7 +36,7 @@ async function fetchSource(src: Source): Promise<Uint8Array> {
   return new Uint8Array(await r.arrayBuffer())
 }
 
-async function main() {
+async function mainDrive() {
   const link = parseLink(location.hash)
   if (!link) { message('Lien incomplet', 'Ce lien de partage Trame est incomplet ou abîmé. Vérifie que tu l’as copié en entier, y compris la fin après le « # ».'); return }
   message('Ouverture du partage…', 'Déchiffrement dans ton navigateur. Rien n’est envoyé à personne.')
@@ -68,5 +69,9 @@ async function main() {
   f.src = URL.createObjectURL(new Blob([html], { type: 'text/html' })) // (srcdoc casserait les liens # : ils viseraient cette page-ci)
   document.body.append(f)
 }
-void main()
-addEventListener('hashchange', () => void main())
+function main() {
+  if (/^#?2\./.test(location.hash)) void openP2P(location.hash)
+  else void mainDrive()
+}
+main()
+addEventListener('hashchange', main)

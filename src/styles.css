@@ -397,6 +397,7 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .lock-hint{font-size:12.5px!important;margin:-4px 0 6px!important}
 .lock-hint.good{color:#15803d!important}
 .lock-msg{color:var(--danger)!important;font-weight:600;min-height:1em;margin:6px 0!important}
+.lock-msg.soft{color:var(--muted)!important;font-weight:400}
 .lock-btns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
 .lock-btns.left{justify-content:flex-start}
 .lock-links{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:16px}
@@ -481,6 +482,14 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 .sh-link small{color:var(--muted)}
 .sh-link.off{opacity:.6}
 .sh-link .btn.small{margin:0}
+.sh-svc{margin:2px 0 6px}
+.p2p-opts label{display:block;margin:3px 0}
+.p2p-opts .row,.dlg .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+.p2p-opts .row .dlg-in{flex:1;min-width:200px;margin:0}
+.p2p-pw{margin:4px 0 6px 24px}
+.p2p-limits{margin:4px 0;padding-left:20px;color:var(--muted);line-height:1.45}
+.p2p-qr{display:flex;justify-content:center;margin:8px 0}
+.p2p-qr svg{width:220px;height:220px;background:#fff;border-radius:8px}
 .clip-steps{margin:8px 0 0;padding-left:20px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
 .clip-steps b{color:var(--text)}
 .clip-paste{min-height:64px;max-height:120px;overflow:auto;border:2px dashed var(--border);border-radius:10px;padding:10px 12px;font-size:13.5px;outline:none}

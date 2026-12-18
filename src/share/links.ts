@@ -11,7 +11,10 @@ export interface ShareLink {
   title: string
   notes: number
   host: string
-  src: Source
+  /** fichier déposé (lien Drive / stockage) ; absent pour un lien pair à pair */
+  src?: Source
+  /** lien pair à pair (servi en direct par mes appareils) */
+  p2p?: P2PInfo
   url: string
   created: number
   /** null = sans limite */
@@ -21,6 +24,25 @@ export interface ShareLink {
   updated: number
 }
 export interface LinkStore { list: ShareLink[] }
+
+/** Lien pair à pair : tout ce qu'il faut à un de mes appareils pour le servir (rangé dans le coffre, chiffré). */
+export interface P2PInfo {
+  host: string
+  secret: string
+  share: string
+  /** clé de la version complète (base64) : pour la refaire quand les notes changent */
+  full: string
+  auth: string
+  live: boolean
+  pdf: boolean
+  password: boolean
+  noteIds: string[]
+  /** lien court (sans version allégée) : QR code, SMS */
+  short: string
+  /** longueur du lien complet */
+  chars: number
+}
+export const P2P_HOST = 'p2p'
 
 export const KEY = 'partages'
 export const DURATIONS: [string, number | null][] = [['24 heures', 864e5], ['7 jours', 7 * 864e5], ['30 jours', 30 * 864e5], ['Sans limite', null]]
@@ -47,9 +69,15 @@ export async function revoke(id: string, hosts: LinkHost[]): Promise<void> {
   const s = await loadLinks()
   const l = s.list.find((x) => x.id === id)
   if (!l || l.removed) return
+  if (l.p2p) {
+    const { delServed } = await import('./p2p/served')
+    await delServed(l.p2p.share).catch(() => undefined)
+    await mark(id, Date.now())
+    return
+  }
   const host = hosts.find((h) => h.id === l.host)
   if (!host?.ready()) throw new Error(`Connecte d’abord ${host?.name ?? 'le stockage'} pour pouvoir retirer le fichier`)
-  await host.remove(l.src)
+  if (l.src) await host.remove(l.src)
   await mark(id, Date.now())
 }
 
@@ -67,9 +95,16 @@ export async function purgeExpired(hosts: LinkHost[], now = Date.now()): Promise
   let purged = 0, waiting = 0
   for (const l of s.list) {
     if (l.removed || l.expires === null || l.expires > now) continue
+    if (l.p2p) {
+      const { delServed } = await import('./p2p/served')
+      await delServed(l.p2p.share).catch(() => undefined)
+      await mark(l.id, now); purged++
+      continue
+    }
+    if (!l.src) continue
     const host = hosts.find((h) => h.id === l.host)
     if (!host?.ready()) { waiting++; continue }
-    try { await host.remove(l.src); await mark(l.id, now); purged++ } catch { waiting++ }
+    try { await host.remove(l.src!); await mark(l.id, now); purged++ } catch { waiting++ }
   }
   const after = await loadLinks()
   const kept = after.list.filter((l) => !l.removed || now - l.removed < KEEP_REMOVED)

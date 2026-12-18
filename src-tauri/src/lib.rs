@@ -7,6 +7,7 @@ mod google;
 mod lieux;
 mod maj;
 mod ouvrir;
+mod partage;
 mod relais;
 
 use tauri::webview::NewWindowResponse;
@@ -35,6 +36,9 @@ fn navigation_permise(url: &Url) -> bool {
         _ => false,
     }
 }
+
+/// Options du navigateur intégré (WebView2) : celles de Tauri + adresses locales visibles pour le partage direct.
+const NAVIGATEUR: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,WebRtcHideLocalIpsWithMdns";
 
 /// Adresse à confier au navigateur par défaut quand la fenêtre la refuse.
 fn pour_le_navigateur(url: &Url) -> bool {
@@ -82,6 +86,7 @@ pub fn run() {
         .manage(lieux)
         .manage(choisis)
         .manage(au_lancement)
+        .manage(partage::Barre::default())
         .invoke_handler(tauri::generate_handler![
             coffre::trame_lieux,
             coffre::dossier_info,
@@ -101,6 +106,8 @@ pub fn run() {
             claude::claude_code_arreter,
             ouvrir::fichiers_a_ouvrir,
             ouvrir::fichier_ouvert_lire,
+            partage::barre_taches,
+            partage::upnp_ouvrir,
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
@@ -112,6 +119,10 @@ pub fn run() {
                 // sous Windows, le glisser-déposer natif de Tauri avale les événements HTML5 :
                 // sans ça, glisser un dossier ou une note dans l'appli affiche 🚫 et rien ne se passe
                 .disable_drag_drop_handler()
+                // partage direct : WebView2 masque les adresses locales derrière un nom « .local » que le PC
+                // d'en face ne sait pas résoudre ; on les montre (sinon pas d'ouverture de port possible).
+                // Les trois premiers sont les réglages par défaut de Tauri, à garder.
+                .additional_browser_args(NAVIGATEUR)
                 // jamais de page étrangère dans la fenêtre : le lien part dans le navigateur par défaut
                 .on_navigation(|url| {
                     if navigation_permise(url) {

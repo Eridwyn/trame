@@ -51,16 +51,23 @@ try {
   })
   ok(meta && meta.cred && meta.w && !('secret' in meta), 'seule la clé enveloppée est rangée (pas le secret)')
 
-  // verrouiller → l'empreinte est demandée toute seule et ouvre le coffre
+  // verrouiller → personne devant l'écran : rien ne part ; au retour (souris), l'empreinte est demandée et ouvre le coffre
   await page.evaluate(() => window.trame.run('verrouiller'))
+  await page.waitForSelector('#lockScreen button:has-text("Déverrouiller")', { timeout: 30000 })
+  await page.waitForTimeout(2500)
+  ok(await page.isVisible('#lockScreen') && !(await page.textContent('#lockScreen .lock-msg')), 'après verrouillage : Windows Hello attend le retour (aucune erreur)')
+  await page.mouse.move(200, 200); await page.mouse.move(260, 240)
   await page.waitForSelector('#homeBtn', { timeout: 30000 })
-  ok(true, 'rouvert par la passkey sans mot de passe')
+  ok(true, 'au retour, rouvert par la passkey sans mot de passe')
 
   // passkey disparue (autre PC, supprimée du gestionnaire) : message clair, le mot de passe reste possible
   await cdp.send('WebAuthn.clearCredentials', { authenticatorId })
   await page.evaluate(() => window.trame.run('verrouiller'))
+  await page.waitForSelector('#lockScreen button:has-text("Déverrouiller")', { timeout: 30000 })
+  await page.waitForTimeout(1500)
+  await page.keyboard.press('Enter')
   await page.waitForSelector('#lockScreen .lock-msg:not(:empty)', { timeout: 30000 })
-  ok((await page.textContent('#lockScreen .lock-msg')).includes('introuvable'), 'sans la passkey : ' + (await page.textContent('#lockScreen .lock-msg')))
+  ok(await page.$eval('#lockScreen .lock-msg', (m) => m.classList.contains('soft')) && (await page.isVisible('#lockScreen button:has-text("Réessayer")')), 'sans réponse de la passkey : indication discrète (pas d’erreur rouge) + Réessayer : ' + (await page.textContent('#lockScreen .lock-msg')))
   await page.click('#lockScreen button:has-text("Utiliser le mot de passe")')
   await page.fill('#lockScreen input[type=password]', MDP)
   await page.click('#lockScreen .btn.primary')
