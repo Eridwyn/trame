@@ -91,10 +91,17 @@ try {
   const court = await auteur2.evaluate(async () => {
     const C = await import('/src/share/p2p/create.ts')
     const note = { id: 'd', title: 'Secrète', folder: '', doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Mot de passe du switch' }] }] }, created: 1, updated: 2, pinned: false }
-    return (await C.createP2PLink([note], { title: 'Secrète', expires: null, live: false, pdf: false, password: 'cheval-bleu-42', base: location.origin + '/lire.html' })).short
+    const r = await C.createP2PLink([note], { title: 'Secrète', expires: null, live: false, pdf: false, password: 'cheval-bleu-42', base: location.origin + '/lire.html' })
+    return { short: r.short, url: r.url }
   })
-  ok(court.length < 300, 'lien court : ' + court.length + ' caractères')
-  await lecteur.goto('about:blank'); await lecteur.goto(court)
+  // lien long protégé : la version allégée s'ouvre avec le mot de passe, dans le navigateur du lecteur
+  await lecteur.goto('about:blank'); await lecteur.goto(court.url)
+  await lecteur.fill('input[type=password]', 'cheval-bleu-42')
+  await lecteur.keyboard.press('Enter')
+  await fr.locator('text=Mot de passe du switch').first().waitFor({ timeout: 40000 })
+  ok(true, 'lien long protégé : ouvert avec le mot de passe')
+  ok(court.short.length < 300, 'lien court : ' + court.short.length + ' caractères')
+  await lecteur.goto('about:blank'); await lecteur.goto(court.short)
   await lecteur.fill('input[type=password]', 'mauvais-mdp')
   await lecteur.keyboard.press('Enter')
   await lecteur.waitForSelector('text=Mot de passe incorrect.', { timeout: 40000 })
