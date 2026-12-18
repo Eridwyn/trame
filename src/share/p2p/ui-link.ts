@@ -1,5 +1,6 @@
 /** Fenêtres du lien pair à pair : réglages à la création, lien prêt (copier, QR code), limites expliquées. */
 import { h, toast, dialog } from '../../ui/dom'
+import { within } from './lite'
 import { passphrase } from '../../crypto/passphrase'
 import qrcode from 'qrcode-generator'
 import type { Note } from '../../model'
@@ -99,7 +100,9 @@ export async function showCreated(c: Created, choice: LinkChoice) {
 }
 
 export async function createAndShow(notes: Note[], title: string, base: string, choice: LinkChoice) {
-  const c = await createP2PLink(notes, { title, expires: choice.expires, live: choice.live, pdf: choice.pdf, password: choice.password, base })
+  toast('Préparation du lien… (aperçus des images)', 4000)
+  const c = await within(createP2PLink(notes, { title, expires: choice.expires, live: choice.live, pdf: choice.pdf, password: choice.password, base }), 90_000)
+  if (!c) throw new Error('La préparation du lien a pris trop de temps (plus d’une minute et demie). Réessaie avec moins de notes ou d’images, ou envoie une page web (.html).')
   await showCreated(c, choice)
   return c
 }

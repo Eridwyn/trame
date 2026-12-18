@@ -53,7 +53,28 @@ export function markImages(doc: JSONContent, srcs: string[]): JSONContent {
   return walk(doc)
 }
 
+/** Attend `p` au plus `ms` : null si trop long (codeur vidéo ou image bloqué dans certains navigateurs intégrés). */
+export function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((res, rej) => {
+    const t = setTimeout(() => res(null), ms)
+    p.then((v) => { clearTimeout(t); res(v) }, (e) => { clearTimeout(t); rej(e) })
+  })
+}
+
+/** Image illisible ici : une vignette grise « dans la version complète » à sa place, les autres restent. */
+function standIn(): ImageBitmap {
+  const c = new OffscreenCanvas(320, 180)
+  const g = c.getContext('2d')!
+  g.fillStyle = '#e6e7ef'; g.fillRect(0, 0, 320, 180)
+  g.fillStyle = '#5d6283'; g.font = '15px sans-serif'; g.textAlign = 'center'
+  g.fillText('Image : dans la version complète', 160, 95)
+  return c.transferToImageBitmap()
+}
+
 async function bitmap(src: string): Promise<ImageBitmap | null> {
+  return within(decode(src), 8000).catch(() => null)
+}
+async function decode(src: string): Promise<ImageBitmap | null> {
   try { return await createImageBitmap(await (await fetch(src)).blob()) } catch {
     // SVG : passe par une balise <img>
     try {
@@ -77,7 +98,7 @@ export async function av1Thumbs(bms: ImageBitmap[], maxW: number, maxH: number, 
   const frames = bms.map((b) => fit(b, maxW, maxH))
   const w = even(Math.max(...frames.map((f) => f.w))), h = even(Math.max(...frames.map((f) => f.h)))
   const cfg: VideoEncoderConfig = { codec: AV1, width: w, height: h, bitrateMode: 'quantizer', latencyMode: 'quality' }
-  try { if (!(await VideoEncoder.isConfigSupported(cfg)).supported) return null } catch { return null }
+  try { if (!(await within(VideoEncoder.isConfigSupported(cfg), 3000))?.supported) return null } catch { return null }
   const chunks: Uint8Array[] = [], keys: boolean[] = []
   let err: unknown = null
   const enc = new VideoEncoder({ output: (c) => { const b = new Uint8Array(c.byteLength); c.copyTo(b); chunks.push(b); keys.push(c.type === 'key') }, error: (e) => { err = e } })
@@ -92,8 +113,10 @@ export async function av1Thumbs(bms: ImageBitmap[], maxW: number, maxH: number, 
     enc.encode(vf, { keyFrame: i === 0, av1: { quantizer: q } } as VideoEncoderEncodeOptions)
     vf.close()
   }
-  await enc.flush(); enc.close()
-  if (err || chunks.length !== bms.length) return null
+  const flushed = await within(enc.flush().then(() => true), 20_000).catch(() => false)
+  try { enc.close() } catch { /* déjà fermé après une erreur */ }
+  if (!flushed) console.warn('Trame : codage AV1 des aperçus impossible ou trop long, repli en WebP')
+  if (!flushed || err || chunks.length !== bms.length) return null
   return { thumbs: { codec: 'av1', codecString: AV1, w, h, frames, sizes: chunks.map((c) => c.length), keys }, data: concat(...chunks) }
 }
 
@@ -104,8 +127,8 @@ export async function webpThumbs(bms: ImageBitmap[], maxW: number, maxH: number,
     const f = fit(b, maxW, maxH)
     const cv = new OffscreenCanvas(f.w, f.h)
     cv.getContext('2d')!.drawImage(b, 0, 0, f.w, f.h)
-    const blob = await cv.convertToBlob({ type: 'image/webp', quality })
-    if (blob.type !== 'image/webp') return null
+    const blob = await within(cv.convertToBlob({ type: 'image/webp', quality }), 10_000).catch(() => null)
+    if (!blob || blob.type !== 'image/webp') return null
     parts.push(new Uint8Array(await blob.arrayBuffer())); frames.push(f)
   }
   return { thumbs: { codec: 'webp', w: 0, h: 0, frames, sizes: parts.map((p) => p.length) }, data: concat(...parts) }
@@ -137,7 +160,7 @@ export async function buildLite(notes: Note[], opts: { title: string; expires: n
   const textOnly = await size(base(bodies))
   if (srcs.length && textOnly < opts.maxBytes) {
     const bms = (await Promise.all(srcs.map(bitmap)))
-    const ok = bms.every(Boolean) ? (bms as ImageBitmap[]) : null
+    const ok = bms.some(Boolean) ? bms.map((b) => b ?? standIn()) : null
     if (ok) {
       const room = opts.maxBytes - textOnly
       // AV1 : quantificateur (0 = parfait, 63 = très compressé) puis taille
