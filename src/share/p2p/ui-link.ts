@@ -15,7 +15,7 @@ export const suggestPassword = () => passphrase(4)
 
 export const LIMITS = (live: boolean) => [
   live
-    ? 'La version complète (images au pixel près, toujours à jour) arrive en direct de ton appareil : il faut que Trame y soit ouverte. Trame.exe peut rester dans la barre des tâches, fenêtre fermée.'
+    ? 'La version complète (images au pixel près, toujours à jour) arrive en direct de ton appareil : il faut que Trame y soit ouverte. Trame.exe peut rester dans la barre des tâches, fenêtre fermée. Tes modifications arrivent quand la personne recharge la page ou clique ↻ Actualiser (pas en direct).'
     : 'La version complète (images au pixel près) arrive en direct de CE PC (version figée) : il faut que Trame y soit ouverte. Trame.exe peut rester dans la barre des tâches, fenêtre fermée.',
   'PC éteint : la personne lit la version allégée rangée dans le lien (texte, schémas, aperçus des images) et peut demander à être prévenue.',
   'Certains réseaux (entreprise, école, partage de connexion 4G) bloquent la connexion directe : la personne voit alors la version allégée.',

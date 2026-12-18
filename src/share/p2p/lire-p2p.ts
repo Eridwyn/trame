@@ -127,6 +127,7 @@ export async function openP2P(hash: string) {
   const share = hexOf(link.share), host = hexOf(link.host)
   async function full() {
     retry.hidden = true; notify.hidden = true
+    retry.textContent = '↻ Réessayer'; retry.title = ''
     try {
       const data = await fetchFull({ rdv: RDV, host, share, auth: keys.auth, onStep: (s, d, t) => say(s === 'download' && t ? `Réception… ${Math.round(100 * (d ?? 0) / t)} %` : steps[s]) })
       const doc = JSON.parse(new TextDecoder().decode(await envelope.open(keys.full, data))) as FullDoc
@@ -136,6 +137,8 @@ export async function openP2P(hash: string) {
       print.hidden = !doc.pdf; document.body.classList.toggle('noprint', !doc.pdf)
       say(link!.flags & F_LIVE ? 'Version complète, à jour' : 'Version complète', 'ok')
       info.hidden = true
+      // « toujours à jour » : la dernière version de l'auteur se récupère à la demande (pas en direct)
+      if (link!.flags & F_LIVE) { retry.textContent = '↻ Actualiser'; retry.title = 'Récupérer la dernière version de l’auteur'; retry.hidden = false }
     } catch (e) {
       const kind = e instanceof P2PError ? e.kind : 'network'
       // lien court protégé : sans version allégée, le mot de passe ne se vérifie que sur l'appareil de l'auteur.

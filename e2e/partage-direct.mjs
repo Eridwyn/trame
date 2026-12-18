@@ -111,6 +111,22 @@ try {
   await fr.locator('text=Mot de passe du switch').first().waitFor({ timeout: 40000 })
   ok(true, 'lien court, bon mot de passe : version complète')
 
+  // ---------- « toujours à jour » : une note modifiée est servie à jour (Actualiser ou rechargement)
+  await auteur2.click('#newNote'); await auteur2.fill('#title', 'Fiche vivante'); await auteur2.click('.editor'); await auteur2.keyboard.type('Version un')
+  await auteur2.waitForTimeout(1500)
+  const vivant = await auteur2.evaluate(async () => {
+    const C = await import('/src/share/p2p/create.ts')
+    const n = [...window.trame.store.notes.values()].find((x) => x.title === 'Fiche vivante')
+    return (await C.createP2PLink([n], { title: 'Fiche vivante', expires: null, live: true, pdf: false, base: location.origin + '/lire.html' })).url
+  })
+  await auteur2.click('.editor'); await auteur2.keyboard.press('End'); await auteur2.keyboard.type(' puis version deux')
+  await auteur2.waitForTimeout(6000) // enregistrement + entretien 3 s après la dernière modification
+  await lecteur.goto('about:blank'); await lecteur.goto(vivant)
+  await fr.locator('text=Version un').first().waitFor()
+  await pill(lecteur).filter({ hasText: 'Version complète' }).waitFor({ timeout: 30000 })
+  await fr.locator('text=puis version deux').first().waitFor({ timeout: 5000 })
+  ok(await lecteur.locator('button', { hasText: 'Actualiser' }).isVisible(), '« toujours à jour » : la modification est servie, bouton ↻ Actualiser')
+
   // ---------- lien abîmé
   await lecteur.goto(`http://localhost:${PORT}/lire.html#2.abc`)
   await lecteur.reload()

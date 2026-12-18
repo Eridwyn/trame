@@ -191,9 +191,17 @@ export class App {
     })
     startLinkPurge()
     // partages pair à pair : versions « toujours à jour » refaites, liens révoqués ailleurs retirés
-    const keepServed = () => void maintainServed((id) => this.store.get(id)).catch((e) => console.warn('Trame : partages servis', e))
+    // un seul entretien à la fois ; une modification de note relance l'entretien 3 s après la dernière frappe,
+    // pour qu'un lien « toujours à jour » serve la nouvelle version au prochain chargement de la page
+    let running: Promise<void> | null = null, again = false, soon: ReturnType<typeof setTimeout> | undefined
+    const keepServed = () => {
+      if (running) { again = true; return }
+      running = maintainServed((id) => this.store.get(id)).catch((e) => console.warn('Trame : partages servis', e))
+        .finally(() => { running = null; if (again) { again = false; keepServed() } })
+    }
     setTimeout(keepServed, 8000)
     setInterval(keepServed, 60_000)
+    this.store.onChange(() => { clearTimeout(soon); soon = setTimeout(keepServed, 3000) })
   }
 
   /**
