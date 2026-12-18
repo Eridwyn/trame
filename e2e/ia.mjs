@@ -269,10 +269,21 @@ try {
   await page.click('.overlay .dlg-btns .btn:not(.primary)')
   await page.evaluate(() => {
     window.__calls = []
-    window.__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke: async (cmd, args) => {
+    // faux pont : les canaux (réponse au fil de l'eau) passent par transformCallback, comme dans Trame.exe
+    const cbs = []
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    window.__TAURI_INTERNALS__ = { transformCallback: (cb) => cbs.push(cb) - 1, unregisterCallback: () => {}, invoke: async (cmd, args) => {
       window.__calls.push({ cmd, args })
       if (cmd === 'claude_code_version') return '2.1.0 (Claude Code)'
-      if (cmd === 'claude_code') return '<p>Résumé par mon abonnement.</p>'
+      if (cmd === 'claude_code_arreter') { window.__stopped = args.id; return true }
+      if (cmd === 'claude_code') {
+        const send = (message, index) => cbs[args.onText.id]({ message, index })
+        if (window.__slow) { send('Début de réponse longue', 0); for (let i = 0; i < 100 && window.__stopped !== args.id; i++) await wait(50); return 'Début de réponse longue' }
+        send('<p>Résumé par', 0); await wait(400)
+        window.__mid = document.querySelector('.ai-live:not([hidden])')?.textContent ?? ''
+        send('<p>Résumé par mon abonnement.</p>', 1)
+        return '<p>Résumé par mon abonnement.</p>'
+      }
       throw new Error('commande inattendue ' + cmd)
     } }
   })
@@ -287,5 +298,16 @@ try {
   await page.waitForSelector('.ai-prev:has-text("Résumé par mon abonnement")')
   const cc = await page.evaluate(() => window.__calls.find((c) => c.cmd === 'claude_code').args)
   ok(cc.prompt.includes('Demande :') && cc.system.includes('assistant de Trame') && Array.isArray(cc.images) && cc.model === null, 'demande envoyée à Claude Code (consigne, modèle par défaut)')
+  ok(typeof cc.id === 'string' && cc.onText, 'Claude Code : demande en flux (identifiant + canal)')
+  ok((await page.evaluate(() => window.__mid)).includes('Résumé par'), 'Claude Code : début de réponse affiché avant la fin')
+  // ⏹ Arrêter : Trame.exe doit tuer Claude Code (claude_code_arreter avec le même identifiant)
+  await page.evaluate(() => { window.__slow = true })
+  await page.click('.ai-go:has-text("Générer")')
+  await page.waitForSelector('.ai-go.stop')
+  await page.click('.ai-go.stop')
+  await page.waitForFunction(() => !!window.__stopped)
+  const ids = await page.evaluate(() => [window.__stopped, window.__calls.filter((c) => c.cmd === 'claude_code').at(-1).args.id])
+  ok(ids[0] === ids[1], '⏹ Arrêter : Claude Code arrêté (même demande)')
+  await page.evaluate(() => { window.__slow = false })
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) { console.error(e); console.error(errors); await page.screenshot({ path: 'e2e/out-ia-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }

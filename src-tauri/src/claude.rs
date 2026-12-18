@@ -7,13 +7,20 @@
 //!   plus les outils qui écrivent, exécutent ou vont sur le web, `--strict-mcp-config` écarte ses serveurs MCP
 //!   (une note piégée ne peut pas lui faire utiliser ses autres outils) ;
 //! - l'exe lance `claude.exe` (ou `node cli.js`) DIRECTEMENT, sans cmd ni script caché
-//!   (un lancement caché via cmd/VBS avait été pris pour un virus par l'antivirus).
+//!   (un lancement caché via cmd/VBS avait été pris pour un virus par l'antivirus) ;
+//! - la réponse arrive au fil de l'eau (`--output-format stream-json --include-partial-messages`) : chaque
+//!   morceau de texte part vers la page par un canal ; ⏹ Arrêter tue le programme (`claude_code_arreter`).
+//!   Une ancienne version de Claude Code sans ces options répond d'un bloc (`--output-format text`).
 
 use base64::Engine;
 use serde::Deserialize;
-use std::io::{Read, Write};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use tauri::ipc::Channel;
 
 #[derive(Deserialize)]
 pub struct Image {
@@ -91,6 +98,21 @@ pub fn arguments(system: &str, model: Option<&str>) -> Vec<String> {
 
 fn arguments_avec(system: &str, model: Option<&str>, avec_tools: bool) -> Vec<String> {
     let mut a: Vec<String> = vec!["-p".into(), "--output-format".into(), "text".into(), "--allowedTools".into(), "Read(./**)".into()];
+    options_communes(&mut a, system, model, avec_tools);
+    a
+}
+
+/// Arguments de `claude -p` en flux : une ligne JSON par événement, avec les morceaux de texte.
+pub fn arguments_flux(system: &str, model: Option<&str>) -> Vec<String> {
+    let mut a: Vec<String> = vec![
+        "-p".into(), "--output-format".into(), "stream-json".into(), "--verbose".into(), "--include-partial-messages".into(),
+        "--allowedTools".into(), "Read(./**)".into(),
+    ];
+    options_communes(&mut a, system, model, true);
+    a
+}
+
+fn options_communes(a: &mut Vec<String>, system: &str, model: Option<&str>, avec_tools: bool) {
     if avec_tools {
         a.push("--tools".into());
         a.push("Read".into());
@@ -104,7 +126,6 @@ fn arguments_avec(system: &str, model: Option<&str>, avec_tools: bool) -> Vec<St
         a.push("--model".into());
         a.push(m.to_string());
     }
-    a
 }
 
 /// Nom de fichier sans danger (pas de chemin).
@@ -114,7 +135,26 @@ pub fn nom_sur(n: &str, i: usize) -> String {
     if s.is_empty() || s.len() > 60 { format!("image-{}.jpg", i + 1) } else { s }
 }
 
-fn lancer(prompt: String, system: String, images: Vec<Image>, model: Option<String>) -> Result<String, String> {
+/// Demande en cours, par identifiant donné par la page : de quoi l'arrêter (⏹).
+/// Une demande en cours : le programme (à tuer) et le drapeau « arrêtée ».
+#[derive(Default)]
+struct Demande {
+    child: Mutex<Option<Child>>,
+    arretee: AtomicBool,
+}
+
+fn en_cours() -> &'static Mutex<HashMap<String, Arc<Demande>>> {
+    static M: OnceLock<Mutex<HashMap<String, Arc<Demande>>>> = OnceLock::new();
+    M.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Flux : identifiant de la demande (pour ⏹) et canal vers la page.
+pub struct Flux {
+    pub id: String,
+    pub canal: Channel<String>,
+}
+
+fn lancer(prompt: String, system: String, images: Vec<Image>, model: Option<String>, flux: Option<Flux>) -> Result<String, String> {
     let l = trouver_ici().ok_or(INTROUVABLE)?;
     let dir = std::env::temp_dir().join(format!("trame-ia-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
     std::fs::create_dir_all(&dir).map_err(|e| format!("dossier temporaire : {e}"))?;
@@ -130,6 +170,13 @@ fn lancer(prompt: String, system: String, images: Vec<Image>, model: Option<Stri
             }
             prompt.push_str(&format!("\n\nLes images jointes sont dans le dossier courant, dans cet ordre : {}. Lis chacune avec l'outil Read avant de répondre.", noms.join(", ")));
         }
+        if let Some(f) = &flux {
+            match executer_flux(&l, &dir, &prompt, &arguments_flux(&system, model.as_deref()), f) {
+                // ancienne version de Claude Code (sans flux ou sans --tools) : réponse d'un bloc, comme avant
+                Err(e) if ["--include-partial-messages", "--output-format", "--verbose", "--tools"].iter().any(|o| option_inconnue(&e, o)) => {}
+                r => return r,
+            }
+        }
         match executer(&l, &dir, &prompt, &arguments(&system, model.as_deref())) {
             // ancienne version de Claude Code sans --tools : on garde --disallowedTools et --strict-mcp-config
             Err(e) if option_inconnue(&e, "--tools") => executer(&l, &dir, &prompt, &arguments_avec(&system, model.as_deref(), false)),
@@ -138,6 +185,127 @@ fn lancer(prompt: String, system: String, images: Vec<Image>, model: Option<Stri
     })();
     let _ = std::fs::remove_dir_all(&dir);
     res
+}
+
+fn demarrer(l: &Lanceur, dir: &Path, prompt: &str, args: &[String]) -> Result<Child, String> {
+    let mut child = commande(l)
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { INTROUVABLE.to_string() } else { format!("Claude Code n'a pas pu démarrer : {e}") })?;
+    {
+        let mut stdin = child.stdin.take().ok_or("entrée standard indisponible")?;
+        stdin.write_all(prompt.as_bytes()).map_err(|e| format!("envoi de la demande : {e}"))?;
+    } // fermée ici : Claude Code sait que la demande est complète
+    Ok(child)
+}
+
+/// Ce que dit une ligne de `--output-format stream-json`.
+#[derive(Debug, PartialEq)]
+pub enum Ligne {
+    /// morceau de texte de la réponse
+    Texte(String),
+    /// nouveau tour (après la lecture d'une image) : le texte d'avant n'était qu'un préambule
+    NouveauMessage,
+    /// réponse finale (`result`) : texte, ou erreur
+    Fin(Result<String, String>),
+    Autre,
+}
+
+pub fn lire_ligne(l: &str) -> Ligne {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(l.trim()) else { return Ligne::Autre };
+    match v.get("type").and_then(|t| t.as_str()) {
+        Some("stream_event") => {
+            let e = &v["event"];
+            match e.get("type").and_then(|t| t.as_str()) {
+                Some("content_block_delta") if e["delta"]["type"] == "text_delta" => {
+                    e["delta"]["text"].as_str().map(|t| Ligne::Texte(t.to_string())).unwrap_or(Ligne::Autre)
+                }
+                Some("message_start") => Ligne::NouveauMessage,
+                _ => Ligne::Autre,
+            }
+        }
+        Some("result") => {
+            let texte = v.get("result").and_then(|r| r.as_str()).unwrap_or("").to_string();
+            if v.get("is_error").and_then(|b| b.as_bool()).unwrap_or(false) || v.get("subtype").and_then(|s| s.as_str()).is_some_and(|s| s != "success") {
+                Ligne::Fin(Err(if texte.is_empty() { v.get("subtype").and_then(|s| s.as_str()).unwrap_or("erreur").to_string() } else { texte }))
+            } else {
+                Ligne::Fin(Ok(texte))
+            }
+        }
+        _ => Ligne::Autre,
+    }
+}
+
+fn executer_flux(l: &Lanceur, dir: &Path, prompt: &str, args: &[String], f: &Flux) -> Result<String, String> {
+    let mut child = demarrer(l, dir, prompt, args)?;
+    let stdout = child.stdout.take().ok_or("sortie indisponible")?;
+    let mut stderr = child.stderr.take();
+    let t = std::thread::spawn(move || { let mut err = String::new(); if let Some(s) = stderr.as_mut() { let _ = s.read_to_string(&mut err); } err });
+    let demande = Arc::new(Demande { child: Mutex::new(Some(child)), arretee: AtomicBool::new(false) });
+    en_cours().lock().map_err(|e| e.to_string())?.insert(f.id.clone(), demande.clone());
+    // lecture dans un fil à part : après ⏹, un sous-programme de Claude Code peut garder la sortie ouverte,
+    // on n'attend pas qu'il la ferme
+    let (tx, rx) = mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for ligne in BufReader::new(stdout).lines() {
+            let Ok(ligne) = ligne else { break };
+            if tx.send(ligne).is_err() { break }
+        }
+    });
+    let mut texte = String::new();
+    let mut fin: Option<Result<String, String>> = None;
+    let mut brut = String::new();
+    loop {
+        if demande.arretee.load(Ordering::SeqCst) { break }
+        let ligne = match rx.recv_timeout(std::time::Duration::from_millis(150)) {
+            Ok(l) => l,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        match lire_ligne(&ligne) {
+            Ligne::Texte(t) => {
+                texte.push_str(&t);
+                // page fermée entre-temps : on continue sans afficher, la réponse reste renvoyée à la fin
+                let _ = f.canal.send(texte.clone());
+            }
+            Ligne::NouveauMessage => texte.clear(),
+            Ligne::Fin(r) => fin = Some(r),
+            Ligne::Autre => {
+                if brut.len() < 4000 { brut.push_str(&ligne); brut.push('\n'); }
+            }
+        }
+    }
+    en_cours().lock().map_err(|e| e.to_string())?.remove(&f.id);
+    let arretee = demande.arretee.load(Ordering::SeqCst);
+    if let Some(mut c) = demande.child.lock().map_err(|e| e.to_string())?.take() {
+        if arretee { let _ = c.kill(); }
+        let _ = c.wait(); // fin du programme (code de sortie : le « result » ou le texte font foi)
+    }
+    if arretee {
+        return Ok(texte); // la page sait qu'elle a arrêté : elle garde ce début
+    }
+    let err = t.join().unwrap_or_default();
+    match fin {
+        Some(Ok(r)) if !r.trim().is_empty() => Ok(r),
+        Some(Ok(_)) if !texte.trim().is_empty() => Ok(texte),
+        Some(Err(e)) => Err(echec(&e, &err)),
+        // pas de « result » : arrêté (⏹) ou coupé ; on rend ce qui est arrivé, sinon l'erreur
+        _ if !texte.trim().is_empty() => Ok(texte),
+        _ => Err(echec(&brut, &err)),
+    }
+}
+
+fn echec(out: &str, err: &str) -> String {
+    let tout = format!("{out}\n{err}");
+    if tout.to_lowercase().contains("login") || tout.to_lowercase().contains("not logged") || tout.contains("/login") {
+        return "Claude Code n'est pas connecté : ouvre un terminal, tape « claude » et connecte-toi à ton compte, puis réessaie.".into();
+    }
+    let fin: String = tout.trim().chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();
+    format!("Claude Code a échoué : {}", if fin.is_empty() { "réponse vide".into() } else { fin })
 }
 
 fn executer(l: &Lanceur, dir: &Path, prompt: &str, args: &[String]) -> Result<String, String> {
@@ -179,9 +347,24 @@ fn option_inconnue(e: &str, opt: &str) -> bool {
     e.contains(&format!("unknown option '{opt}'")) || e.contains(&format!("unknown option \"{opt}\"")) || (e.contains("unknown option") && e.contains(opt))
 }
 
+/// Réponse au fil de l'eau par `on_text` (chaque envoi = tout le texte reçu jusque-là) ; `id` sert à ⏹ Arrêter.
 #[tauri::command]
-pub async fn claude_code(prompt: String, system: String, images: Vec<Image>, model: Option<String>) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || lancer(prompt, system, images, model)).await.map_err(|e| e.to_string())?
+pub async fn claude_code(prompt: String, system: String, images: Vec<Image>, model: Option<String>, id: String, on_text: Channel<String>) -> Result<String, String> {
+    let flux = Some(Flux { id, canal: on_text });
+    tauri::async_runtime::spawn_blocking(move || lancer(prompt, system, images, model, flux)).await.map_err(|e| e.to_string())?
+}
+
+/// ⏹ Arrêter : tue le Claude Code de cette demande (s'il tourne encore).
+#[tauri::command]
+pub fn claude_code_arreter(id: String) -> bool {
+    let Some(d) = en_cours().lock().ok().and_then(|m| m.get(&id).cloned()) else { return false };
+    d.arretee.store(true, Ordering::SeqCst);
+    if let Ok(mut c) = d.child.lock() {
+        if let Some(c) = c.as_mut() {
+            let _ = c.kill(); // déjà fini : rien à tuer, l'arrêt reste noté
+        }
+    }
+    true
 }
 
 /// Pour « Tester » : version de Claude Code trouvée sur ce PC.
@@ -219,6 +402,61 @@ mod tests {
         assert!(!ancien.iter().any(|x| x == "--tools") && ancien.iter().any(|x| x == "--strict-mcp-config"));
         assert!(option_inconnue("Claude Code a échoué : error: unknown option '--tools'", "--tools"));
         assert!(!option_inconnue("Claude Code a échoué : quota", "--tools"));
+    }
+
+    #[test]
+    fn flux_arguments_et_lignes() {
+        let a = arguments_flux("consigne", Some("sonnet"));
+        assert_eq!(&a[..5], &["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
+        assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1] == "Read"));
+        assert!(a.iter().any(|x| x == "--strict-mcp-config") && a.iter().any(|x| x == "--disallowedTools"));
+        assert_eq!(lire_ligne(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Bon"}}}"#), Ligne::Texte("Bon".into()));
+        assert_eq!(lire_ligne(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}"#), Ligne::Autre);
+        assert_eq!(lire_ligne(r#"{"type":"stream_event","event":{"type":"message_start","message":{}}}"#), Ligne::NouveauMessage);
+        assert_eq!(lire_ligne(r#"{"type":"result","subtype":"success","is_error":false,"result":"Bonjour"}"#), Ligne::Fin(Ok("Bonjour".into())));
+        assert_eq!(lire_ligne(r#"{"type":"result","subtype":"error_max_turns","is_error":true}"#), Ligne::Fin(Err("error_max_turns".into())));
+        assert_eq!(lire_ligne(r#"{"type":"system","subtype":"init"}"#), Ligne::Autre);
+        assert_eq!(lire_ligne("pas du json"), Ligne::Autre);
+        assert!(!claude_code_arreter("inconnu".into()));
+    }
+
+    /// Vrai programme (script qui imite `claude -p --output-format stream-json`) : morceaux reçus, ⏹ qui tue.
+    #[cfg(unix)]
+    #[test]
+    fn flux_avec_un_faux_claude() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let script = t.path().join("claude");
+        std::fs::write(&script, concat!(
+            "#!/bin/sh\ncat > /dev/null\n",
+            "echo '{\"type\":\"system\",\"subtype\":\"init\"}'\n",
+            "echo '{\"type\":\"stream_event\",\"event\":{\"type\":\"message_start\"}}'\n",
+            "echo '{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Bon\"}}}'\n",
+            "echo '{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"jour\"}}}'\n",
+            "if [ -n \"$LENT\" ]; then sleep 30; fi\n",
+            "echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Bonjour\"}'\n",
+        )).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let l = Lanceur { prog: script, avant: vec![] };
+        let recus = Arc::new(Mutex::new(Vec::<String>::new()));
+        let r2 = recus.clone();
+        let canal = Channel::new(move |b| {
+            if let tauri::ipc::InvokeResponseBody::Json(j) = b { r2.lock().unwrap().push(serde_json::from_str::<String>(&j).unwrap()); }
+            Ok(())
+        });
+        let f = Flux { id: "a".into(), canal };
+        assert_eq!(executer_flux(&l, t.path(), "demande", &[], &f).unwrap(), "Bonjour");
+        assert_eq!(*recus.lock().unwrap(), vec!["Bon".to_string(), "Bonjour".to_string()]);
+        // lent : ⏹ tue le programme, on garde le début
+        std::env::set_var("LENT", "1");
+        let f2 = Flux { id: "b".into(), canal: Channel::new(|_| Ok(())) };
+        let debut = std::time::Instant::now();
+        let h = std::thread::spawn(move || executer_flux(&l, t.path(), "demande", &[], &f2));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(claude_code_arreter("b".into()));
+        assert_eq!(h.join().unwrap().unwrap(), "Bonjour"); // début gardé (« result » jamais arrivé)
+        assert!(debut.elapsed().as_secs() < 10, "arrêté sans attendre la fin");
+        std::env::remove_var("LENT");
     }
 
     #[test]

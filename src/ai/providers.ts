@@ -98,16 +98,29 @@ function explain(c: AiConfig, e: unknown): string {
   return 'Erreur de l’IA : ' + m
 }
 
-/** Abonnement : Trame.exe lance `claude -p` (lecture seule) ; pas de flux, la réponse arrive d'un bloc. */
+/**
+ * Abonnement : Trame.exe lance `claude -p` (lecture seule). La réponse arrive au fil de l'eau par un canal
+ * (Trame.exe lit le flux JSON de Claude Code) ; ⏹ tue le programme. Ancienne version de Claude Code : d'un bloc.
+ */
 async function askClaudeCode(c: AiConfig, o: AskOpts): Promise<string> {
-  const { invoke } = await import('@tauri-apps/api/core')
+  const { invoke, Channel } = await import('@tauri-apps/api/core')
   const last = o.messages[o.messages.length - 1]
   const before = o.messages.slice(0, -1)
   const prompt = (before.length ? 'Échange précédent :\n' + before.map((m) => (m.role === 'user' ? 'MOI : ' : 'TOI : ') + m.text).join('\n\n') + '\n\nNOUVELLE DEMANDE :\n' : '') + last.text
   const images = (last.images ?? []).map((im, i) => ({ name: `img-${i + 1}.${im.mime.includes('png') ? 'png' : 'jpg'}`, b64: im.b64 }))
-  const text = await invoke<string>('claude_code', { prompt, system: o.system, images, model: modelOf(c) || null })
-  if (o.signal?.aborted) throw new AiStopped('')
-  return text
+  const id = crypto.randomUUID()
+  const onText = new Channel<string>()
+  // chaque envoi = tout le texte reçu jusque-là ; après ⏹ on n'affiche plus rien
+  onText.onmessage = (t) => { if (!o.signal?.aborted) o.onText?.(t) }
+  const stop = () => { invoke('claude_code_arreter', { id }).catch((e: unknown) => console.warn('arrêt de Claude Code :', e)) }
+  o.signal?.addEventListener('abort', stop, { once: true })
+  try {
+    const text = await invoke<string>('claude_code', { prompt, system: o.system, images, model: modelOf(c) || null, id, onText })
+    if (o.signal?.aborted) throw new AiStopped('')
+    return text
+  } finally {
+    o.signal?.removeEventListener('abort', stop)
+  }
 }
 
 async function askClaude(c: AiConfig, o: AskOpts): Promise<string> {

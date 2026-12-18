@@ -238,7 +238,7 @@ function build(app: App): Panel {
   }
   el.refresh = () => void refresh()
   const provName = () => ALL_PROVIDERS.find((p) => p.id === cfg?.provider)?.name.replace(/ \(.*$/, '') ?? 'l’IA'
-  const waiting = () => (cfg?.provider === 'claudecode' ? 'Claude Code rédige… (la réponse arrive d’un bloc)' : 'L’IA rédige…')
+  const waiting = () => (cfg?.provider === 'claudecode' ? 'Claude Code rédige…' : 'L’IA rédige…')
 
   // ---- génération : le bouton d'envoi devient « ⏹ Arrêter » pendant la réponse
   let ctrl: AbortController | null = null
