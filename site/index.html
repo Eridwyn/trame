@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trame · le carnet de notes chiffré qui reste chez toi</title>
-<meta name="description" content="Trame : carnet de notes chiffré et local-first. Notes reliées, schémas réseau avec adresses IP, tableau de bord, calendrier, modèles et assistant IA. Synchro sur ton Drive, ton NAS ou kDrive. Sans compte, gratuit et open source.">
+<meta name="description" content="Trame : carnet de notes chiffré et local-first. Notes reliées, schémas réseau avec adresses IP, tableau de bord, calendrier, modèles et assistant IA. Synchro sur ton Drive, ton NAS ou kDrive, partage par lien en direct. Sans compte, gratuit et open source.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#16183f">
 <meta property="og:title" content="Trame · le carnet de notes chiffré qui reste chez toi">
@@ -190,7 +190,7 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
     <div class="feat"><div class="ic">✨</div><h3>IA avec ta clé</h3><p>Pose des questions à tes notes, résume, fais un tuto depuis tes captures, et « Ranger mes notes » propose un plan de dossiers. Claude, OpenAI ou Ollama en local.</p></div>
     <div class="feat"><div class="ic">🔒</div><h3>Chiffré, déverrouillé en un geste</h3><p>Mot de passe et clé de secours, puis code PIN, empreinte ou Windows Hello sur tes appareils. Verrouillage automatique.</p></div>
     <div class="feat"><div class="ic">☁️</div><h3>Synchro sur ton stockage</h3><p>Google Drive, ton NAS (Synology), un simple dossier, et avec Trame.exe kDrive, Nextcloud et les autres WebDAV. Le même carnet sur tous tes appareils.</p></div>
-    <div class="feat"><div class="ic">📥</div><h3>Import et partage</h3><p>Pages web, Word, PDF annotables, exports Notion et Obsidian. Partage une note ou un dossier, liens compris, en page chiffrée ou en PDF.</p></div>
+    <div class="feat"><div class="ic">📥</div><h3>Import et partage</h3><p>Pages web, Word, PDF annotables, exports Notion et Obsidian. Partage une note ou un dossier par un simple lien, en direct depuis ton appareil : rien n’est déposé nulle part. Ou en page chiffrée, ou en PDF.</p></div>
   </div>
 </div></section>
 
@@ -263,6 +263,19 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
       <p>Une note, une commande (<code>/graphe</code>, <code>/theme sombre</code>, <code>/modele</code>…) ou une nouvelle note : tape trois lettres et Entrée. La recherche tolère les fautes de frappe et classe les résultats.</p>
     </div>
   </div>
+  <div class="duo">
+    <div class="pic"><picture><source srcset="captures/partage-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/partage-clair.webp" width="2400" height="1500" loading="lazy" alt="La fenêtre « Créer un lien » de Trame : durée, toujours à jour ou version figée, PDF, mot de passe, et les limites expliquées"></picture></div>
+    <div>
+      <span class="kicker">Partage</span>
+      <h3>Un lien, et c’est lu</h3>
+      <p>Envoie un lien par Teams, WhatsApp ou mail. La personne lit tout de suite une version allégée rangée dans le lien (texte, schémas, aperçus), puis la version complète arrive en direct de ton appareil, sans que le contenu passe par un serveur ni par ton Drive.</p>
+      <ul>
+        <li>Durée au choix, toujours à jour ou figé, PDF autorisé ou non, mot de passe, QR code</li>
+        <li>Révocable à tout moment : le lien ne s’ouvre plus, version allégée comprise</li>
+        <li>Les limites sont dites franchement : version complète seulement quand Trame est ouverte chez toi, et certains réseaux d’entreprise bloquent le direct</li>
+      </ul>
+    </div>
+  </div>
 </div></section>
 
 <section id="vie-privee" class="privee"><div class="wrap">
@@ -272,7 +285,7 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
     <p>Trame n’a pas de serveur de données. Seule l’application est en ligne ; ton carnet reste sur tes appareils et sur le stockage que tu choisis.</p>
   </div>
   <div class="grid">
-    <div class="feat"><div class="ic">🏠</div><h3>Rien d’hébergé chez nous</h3><p>Pas de compte, pas de publicité, pas de pistage. La synchro se fait directement entre ton appareil et ton Drive, ton NAS ou ton dossier.</p></div>
+    <div class="feat"><div class="ic">🏠</div><h3>Rien d’hébergé chez nous</h3><p>Pas de compte, pas de publicité, pas de pistage. La synchro se fait directement entre ton appareil et ton Drive, ton NAS ou ton dossier. Les liens de partage passent par un petit point de rendez-vous qui ne voit aucun contenu (<a href="confidentialite">ce qu’il garde</a>).</p></div>
     <div class="feat"><div class="ic">🔐</div><h3>Tout est chiffré</h3><p>Ton carnet est chiffré sur ton appareil (AES-256, clé tirée de ton mot de passe avec Argon2id) avant d’aller où que ce soit. Ton Drive ne voit que des fichiers illisibles.</p></div>
     <div class="feat"><div class="ic">📖</div><h3>Open source</h3><p>Tout le code est public sous licence <a href="https://github.com/Eridwyn/trame/blob/main/LICENSE" rel="noopener">AGPL-3.0</a> : chacun peut vérifier ce que fait Trame. <a href="confidentialite">Politique de confidentialité</a>.</p></div>
   </div>
