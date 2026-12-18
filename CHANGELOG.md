@@ -4,6 +4,17 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.3.6
+
+### En bref
+
+- **Complément de la 0.3.5 : les réponses de Claude Code (abonnement) s'affichent au fur et à mesure** dans Trame.exe, comme avec une clé API, et ⏹ Arrêter coupe vraiment Claude Code au lieu de le laisser finir en arrière-plan.
+
+### Détails
+
+- Trame.exe lit la réponse de Claude Code morceau par morceau (`--output-format stream-json`) ; avec une ancienne version de Claude Code qui ne connaît pas ces options, la réponse arrive d'un bloc comme avant.
+- Publication : la nouvelle version est bien marquée « dernière version » sur GitHub (la 0.3.5 ne l'avait pas été : la liste des versions était lue un instant trop tôt).
+
 ## 0.3.5
 
 ### En bref

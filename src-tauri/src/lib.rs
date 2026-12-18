@@ -98,6 +98,7 @@ pub fn run() {
             google::google_rafraichir,
             claude::claude_code,
             claude::claude_code_version,
+            claude::claude_code_arreter,
             ouvrir::fichiers_a_ouvrir,
             ouvrir::fichier_ouvert_lire,
         ])
