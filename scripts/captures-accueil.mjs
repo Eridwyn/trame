@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Captures de la page d'accueil (site/captures/*.webp), toujours faites sur un coffre de DÉMONSTRATION
 // créé pour l'occasion (jamais sur de vraies notes), en clair et en sombre.
-//   node e2e/run.mjs --sans-fabrication || VITE_E2E=1 npx vite build   (fabrication e2e : window.trame)
+//   VITE_E2E=1 VITE_PUBLIC_URL=https://trame.markcha.fr/app/ npx vite build   (fabrication e2e : window.trame ; adresse publique pour le bouton « Lien à envoyer »)
 //   node scripts/captures-accueil.mjs            → site/captures/*.webp (+ PNG de contrôle dans e2e/out-captures/)
 // Demande Python 3 avec Pillow (conversion en WebP).
 import { preview } from 'vite'
@@ -236,6 +236,17 @@ try {
   await page.waitForSelector('.ai-a .ai-ref', { timeout: 30000 })
   await wait(500)
   for (const t of ['clair', 'sombre']) { await theme(t); await wait(500); await page.screenshot({ path: join(OUT, `ia-${t}.png`), clip: await sansBarre() }); console.log('✓', `ia-${t}`) }
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await wait(300)
+
+  // ---- partage par lien : réglages du lien (durée, à jour ou figée, PDF, mot de passe) et limites affichées
+  await ouvrir('Plan d’adressage du labo')
+  await page.click('#shareBtn')
+  await page.locator('button:has-text("Lien à envoyer")').click()
+  await page.waitForSelector('.dlg.wide .p2p-opts')
+  await page.locator('.p2p-opts label:has-text("mot de passe") input').check()
+  await page.waitForFunction(() => document.querySelector('.p2p-pw input')?.value)
+  await page.evaluate(() => { document.querySelector('.p2p-pw input').value = 'milieu-avenir-tresse-lagune' })
+  for (const t of ['clair', 'sombre']) { await theme(t); await wait(500); await page.screenshot({ path: join(OUT, `partage-${t}.png`) }); console.log('✓', `partage-${t}`) }
   // ---- conversion en WebP (largeur 2400 px au plus)
   const py = `import sys, glob, os
 from PIL import Image
