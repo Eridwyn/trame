@@ -95,6 +95,10 @@ let locked = false
 export class LockedError extends Error {
   constructor() { super('Coffre verrouillé'); this.name = 'LockedError' }
 }
+/** audit 0.3.8 : écriture refusée dans l'onglet en lecture seule (Trame est ouverte dans un autre onglet, qui écrit). */
+export class ReadOnlyError extends Error {
+  constructor() { super('Lecture seule : Trame est ouverte dans un autre onglet. Ferme-le pour faire ce changement ici.'); this.name = 'ReadOnlyError' }
+}
 
 /** Donne (ou retire) la clé de chiffrement. `lockedWithoutKey` : le coffre existe mais n'est pas ouvert. */
 export function setKey(k: CryptoKey | null, lockedWithoutKey = false) { key = k; locked = !k && lockedWithoutKey }

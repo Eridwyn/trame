@@ -73,6 +73,13 @@ export class Vault {
    * ailleurs ; chaque essai coûte alors plus cher). Réglé par l'écran du PIN.
    */
   pinKdf: Partial<K.Kdf> | null = null
+  /**
+   * audit 0.3.8 : l'onglet est-il en lecture seule (Trame ouverte dans un autre onglet, qui écrit) ? Réglé par
+   * l'appli. Alors ni le mot de passe, ni la clé de secours, ni le PIN, ni l'empreinte ne changent ici : l'autre
+   * onglet garde l'ancien en-tête en mémoire et le renverrait.
+   */
+  isReadOnly: () => boolean = () => false
+  private assertWritable() { if (this.isReadOnly()) throw new db.ReadOnlyError() }
 
   get exists() { return !!this.header }
   get unlocked() { return !!this.master }
@@ -168,6 +175,7 @@ export class Vault {
   }
 
   async changePassword(oldPassword: string, newPassword: string): Promise<boolean> {
+    this.assertWritable()
     if (!this.header || !this.master) return false
     const check = await K.unwrap(await K.passwordKey(oldPassword, this.header.kdf), this.header.pw, this.aad('pw'))
     if (!check) return false
@@ -240,6 +248,7 @@ export class Vault {
    * les notes d'ici seront ajoutées au coffre rejoint à la synchro.
    */
   async join(h: K.VaultHeader, secret: string): Promise<boolean> {
+    this.assertWritable()
     K.assertReadable(h)
     if (!K.kdfOk(h.kdf)) return false
     const m = await masterOf(h, secret)
@@ -282,6 +291,7 @@ export class Vault {
 
   /** Nouveau mot de passe sans l'ancien (après ouverture par la clé de secours). */
   async resetPassword(newPassword: string) {
+    this.assertWritable()
     if (!this.header || !this.master) throw new db.LockedError()
     const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
     const h = { ...this.header, kdf, changed: Date.now(), pw: await K.wrap(await K.passwordKey(newPassword, kdf), this.master, this.aad('pw')) }
@@ -290,6 +300,7 @@ export class Vault {
 
   /** Nouvelle clé de secours : l'ancienne ne marche plus. Exige confirmPassword juste avant. */
   async newRecovery(): Promise<string> {
+    this.assertWritable()
     if (!this.header || !this.master) throw new db.LockedError()
     this.takeReauth()
     const code = random(K.RECOVERY_BYTES)
@@ -303,6 +314,7 @@ export class Vault {
 
   /** Exige confirmPassword juste avant (ou la création du coffre). */
   async setPin(pin: string) {
+    this.assertWritable()
     if (!this.header || !this.master) throw new db.LockedError()
     if (!/^\d{6}$/.test(pin)) throw new Error('Le PIN doit faire 6 chiffres')
     this.takeReauth()
@@ -320,7 +332,9 @@ export class Vault {
     await db.put('meta', rec, 'pin')
   }
 
-  async removePin() { await db.del('meta', ['pin']) }
+  async removePin() { this.assertWritable(); await this.dropPin() }
+  /** PIN bloqué (trop d'essais) : effacé même à l'écran de verrouillage. */
+  private async dropPin() { await db.del('meta', ['pin']) }
 
   async unlockPin(pin: string): Promise<PinResult> {
     if (!this.header) return 'blocked'
@@ -328,18 +342,18 @@ export class Vault {
     if (!rec) return 'blocked'
     // l'essai est compté AVANT d'être tenté : recharger la page ne remet pas le compteur à zéro
     rec.tries++
-    if (rec.tries > PIN_TRIES) { await this.removePin(); return 'blocked' }
+    if (rec.tries > PIN_TRIES) { await this.dropPin(); return 'blocked' }
     await db.put('meta', rec, 'pin')
     let inner = rec.w
     if (rec.dev && rec.devW) {
       try {
         const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf(fromB64(rec.devW.iv)) }, rec.dev, buf(fromB64(rec.devW.ct)))
         inner = JSON.parse(fromUtf8(new Uint8Array(pt)))
-      } catch { await this.removePin(); return 'blocked' }
+      } catch { await this.dropPin(); return 'blocked' }
     }
     const m = /^\d{6}$/.test(pin) ? await K.unwrap(await K.passwordKey(pin, rec.kdf), inner, this.aad('pin')) : null
     if (!m) {
-      if (rec.tries >= PIN_TRIES) { await this.removePin(); return 'blocked' }
+      if (rec.tries >= PIN_TRIES) { await this.dropPin(); return 'blocked' }
       return 'bad'
     }
     rec.tries = 0
@@ -361,6 +375,7 @@ export class Vault {
    * Exige confirmPassword juste avant.
    */
   async setBio(cred: string, salt: string, secret: Uint8Array, label: string) {
+    this.assertWritable()
     if (!this.header || !this.master) throw new db.LockedError()
     if (secret.length < 32) throw new Error('secret trop court')
     this.takeReauth()
@@ -368,7 +383,7 @@ export class Vault {
     await db.put('meta', { cred, salt, w, label, created: Date.now() } satisfies BioRecord, 'bio')
   }
 
-  async removeBio() { await db.del('meta', ['bio']) }
+  async removeBio() { this.assertWritable(); await db.del('meta', ['bio']) }
 
   /** Ouvre le coffre avec la sortie PRF de la passkey ; false si elle ne correspond pas. */
   async unlockBio(secret: Uint8Array): Promise<boolean> {

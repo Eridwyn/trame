@@ -68,6 +68,24 @@ try {
   const enBase = await b.evaluate((x) => window.trame.store.get(x).updated, id)
   ok(enBase === depuisA && enBase > majAvant, "l'onglet en lecture seule a la même version que l'onglet qui écrit")
 
+  // audit 0.3.8 : dans l'onglet en lecture seule, le panneau ☁ est en simple lecture (la synchro est à l'autre onglet)
+  await b.bringToFront()
+  await b.click('#syncBtn')
+  await b.waitForSelector('.dlg')
+  const panneau = await b.evaluate(() => ({ txt: document.querySelector('.dlg').textContent, btns: [...document.querySelectorAll('.dlg button')].map((x) => x.textContent) }))
+  ok(panneau.txt.includes('La synchro tourne dans l’autre onglet de Trame') && !panneau.txt.includes('Pas de synchro'), 'le panneau ☁ dit que la synchro tourne dans l’autre onglet')
+  ok(panneau.btns.length === 1 && panneau.btns[0] === 'Fermer', 'le panneau ☁ n’a aucun bouton qui écrit (' + panneau.btns.join(', ') + ')')
+  await b.click('.dlg-btns .btn')
+  const refus = await b.evaluate(async () => {
+    const t = window.trame
+    await t.sync.chooseDrive()
+    const fenetre = !!document.querySelector('.overlay .dlg')
+    const cle = await t.vault.newRecovery().then(() => 'écrit', (e) => e.name)
+    return { fenetre, cle }
+  })
+  ok(!refus.fenetre, 'choisir un endroit est refusé dans l’onglet en lecture seule')
+  ok(refus.cle === 'ReadOnlyError', 'le coffre refuse une nouvelle clé de secours dans l’onglet en lecture seule')
+
   // A se ferme : B prend le relais et peut modifier
   await a.close()
   await b.waitForFunction(() => !window.trame.readOnly, null, { timeout: 5000 })

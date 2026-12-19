@@ -436,7 +436,7 @@ export function takeLockSpot(): LockSpot | null {
   } catch { return null }
 }
 
-export interface Lockable { commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean> } }
+export interface Lockable { commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean>; readOnly?: boolean } }
 
 /** Verrouille : enregistre tout, oublie la clé, recharge la page (plus rien en mémoire). */
 export async function lockNow(app: Lockable, v: Vault): Promise<boolean> {
@@ -477,6 +477,7 @@ export function startAutoLock(app: Lockable, v: Vault) {
 // ------------------------------------------------------------------ réglages
 /** Nouvelle clé de secours (mot de passe redemandé), montrée une fois. Aussi proposée après une synchro qui l'a annulée. */
 export async function newRecoveryDialog(v: Vault): Promise<void> {
+  if (v.isReadOnly()) { toast('Lecture seule : ferme l’autre onglet de Trame pour créer une nouvelle clé de secours.'); return }
   if (!(await reauth(v, 'Nouvelle clé de secours', 'L’ancienne clé ne marchera plus.', 'Créer une nouvelle clé'))) return
   const code = await v.newRecovery()
   await showRecoveryDialog(code)
@@ -493,18 +494,27 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
   showWarn()
   sel.onchange = () => { localStorage.setItem(AUTOLOCK_KEY, sel.value); showWarn(); toast('Réglage enregistré') }
   const act = (label: string, f: () => Promise<void>) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { document.querySelector('.overlay')?.remove(); void f() } })
+  // audit 0.3.8 : onglet en lecture seule : mot de passe, PIN, empreinte et clé de secours ne changent pas ici
+  // (ils écrivent l'en-tête du coffre, que l'autre onglet garde en mémoire et renverrait tel quel). Le coffre refuse aussi.
+  const ro = !!app.store.readOnly || v.isReadOnly()
+  const write = (label: string, f: () => Promise<void>) => {
+    const b = act(label, f)
+    if (ro) { b.disabled = true; b.title = 'Lecture seule : ferme l’autre onglet de Trame pour changer ce réglage' }
+    return b
+  }
   const body = h('div', { class: 'vault-settings' },
     h('p', { class: 'muted', textContent: `Coffre chiffré (AES-256, mot de passe étiré par Argon2id) créé le ${new Date(v.header!.created).toLocaleDateString('fr-FR')}.` }),
+    ro ? h('p', { class: 'warn-text', textContent: 'Trame est ouverte dans un autre onglet : ferme-le pour changer le mot de passe, le PIN, l’empreinte ou la clé de secours.' }) : null,
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Verrouillage automatique' }), sel),
     trayWarn,
     h('div', { class: 'lock-btns left' },
       act('🔒 Verrouiller maintenant', async () => { await lockNow(app, v) }),
-      act('Changer le mot de passe', () => changePasswordDialog(v)),
-      act(hasPin ? 'Changer le PIN' : 'Activer un PIN', () => pinDialog(v)),
-      hasPin ? act('Supprimer le PIN', async () => { await v.removePin(); toast('PIN supprimé') }) : null,
-      bio ? act('Retirer l’empreinte / passkey', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') })
-        : canBio ? act('🔐 Activer l’empreinte / Windows Hello / passkey', () => bioDialog(v)) : null,
-      act('Nouvelle clé de secours', () => newRecoveryDialog(v)),
+      write('Changer le mot de passe', () => changePasswordDialog(v)),
+      write(hasPin ? 'Changer le PIN' : 'Activer un PIN', () => pinDialog(v)),
+      hasPin ? write('Supprimer le PIN', async () => { await v.removePin(); toast('PIN supprimé') }) : null,
+      bio ? write('Retirer l’empreinte / passkey', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') })
+        : canBio ? write('🔐 Activer l’empreinte / Windows Hello / passkey', () => bioDialog(v)) : null,
+      write('Nouvelle clé de secours', () => newRecoveryDialog(v)),
     ),
   )
   if (isDesktop()) {
@@ -538,6 +548,7 @@ async function reauth(v: Vault, title: string, intro: string | Node, ok: string,
 
 /** Enregistre une passkey pour ce coffre, sur cet appareil seulement (comme le PIN). */
 async function bioDialog(v: Vault) {
+  if (v.isReadOnly()) { toast('Lecture seule : ferme l’autre onglet de Trame pour régler l’empreinte.'); return }
   const kind = h('select', {},
     h('option', { value: 'any', textContent: 'Au choix (Windows Hello, empreinte, Bitwarden, clé de sécurité, téléphone)' }),
     h('option', { value: 'platform', textContent: 'Cet appareil seulement (empreinte, visage, Windows Hello)' }))
@@ -572,6 +583,7 @@ async function showRecoveryDialog(code: string) {
 }
 
 async function changePasswordDialog(v: Vault) {
+  if (v.isReadOnly()) { toast('Lecture seule : ferme l’autre onglet de Trame pour changer le mot de passe.'); return }
   const old = pwInput(), p1 = pwInput('', 'new-password'), p2 = pwInput('', 'new-password'), m = msg()
   const body = h('div', {}, field('Mot de passe actuel', old), field('Nouveau mot de passe', p1), field('Encore une fois', p2), diceButton(p1, p2), m)
   for (;;) {
@@ -585,6 +597,7 @@ async function changePasswordDialog(v: Vault) {
 }
 
 async function pinDialog(v: Vault) {
+  if (v.isReadOnly()) { toast('Lecture seule : ferme l’autre onglet de Trame pour régler le PIN.'); return }
   const p = pinInput()
   const warn = await portablePin(v)
   const intro = h('div', {}, h('p', { textContent: 'Valable seulement dans ce navigateur.' }), warn ? h('p', { class: 'muted small', textContent: warn }) : null)

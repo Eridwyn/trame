@@ -37,7 +37,9 @@ export async function findOrphans(graceDays = GRACE_DAYS, extra: unknown[] = [])
 }
 
 /** Supprime les orphelins. `extra` : notes en mémoire pas encore écrites (par sécurité). */
-export async function cleanOrphans(graceDays = GRACE_DAYS, extra: unknown[] = []): Promise<{ removed: number; bytes: number }> {
+export async function cleanOrphans(graceDays = GRACE_DAYS, extra: unknown[] = [], store?: { readOnly: boolean }): Promise<{ removed: number; bytes: number }> {
+  // audit 0.3.8 : l'onglet en lecture seule ne fait pas le ménage (il n'écrit rien dans la base)
+  if (store?.readOnly) throw new db.ReadOnlyError()
   const o = await findOrphans(graceDays, extra)
   await db.del('assets', o.map((a) => a.id))
   await db.put('meta', Date.now(), 'cleanup:last')

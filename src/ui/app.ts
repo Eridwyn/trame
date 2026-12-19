@@ -113,6 +113,8 @@ export class App {
     this.store.onOrphan = () => this.banner('⚠ Un journal de secours n’a pas pu être lu (il vient d’un autre coffre, ou il est abîmé). Il est gardé à part dans ce navigateur (« trame-journal-orphelin ») : rien n’est effacé.', 'warn', 'journalOrphan')
     this.readOnly = !(await this.takeWriterLock())
     this.store.readOnly = this.readOnly
+    // audit 0.3.8 : le coffre (mot de passe, PIN, clé de secours, synchro) suit la lecture seule du magasin
+    this.vault.isReadOnly = () => this.store.readOnly
     this.store.onReadOnly = () => {
       if (Date.now() - this.roToast < 3000) return
       this.roToast = Date.now()

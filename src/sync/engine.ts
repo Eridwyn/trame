@@ -236,6 +236,8 @@ async function sealedEnv(store: db.StoreName, key: IDBValidKey, rec: unknown): P
 export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stateKey = STATE_KEY): Promise<SyncReport> {
   const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false, headerLost: [], quick: false }
   if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  // audit 0.3.8 : l'onglet en lecture seule ne synchronise jamais (la synchro écrit dans la base sans passer par NoteStore)
+  if (vault.isReadOnly()) throw new db.ReadOnlyError()
   // notes synchronisées avant la 0.3.2 : leur base n'a pas d'empreinte des parties (fusion impossible) → complétée
   // (un échec ici n'empêche pas la synchro : la fusion se rabat sur « la plus récente gagne », comme avant)
   await fillPartPrints(vault, stateKey).catch((e) => console.warn('Trame : empreintes des notes non complétées', e))
@@ -244,16 +246,20 @@ export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stat
   // ---------- passage éclair : rien n'a bougé ici (marque de la base) ni là-bas (une requête au plus)
   const before = await readState(vault.header.id, stateKey)
   let at = fulls.get(stateKey)
-  if (at === undefined && before.full && before.mark === db.changeMark()) {
+  const quiet = !!before.mark && before.mark === db.changeMark()
+  // audit 0.3.8 : endroit lu seulement s'il peut servir (passage éclair possible), pour ne rien coûter sinon
+  const place = quiet && st.placeId ? await st.placeId().catch(() => '') : ''
+  // audit 0.3.8 : une base rangée pour un AUTRE endroit ne permet jamais le passage éclair (voir oneRound)
+  const otherPlace = !!before.place && !!place && before.place !== place
+  if (at === undefined && before.full && quiet) {
     // premier passage depuis le lancement : on reprend le dernier passage complet rangé dans l'état,
     // s'il concerne bien cet endroit (sinon passage complet, comme avant)
-    const place = st.placeId ? await st.placeId().catch(() => '') : ''
     if (before.place && place === before.place) {
       at = before.full
       if (before.clean) st.resumeFrom?.(before.clean)
     }
   }
-  if (before.mark && before.mark === db.changeMark() && at && Date.now() - at < FULL_EVERY && Date.now() >= at && (await remoteUnchanged(st, before))) {
+  if (quiet && !otherPlace && at && Date.now() - at < FULL_EVERY && Date.now() >= at && (await remoteUnchanged(st, before))) {
     fulls.set(stateKey, at)
     rep.quick = true
     await db.put('meta', Date.now(), 'sync:last')
@@ -379,17 +385,26 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
   const master = vault.masterCopy()
   try {
     const dataKey = await K.dataKey(master), names = await K.nameKey(master)
-    const state = await readState(vault.header.id, stateKey)
+    let state = await readState(vault.header.id, stateKey)
     // relevée AVANT de lire la base : une écriture faite pendant la synchro la change, et sera vue au tour suivant
     const mark = db.changeMark()
     const remoteList = await st.list()
     const rinfo = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f]))
     const remote = new Map([...rinfo].map(([n, f]) => [n, f.fp]))
     let again = false
+    // audit 0.3.8 : une base rangée pour un AUTRE endroit (autre onglet, ou endroit changé ailleurs) n'est pas
+    // utilisée : un fichier présent ici et absent de cet endroit y passerait pour « supprimé là-bas », et serait
+    // effacé d'ici. On repart d'une base vide, qui ne supprime jamais rien (tout est rapproché ou copié).
+    // Une base sans marque d'endroit (Trame d'avant) reste celle de l'endroit réglé.
+    const place = st.placeId ? await st.placeId().catch(() => undefined) : undefined
+    if (state.place && place && state.place !== place) {
+      console.warn('Trame : base de synchro d’un autre endroit, ignorée', { base: state.place, ici: place })
+      state = { vault: state.vault, files: {} }
+    }
+    if (place) state.place = place
     // un sous-dossier ABSENT (pas vide) alors que la base en attendait des fichiers : stockage incomplet
     // (NAS à moitié monté, dossier déplacé) → on ne touche à rien, jamais une « liste vide »
     for (const d of st.missing ?? []) if (Object.keys(state.files).some((n) => n.startsWith(d + '/'))) throw new StorageEmptied(d)
-    if (st.placeId) state.place = await st.placeId().catch(() => state.place)
 
     // ---------- en-tête du coffre (scellé avec la clé maître ; un ancien coffre l'est ici, une fois)
     await vault.ensureSealed()
