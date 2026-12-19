@@ -128,12 +128,13 @@ function statusOf(e: Entry, k: Known, groupOrigin?: string): Status {
     return g.names?.has(e.name) ? 'changed' : 'new'
   }
   // audit v4 (cible I1) : image d'un dossier importé avant la 0.3.8 sans note « Images » (montrée par ses .md,
-  // ex. coffre Obsidian) : déjà là au dernier import de ce dossier = déjà importée ; plus récente = nouvelle
+  // ex. coffre Obsidian) : déjà là au dernier import de ce dossier = sans doute déjà importée, mais sa date ne
+  // le prouve pas (copie qui garde sa date) : signalée, reprise seulement si on coche la case ; plus récente = nouvelle
   if (e.kind === 'image' || e.kind === 'video') {
     const root = originOf(e.rel.split(/[\\/]/)[0] + '/')
     let last: number | undefined, seen = false
     for (const [o, v] of k.legacy) if (o.startsWith(root)) { seen = true; if (v.imported !== undefined) last = Math.max(last ?? 0, v.imported) }
-    if (seen && (last === undefined || e.file.lastModified <= last)) return 'already'
+    if (seen && (last === undefined || e.file.lastModified <= last)) return 'changed'
   }
   return 'new'
 }

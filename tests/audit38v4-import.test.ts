@@ -183,7 +183,9 @@ describe('audit v4 ciblé I1 : réimport d’un coffre Obsidian importé en 0.3.
     const n = makeNote('a', 'a', 'Vault', { type: 'doc', content: [] }, originOf('Vault/a.md'), T0 + 1000)
     const plan = planImport([f('Vault/a.md', '![[img.png]]'), f('Vault/attachments/img.png', 'PNG')], knownFrom([n]))
     expect(plan.groups.length).toBe(0)
-    expect(plan.already).toBe(2)
+    expect(plan.already).toBe(1)
+    expect(plan.changed).toBe(1) // signalée, pas sautée sans un mot
+    expect(planImport([f('Vault/a.md', '![[img.png]]'), f('Vault/attachments/img.png', 'PNG')], knownFrom([n]), { withChanged: true }).groups.length).toBe(1)
     const plan2 = planImport([f('Vault/a.md', '![[img.png]]'), f('Vault/attachments/img.png', 'PNG'), f('Vault/attachments/new.png', 'N', T0 + 5000)], knownFrom([n]))
     expect(plan2.groups.map((g) => g.entries.map((e) => e.name))).toEqual([['new.png']])
   })
