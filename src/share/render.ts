@@ -96,6 +96,8 @@ export function noteBodyNode(doc: JSONContent, shared: Set<string>): HTMLElement
   for (const a of box.querySelectorAll<HTMLAnchorElement>('a.yt')) { a.target = '_blank'; a.rel = 'noopener noreferrer' }
   for (const t of box.querySelectorAll('table')) { const w = box.ownerDocument.createElement('div'); w.className = 'tableWrapper'; t.replaceWith(w); w.append(t) }
   sanitize(box)
+  // audit 0.3.8 : chez le lecteur, la case d'une tâche montre l'état mais ne se coche pas (elle n'aurait aucun effet)
+  for (const c of box.querySelectorAll<HTMLInputElement>('li[data-checked] input[type="checkbox"]')) c.setAttribute('disabled', '')
   colorCode(box)
   // rien ne déborde d'un bloc brut (lien géant posé sur la page)
   for (const raw of box.querySelectorAll<HTMLElement>('div.raw')) raw.style.contain = 'paint'

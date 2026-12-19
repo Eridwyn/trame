@@ -46,12 +46,22 @@ main .editor{min-height:0}
 .editor .notelink{background:var(--accent-soft);border-radius:5px;padding:0 5px;text-decoration:none}
 .editor .notelink.off{color:var(--muted);background:var(--hover);cursor:help}
 .editor .pdfatt,.editor .yt{display:inline-block;border:1px solid var(--border);border-radius:9px;padding:6px 12px;text-decoration:none;margin:4px 0}
-.editor li[data-checked]{list-style:none}.editor li[data-checked]::before{content:"☐ ";margin-left:-20px}.editor li[data-checked="true"]::before{content:"☑ "}
+/* audit 0.3.8 : une seule case par tâche (celle de Tiptap), texte sur la même ligne, case en lecture seule */
+.editor ul[data-type="taskList"]{list-style:none;padding-left:4px}
+.editor li[data-checked]{list-style:none;display:flex;gap:8px;align-items:flex-start}
+.editor li[data-checked]>label{flex:none;margin-top:4px}
+.editor li[data-checked]>label input{width:16px;height:16px;accent-color:var(--accent);pointer-events:none}
+.editor li[data-checked]>div{flex:1;min-width:0}
+.editor li[data-checked="true"]>div{color:var(--muted);text-decoration:line-through}
 .editor .callout{border-radius:10px;padding:8px 14px;margin:10px 0}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
 .banner{background:var(--accent-soft);border-radius:9px;padding:7px 12px;font-size:13px;margin:0 0 14px}
 .cut{color:var(--muted);font-style:italic}
-@media (max-width:760px){.wrap{display:block}nav{position:static;width:auto;height:auto;border-right:none;border-bottom:1px solid var(--border)}main{padding:14px 8px 60px}main>section{border-radius:10px}}
+@media (max-width:760px){.wrap{display:block}nav{position:static;width:auto;height:auto;border-right:none;border-bottom:1px solid var(--border)}main{padding:14px 8px 60px}main>section{border-radius:10px}
+  /* audit 0.3.8 : comme dans l'appli, colonnes moins écrasées et ombre au bord du tableau qui défile */
+  .editor table{table-layout:auto;width:auto;min-width:100%}
+  .editor td,.editor th{overflow-wrap:normal;min-width:7em}
+  .editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}}
 @media print{
   nav{position:static;height:auto;width:auto;border:none;background:none;break-after:page}
   .wrap{display:block} main{padding:0} .foot{display:none}

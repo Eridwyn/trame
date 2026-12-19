@@ -23,7 +23,7 @@ html,body{margin:0;height:100%;height:100dvh;font-family:"Segoe UI",system-ui,-a
 .lp-sp{flex:1}
 .lp-btn{font:inherit;font-size:12.5px;border:1px solid rgba(127,127,160,.45);background:transparent;color:inherit;border-radius:8px;padding:4px 10px;cursor:pointer}
 .lp-btn.primary{background:#4343bf;border-color:#4343bf;color:#fff}
-.lp-info{font-size:12.5px;line-height:1.5;padding:8px 16px;background:#fff;border-bottom:1px solid rgba(127,127,160,.2);color:#555a75}
+.lp-info{font-size:12.5px;line-height:1.5;white-space:pre-line;padding:8px 16px;background:#fff;border-bottom:1px solid rgba(127,127,160,.2);color:#555a75}
 @media (prefers-color-scheme:dark){.lp-info{color:#b6b9cc}}
 .lp-info[hidden]{display:none}
 iframe{border:none;width:100%;flex:1;display:block;background:transparent}
@@ -73,7 +73,8 @@ function frame(html: string, pdf: boolean): HTMLIFrameElement {
 }
 
 const FAIL: Record<string, string> = {
-  absent: 'L’appareil de l’auteur est éteint ou Trame y est fermé (ou bien il ne partage plus rien). Tu lis la version allégée, rangée dans le lien.',
+  // audit 0.3.8 : textes pour la personne qui lit, sans détail technique (celui-ci reste derrière ⓘ)
+  absent: 'L’auteur n’est pas connecté en ce moment (appareil éteint ou Trame fermée).',
   unknown: 'L’appareil de l’auteur en ligne ne sert pas la version complète de ce lien (version figée créée sur un autre de ses appareils, ou partage expiré).',
   timeout: 'L’appareil de l’auteur n’a pas répondu à temps (en veille ? réseau qui vient de changer ?). Réessaie dans un moment.',
   clock: 'L’horloge de ton appareil semble décalée : règle la date et l’heure (mode automatique), puis réessaie.',
@@ -83,13 +84,13 @@ const FAIL: Record<string, string> = {
   denied: 'L’appareil de l’auteur a refusé ce lien.',
 }
 const GONE = 'L’auteur a retiré ce partage, ou il a expiré : il ne se lit plus. Demande un nouveau lien à la personne qui te l’a envoyé.'
-const ABOUT = 'Ce lien contient une version allégée de la note (texte, schémas, aperçus des images), lisible même quand l’auteur est hors ligne, tant qu’il ne l’a pas révoquée. La version complète arrive en direct de l’appareil de l’auteur, quand Trame y est ouverte.'
+const ABOUT = 'Ce lien contient une version allégée de la note (texte, schémas, aperçus des images), lisible même quand l’auteur est hors ligne, tant qu’il ne l’a pas révoquée. La version complète arrive en direct de l’appareil de l’auteur, quand Trame y est ouverte. Tout est chiffré : seul ce lien permet de lire la note, et il ne s’ouvre plus dès que l’auteur le retire ou qu’il expire.'
 const hour = (t: number) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
 export async function openP2P(hash: string) {
   document.head.insertAdjacentHTML('beforeend', `<style>${CSS}</style>`)
   const link = decodeLink(hash)
-  if (!link) { message('Lien incomplet', 'Ce lien de partage Trame est incomplet ou abîmé. Vérifie que tu l’as copié en entier, y compris la fin après le « # ».'); return }
+  if (!link) { message('Lien incomplet', 'Ce lien de partage Trame est incomplet ou abîmé. Vérifie que tu l’as copié en entier, jusqu’au dernier caractère.'); return }
   const share = hexOf(link.share), host = hexOf(link.host)
   // clé coupée en deux : l'autre moitié est au point de rendez-vous, tant que le lien n'est ni révoqué ni expiré
   const opened = await openKey(link, share, host)
@@ -129,9 +130,11 @@ export async function openP2P(hash: string) {
   const wrap = h('div', { className: 'lp-wrap' }, bar, info)
   document.body.replaceChildren(wrap)
   const showInfo = (on: boolean) => { info.hidden = !on; infoBtn.setAttribute('aria-expanded', String(on)) }
-  infoBtn.onclick = () => showInfo(info.hidden !== false)
+  // ⓘ : le dernier message, puis l'explication complète du lien
+  let last = ''
+  infoBtn.onclick = () => { if (info.hidden) info.textContent = last ? last + '\n\n' + ABOUT : ABOUT; showInfo(info.hidden !== false) }
   const say = (text: string, cls = '') => { pill.textContent = text; pill.className = 'lp-pill' + (cls ? ' ' + cls : '') }
-  const explain = (t: string) => { info.textContent = t + ' Tout est chiffré : la clé est coupée en deux, une moitié dans le lien (après le « # », jamais envoyée à un serveur), l’autre gardée par le point de rendez-vous de Trame jusqu’à ce que l’auteur révoque le lien.'; showInfo(true) }
+  const explain = (t: string) => { info.textContent = last = t; showInfo(true) }
   let current: HTMLIFrameElement | null = null
   const show = (f: HTMLIFrameElement, keepScroll = false) => {
     f.title = title.textContent ?? ''
@@ -221,7 +224,7 @@ export async function openP2P(hash: string) {
         say(kind === 'absent' ? 'Auteur hors ligne' : 'Version allégée', 'warn')
         retry.textContent = '↻ Réessayer'
         if (!liteDoc) message('Partage indisponible', FAIL[kind] ?? FAIL.network, retry, notify)
-        else explain(FAIL[kind] ?? FAIL.network)
+        else explain((FAIL[kind] ?? FAIL.network) + ' Tu lis une version allégée (images en aperçu).' + (canNotify ? ' Clique 🔔 Prévenez-moi pour savoir quand la version complète sera disponible.' : ''))
       }
       retry.hidden = false
       notify.hidden = !canNotify

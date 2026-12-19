@@ -68,6 +68,13 @@ export function updateBadge(next: string | null, run?: () => void) {
   const b = document.getElementById('majBadge') as HTMLButtonElement | null
   if (!b) return
   b.hidden = next === null
+  // audit 0.3.8 : barre latérale repliée, le badge est caché avec elle : une pastille sur ⟩⟩ signale la mise à jour
+  const open = document.getElementById('sideOpen')
+  if (open) {
+    open.classList.toggle('has-maj', next !== null)
+    open.setAttribute('aria-label', next === null ? 'Afficher la barre latérale' : 'Afficher la barre latérale (nouvelle version disponible)')
+    open.title = next === null ? 'Afficher la barre latérale (Ctrl+²)' : 'Afficher la barre latérale (Ctrl+²) : une nouvelle version de Trame est disponible'
+  }
   if (next === null) return
   b.textContent = next ? `⬆ Trame ${next} disponible` : '⬆ Nouvelle version prête'
   b.title = `Une nouvelle version de Trame${next ? ` (${next})` : ''} est prête : clique pour mettre à jour (tu as la ${version}).`

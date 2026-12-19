@@ -61,14 +61,17 @@ export function openShare(app: App) {
   const chosen = () => sets[mode].filter((n) => !excluded.has(n.id)).map(cleanForShare)
   function render() {
     modes.innerHTML = ''
+    // audit 0.3.8 : on compte les notes EN PLUS de celle-ci (« (1) » faisait croire à une note liée) ;
+    // aucune autre note : le choix est grisé
+    const more = (n: number) => n > 1 ? `+ ${n - 1} note${n > 2 ? 's' : ''}` : 'aucune autre note'
     const opts: [Mode, string][] = [
       ['note', `Cette note seule`],
-      ['cited', `Cette note et les notes qu’elle cite (${sets.cited.length})`],
-      ['linked', `Cette note et tout ce qui y est relié, de lien en lien (${sets.linked.length})`],
-      ['folder', `Tout le dossier « ${cur!.folder} » (${sets.folder.length})`],
+      ['cited', `Cette note et les notes qu’elle cite (${more(sets.cited.length)})`],
+      ['linked', `Cette note et tout ce qui y est relié, de lien en lien (${more(sets.linked.length)})`],
+      ['folder', `Tout le dossier « ${cur!.folder} » (${sets.folder.length} note${sets.folder.length > 1 ? 's' : ''})`],
     ]
     for (const [m, label] of opts) {
-      const r = h('input', { type: 'radio', name: 'shm', checked: mode === m })
+      const r = h('input', { type: 'radio', name: 'shm', checked: mode === m, disabled: (m === 'cited' || m === 'linked') && sets[m].length <= 1 })
       r.onchange = () => { mode = m; excluded.clear(); if (m === 'folder') title.value = cur!.folder; else if (title.value === cur!.folder) title.value = cur!.title || 'Partage'; render() }
       modes.append(h('label', {}, r, ' ', label))
     }
@@ -111,10 +114,12 @@ export function openShare(app: App) {
         h('span', { class: 'sh-link-txt' }, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · ${kind} · créé le ${fmt(l.created)} · ${state}` })))
       if (on) {
         const cp = h('button', { class: 'btn small', textContent: '📋', title: 'Copier le lien' })
+        cp.setAttribute('aria-label', 'Copier le lien') // audit 0.3.8 : nom lu clair, pas l'emoji
         cp.onclick = async () => { await navigator.clipboard.writeText(l.url); toast('Lien copié') }
         row.append(cp)
         if (l.p2p) {
           const qr = h('button', { class: 'btn small', textContent: '▦', title: 'QR code (lien court)' })
+          qr.setAttribute('aria-label', 'QR code (lien court)')
           qr.onclick = () => void dialog({ title: '▦ ' + l.title, cancel: false, ok: 'Fermer', body: h('div', {}, h('div', { class: 'p2p-qr', innerHTML: qrSvg(l.p2p!.short) }), h('p', { class: 'muted small', textContent: 'Lien court : il ne s’ouvre que si ton appareil est allumé (pas de version allégée dedans).' })) })
           row.append(qr)
         }

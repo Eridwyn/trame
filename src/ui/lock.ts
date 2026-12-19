@@ -90,8 +90,9 @@ async function welcomeFlow(v: Vault): Promise<void> {
       screen(
         h('h2', { textContent: 'Bienvenue dans Trame' }),
         h('p', { textContent: 'Tu as déjà un coffre Trame ? Retrouve tes notes là où il est rangé. Elles restent chiffrées : il faudra ton mot de passe.' }),
+        // audit 0.3.8 : « Mon NAS » seul ne disait pas que kDrive ou Nextcloud passent par là
         h('div', { class: 'lock-btns left lock-where' },
-          b('☁ Google Drive', 'drive'), b('🖧 Mon NAS', 'nas'), folderSupported() ? b('📁 Un dossier (clé USB, SynologyDrive…)', 'folder') : null),
+          b('☁ Google Drive', 'drive'), b('🖧 Mon NAS ou mon cloud (kDrive, Nextcloud…)', 'nas'), folderSupported() ? b('📁 Un dossier (clé USB, SynologyDrive…)', 'folder') : null),
         h('p', { class: 'lock-sep', textContent: 'Première fois ?' }),
         h('div', { class: 'lock-btns' }, b('＋ Créer mon coffre', 'new', 'btn primary')),
       )
@@ -418,7 +419,24 @@ export function onReturn(go: () => void, target: Window = window) {
   doc.addEventListener('keydown', onKey, true)
 }
 
-export interface Lockable { commitEditor(): void; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean> } }
+// audit 0.3.8 : la note ouverte et l'endroit où on en était, pour y revenir après le déverrouillage (pas le tableau de bord)
+const LOCK_SPOT = 'trame-verrouillee-ici'
+export interface LockSpot { note: string; top: number }
+
+/** Lu (et effacé) au démarrage de l'appli : la note à rouvrir si la page vient d'être rechargée par un verrouillage. */
+export function takeLockSpot(): LockSpot | null {
+  try {
+    const raw = sessionStorage.getItem(LOCK_SPOT)
+    sessionStorage.removeItem(LOCK_SPOT)
+    if (!raw) return null
+    const s = JSON.parse(raw) as { at?: unknown; note?: unknown; top?: unknown }
+    // même garde-fou que la marque, mais le déverrouillage peut prendre longtemps (personne partie) : 12 h
+    if (typeof s.note !== 'string' || typeof s.at !== 'number' || Date.now() - s.at > 12 * 3600_000) return null
+    return { note: s.note, top: typeof s.top === 'number' && s.top > 0 ? s.top : 0 }
+  } catch { return null }
+}
+
+export interface Lockable { commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean> } }
 
 /** Verrouille : enregistre tout, oublie la clé, recharge la page (plus rien en mémoire). */
 export async function lockNow(app: Lockable, v: Vault): Promise<boolean> {
@@ -430,6 +448,10 @@ export async function lockNow(app: Lockable, v: Vault): Promise<boolean> {
   }
   v.lock()
   try { sessionStorage.setItem(LOCK_MARK, String(Date.now())) } catch { /* navigation privée stricte : Windows Hello partira tout de suite */ }
+  try {
+    const spot = app.lockSpot?.()
+    if (spot) sessionStorage.setItem(LOCK_SPOT, JSON.stringify({ at: Date.now(), ...spot }))
+  } catch { /* tant pis : on rouvrira comme au démarrage */ }
   document.body.innerHTML = ''
   location.reload()
   return true

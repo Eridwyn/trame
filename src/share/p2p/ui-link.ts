@@ -1,5 +1,5 @@
 /** Fenêtres du lien pair à pair : réglages à la création, lien prêt (copier, QR code), limites expliquées. */
-import { h, toast, dialog } from '../../ui/dom'
+import { h, toast, hideToast, dialog } from '../../ui/dom'
 import { within } from './lite'
 import { passphrase } from '../../crypto/passphrase'
 import qrcode from 'qrcode-generator'
@@ -40,23 +40,27 @@ export function askLinkOptions(driveName: string | null): Promise<LinkChoice | n
     const via = h('select', { class: 'dlg-in' }, h('option', { value: 'p2p', textContent: isDesktop() ? 'En direct depuis ce PC (rien n’est déposé nulle part)' : 'En direct depuis cet appareil (rien n’est déposé nulle part)' }))
     if (driveName) via.append(h('option', { value: 'drive', textContent: `Déposé sur ${driveName} (ancien mode, sans version allégée)` }))
     const limits = h('ul', { class: 'p2p-limits small' })
+    // audit 0.3.8 : les 7 points restent sous un volet replié ; seule la condition principale est visible d'emblée
+    const limitsBox = h('details', { class: 'p2p-more' },
+      h('summary', { textContent: `Bon à savoir (${LIMITS(true).length} points)` }), limits)
     const fillLimits = () => { limits.replaceChildren(...LIMITS(live.checked).map((t) => h('li', { textContent: t }))) }
     live.onchange = fillLimits; fixed.onchange = fillLimits; fillLimits()
     pw.onchange = async () => { pwBox.hidden = !pw.checked; if (pw.checked && !pw1.value) { pw1.value = proposed = await suggestPassword(); advise() } }
     gen.onclick = async () => { pw1.value = proposed = await suggestPassword(); advise() }
     const err = h('p', { class: 'warn small', role: 'alert' })
+    const lead = h('p', { class: 'muted small p2p-lead', textContent: 'La version complète n’arrive que si Trame est ouverte sur un de tes appareils. Sinon, la personne lit une version allégée.' })
     const body = h('div', { class: 'p2p-opts' },
       h('label', { class: 'section-label', textContent: 'Durée' }), dur,
-      h('div', { class: 'section-label', textContent: 'Contenu' }),
-      h('label', {}, live, ' Toujours à jour : suit tes modifications'),
-      h('label', {}, fixed, ' Version figée : telle qu’aujourd’hui'),
+      h('fieldset', { class: 'p2p-set' }, h('legend', { class: 'section-label', textContent: 'Contenu' }),
+        h('label', {}, live, ' Toujours à jour : suit tes modifications'),
+        h('label', {}, fixed, ' Version figée : telle qu’aujourd’hui')),
       h('div', { class: 'section-label', textContent: 'Options' }),
       h('label', {}, pdf, ' Autoriser l’impression et le téléchargement en PDF'),
       h('p', { class: 'muted small', textContent: 'Décoché : le bouton PDF et l’impression sont retirés de la page, ce qui gêne la copie sans l’empêcher (une capture d’écran reste possible).' }),
       h('label', {}, pw, ' Protéger par un mot de passe'), pwBox,
       driveName ? h('div', {}, h('div', { class: 'section-label', textContent: 'Servi par' }), via) : null,
-      h('div', { class: 'section-label', textContent: 'Bon à savoir' }), limits, err)
-    via.onchange = () => { limits.hidden = via.value !== 'p2p' }
+      lead, limitsBox, err)
+    via.onchange = () => { limitsBox.hidden = lead.hidden = via.value !== 'p2p' }
     // mot de passe trop court : la fenêtre reste ouverte, avec l'erreur sous les options et le champ à corriger
     const validate = () => {
       if (pw.checked && pw1.value.length < 8) { err.textContent = 'Mot de passe trop court : au moins 8 caractères (ou clique 🎲 Proposer).'; pw1.focus(); return false }
@@ -92,6 +96,7 @@ export function qrSvg(text: string): string {
 
 export async function showCreated(c: Created, choice: LinkChoice) {
   const input = h('input', { class: 'dlg-in', value: c.url, readOnly: true })
+  input.setAttribute('aria-label', 'Lien de partage') // audit 0.3.8 : le champ a un nom
   const copy = h('button', { class: 'btn small primary', textContent: '📋 Copier le lien' })
   copy.onclick = async () => { await navigator.clipboard.writeText(c.url); toast('Lien copié') }
   const copyShort = h('button', { class: 'btn small', textContent: '📋 Copier le lien court' })
@@ -115,9 +120,13 @@ export async function showCreated(c: Created, choice: LinkChoice) {
 }
 
 export async function createAndShow(notes: Note[], title: string, base: string, choice: LinkChoice) {
-  toast('Préparation du lien… (aperçus des images)', 4000)
+  // audit 0.3.8 : le message n'apparaît que si la préparation dure, et s'efface dès qu'elle est finie
+  const WAIT = 'Préparation du lien… (aperçus des images)'
+  const later = setTimeout(() => toast(WAIT, 90_000), 500)
   const stop = { cancelled: false }
-  const c = await within(createP2PLink(notes, { title, expires: choice.expires, live: choice.live, pdf: choice.pdf, password: choice.password, base, stop }), 90_000)
+  let c: Created | null
+  try { c = await within(createP2PLink(notes, { title, expires: choice.expires, live: choice.live, pdf: choice.pdf, password: choice.password, base, stop }), 90_000) }
+  finally { clearTimeout(later); hideToast(WAIT) }
   // trop long : la création continue en arrière-plan, mais elle s'arrêtera avant d'enregistrer le lien
   if (!c) stop.cancelled = true
   if (!c) throw new Error('La préparation du lien a pris trop de temps (plus d’une minute et demie). Réessaie avec moins de notes ou d’images, ou envoie une page web (.html).')

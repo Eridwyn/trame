@@ -35,7 +35,7 @@ try {
 
   await page.click('#shareBtn')
   await page.waitForSelector('.dlg.share')
-  ok((await page.textContent('.sh-modes')).includes('qu’elle cite (2)'), 'note + notes citées = 2')
+  ok((await page.textContent('.sh-modes')).includes('qu’elle cite (+ 1 note)'), 'note + notes citées : « + 1 note » en plus d’elle') // audit 0.3.8 : on compte les notes en plus
   await page.click('.sh-modes label:has-text("tout ce qui y est relié")')
   ok((await page.textContent('.share .muted.small')).includes('3 notes partagées'), 'tout ce qui est relié = 3 notes')
   await shot(page, '1-fenetre')

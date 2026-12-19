@@ -32,7 +32,12 @@ try {
     const n = (id, title, content) => ({ id, title, folder: 'Réseau', doc: { type: 'doc', content }, created: 1, updated: 2, pinned: false })
     const notes = [
       n('a', 'VLAN', [{ type: 'paragraph', content: [{ type: 'text', text: 'Le VLAN 10 porte la voix.' }] }, { type: 'image', attrs: { src: png } }]),
-      n('b', 'Trunk', [{ type: 'paragraph', content: [{ type: 'text', text: 'Tag 802.1Q sur le lien montant.' }] }]),
+      n('b', 'Trunk', [{ type: 'paragraph', content: [{ type: 'text', text: 'Tag 802.1Q sur le lien montant.' }] },
+        // audit 0.3.8 : des tâches, pour vérifier qu'elles n'ont qu'une case, sur la même ligne que leur texte
+        { type: 'taskList', content: [
+          { type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Brancher le trunk' }] }] },
+          { type: 'taskItem', attrs: { checked: true }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Noter les VLAN' }] }] },
+        ] }]),
     ]
     const r = await C.createP2PLink(notes, { title: 'Cours réseau', expires: Date.now() + 864e5, live: false, pdf: false, base: location.origin + '/lire.html' })
     return { url: r.url, chars: r.chars, id: r.link.id }
@@ -52,6 +57,16 @@ try {
   ok(true, 'version complète reçue en direct : ' + await pill(lecteur).textContent())
   ok(await fr.locator('img[src^="data:image/png"]').count() === 1, 'image d’origine dans la version complète')
   ok(await fr.locator('text=Tag 802.1Q').count() >= 1, 'deuxième note présente')
+  // audit 0.3.8 : une seule case par tâche (pas de ☐ ajouté en plus), en lecture seule, texte sur la même ligne
+  await fr.locator('nav a', { hasText: 'Trunk' }).click()
+  await fr.locator('text=Brancher le trunk').waitFor()
+  const taches = await fr.locator('li[data-checked]').evaluateAll((lis) => lis.map((li) => {
+    const box = li.querySelector('input[type=checkbox]'), txt = li.querySelector(':scope > div')
+    const before = getComputedStyle(li, '::before').content
+    const b = box?.getBoundingClientRect(), t = txt?.getBoundingClientRect()
+    return { cases: li.querySelectorAll('input[type=checkbox]').length, before, off: !!box?.disabled, ligne: !!b && !!t && Math.abs(b.top - t.top) < 12 && t.left > b.right }
+  }))
+  ok(taches.length === 2 && taches.every((t) => t.cases === 1 && (t.before === 'none' || t.before === 'normal') && t.off && t.ligne), 'tâches : une seule case, en lecture seule, texte sur la même ligne ' + JSON.stringify(taches))
   await lecteur.screenshot({ path: 'e2e/out-partage-direct-1.png' })
 
   // ---------- auteur absent : la version allégée reste, message clair
