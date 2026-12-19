@@ -112,6 +112,7 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
   view.look = s
   const close = () => { view.destroy(); release(); page = null; void flushGraphPrefs() }
   page = { close }
+  const mine = page
   closeB.onclick = close
   fitB.onclick = () => view.fit()
   zIn.onclick = () => view.zoom(1.3)
@@ -123,6 +124,8 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
   let tagsFn: (id: string) => string[] = () => []
   const rebuild = (heat = true) => {
     savePrefs(prefs)
+    // index pas encore prêt : whenIndexed rappellera rebuild à la fin, avec les réglages du moment (sinon gel)
+    if (!app.search.ready) return
     const { g, tags } = graphOf(app, s, center())
     tagsFn = tags
     view.tagsOf = tags
@@ -135,7 +138,7 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
     allB.setAttribute('aria-checked', String(!s.local)); locB.setAttribute('aria-checked', String(s.local))
     allB.setAttribute('role', 'radio'); locB.setAttribute('role', 'radio')
     locB.disabled = !center()
-    needEquipment(app, s, () => { if (page) rebuild() })
+    needEquipment(app, s, () => { if (page === mine) rebuild() })
   }
   void tagsFn
   allB.onclick = () => { s.local = false; rebuild() }
@@ -161,7 +164,6 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
 
   const renderPanel = (): void => fillPanel({ app, s, prefs, view, panel, search, rebuild, renderViews, renderPanel })
   renderPanel()
-  const mine = page
   if (!whenIndexed(app, () => page === mine, () => rebuild())) count.textContent = 'Graphe en préparation…'
   ;(s.local ? locB : allB).focus()
 }

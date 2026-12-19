@@ -792,7 +792,7 @@ export class SyncManager {
       : [
         h('p', { textContent: this.storage
           ? `${where}. ${s.kind === 'error' ? '⚠ ' + s.msg : s.kind === 'reconnect' ? '⚠ accès à réautoriser' : last ? 'Dernière synchro : ' + new Date(last).toLocaleString('fr-FR') : ''}`
-          : 'Pas de synchro. Choisis un dossier (clé USB, dossier SynologyDrive), ton NAS en direct (WebDAV) ou Google Drive : Trame y range ton coffre (chiffré), et tes autres PC peuvent s’y synchroniser.' }),
+          : 'Pas de synchro. Choisis un dossier (clé USB, dossier SynologyDrive), ton NAS ou ton cloud, ou Google Drive : Trame y range ton coffre (chiffré), et tes autres appareils peuvent s’y synchroniser.' }),
         h('div', { class: 'lock-btns left' },
           act('📁 Dossier…', () => this.choose(), this.storage ? 'btn' : 'btn primary'),
           act('🖧 Mon NAS ou mon cloud (kDrive, Nextcloud…)…', () => this.chooseWebDav(), this.storage ? 'btn' : 'btn primary'),
