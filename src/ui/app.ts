@@ -383,6 +383,7 @@ export class App {
       }
       const persist = async () => {
         this.commitEditor()
+        this.store.writeJournalNow() // audit v6 ciblé : filet si la fermeture coupe avant la fin de l'enregistrement
         await this.store.flush()
         const st = this.store.state
         return !!into && !this.store.readOnly && !!this.store.get(into) && !(st.kind === 'error' && st.ids.includes(into))

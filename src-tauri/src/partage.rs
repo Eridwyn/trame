@@ -77,7 +77,7 @@ fn montrer<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// « Quitter » : la page enregistre d'abord (comme en fermant la fenêtre) puis ferme Trame ;
-/// si elle ne répond pas, Trame quitte quand même au bout de 8 s.
+/// si elle ne répond pas, Trame quitte quand même au bout de 25 s (la fenêtre peut prendre 20 s pour un dessin ouvert).
 fn quitter_proprement<R: Runtime>(app: &AppHandle<R>) {
     if app.emit("trame-quitter", ()).is_err() {
         app.exit(0);
@@ -85,7 +85,7 @@ fn quitter_proprement<R: Runtime>(app: &AppHandle<R>) {
     }
     let h = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(8)).await;
+        tokio::time::sleep(Duration::from_secs(25)).await;
         h.exit(0);
     });
 }
