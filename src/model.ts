@@ -23,6 +23,12 @@ export interface Note {
   imported?: number
   /** Provenance d'un import de dossier (« dossier:<chemin> »), pour réimporter sans doublon. */
   origin?: string
+  /**
+   * Import de dossier : fichiers repris dans cette note, « chemin|taille|date de modification »
+   * (le fichier de la note et les images qu'elle montre, ou ceux d'une note « Images » / « Fichiers »).
+   * Au réimport, seuls ceux-là sont sautés. Absent (import d'avant 0.3.8) : on se fie à `origin`.
+   */
+  parts?: string[]
   /** Modèle (note du dossier « Modèles ») : dossier où ranger les notes créées avec lui. */
   tplFolder?: string
   /** Modèle : titre des notes créées (avec ses champs, ex. « TP {sujet} · {date} »). Absent : le titre du modèle. */

@@ -49,24 +49,23 @@ describe('import d’un dossier', () => {
     expect(again.already).toBe(8)
   })
 
-  it('Markdown d’Obsidian : liens [[ ]] → liens entre notes, image montrée dans la note, tableau, en-tête YAML retiré', async () => {
+  it('Markdown d’Obsidian : liens [[ ]] → liens entre notes, image montrée dans la note, tableau, en-tête YAML gardé en bloc de code', async () => {
     const p = planImport(TREE)
     const r = new Resolver(p)
     const cmd = p.singles.find((e) => e.name === '01_Commandes.md')!
     const ip = p.singles.find((e) => e.name === 'Réseau IP.md')!
-    const used = new Map()
-    const m = await mdToHtml(await cmd.file.text(), cmd, r, used)
+    const m = await mdToHtml(await cmd.file.text(), cmd, r)
     const doc = await htmlToDoc(m.html, m.images)
     const t = text(doc)
     expect(t).toContain(`"type":"noteLink","attrs":{"id":"${ip.id}"`)
     expect(t).toMatch(/"type":"image","attrs":\{"src":"asset:/)
     expect(t).toContain('"type":"table"')
     expect(t).toContain('☐')
-    expect([...used.keys()]).toEqual(['Formation TSSR/Linux/schema.png'])
+    expect([...m.images.values()].map((e) => e.rel)).toEqual(['Formation TSSR/Linux/schema.png'])
 
-    const m2 = await mdToHtml(await ip.file.text(), ip, r, used)
+    const m2 = await mdToHtml(await ip.file.text(), ip, r)
     const t2 = text(await htmlToDoc(m2.html, m2.images))
-    expect(t2).not.toContain('tags')
+    expect(t2).toMatch(/^\{"type":"doc","content":\[\{"type":"codeBlock","attrs":\{[^}]*\},"content":\[\{"type":"text","text":"tags: x\\n"\}\]\}/) // en-tête YAML gardé, lisible
     expect(t2).toContain(`"id":"${cmd.id}"`)
   })
 

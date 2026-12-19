@@ -8,7 +8,8 @@
  *  - le reste (.zip, .doc, .xlsx…) → une note « Fichiers » avec les pièces jointes.
  *
  * Les dossiers cachés (.obsidian, .git…) et les fichiers système sont ignorés. Chaque note garde
- * son origine : réimporter le même dossier ne crée pas de doublon.
+ * son origine et la liste des fichiers qu'elle reprend (chemin, taille, date) : réimporter le même
+ * dossier ne crée pas de doublon, et ce qui a été ajouté depuis est importé.
  */
 import { generateJSON, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
@@ -26,7 +27,7 @@ const MAX_TEXT = 2 * 1024 * 1024
 
 export interface InFile { file: File; rel: string }
 export interface Entry { file: File; rel: string; dir: string[]; name: string; kind: Kind; id: string }
-export interface Group { dir: string[]; kind: 'images' | 'files'; entries: Entry[]; id: string; origin: string }
+export interface Group { dir: string[]; kind: 'images' | 'files'; entries: Entry[]; id: string; origin: string; /** 2, 3… : il y a déjà une note pour ce dossier (fichiers ajoutés depuis) */ nth?: number }
 export interface Plan {
   root: string
   /** une note par fichier (PDF, Word, md, texte…) */
@@ -35,9 +36,13 @@ export interface Plan {
   groups: Group[]
   /** images montrées dans un .md (rangées dans la note du .md, pas dans « Images ») */
   embedded: Map<string, Entry>
+  /** toutes les images et vidéos du dossier, déjà importées comprises : un .md nouveau peut les montrer */
+  media: Entry[]
   folders: string[]
   skipped: { rel: string; why: string }[]
   already: number
+  /** fichiers déjà importés mais modifiés depuis (ou d'un autre dossier de même nom) : pas repris, sauf si demandé */
+  changed: number
   counts: Record<Kind, number>
   bytes: number
 }
@@ -61,11 +66,83 @@ const SYSTEM = /^(thumbs\.db|desktop\.ini|\.ds_store|~\$.*|.*\.tmp|.*\.crdownloa
 export const folderName = (dir: string[]) => dir.join(SEP)
 export const originOf = (rel: string) => 'dossier:' + rel
 export const baseName = (name: string) => name.replace(/\.[^.]+$/, '') || name
+/** Repère d'un fichier importé (rangé dans Note.parts) : chemin, taille et date de modification. */
+export const partOf = (e: { rel: string; file: File }) => `${e.rel}|${e.file.size}|${e.file.lastModified}`
+const relOfPart = (p: string) => p.split('|').slice(0, -2).join('|')
 
-/** Fichiers choisis → plan d'import (rien n'est écrit). existing = origines déjà importées. */
-export function planImport(files: InFile[], existing: Set<string> = new Set()): Plan {
+/** Ce qui a déjà été importé (d'après les notes du coffre). */
+export interface Known {
+  /** chemin → repères des fichiers importés sous ce chemin (notes avec `parts`) */
+  parts: Map<string, Set<string>>
+  /** notes d'avant 0.3.8 (sans `parts`) : origine → date d'import (undefined : inconnue) et noms montrés */
+  legacy: Map<string, { imported?: number; names?: Set<string> }>
+  /** nombre de notes « Images » / « Fichiers » déjà là, par origine */
+  groups: Map<string, number>
+}
+
+const GROUP_ORIGIN = /\/#(images|files)$/
+/** Noms de fichiers cités dans une note « Images » / « Fichiers » (légende, nom de la pièce jointe, texte). */
+function namesIn(d: JSONContent | undefined, out = new Set<string>()): Set<string> {
+  if (!d) return out
+  for (const k of ['alt', 'caption', 'name']) { const v = d.attrs?.[k]; if (typeof v === 'string' && v) out.add(v) }
+  if (d.text) out.add(d.text.trim())
+  for (const c of d.content ?? []) namesIn(c, out)
+  return out
+}
+
+/** Notes du coffre (hors corbeille) → ce qui est déjà importé. */
+export function knownFrom(notes: Iterable<Pick<Note, 'origin' | 'parts' | 'imported' | 'doc' | 'trashed'>>): Known {
+  const k: Known = { parts: new Map(), legacy: new Map(), groups: new Map() }
+  for (const n of notes) {
+    if (n.trashed || !n.origin) continue
+    const group = GROUP_ORIGIN.test(n.origin)
+    if (group) k.groups.set(n.origin, (k.groups.get(n.origin) ?? 0) + 1)
+    if (n.parts) {
+      for (const p of n.parts) { const r = relOfPart(p); if (!k.parts.has(r)) k.parts.set(r, new Set()); k.parts.get(r)!.add(p) }
+    } else {
+      // import d'avant 0.3.8 : une note par origine, sans la liste de ses fichiers
+      const prev = k.legacy.get(n.origin)
+      const names = group ? namesIn(n.doc, prev?.names) : undefined
+      k.legacy.set(n.origin, { imported: Math.max(prev?.imported ?? 0, n.imported ?? 0) || undefined, names })
+    }
+  }
+  return k
+}
+
+/** Ancienne forme (ensemble d'origines) : chaque origine vaut « tout est importé ». */
+const fromOrigins = (s: Set<string>): Known => ({
+  parts: new Map(), groups: new Map([...s].filter((o) => GROUP_ORIGIN.test(o)).map((o) => [o, 1])),
+  legacy: new Map([...s].map((o) => [o, {}])),
+})
+
+type Status = 'new' | 'already' | 'changed'
+function statusOf(e: Entry, k: Known, groupOrigin?: string): Status {
+  const mine = k.parts.get(e.rel)
+  if (mine) return mine.has(partOf(e)) ? 'already' : 'changed'
+  const old = k.legacy.get(originOf(e.rel))
+  if (old) return old.imported === undefined || e.file.lastModified <= old.imported ? 'already' : 'changed'
+  const g = groupOrigin ? k.legacy.get(groupOrigin) : undefined
+  if (g) {
+    // note « Images » / « Fichiers » d'avant 0.3.8 : déjà là à l'import (montré dans la note ou par un .md) = déjà importé
+    if (g.imported === undefined || e.file.lastModified <= g.imported) return 'already'
+    return g.names?.has(e.name) ? 'changed' : 'new'
+  }
+  return 'new'
+}
+
+/**
+ * Fichiers choisis → plan d'import (rien n'est écrit). existing = ce qui est déjà importé (knownFrom),
+ * ou un ensemble d'origines. withChanged : reprendre aussi les fichiers déjà importés mais modifiés depuis.
+ */
+export function planImport(files: InFile[], existing: Set<string> | Known = new Set(), opts: { withChanged?: boolean } = {}): Plan {
+  const known = existing instanceof Set ? fromOrigins(existing) : existing
+  const take = (st: Status, n = 1) => {
+    if (st === 'already') { plan.already += n; return false }
+    if (st === 'changed' && !opts.withChanged) { plan.changed += n; return false }
+    return true
+  }
   const counts = Object.fromEntries(['pdf', 'word', 'md', 'text', 'code', 'html', 'image', 'video', 'other'].map((k) => [k, 0])) as Record<Kind, number>
-  const plan: Plan = { root: '', singles: [], groups: [], embedded: new Map(), folders: [], skipped: [], already: 0, counts, bytes: 0 }
+  const plan: Plan = { root: '', singles: [], groups: [], embedded: new Map(), media: [], folders: [], skipped: [], already: 0, changed: 0, counts, bytes: 0 }
   const groups = new Map<string, Group>()
   const folders = new Set<string>()
   for (const { file, rel } of [...files].sort((a, b) => a.rel.localeCompare(b.rel, 'fr', { numeric: true }))) {
@@ -80,22 +157,26 @@ export function planImport(files: InFile[], existing: Set<string> = new Set()): 
     let kind = classify(name)
     if ((kind === 'text' || kind === 'code' || kind === 'md' || kind === 'html') && file.size > MAX_TEXT) kind = 'other'
     const e: Entry = { file, rel, dir, name, kind, id: uid() }
-    plan.counts[kind]++
-    plan.bytes += file.size
     if (kind === 'image' || kind === 'video' || kind === 'other') {
       const gk = kind === 'other' ? 'files' : 'images'
       const key = folderName(dir) + '#' + gk
       let g = groups.get(key)
       if (!g) groups.set(key, (g = { dir, kind: gk, entries: [], id: uid(), origin: originOf(dir.join('/') + '/#' + gk) }))
+      if (gk === 'images') plan.media.push(e)
+      if (!take(statusOf(e, known, g.origin))) continue
       g.entries.push(e)
     } else {
-      if (existing.has(originOf(rel))) { plan.already++; continue }
+      if (!take(statusOf(e, known))) continue
       plan.singles.push(e)
     }
+    plan.counts[kind]++
+    plan.bytes += file.size
     for (let i = 1; i <= dir.length; i++) folders.add(folderName(dir.slice(0, i)))
   }
   for (const g of groups.values()) {
-    if (existing.has(g.origin)) { plan.already += g.entries.length; continue }
+    if (!g.entries.length) continue
+    const n = known.groups.get(g.origin)
+    if (n) g.nth = n + 1
     plan.groups.push(g)
   }
   plan.folders = [...folders]
@@ -115,7 +196,8 @@ export class Resolver {
   private byPath = new Map<string, Entry>()
   private titles = new Map<string, { id: string; title: string }>()
   constructor(plan: Plan, others: { id: string; title: string }[] = []) {
-    const all = [...plan.singles, ...plan.groups.flatMap((g) => g.entries)]
+    // les .md déjà importés ne sont pas là (leur note est dans others) ; les images, toutes (même fichier = même pièce du coffre)
+    const all = [...plan.singles, ...plan.groups.flatMap((g) => g.entries), ...plan.media]
     for (const n of others) if (n.title) this.titles.set(norm(n.title), n)
     for (const e of all) {
       if (!this.byName.has(norm(e.name))) this.byName.set(norm(e.name), e)
@@ -143,14 +225,54 @@ const NOTE_MARK = 'trame-note:'
 const escMd = (s: string) => s.replace(/[[\]()\\]/g, '\\$&')
 
 /**
- * Markdown → HTML. Les images (![[x.png]], ![](x.png)) et liens [[Note]] vers des fichiers de
- * l'import sont remplacés par des marques résolues ensuite. used reçoit les images montrées.
+ * Met de côté le code (blocs ``` / ~~~ et `code en ligne`) : les liens et images d'Obsidian ne sont
+ * cherchés qu'en dehors (un `if [[ -f x ]]` de bash reste tel quel). back() remet le code à sa place.
  */
-export async function mdToHtml(md: string, from: Entry, r: Resolver, used: Map<string, Entry>): Promise<{ html: string; images: Map<string, Entry> }> {
+export function shieldCode(md: string): { text: string; back: (s: string) => string } {
+  const kept: string[] = []
+  const keep = (s: string) => `\uE000${kept.push(s) - 1}\uE001`
+  const lines = md.split(/(?<=\n)/)
+  let out = ''
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})(.*)$/.exec(lines[i].replace(/\r?\n$/, ''))
+    if (!m || (m[1][0] === '`' && m[2].includes('`'))) { out += lines[i]; continue }
+    const close = new RegExp(`^[ \\t]*(?:>[ \\t]*)*${m[1][0] === '`' ? '`' : '~'}{${m[1].length},}[ \\t]*$`)
+    let j = i + 1
+    while (j < lines.length && !close.test(lines[j].replace(/\r?\n$/, ''))) j++
+    const block = lines.slice(i, j + 1).join('')
+    const nl = /\r?\n$/.exec(block)?.[0] ?? ''
+    out += keep(block.slice(0, block.length - nl.length)) + nl
+    i = j
+  }
+  // code en ligne : même nombre d'accents graves pour ouvrir et fermer, sans ligne vide entre les deux
+  out = out.replace(/(?<![`\\])(`+)(?!`)(?:[^`\n]|\n(?![ \t]*\n)|`+(?=[^`]))*?(?<!`)\1(?!`)/g, (c) => keep(c))
+  const back = (t: string): string => {
+    for (let n = 0; n < 5 && t.includes('\uE000'); n++) t = t.replace(/\uE000(\d+)\uE001/g, (all, i: string) => kept[+i] ?? all)
+    return t
+  }
+  return { text: out, back }
+}
+
+/** En-tête YAML d'Obsidian (tags, alias, dates) : gardé, en bloc de code « yaml » en tête de note. */
+function frontMatter(t: string): string {
+  const m = /^---\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(t)
+  if (!m) return t
+  const body = (m[1] ?? '').trim()
+  if (!body) return t.slice(m[0].length)
+  const fence = /^[ \t]*~{3,}/m.test(body) ? '````' : '~~~'
+  return `${fence}yaml\n${body}\n${fence}\n\n` + t.slice(m[0].length)
+}
+
+/**
+ * Markdown → HTML. Les images (![[x.png]], ![](x.png)) et liens [[Note]] vers des fichiers de
+ * l'import sont remplacés par des marques résolues ensuite (hors code). images : celles montrées.
+ */
+export async function mdToHtml(md: string, from: Entry, r: Resolver): Promise<{ html: string; images: Map<string, Entry> }> {
   const { marked } = await import('marked')
   const images = new Map<string, Entry>()
-  const img = (e: Entry, alt: string) => { images.set(e.id, e); used.set(e.rel, e); return `![${escMd(alt)}](${IMG_MARK}${e.id})` }
-  let t = md.replace(/^﻿/, '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '') // en-tête YAML (Obsidian)
+  const img = (e: Entry, alt: string) => { images.set(e.id, e); return `![${escMd(alt)}](${IMG_MARK}${e.id})` }
+  const shield = shieldCode(frontMatter(md.replace(/^\uFEFF/, '')))
+  let t = shield.text
   // ![[fichier]] : image montrée, ou lien vers la note du fichier
   t = t.replace(/!\[\[([^\]]+)\]\]/g, (all, target: string) => {
     const e = r.file(target, from)
@@ -175,7 +297,7 @@ export async function mdToHtml(md: string, from: Entry, r: Resolver, used: Map<s
     const e = r.file(src, from)
     return e && e.kind === 'md' ? `[${txt}](${NOTE_MARK}${e.id})` : all
   })
-  const html = await marked.parse(t, { gfm: true, breaks: false })
+  const html = await marked.parse(shield.back(t), { gfm: true, breaks: false })
   return { html, images }
 }
 
@@ -212,14 +334,14 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 /** Texte brut → paragraphes. */
 export function textToDoc(t: string): JSONContent {
-  const html = t.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/).filter((p) => p.trim()).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')
+  const html = t.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split(/\n{2,}/).filter((p) => p.trim()).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')
   return generateJSON(html || '<p></p>', schemaExtensions())
 }
 
 /** Script, configuration… → bloc de code. */
 export function codeToDoc(t: string, name: string): JSONContent {
   const lang = (/\.([^.]+)$/.exec(name)?.[1] || '').toLowerCase()
-  return { type: 'doc', content: [{ type: 'codeBlock', attrs: { language: lang || null }, content: t ? [{ type: 'text', text: t.replace(/^﻿/, '').replace(/\r\n?/g, '\n') }] : [] }] }
+  return { type: 'doc', content: [{ type: 'codeBlock', attrs: { language: lang || null }, content: t ? [{ type: 'text', text: t.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n') }] : [] }] }
 }
 
 /** Note « Images » ou « Fichiers » d'un dossier. */
@@ -237,12 +359,13 @@ export async function groupDoc(g: Group, onEach?: () => void): Promise<JSONConte
 
 export function groupTitle(g: Group): string {
   const last = g.dir[g.dir.length - 1]
-  if (g.kind === 'images') return g.entries.length === 1 ? baseName(g.entries[0].name) : `Images — ${last}`
-  return `Fichiers — ${last}`
+  const nth = g.nth ? ` (${g.nth})` : ''
+  if (g.kind === 'images') return g.entries.length === 1 ? baseName(g.entries[0].name) : `Images — ${last}${nth}`
+  return `Fichiers — ${last}${nth}`
 }
 
-export function makeNote(id: string, title: string, folder: string, doc: JSONContent, origin: string, t = Date.now()): Note {
-  return { id, title, folder, doc, created: t, updated: t, pinned: false, origin, imported: t }
+export function makeNote(id: string, title: string, folder: string, doc: JSONContent, origin: string, t = Date.now(), parts?: string[]): Note {
+  return { id, title, folder, doc, created: t, updated: t, pinned: false, origin, imported: t, ...(parts ? { parts } : {}) }
 }
 
 // ------------------------------------------------------------------ affichage en arbre des dossiers « A / B / C »
