@@ -10,8 +10,8 @@ import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
 import type { Note } from '../model'
 import { backlinks } from './collect'
-import { anchor, pageFromBodies, type PageOpts } from './page'
-export { anchor, noteCss, type PageOpts } from './page'
+import { anchor, pageFromBodies, loadNoteCss, type PageOpts } from './page'
+export { anchor, noteCss, loadNoteCss, type PageOpts } from './page'
 
 
 /** Remplace les références internes (asset:…, dessins dont les images sont à part) par des data: autonomes. */
@@ -114,6 +114,7 @@ export function buildPage(notes: Note[], opts: PageOpts): string {
 /** Tout en un : intègre les fichiers puis construit la page (inline : conversion des fichiers, gardée en mémoire par l'entretien des liens). */
 export async function makePage(notes: Note[], opts: PageOpts, inline?: (src: string) => Promise<string>): Promise<string> {
   await loadCodeColors() // chargées à la demande : la page partagée a ses couleurs dès la première fois
+  await loadNoteCss() // styles des notes, chargés à la demande aussi
   const ready = await Promise.all(notes.map(async (n) => ({ ...n, doc: await inlineDoc(n.doc, inline) })))
   return buildPage(ready, opts)
 }

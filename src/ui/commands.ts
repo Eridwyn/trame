@@ -99,7 +99,11 @@ export function appCommands(): Command[] {
     { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
     { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
     { name: 'ranger', icon: '✨', label: 'Ranger mes notes avec l’IA (plan de dossiers à cocher)', also: ['organiser', 'trier', 'classer'], mod: 'ia', when: (a) => !a.readOnly, run: (a) => void openOrganize(a) },
-    { name: 'annuler-rangement', icon: '↶', label: 'Annuler le dernier rangement par l’IA', mod: 'ia', when: () => canUndoOrganize(), run: (a) => void undoOrganize(a).then((k) => toast(`Rangement annulé : ${k} note(s) remise(s) en place`)) },
+    { name: 'annuler-rangement', icon: '↶', label: 'Annuler le dernier rangement par l’IA', mod: 'ia', when: () => canUndoOrganize(), run: (a) => {
+      // audit 0.3.8 bis : en lecture seule, dit pourquoi au lieu de « 0 note remise en place »
+      if (a.readOnly) { toast('Lecture seule : Trame est déjà ouverte dans un autre onglet'); return }
+      void undoOrganize(a).then((k) => toast(`Rangement annulé : ${k} note(s) remise(s) en place`))
+    } },
     { name: 'ia', icon: '✨', label: 'Assistant IA (Alt+I)', also: ['assistant', 'claude'], mod: 'ia', run: (a) => openAI(a) },
     { name: 'dossier', icon: '📁', label: 'Nouveau dossier', when: (a) => !a.readOnly, run: (a, arg) => void a.addFolder(undefined, arg || undefined) },
     { name: 'epingler', icon: '📌', label: 'Épingler / désépingler la note', when: note, run: click('#pinBtn') },

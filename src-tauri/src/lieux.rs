@@ -141,11 +141,34 @@ impl Choisis {
         Choisis { fichier, liste: std::sync::Mutex::new(liste), repris }
     }
 
+    /// audit 0.3.8 bis : au démarrage de l'exe. Le témoin est écrit TOUT DE SUITE (et plus seulement quand la
+    /// page appelle `dossiers_anciens`) : la reprise des anciens réglages n'est possible que pendant le premier
+    /// lancement d'une installation, jamais à un lancement suivant où la page ne l'aurait pas encore faite.
+    pub fn au_demarrage(fichier: PathBuf) -> Choisis {
+        let c = Choisis::charger(fichier);
+        c.ecrire_temoin();
+        c
+    }
+
+    fn ecrire_temoin(&self) {
+        let temoin = self.fichier.with_extension("repris");
+        if temoin.exists() {
+            return;
+        }
+        if let Some(d) = temoin.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(&temoin, b"1");
+    }
+
     /// audit 0.3.8 (M5 de 0.3.4, sécurité n°4) : les dossiers rangés dans les réglages de la page avant 0.3.0
     /// (`sync:native`, `sync:native-plus`) deviennent « choisis », UNE SEULE FOIS par installation (fichier
     /// témoin, et une fois par lancement même s'il ne s'écrit pas). Ils restent ensuite permis même si leur
     /// coffre.json disparaît un moment (resynchro OneDrive, lecteur débranché), et la règle « contient
     /// coffre.json », qui permettait n'importe quel dossier contenant un coffre, n'a plus lieu d'être.
+    /// audit 0.3.8 bis : seul un dossier qui contient DÉJÀ un coffre.json est repris (un réglage d'avant 0.3.0
+    /// est un coffre déjà synchronisé) : une page piégée qui devancerait la vraie ne peut pas faire « choisir »
+    /// un dossier quelconque du PC (.ssh, Documents…).
     /// Rend le nombre de dossiers repris (0 : déjà fait).
     pub fn reprendre_anciens(&self, lieux: &Lieux, formes: &[String]) -> usize {
         use std::sync::atomic::Ordering;
@@ -155,15 +178,14 @@ impl Choisis {
         let mut n = 0;
         for f in formes.iter().take(ANCIENS_MAX) {
             if let Ok(p) = lieux.resoudre(f) {
+                if !p.join("coffre.json").is_file() {
+                    continue;
+                }
                 self.ajouter(lieux.portable(&p));
                 n += 1;
             }
         }
-        let temoin = self.fichier.with_extension("repris");
-        if let Some(d) = temoin.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let _ = std::fs::write(&temoin, b"1");
+        self.ecrire_temoin();
         n
     }
 
@@ -258,20 +280,45 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let l = Lieux::a(t.path().join("Trame"), true);
         let f = t.path().join("Trame").join("Trame-donnees").join("dossiers-choisis.json");
-        let c = Choisis::charger(f.clone());
-        // dossier « en plus » réglé avant 0.3.0, coffre.json momentanément absent (resynchro OneDrive)
+        let c = Choisis::au_demarrage(f.clone());
+        // dossier « en plus » réglé avant 0.3.0 (il contient un coffre) ; .ssh n'en contient pas : refusé
         let plus = t.path().join("OneDrive").join("Trame-coffre");
+        std::fs::create_dir_all(&plus).unwrap();
+        std::fs::write(plus.join("coffre.json"), b"{}").unwrap();
+        let ssh = t.path().join("Users").join("x").join(".ssh");
+        std::fs::create_dir_all(&ssh).unwrap();
         let forme = plus.to_string_lossy().into_owned();
         assert!(!l.racine_permise(&c, &plus));
-        assert_eq!(c.reprendre_anciens(&l, &[forme.clone(), "relatif".into()]), 1);
+        assert_eq!(c.reprendre_anciens(&l, &[forme.clone(), ssh.to_string_lossy().into_owned(), "relatif".into()]), 1);
+        assert!(!l.racine_permise(&c, &ssh), "sans coffre.json : jamais repris");
+        // repris : permis ensuite même si coffre.json disparaît un moment (resynchro OneDrive)
+        std::fs::remove_file(plus.join("coffre.json")).unwrap();
         assert!(l.racine_permise(&c, &plus), "repris : permis même sans coffre.json");
         // une seule fois : ni à ce lancement, ni aux suivants (fichier témoin)
         let autre = t.path().join("Autre");
+        std::fs::create_dir_all(&autre).unwrap();
+        std::fs::write(autre.join("coffre.json"), b"{}").unwrap();
         assert_eq!(c.reprendre_anciens(&l, &[autre.to_string_lossy().into_owned()]), 0);
-        let c2 = Choisis::charger(f);
+        let c2 = Choisis::au_demarrage(f);
         assert_eq!(c2.reprendre_anciens(&l, &[autre.to_string_lossy().into_owned()]), 0);
         assert!(!l.racine_permise(&c2, &autre));
         assert!(l.racine_permise(&c2, &plus));
+    }
+
+    #[test]
+    fn temoin_ecrit_au_demarrage() {
+        // un lancement où la page n'a pas appelé dossiers_anciens : au suivant, plus de reprise possible
+        let t = tempfile::tempdir().unwrap();
+        let l = Lieux::a(t.path().join("Trame"), true);
+        let f = t.path().join("Trame").join("Trame-donnees").join("dossiers-choisis.json");
+        drop(Choisis::au_demarrage(f.clone()));
+        assert!(f.with_extension("repris").exists());
+        let piege = t.path().join("Piege");
+        std::fs::create_dir_all(&piege).unwrap();
+        std::fs::write(piege.join("coffre.json"), b"{}").unwrap();
+        let c = Choisis::au_demarrage(f);
+        assert_eq!(c.reprendre_anciens(&l, &[piege.to_string_lossy().into_owned()]), 0);
+        assert!(!l.racine_permise(&c, &piege));
     }
 
     #[test]

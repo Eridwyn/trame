@@ -62,7 +62,8 @@ pub fn run() {
     let lieux = lieux::Lieux::detecter();
     let donnees = lieux.donnees.clone();
     // dossiers choisis dans la fenêtre « Choisir un dossier » : seuls permis au coffre (avec @cle)
-    let choisis = lieux::Choisis::charger(donnees.join("dossiers-choisis.json"));
+    // audit 0.3.8 bis : témoin de reprise des anciens réglages écrit dès le démarrage (premier lancement seulement)
+    let choisis = lieux::Choisis::au_demarrage(donnees.join("dossiers-choisis.json"));
     // Trame.exe lancé par un double-clic sur un .trame (ou « Ouvrir avec ») : le paquet attend le coffre
     let au_lancement = ouvrir::AOuvrir::default();
     let args: Vec<String> = std::env::args().collect();

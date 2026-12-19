@@ -18,7 +18,7 @@ import { safeUrl } from '../../sanitize'
 import { loadCodeColors } from '../../editor/code'
 import type { Note } from '../../model'
 import { inlineDoc, noteBody } from '../render'
-import { pageFromBodies } from '../page'
+import { pageFromBodies, loadNoteCss } from '../page'
 import { backlinks } from '../collect'
 import { SealCore, tokenText, type FullMeta, type SealFile, type SealReply, type SealRequest, type Slot } from './seal-core'
 
@@ -146,6 +146,7 @@ export async function sealFull(notes: Note[], title: string, expires: number | n
   const sharedKey = [...shared].sort().join('\n')
   const back = backlinks(notes)
   const list = await Promise.all(notes.map((n) => bodyOf(n, shared, sharedKey)))
+  await loadNoteCss()
   const page = pageFromBodies(notes.map((n, i) => ({ id: n.id, title: n.title, folder: n.folder, updated: n.updated, html: list[i].html, back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })), { title })
   const meta: FullMeta = { title, expires, pdf, updated: Math.max(0, ...notes.map((n) => n.updated)) }
   return sealIn(full, { meta, page, nonce: NONCE, slots: list.flatMap((b) => b.slots) })

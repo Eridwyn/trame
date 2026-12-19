@@ -44,6 +44,7 @@ import { Dashboard, settingsBlock, dayTitle, JOURNAL } from './dashboard'
 import { attachPalette, openPalette, setCommands, wirePalette } from './palette'
 import { appCommands } from './commands'
 import { loadGraphPrefsFromVault, setGraphPrefsWritable } from '../graph/prefs'
+import { peekUndo } from '../ai/organize-undo'
 import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
 
 const ALL = '__all', TRASH = '__trash'
@@ -123,6 +124,8 @@ export class App {
     // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
     if (!this.readOnly) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
     await this.store.load()
+    // audit 0.3.8 bis : « Annuler le dernier rangement par l'IA » reste proposé après un rechargement
+    await peekUndo(!this.readOnly).catch((e) => console.warn('Trame : annulation du rangement', e))
     await loadModules()
     setGraphPrefsWritable(!this.readOnly)
     await loadGraphPrefsFromVault().catch((e) => console.warn('Trame : réglages du graphe', e))

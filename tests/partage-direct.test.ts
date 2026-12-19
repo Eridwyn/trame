@@ -6,7 +6,7 @@ import { solvePow } from '../src/share/p2p/pow-solve'
 import { Room, hostIdOf, pushEndpointOk, MAX_SUBS, type RoomIO, type Sock, type Sub } from '../rdv/src/room'
 import { addCandidates, hideLocal, privateHosts } from '../src/share/p2p/peer'
 import { packLite, unpackLite, markImages, PLACEHOLDER, linkChars } from '../src/share/p2p/lite'
-import { litePage } from '../src/share/p2p/lite-read'
+import { litePage, loadNoteCss } from '../src/share/p2p/lite-read'
 import { fitsIn } from '../src/share/p2p/ui-link'
 import * as envelope from '../src/crypto/envelope'
 import { random } from '../src/crypto/bytes'
@@ -280,7 +280,8 @@ describe('version allégée', () => {
     expect(JSON.stringify(doc)).toContain('svg')
     expect(JSON.stringify(doc)).toContain('Vidéo')
   })
-  it('emballage et page reconstruite', () => {
+  it('emballage et page reconstruite', async () => {
+    await loadNoteCss()
     const meta = { v: 2 as const, title: 'Tuto AD', when: Date.now(), expires: null, dropped: 0, notes: [{ id: 'a', title: 'Étape 1', folder: 'AD', updated: 1, html: `<p>Ouvre</p><img src="${PLACEHOLDER}#T0">` }] }
     const back = unpackLite(packLite(meta, Uint8Array.of(1, 2, 3)))
     expect(back.meta.title).toBe('Tuto AD')

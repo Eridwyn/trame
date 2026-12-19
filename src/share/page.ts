@@ -2,13 +2,25 @@
  * Assemblage de la page partagée à partir du HTML déjà prêt de chaque note (sans l'éditeur) :
  * sert à la page complète (render.ts) et à la version allégée d'un lien, reconstruite par la page de lecture.
  */
-import appCss from '../styles.css?raw'
+
+/**
+ * audit 0.3.8 bis (perfs M1) : la feuille de l'appli en texte (≈ 86 ko, 20 ko gzip) n'est plus dans le morceau
+ * chargé au démarrage : elle est lue à la demande, au moment de fabriquer une page (loadNoteCss, attendue par
+ * makePage, sealFull et la page de lecture avant pageFromBodies).
+ */
+let appCss: string | null = null
+let loading: Promise<string> | null = null
+/** La page de lecture, qui l'a déjà dans son propre morceau (rien à charger après coup, même réseau coupé). */
+export function setNoteCss(css: string) { appCss = css; loading = Promise.resolve(css) }
+export function loadNoteCss(): Promise<string> {
+  return (loading ??= import('../styles.css?raw').then((m) => (appCss = m.default), (e) => { loading = null; throw e }))
+}
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 export const anchor = (id: string) => 'n-' + id.replace(/[^\w-]/g, '_')
 
 /** Les règles de mise en forme des notes, reprises de l'appli (le thème sombre suit celui de l'appareil). */
-export function noteCss(css = appCss): string {
+export function noteCss(css = appCss ?? ''): string {
   const out: string[] = []
   const re = /([^{}]+)\{([^{}]*)\}/g
   for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '').matchAll(re)) {
@@ -74,6 +86,7 @@ export interface Body { id: string; title: string; folder: string; updated: numb
 
 /** La page complète à partir des corps de notes déjà nettoyés. */
 export function pageFromBodies(notes: Body[], opts: PageOpts): string {
+  if (appCss === null) console.warn('Trame : page fabriquée sans les styles des notes (loadNoteCss non attendu)')
   const when = (opts.when ?? new Date()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
   const byFolder = new Map<string, Body[]>()
   for (const n of notes) byFolder.set(n.folder, [...(byFolder.get(n.folder) ?? []), n])
