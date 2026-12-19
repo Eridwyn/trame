@@ -85,13 +85,14 @@ export async function pickNativeFolder(): Promise<string | null> {
 }
 
 /** Fermeture de la fenêtre : on laisse le temps d'enregistrer (et de ranger dans le coffre). */
-export async function onClose(save: () => Promise<void>) {
+export async function onClose(save: () => Promise<void>, limit: () => number = () => 6000) {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   // « Quitter » dans la barre des tâches : même chemin que la fermeture (on enregistre), sans se ranger
   const { listen } = await import('@tauri-apps/api/event')
   await listen('trame-quitter', () => { keepInTray = false; void getCurrentWindow().close() })
   await getCurrentWindow().onCloseRequested(async (e) => {
-    await Promise.race([save().catch((e) => console.error('Trame : enregistrement à la fermeture', e)), new Promise((r) => setTimeout(r, 6000))])
+    const ms = limit() // lu avant : un dessin ouvert demande plus de temps
+    await Promise.race([save().catch((e) => console.error('Trame : enregistrement à la fermeture', e)), new Promise((r) => setTimeout(r, ms))])
     // partages en cours : la fenêtre se range dans la barre des tâches, Trame continue de les servir
     if (keepInTray) { e.preventDefault(); await getCurrentWindow().hide() }
   })

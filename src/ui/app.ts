@@ -18,6 +18,7 @@ import { $, h, toast, dialog, fold, fmtDate, popMenu } from './dom'
 import { openImport } from './import'
 import { openVersions } from './versions'
 import { openDrawing, drawingPending, finishDrawing, backupDrawing, readDrafts, forgetDrafts, type Draft } from '../drawing/bridge'
+import { storedForm } from '../store/externalize'
 import { sealLooseMeta } from '../drawing/ink-prefs'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
@@ -362,11 +363,31 @@ export class App {
     syncCodeCmd(); onModules(syncCodeCmd)
     ctx.editDrawing = (src, done) => {
       if (this.readOnly) { toast('Lecture seule'); return }
+      // audit 0.3.8 v6 (données M1) : la note ne serait pas enregistrée (commitEditor l'ignore), le dessin serait perdu
+      if (this.newer) { toast('Cette note vient d’une version plus récente de Trame : mets Trame à jour pour modifier ce dessin.'); return }
+      if (this.current?.trashed) { toast('Note dans la corbeille : restaure-la pour la modifier'); return }
       if (!this.roomToWrite()) return
       this.commitEditor()
       // une copie de secours d'un dessin précédent attend encore : la reproposer (bandeau)
       if (!document.getElementById('inkDraft')) void this.offerDrafts()
-      void openDrawing(src, done, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), this.current?.id ?? null)
+      const start = this.current
+      let into = start?.id ?? null
+      // audit 0.3.8 v6 (données M1, M2) : au « Terminer » (ou au verrouillage), la note du départ n'est plus à l'écran
+      // (mise à la corbeille ou supprimée ailleurs, devenue plus récente, autre note ouverte) : le dessin va dans une
+      // note à part au lieu d'être versé dans un éditeur qui ne l'enregistrerait pas (ou dans une autre note)
+      const safe = (s: string, plan: string | null) => {
+        const n = this.current
+        if (!start || (n && n.id === start.id && !n.trashed && !this.newer && this.store.get(n.id))) return done(s, plan)
+        into = null // pas de note où il soit enregistré : la copie de secours reste si la note à part échoue
+        try { into = this.rescueDrawing(s, start.folder) } catch (e) { toast('Dessin pas enregistré : ' + (e instanceof Error ? e.message : e)) }
+      }
+      const persist = async () => {
+        this.commitEditor()
+        await this.store.flush()
+        const st = this.store.state
+        return !!into && !this.store.readOnly && !!this.store.get(into) && !(st.kind === 'error' && st.ids.includes(into))
+      }
+      void openDrawing(src, safe, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), start?.id ?? null, persist)
     }
   }
 
@@ -870,7 +891,16 @@ export class App {
   }
 
   /** Verrouillage, fermeture de Trame.exe : le dessin ouvert est versé dans la note (audit 0.3.8 v5, données C1). */
-  finishDrawing() { return finishDrawing() }
+  finishDrawing(ms?: number, settle?: number) { return finishDrawing(ms, settle) }
+
+  /** Un dessin dont la note n'est plus là : rangé dans une note « Dessin récupéré » (rend son identifiant). */
+  rescueDrawing(src: string, folder: string): string {
+    const f = this.store.folders.includes(folder) ? folder : 'Général'
+    const r = this.store.create(f, 'Dessin récupéré', { type: 'doc', content: [{ type: 'drawing', attrs: { src } }] })
+    this.renderSide()
+    toast('La note du dessin n’est plus modifiable ici (retirée ou changée entre-temps) : dessin rangé dans « Dessin récupéré »')
+    return r.id
+  }
 
   /**
    * Dessins pas « Terminés » gardés en copie de secours (verrouillage ou fermeture qui n'a pas pu les verser dans la
@@ -888,33 +918,57 @@ export class App {
       label: 'Le remettre dans la note', run: () => { b.remove(); void this.restoreDrafts(list) },
     })
     const drop = h('button', { type: 'button', class: 'btn small ghost', textContent: 'Jeter' })
-    drop.onclick = () => { b.remove(); void forgetDrafts(list.map((x) => x.id)).then(() => toast('Dessin non terminé jeté')) }
+    drop.onclick = () => {
+      b.remove()
+      // audit 0.3.8 v6 (code-perfs M3) : un échec (stockage plein, lecture seule) est dit, pas avalé
+      forgetDrafts(list.map((x) => x.id)).then(() => toast('Dessin non terminé jeté'), (e) => toast('Pas pu jeter le dessin : ' + (e instanceof Error ? e.message : e)))
+    }
     b.append(drop)
   }
 
-  /** Remet chaque copie de secours dans sa note (à la place du dessin qu'elle modifiait, sinon à la fin). */
+  /**
+   * Remet chaque copie de secours dans sa note (à la place du dessin qu'elle modifiait, sinon à la fin).
+   * audit 0.3.8 v6 : sans doublon. Les dessins sont comparés sous leur forme enregistrée (données M3 : la note relue
+   * a ses images sorties dans le magasin de fichiers, la copie gardait la forme de l'éditeur) ; une copie déjà dans
+   * sa note (remise une première fois sans avoir pu être oubliée, ou versée juste avant une fermeture) n'est pas
+   * ajoutée une deuxième fois ; chaque copie est oubliée dès que sa note est enregistrée (code-perfs M1, M3).
+   */
   async restoreDrafts(list: Draft[]) {
     if (!this.roomToWrite()) return
-    const done: string[] = []
+    let back = 0, failed = 0
     for (const d of [...list].reverse()) {
       let n = d.note ? this.store.get(d.note) : undefined
       if (!n || n.trashed) n = this.store.create(this.current?.folder ?? 'Général', 'Dessin récupéré')
       this.open(n.id)
-      const { state } = this.editor
-      let at = -1, size = 0
-      if (d.orig) state.doc.descendants((x, pos) => {
-        if (at < 0 && (x.type.name === 'drawing' || x.type.name === 'image') && x.attrs.src === d.orig) { at = pos; size = x.nodeSize }
-        return at < 0
+      const want = await storedForm(d.src)
+      const orig = d.orig ? await storedForm(d.orig) : null
+      const found: { pos: number; size: number; src: string; same?: boolean; orig?: boolean }[] = []
+      this.editor.state.doc.descendants((x, pos) => {
+        if ((x.type.name === 'drawing' || x.type.name === 'image') && typeof x.attrs.src === 'string') found.push({ pos, size: x.nodeSize, src: x.attrs.src })
+        return true
       })
-      const node = state.schema.nodes.drawing.create({ src: d.src })
-      const tr = at >= 0 ? state.tr.replaceWith(at, at + size, node) : state.tr.insert(state.doc.content.size, node)
-      this.editor.view.dispatch(tr)
-      this.commitEditor()
-      done.push(d.id)
+      for (const f of found) {
+        const s = await storedForm(f.src)
+        f.same = s === want
+        f.orig = !!orig && s === orig
+      }
+      if (!found.some((f) => f.same)) {
+        const { state } = this.editor
+        const at = found.find((f) => f.orig)
+        const node = state.schema.nodes.drawing.create({ src: d.src })
+        this.editor.view.dispatch(at ? state.tr.replaceWith(at.pos, at.pos + at.size, node) : state.tr.insert(state.doc.content.size, node))
+        this.commitEditor()
+      }
+      await this.store.flush()
+      const st = this.store.state
+      if (this.store.readOnly || (st.kind === 'error' && st.ids.includes(n.id))) { failed++; continue }
+      try { await forgetDrafts([d.id]); back++ } catch (e) {
+        failed++
+        console.warn('Trame : copie de secours du dessin', e)
+      }
     }
-    await this.store.flush()
-    await forgetDrafts(done)
-    toast(done.length > 1 ? `${done.length} dessins remis dans leurs notes ✅` : 'Dessin remis dans la note ✅ — double-clic dessus pour le continuer')
+    if (failed) toast(`${failed > 1 ? `${failed} dessins` : 'Un dessin'} : copie de secours pas oubliée (${this.store.state.kind === 'error' ? this.store.state.message : 'stockage'}) ; elle sera reproposée`)
+    if (back) toast(back > 1 ? `${back} dessins remis dans leurs notes ✅` : 'Dessin remis dans la note ✅ — double-clic dessus pour le continuer')
   }
 
   /** Copie le contenu de l'éditeur dans la note (mémoire) ; l'enregistrement suit automatiquement. */

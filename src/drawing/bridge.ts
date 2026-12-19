@@ -94,14 +94,18 @@ export const drawingReady = (): Promise<void> => ensureFrame()
 
 /**
  * Ouvre le dessin. src = dessin existant (SVG), image à annoter, ou null pour un nouveau dessin.
- * done() n'est appelé que si quelque chose a changé.
+ * done() n'est appelé que si quelque chose a changé. persist() enregistre la note où done() a versé le dessin
+ * (vrai : c'est en base) : la copie de secours n'est effacée qu'ensuite (audit 0.3.8 v6, code-perfs I1).
  */
-export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null) {
+export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null, persist: () => Promise<boolean> = async () => true) {
   if (busy) return
   busy = true
   const back = document.activeElement
-  let end = () => {}
-  const session: Session = { id: Math.random().toString(36).slice(2, 10), note, orig: src, saved: null, closed: new Promise<void>((r) => { end = r }) }
+  let end = () => {}, deliver = () => {}
+  const session: Session = {
+    id: Math.random().toString(36).slice(2, 10), note, orig: src, saved: null, delivered: false, over: false,
+    closed: new Promise<void>((r) => { end = r }), delivery: new Promise<void>((r) => { deliver = r }),
+  }
   let timer: ReturnType<typeof setInterval> | undefined
   try {
     await ensureFrame()
@@ -113,15 +117,24 @@ export async function openDrawing(src: string | null, done: (src: string, plan: 
     // coupure brutale (onglet tué, PC éteint) : copie de secours toutes les 30 s tant que des traits sont en attente
     timer = setInterval(() => void backupDrawing(), DRAFT_EVERY)
     const r = await w.TrameInk!.open(input, notes, document.documentElement.dataset.theme || 'light')
+    clearInterval(timer)
+    session.over = true
     frame!.hidden = true
-    if (r) done(r.src, r.plan)
-    // dessin versé dans la note (ou fermé exprès sans l'enregistrer) : sa copie de secours ne sert plus
-    if (session.saved) await dropDraft(session.id).catch(() => {})
+    if (r) {
+      done(r.src, r.plan)
+      session.delivered = true
+      deliver()
+    }
+    // la copie de secours ne sert plus une fois la note enregistrée avec le dessin (ou le dessin fermé exprès sans
+    // l'enregistrer) ; tant que ce n'est pas en base, elle reste : au pire un doublon, jamais une perte.
+    // Sans condition sur session.saved : une copie en cours d'écriture passe avant dans la même file (v5, cible M1).
+    if (!r || await persist().catch(() => false)) await dropDraft(session.id).catch(() => {})
   } catch (e) {
     if (frame) frame.hidden = true
     ctx.toast('Dessin indisponible : ' + (e instanceof Error ? e.message : e))
   } finally {
     clearInterval(timer)
+    session.over = true
     if (drawing === session) drawing = null
     end()
     busy = false
@@ -133,10 +146,20 @@ export async function openDrawing(src: string | null, done: (src: string, plan: 
 // ------------------------------------------------------------------ dessin en cours au verrouillage / à la fermeture
 // audit 0.3.8 v5 (données C1, sécurité n°1, interface I1) : un dessin pas encore « Terminé » ne vit que dans le
 // cadre. Au verrouillage (🔒, Ctrl+L, automatique, depuis un autre onglet) et à la fermeture de Trame.exe, il est
-// versé dans la note par le même chemin que « Terminer » ; une copie de secours chiffrée est gardée d'abord, au
-// cas où ça n'aboutirait pas, et proposée à la prochaine ouverture du coffre (takeDrafts).
+// versé dans la note par le même chemin que « Terminer » ; s'il ne l'est pas à temps, une copie de secours chiffrée
+// est gardée, et proposée à la prochaine ouverture du coffre (offerDrafts).
 
-interface Session { id: string; note: string | null; orig: string | null; saved: string | null; closed: Promise<void> }
+interface Session {
+  id: string; note: string | null; orig: string | null; saved: string | null
+  /** versé dans la note (done appelé) */
+  delivered: boolean
+  /** le cadre est refermé : plus de copie de secours pour cette séance */
+  over: boolean
+  /** résolue une fois tout fini (note enregistrée, copie de secours effacée) */
+  closed: Promise<void>
+  /** résolue dès que le dessin est versé dans la note */
+  delivery: Promise<void>
+}
 /** Copie de secours d'un dessin : la note où il allait, le dessin qu'il remplaçait (null : nouveau), le dessin (SVG). */
 export interface Draft { id: string; note: string | null; orig: string | null; src: string; at: number }
 
@@ -179,14 +202,16 @@ export function drawingPending(): boolean {
 /** Range (chiffrée) une copie du dessin en cours, si des traits sont en attente. Vrai : une copie est rangée. */
 export async function backupDrawing(): Promise<boolean> {
   const s = drawing
-  if (!s || !drawingPending() || ctx.readOnly()) return !!s?.saved
+  if (!s || s.over || !drawingPending() || ctx.readOnly()) return !!s?.saved
   let src: string | null
   try { src = inkWin()?.TrameInk?.snapshot?.() ?? null } catch { src = null }
   if (!src) return !!s.saved
   if (src === s.saved) return true
   const d: Draft = { id: s.id, note: s.note, orig: s.orig, src, at: Date.now() }
   try {
-    await editDrafts((l) => [d, ...l.filter((x) => x.id !== s.id)].slice(0, MAX_DRAFTS))
+    // séance finie pendant la copie (« Terminer ») : rien n'est rangé (l'effacement de la copie peut être déjà passé)
+    await editDrafts((l) => s.over ? l : [d, ...l.filter((x) => x.id !== s.id)].slice(0, MAX_DRAFTS))
+    if (s.over) return false
     s.saved = src
     return true
   } catch (e) { console.warn('Trame : copie de secours du dessin', e); return !!s.saved }
@@ -198,16 +223,22 @@ const within = <T>(p: Promise<T>, ms: number, late: T) => Promise.race([p, new P
  * Termine le dessin en cours comme « Terminer » (attente bornée) : il est versé dans la note.
  * 'none' : rien en attente ; 'done' : versé dans la note ; 'draft' : pas abouti, mais copie de secours rangée ;
  * 'lost' : ni l'un ni l'autre (le dessin est encore ouvert, rien n'est perdu tant qu'on ne recharge pas).
+ * audit 0.3.8 v6 (code-perfs I1, M1) : « Terminer » d'abord, la copie de secours seulement s'il n'a pas abouti
+ * dans `ms` (avant, la copie, faite d'abord, mangeait le temps et était jetée aussitôt). Versé, on attend encore
+ * (au plus `settle`) que la note soit enregistrée et la copie de secours effacée.
  */
-export async function finishDrawing(ms = 3000): Promise<'none' | 'done' | 'draft' | 'lost'> {
+export async function finishDrawing(ms = 3000, settle = 10_000): Promise<'none' | 'done' | 'draft' | 'lost'> {
   const s = drawing
   if (!s || !drawingPending()) return 'none'
-  const t0 = Date.now()
-  const saved = await within(backupDrawing(), ms, false)
   let asked = false
   try { asked = !!inkWin()?.TrameInk?.finish?.() } catch (e) { console.warn('Trame : fin du dessin', e) }
-  const closed = asked && (await within(s.closed.then(() => true), Math.max(500, ms - (Date.now() - t0)), false))
-  if (closed) return 'done'
+  const delivered = asked && (await within(s.delivery.then(() => true), ms, false))
+  if (delivered || s.delivered) {
+    await within(s.closed, settle, undefined)
+    return 'done'
+  }
+  const saved = await within(backupDrawing(), ms, false)
+  if (s.delivered) { await within(s.closed, settle, undefined); return 'done' }
   return saved || s.saved ? 'draft' : 'lost'
 }
 

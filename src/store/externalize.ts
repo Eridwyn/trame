@@ -183,6 +183,18 @@ export async function externalizeDoc(doc: JSONContent, sink: Sink): Promise<JSON
   return walk(doc)
 }
 
+/**
+ * Forme enregistrée d'un dessin ou d'une image (fichiers intégrés devenus des références « asset: »), sans rien
+ * écrire : deux formes d'un même contenu, l'une encore dans l'éditeur, l'autre relue de la base, donnent la même
+ * (l'identifiant d'un fichier est son empreinte). Sert à reconnaître un dessin (audit 0.3.8 v6, données M3).
+ */
+export async function storedForm(src: string): Promise<string> {
+  if (isSvgDataUrl(src)) return externalizeSvg(src, new Map())
+  if (!bigData(src)) return src
+  const b = dataUrlToBytes(src)
+  return b ? ASSET_PREFIX + (await prepare(b.type, b.data)).id : src
+}
+
 /** Toutes les références « asset: » d'un document (images, vidéos, PDF, et images des dessins). */
 export function docRefs(doc: JSONContent | undefined, out = new Set<string>()): Set<string> {
   if (!doc) return out

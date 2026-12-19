@@ -1,6 +1,6 @@
 import './styles.css'
 import { App } from './ui/app'
-import { preloadDrawing, drawingReady } from './drawing/bridge'
+import { preloadDrawing, drawingReady, drawingPending } from './drawing/bridge'
 import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
 import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks, reportSmoke } from './platform/desktop'
@@ -43,12 +43,18 @@ else {
 }
 // l'appli entière (coffre compris) n'est exposée sur window que pour le développement et les essais e2e
 // (fabrication avec VITE_E2E=1, voir e2e/run.mjs) : jamais dans la version publiée
-if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') (window as unknown as { trame: App }).trame = app
+// Trame.exe : à la fermeture on enregistre et on range dans le coffre (attente bornée, voir desktop.ts onClose)
+// audit 0.3.8 v5 (données C1) : le dessin ouvert est d'abord versé dans la note (ou gardé en copie de secours) ;
+// v6 (code-perfs I1) : versé, on attend que la note soit enregistrée (une photo lourde sur un PC lent prend du
+// temps) : la fenêtre attend alors jusqu'à 20 s au lieu de 6
+const saveOnClose = async () => { await app.finishDrawing(4000, 15_000).catch(() => undefined); app.commitEditor(); app.store.writeJournalNow(); await app.store.flush(); await app.sync.syncNow() }
+const closeLimit = () => drawingPending() ? 20_000 : 6000
+// essais e2e : la fermeture de Trame.exe est rejouée dans le navigateur (e2e/dessin-fermeture.mjs)
+if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') Object.assign(window, { trame: app, trameClose: { save: saveOnClose, limit: closeLimit } })
 
 if (isDesktop()) {
-  // Trame.exe : l'appli est dans l'exe (pas de service worker) ; à la fermeture on enregistre et on range dans le coffre
-  // audit 0.3.8 v5 (données C1) : le dessin ouvert est d'abord versé dans la note (ou gardé en copie de secours)
-  void onClose(async () => { await app.finishDrawing().catch(() => undefined); app.commitEditor(); app.store.writeJournalNow(); await app.store.flush(); await app.sync.syncNow() })
+  // Trame.exe : l'appli est dans l'exe (pas de service worker)
+  void onClose(saveOnClose, closeLimit)
   watchUpdates(app)
 } else {
   const updateSW = registerSW({
