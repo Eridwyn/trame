@@ -37,7 +37,11 @@ export interface RoomIO {
   push(endpoint: string): Promise<boolean>
   now(): number
   later(ms: number, f: () => void): void
+  /** compteurs anonymes du jour (suivi du déploiement, aucune adresse ni identifiant) */
+  count?(k: Stat, n?: number): void
 }
+/** ce que le suivi compte, par jour et en tout (voir stats.ts) */
+export type Stat = 'lien_cree' | 'revoque' | 'ouverture' | 'complet' | 'auteur_absent' | 'sans_reponse' | 'notif_demandee' | 'limite_minute' | 'limite_jour' | 'req_worker' | 'req_salon' | 'msg_salon' | 'req_compteur' | 'req_suivi' | 'appareil_connecte'
 
 export const MAX_MSG = 24_000
 export const MAX_SUBS = 200
@@ -96,6 +100,7 @@ export class Room {
       if (m.t !== 'hello' || typeof m.secret !== 'string' || (await hostIdOf(m.secret).catch(() => '')) !== this.hostId) return s.close(4003, 'hote')
       const shares = Array.isArray(m.shares) ? m.shares.filter((x): x is string => typeof x === 'string' && ID.test(x)).slice(0, 500) : undefined
       this.io.setHost(s, shares)
+      this.io.count?.('appareil_connecte')
       // les révocations faites ailleurs : cet appareil (peut-être resté verrouillé) cesse de les servir
       send(s, { t: 'ok', revoked: await this.io.revoked.list() })
       await this.wake(shares)
@@ -113,6 +118,7 @@ export class Room {
       })
       if (!list.length) return
       await this.io.revoked.add(list)
+      this.io.count?.('revoque', list.length)
       // la moitié de clé disparaît : le lien ne s'ouvre plus du tout, version allégée comprise
       await this.io.halves.del(list.map((x) => x.share))
       // les « Prévenez-moi » de ces liens ne serviront plus : effacés tout de suite (pas au bout de 7 jours)
@@ -141,6 +147,8 @@ export class Room {
       const ok = asked.filter((x) => !gone.has(x.share))
       const write = ok.filter((x) => { const h = have.get(x.share); return !h || h.k !== x.k || h.until !== x.until })
       if (write.length) await this.io.halves.put(write)
+      const fresh = ok.filter((x) => !have.has(x.share)).length
+      if (fresh) this.io.count?.('lien_cree', fresh)
       return send(s, { t: 'stored', shares: ok.map((x) => x.share) })
     }
     const sid = String(m.sid ?? '')
@@ -165,8 +173,8 @@ export class Room {
     if (!p || p.done) return
     p.done = true
     this.pending.delete(sid)
-    if (p.best) { send(p.best.from, { t: 'won', sid }); send(p.reader, { t: 'answer', sdp: p.best.sdp, v: p.best.v }) }
-    else send(p.reader, { t: timedOut ? 'timeout' : 'unknown' })
+    if (p.best) { this.io.count?.('complet'); send(p.best.from, { t: 'won', sid }); send(p.reader, { t: 'answer', sdp: p.best.sdp, v: p.best.v }) }
+    else { this.io.count?.('sans_reponse'); send(p.reader, { t: timedOut ? 'timeout' : 'unknown' }) }
     for (const h of p.losers) send(h, { t: 'drop', sid })
   }
 
@@ -186,6 +194,7 @@ export class Room {
       if (h && !h.k) return send(s, { t: 'gone', why: 'expired' })
       // ni révoqué ni échu, mais pas de moitié ici (perdue, ou lien d'avant la clé coupée) : à l'appareil de l'auteur de la redonner
       if (!h) return send(s, { t: 'missing' })
+      this.io.count?.('ouverture')
       return send(s, { t: 'key', k: h.k })
     }
     if (m.t === 'offer' && typeof m.sdp === 'string') {
@@ -193,7 +202,7 @@ export class Room {
       if (this.io.flag(s, 'offer')) return s.close(4000, 'une seule demande')
       if (await this.io.revoked.has(share)) return send(s, { t: 'gone' })
       const hosts = this.io.hosts()
-      if (!hosts.length) return send(s, { t: 'absent' })
+      if (!hosts.length) { this.io.count?.('auteur_absent'); return send(s, { t: 'absent' }) }
       const sid = `${this.io.now().toString(36)}-${(this.n++).toString(36)}`
       this.io.setReaderSid(s, sid)
       this.pending.set(sid, { reader: s, expect: hosts.length, replies: 0, losers: [], done: false, graced: false })
@@ -210,6 +219,7 @@ export class Room {
       const left = list.filter((x) => !old.includes(x))
       if (left.length >= MAX_SUBS || left.filter((x) => x.share === share).length >= SUBS_PER_SHARE) return send(s, { t: 'error', e: 'plein' })
       await this.io.subs.add({ id: `${now.toString(36)}-${(this.n++).toString(36)}`, share, endpoint, at: now })
+      this.io.count?.('notif_demandee')
       send(s, { t: 'notified' })
       // l'auteur est peut-être déjà là
       if (this.io.hosts().length) await this.wake()

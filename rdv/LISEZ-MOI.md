@@ -30,3 +30,11 @@ l'adresse du Worker dans `VITE_RDV_URL` (ex. `wss://trame-rdv.<compte>.workers.d
 `wrangler.toml` déclare deux limites Cloudflare (`LIM_LECTEUR` 60/min, `LIM_HOTE` 10/min, par adresse IP) et
 un objet `Compteur` (plafond de 500 connexions par adresse et par jour, migration `v2`). Sans elles, le Worker
 garde une limite en mémoire par instance (moins sûre). Chiffres dans `src/limit.ts`.
+
+## Suivi du déploiement (0.3.8)
+
+Objet `Suivi` (migration `v3`) : une entrée par jour, rien que des nombres (liens créés, ouvertures, versions
+complètes servies, révocations, blocages, demandes estimées). Aucune adresse IP ni identifiant.
+Page privée : `https://<rdv>/suivi?cle=<SUIVI_CLE>` (secret `SUIVI_CLE`). Facultatif : secret `CF_STATS_TOKEN`
+(jeton Cloudflare en lecture seule : Account Analytics + Zone Analytics) avec les variables `CF_ACCOUNT` et
+`CF_ZONE` pour les chiffres officiels du compte entier et les pages vues de trame.markcha.fr.
