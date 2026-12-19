@@ -2,6 +2,7 @@
 // (après une fabrication e2e). Insérer un dessin dans une note, puis le rouvrir par double-clic et le modifier.
 // En CI, legacy/dessin.html est d'abord passé en fins de ligne Windows (CRLF), comme lors de la fabrication de
 // Trame.exe : c'est ce qui bloquait les scripts du dessin en 0.2.18-0.2.21 (« Dessin indisponible … 'open' »).
+/* global DB */ // réglages du dessin (legacy/dessin.html), lus dans le cadre par frame.evaluate
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
@@ -57,6 +58,40 @@ try {
   await page.waitForTimeout(300)
   const s2 = await srcs()
   ok(s2.length === 1 && s2[0] !== s1[0], 'dessin rouvert et modifié (même bloc, contenu changé)')
+
+  // 3. audit 0.3.8 v4 (données I1) : les réglages du dessin passent par l'appli (chiffrés), et une valeur
+  //    illisible ne casse rien et n'est jamais réécrite
+  const f = page.frames().find((fr) => /legacy\/dessin\.html/.test(fr.url()))
+  const icone = { id: 'e2e1', name: 'Icône e2e', src: 'data:image/png;base64,iVBORw0KGgo=', ar: 1 }
+  await f.evaluate((v) => DB.metaSet('inkIcons', [v]), icone)
+  const brut = await page.evaluate(() => new Promise((res) => { const r = indexedDB.open('trame'); r.onsuccess = () => { const g = r.result.transaction('meta').objectStore('meta').get('ink:inkIcons'); g.onsuccess = () => res(g.result && typeof g.result === 'object' && !Array.isArray(g.result) && '__trm' in g.result); r.result.close() } }))
+  ok(brut === true, 'icône du dessin rangée chiffrée dans la base')
+  ok(JSON.stringify(await f.evaluate(() => DB.metaGet('inkIcons'))) === JSON.stringify([icone]), 'relue par le dessin en clair (par l’appli)')
+  // valeur illisible (comme l'enveloppe chiffrée que lisait l'ancien dessin sur un autre appareil)
+  await f.evaluate(() => DB.metaSet('inkLib', { __trm: 'illisible' }))
+  await page.keyboard.press('Escape').catch(() => {})
+  await page.click('.ProseMirror')
+  await page.click('button[title^="Dessin / schéma"]')
+  await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
+  await f.waitForSelector('#inkOv.open', { timeout: 10000 })
+  await page.waitForTimeout(500)
+  const mine = await f.evaluate(() => document.getElementById('inkMine')?.textContent || '')
+  ok(mine.includes('Icône e2e'), '« Mes icônes » affichées au dessin')
+  ok(mine.includes('Sélectionne des éléments'), 'bibliothèque illisible : affichée vide, sans erreur')
+  // retirer l'icône enregistre « Mes icônes »… mais pas la bibliothèque, qui n'a pas pu être lue
+  await f.evaluate(() => document.querySelector('#inkMine [data-delic="e2e1"]').click())
+  await page.waitForTimeout(400)
+  ok(JSON.stringify(await f.evaluate(() => DB.metaGet('inkIcons'))) === '[]', 'icône retirée et enregistrée')
+  ok(JSON.stringify(await f.evaluate(() => DB.metaGet('inkLib'))) === JSON.stringify({ __trm: 'illisible' }), 'bibliothèque illisible jamais réécrite')
+
+  // 4. audit 0.3.8 v4 (interface M2) : fermé par « Annuler », le focus revient à la note
+  await ink().locator('#inkOv [data-a="cancel"]').first().click()
+  await page.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached', timeout: 10000 })
+  await page.waitForTimeout(200)
+  ok(await page.evaluate(() => !!document.activeElement?.closest('.ProseMirror')), 'focus rendu à la note après « Annuler »')
+  const avant = await page.evaluate(() => window.trame.editor.getText())
+  await page.keyboard.type('xyz')
+  ok((await page.evaluate(() => window.trame.editor.getText())).length === avant.length + 3, 'la frappe suivante va dans la note')
 
   const t = await page.evaluate(() => window.__toasts.filter((x) => /Dessin indisponible/.test(x)))
   ok(!t.length, 'aucun « Dessin indisponible » ' + t.join(' | '))

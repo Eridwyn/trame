@@ -344,14 +344,25 @@ function saveSel(){} function restoreSel(){} function selInEditor(){return false
 function buildObjTools(){}
 function insertFiles(){toast('Glisse plutôt le fichier dans la note')}
 function openNote(id){try{parent.postMessage({trame:'openNote',id},location.origin)}catch(_){}}
-/* réglages du dessin (bibliothèque d'icônes perso…) : rangés dans la base de Trame, magasin « meta », clé « ink:… » */
+/* réglages du dessin (bibliothèque d'icônes perso…) : rangés dans la base de Trame, magasin « meta », clé « ink:… ».
+   audit 0.3.8 v4 (données I1) : demandés à la page Trame (drawing/bridge.ts), qui les chiffre, les signale à la
+   synchro et refuse d'écrire en lecture seule. Le dessin n'ouvre plus la base lui-même.
+   metaGet rend la valeur (undefined : jamais enregistrée) ou échoue (illisible, Trame absente) ; metaSet peut échouer. */
 const DB=(()=>{
-  let p=null;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('trame');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
-  const st=async m=>{const d=await open();if(!d.objectStoreNames.contains('meta'))throw new Error('base Trame absente');return d.transaction('meta',m).objectStore('meta')};
-  return {
-    metaGet:k=>st('readonly').then(s=>new Promise(res=>{const r=s.get('ink:'+k);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)})).catch(()=>null),
-    metaSet:(k,v)=>st('readwrite').then(s=>new Promise(res=>{const r=s.put(v,'ink:'+k);r.onsuccess=()=>res();r.onerror=()=>res()})).catch(()=>{}),
-  };
+  let n=0;const wait=new Map();
+  addEventListener('message',e=>{
+    if(e.origin!==location.origin||e.source!==parent)return;
+    const d=e.data;if(!d||d.trame!=='inkMetaRes')return;
+    const w=wait.get(d.n);if(!w)return;wait.delete(d.n);clearTimeout(w.t);
+    d.ok?w.res(d.v):w.rej(new Error(d.err||'réglage refusé'));
+  });
+  const ask=(op,k,v)=>new Promise((res,rej)=>{
+    if(parent===window){rej(new Error('Trame absente'));return}
+    const id=++n,t=setTimeout(()=>{if(wait.delete(id))rej(new Error('Trame ne répond pas'))},15000);
+    wait.set(id,{res,rej,t});
+    try{parent.postMessage({trame:'inkMeta',n:id,op,k,v},location.origin)}catch(x){wait.delete(id);clearTimeout(t);rej(x)}
+  });
+  return {metaGet:k=>ask('get',k),metaSet:(k,v)=>ask('set',k,v)};
 })();
 
 </script>
@@ -1092,9 +1103,24 @@ async function insertImageFile(file,at){
 }
 function drawImg(c,el){const im=assetImg(el.ai);if(im)c.drawImage(im,el.x,el.y,el.iw,el.ih);else{c.strokeStyle='#94a3b8';c.setLineDash([6,4]);c.strokeRect(el.x,el.y,el.iw,el.ih)}}
 let CUSTOM=[],LIB=[];
-async function loadMine(){try{CUSTOM=(await DB.metaGet('inkIcons'))||[];LIB=(await DB.metaGet('inkLib'))||[]}catch(_){CUSTOM=CUSTOM||[];LIB=LIB||[]}
-  for(const ic of CUSTOM)STAMPS['u_'+ic.id]=[ic.name,''];mineRender()}
-const saveMine=()=>{DB.metaSet('inkIcons',CUSTOM);DB.metaSet('inkLib',LIB)};
+/* audit 0.3.8 v4 (données I1) : une liste illisible (coffre, autre format…) ne fait jamais planter le dessin, et
+   n'est jamais réécrite : MINE_OK dit lesquelles ont été lues, et seules celles-là sont enregistrées. */
+const MINE_OK={inkIcons:false,inkLib:false};
+const mineItem=x=>!!x&&typeof x==='object'&&typeof x.id==='string';
+async function mineGet(k){
+  try{const v=await DB.metaGet(k);if(v==null){MINE_OK[k]=true;return []}
+    if(Array.isArray(v)){MINE_OK[k]=true;return v.filter(mineItem)}
+    console.warn('Dessin : réglage '+k+' illisible',v)}catch(e){console.warn('Dessin : réglage '+k+' illisible',e)}
+  MINE_OK[k]=false;return [];
+}
+async function loadMine(){
+  try{const [a,b]=await Promise.all([mineGet('inkIcons'),mineGet('inkLib')]);CUSTOM=a;LIB=b;
+    for(const ic of CUSTOM)if(typeof ic.name==='string')STAMPS['u_'+ic.id]=[ic.name,''];mineRender()}
+  catch(e){console.warn('Dessin : mes icônes',e)}
+}
+/* faux : la liste n'a pas pu être lue, on ne peut ni y ajouter ni en retirer (on écraserait celle rangée) */
+function mineReady(k){if(MINE_OK[k])return true;toast(k==='inkIcons'?'Mes icônes ne sont pas lisibles pour l’instant : rien n’a été changé':'Ta bibliothèque n’est pas lisible pour l’instant : rien n’a été changé');return false}
+const saveMine=()=>{for(const [k,v] of [['inkIcons',CUSTOM],['inkLib',LIB]])if(MINE_OK[k])DB.metaSet(k,v).catch(e=>toast('Pas enregistré : '+(e&&e.message||e)))};
 function mineRender(){const m=$('#inkMine');if(!m)return;
   m.innerHTML=`<div class="ist-h">Mes icônes</div>`+CUSTOM.map(ic=>`<button type="button" data-stamp="u_${esc(ic.id)}" title="${esc(ic.name)}"><img src="${esc(safeImg(ic.src))}" alt=""><span>${esc(ic.name)}</span><i data-delic="${esc(ic.id)}" title="Retirer de mes icônes">✕</i></button>`).join('')+
     `<button type="button" data-a="icoimp" class="ist-add" title="Importer une icône (SVG, PNG, JPG) : logo Cisco, Proxmox, Microsoft…">＋<span>Importer</span></button>`+
@@ -1103,6 +1129,7 @@ function mineRender(){const m=$('#inkMine');if(!m)return;
   updBar();
 }
 async function importIcon(file){
+  if(!mineReady('inkIcons'))return;
   const r=await shrinkImage(file,256,true);if(!r){toast('Image illisible');return}
   const def=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim().slice(0,40)||'Icône';
   const a=await uiDialog({title:'＋ Nouvelle icône',fields:[{label:'Nom de l\'icône',value:def}],buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'Ajouter',primary:true}]});
@@ -1111,7 +1138,7 @@ async function importIcon(file){
 }
 function customStamp(el){const ic=CUSTOM.find(q=>'u_'+q.id===el.k);if(!ic){toast('Icône introuvable');return false}el.ai=assetAdd(ic.src);el.kn=ic.name;el.ar=ic.ar||1;return true}
 async function libAdd(){
-  const L=sel.filter(vis);if(!L.length)return;const a=await uiDialog({title:'⭐ Ajouter à ma bibliothèque',fields:[{label:'Nom',placeholder:'ex : Baie type, Site distant…'}],buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'Ajouter',primary:true}]});
+  const L=sel.filter(vis);if(!L.length||!mineReady('inkLib'))return;const a=await uiDialog({title:'⭐ Ajouter à ma bibliothèque',fields:[{label:'Nom',placeholder:'ex : Baie type, Site distant…'}],buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'Ajouter',primary:true}]});
   if(!a||a.btn!=='ok')return;const name=(a.values[0]||'').trim()||'Groupe '+(LIB.length+1),b=union(L);
   const els=JSON.parse(JSON.stringify(L,(k,v)=>k[0]==='_'?undefined:v));els.forEach(e=>{moveEl(e,-b.x,-b.y);delete e.lk;delete e.ly});const as={};for(const e of els)if(e.ai&&doc.as[e.ai])as[e.ai]=doc.as[e.ai];
   LIB.push({id:Math.random().toString(36).slice(2,9),name,u:U1(),w:b.X-b.x,h:b.Y-b.y,els,as});saveMine();mineRender();toast('⭐ « '+name+' » ajouté à ta bibliothèque (menu des icônes)');
@@ -1413,8 +1440,8 @@ bar.addEventListener('pointerdown',e=>{if(!e.target.closest('input,select,label'
 bar.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){if(b.dataset.t==='stamp'){const m=$('#inkStamps'),o=m.classList.contains('open');setTool('stamp');m.classList.toggle('open',!o);return}setTool(b.dataset.t);return}
-  if(e.target.dataset.delic){const id=e.target.dataset.delic;CUSTOM=CUSTOM.filter(q=>q.id!==id);saveMine();mineRender();toast('Icône retirée (les schémas qui l\'utilisent la gardent)');return}
-  if(e.target.dataset.dellib){const id=e.target.dataset.dellib;LIB=LIB.filter(q=>q.id!==id);saveMine();mineRender();toast('Retiré de la bibliothèque');return}
+  if(e.target.dataset.delic){if(!mineReady('inkIcons'))return;const id=e.target.dataset.delic;CUSTOM=CUSTOM.filter(q=>q.id!==id);saveMine();mineRender();toast('Icône retirée (les schémas qui l\'utilisent la gardent)');return}
+  if(e.target.dataset.dellib){if(!mineReady('inkLib'))return;const id=e.target.dataset.dellib;LIB=LIB.filter(q=>q.id!==id);saveMine();mineRender();toast('Retiré de la bibliothèque');return}
   if(b.dataset.lib){S.stamp='lib:'+b.dataset.lib;S.tool='stamp';saveS();closeMenus();updBar();toast('Clique dans le dessin pour poser « '+((LIB.find(q=>q.id===b.dataset.lib)||{}).name||'')+' »');return}
   if(b.dataset.stamp){S.stamp=b.dataset.stamp;saveS();closeMenus();updBar();toast(`Clique dans le dessin pour poser : ${STAMPS[S.stamp][0]}`);return}
   if(b.dataset.c){setColor(b.dataset.c);return}

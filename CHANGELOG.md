@@ -14,6 +14,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### Détails
 
+- Dessin : « Mes icônes » et « Ma bibliothèque » sont maintenant chiffrées comme le reste du coffre, partent à la synchro dès qu'elles changent et se lisent sur tes autres appareils (elles y restaient vides). Ajoutées des deux côtés, ou reprises d'une sauvegarde, elles sont réunies au lieu de se remplacer. Un onglet en lecture seule n'y écrit plus. Celles déjà enregistrées sont chiffrées au démarrage, sans rien perdre. Fermer le dessin sans rien changer rend la main à la note.
 - Partage : au plus 4 personnes reçoivent en même temps la version complète d'un même lien, et l'envoi est borné dans le temps : quelqu'un qui ouvre le lien sans rien lire ne garde plus la place 10 minutes. La 5ᵉ personne lit un message clair (« réessaie dans quelques minutes ») au lieu d'attendre.
 - Partage : la fenêtre de création d'un lien et la page Confidentialité disent que l'adresse IPv6 publique du PC n'est pas masquée, et que le repérage « même box » peut se tromper.
 - Page d'un lien : ⓘ ouvre l'explication dès le premier clic, un seul bandeau quand l'auteur est hors ligne, « 🔔 Me prévenir », pastilles plus contrastées, case cochée bien visible, noms à tirets (RTR-EDGE-01) qui ne sont plus coupés en deux dans les tableaux, plus de bande grise au bord des tableaux.
