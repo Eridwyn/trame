@@ -111,9 +111,9 @@ export function buildPage(notes: Note[], opts: PageOpts): string {
   return pageFromBodies(notes.map((n) => ({ id: n.id, title: n.title, folder: n.folder, updated: n.updated, html: noteBody(n.doc, shared), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })), opts)
 }
 
-/** Tout en un : intègre les fichiers puis construit la page. */
-export async function makePage(notes: Note[], opts: PageOpts): Promise<string> {
+/** Tout en un : intègre les fichiers puis construit la page (inline : conversion des fichiers, gardée en mémoire par l'entretien des liens). */
+export async function makePage(notes: Note[], opts: PageOpts, inline?: (src: string) => Promise<string>): Promise<string> {
   await loadCodeColors() // chargées à la demande : la page partagée a ses couleurs dès la première fois
-  const ready = await Promise.all(notes.map(async (n) => ({ ...n, doc: await inlineDoc(n.doc) })))
+  const ready = await Promise.all(notes.map(async (n) => ({ ...n, doc: await inlineDoc(n.doc, inline) })))
   return buildPage(ready, opts)
 }

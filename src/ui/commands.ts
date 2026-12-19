@@ -10,8 +10,7 @@ import { openThemes, saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENT
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
-import { openAI } from '../ai/panel'
-import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate } from './lazy'
+import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate, openAI } from './lazy'
 import { openTools } from '../tools/panel'
 import { calendarWidget, addTask, TODO_TITLE, gcalTrial, setGcalTrial } from '../calendar/ui'
 

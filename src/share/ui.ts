@@ -12,7 +12,8 @@ import { printTarget, printHtml } from '../ui/print'
 import { isDesktop } from '../platform/desktop'
 import { DesktopGoogleAuth, DESKTOP_CLIENT, desktopGoogleAvailable } from '../platform/desktop-google'
 import { loadLinks, addLink, revoke, forget, purgeExpired, isActive } from './links'
-import { askLinkOptions, createAndShow, qrSvg } from './p2p/ui-link'
+// audit 0.3.8 : fenêtre du lien, QR code et création (version allégée) chargés à l'ouverture de « Partager »
+const linkUi = () => import('./p2p/ui-link')
 import { sharingStatus, onSharing } from './p2p/service'
 import { pendingRevokes } from './p2p/served'
 
@@ -22,6 +23,7 @@ const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g
 export function openShare(app: App) {
   const cur = app.current
   if (!cur) { toast('Ouvre d’abord une note'); return }
+  void linkUi().catch(() => undefined) // chargé pendant qu'on choisit
   app.commitEditor()
   const all = app.store.notes as Map<string, Note>
   const folderIds = app.store.active.filter((n) => n.folder === cur.folder).map((n) => n.id)
@@ -120,7 +122,7 @@ export function openShare(app: App) {
         if (l.p2p) {
           const qr = h('button', { class: 'btn small', textContent: '▦', title: 'QR code (lien court)' })
           qr.setAttribute('aria-label', 'QR code (lien court)')
-          qr.onclick = () => void dialog({ title: '▦ ' + l.title, cancel: false, ok: 'Fermer', body: h('div', {}, h('div', { class: 'p2p-qr', innerHTML: qrSvg(l.p2p!.short) }), h('p', { class: 'muted small', textContent: 'Lien court : il ne s’ouvre que si ton appareil est allumé (pas de version allégée dedans).' })) })
+          qr.onclick = async () => void dialog({ title: '▦ ' + l.title, cancel: false, ok: 'Fermer', body: h('div', {}, h('div', { class: 'p2p-qr', innerHTML: (await linkUi()).qrSvg(l.p2p!.short) }), h('p', { class: 'muted small', textContent: 'Lien court : il ne s’ouvre que si ton appareil est allumé (pas de version allégée dedans).' })) })
           row.append(qr)
         }
         const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: l.p2p ? 'Le lien ne s’ouvrira plus, version allégée comprise' : 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
@@ -163,6 +165,7 @@ export function openShare(app: App) {
       return
     }
     const drive = linkHosts.find((x) => x.ready()) ?? null
+    const { askLinkOptions, createAndShow } = await linkUi()
     const choice = await askLinkOptions(drive ? drive.name : null)
     if (!choice) return
     const t = title.value.trim() || 'Partage'

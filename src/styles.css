@@ -203,15 +203,21 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 
 /* tableaux */
 .editor .tableWrapper{overflow-x:auto;margin:10px 0}
+/* audit 0.3.8 : tableau trop large (il défile) : une ombre sur le bord où il reste à voir. Les deux premiers fonds
+   suivent le contenu (local) et cachent l'ombre quand on est au bout ; les deux derniers restent sur les bords */
+.editor .tableWrapper{background:linear-gradient(to right,var(--bg) 30%,transparent) left/28px 100% no-repeat local,linear-gradient(to left,var(--bg) 30%,transparent) right/28px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.2),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.2),transparent) right/12px 100% no-repeat scroll}
 /* largeur des colonnes selon leur contenu : on coupe aux espaces, jamais au milieu d'un mot ou d'une adresse IP
    (« 192.168.20.0/2 | 4 ») ; si le tableau ne tient vraiment pas, voir cut-N plus bas */
 .editor table{border-collapse:collapse;width:100%;table-layout:auto;margin:0}
 .editor td,.editor th{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top;position:relative;min-width:48px;overflow-wrap:break-word}
 /* tableau trop large même coupé aux espaces (beaucoup de colonnes, panneau IA ouvert) : tablefit.ts marque les
-   colonnes les plus larges (cut-N) qui peuvent couper leurs mots, plutôt qu'un défilement horizontal
+   colonnes les plus larges (cut-N), qui passent à la ligne à n'importe quel endroit, mais jamais plus étroites que
+   leur mot le plus long (--cut-N, posée aussi sur les autres colonnes : le navigateur coupe après un tiret,
+   « Port- | channel1 ») : aucune adresse n'est coupée (audit 0.3.8) ; si ça ne suffit pas, il défile
    (sur téléphone, le tableau défile : règle plus bas) */
-@media (min-width:761px){.editor table.cut-1>tbody>tr>:nth-child(1),.editor table.cut-2>tbody>tr>:nth-child(2),.editor table.cut-3>tbody>tr>:nth-child(3),.editor table.cut-4>tbody>tr>:nth-child(4),.editor table.cut-5>tbody>tr>:nth-child(5),.editor table.cut-6>tbody>tr>:nth-child(6),.editor table.cut-7>tbody>tr>:nth-child(7),.editor table.cut-8>tbody>tr>:nth-child(8),.editor table.cut-9>tbody>tr>:nth-child(9),.editor table.cut-10>tbody>tr>:nth-child(10),.editor table.cut-11>tbody>tr>:nth-child(11),.editor table.cut-12>tbody>tr>:nth-child(12),.editor table.cut-13>tbody>tr>:nth-child(13),.editor table.cut-14>tbody>tr>:nth-child(14),.editor table.cut-15>tbody>tr>:nth-child(15),.editor table.cut-16>tbody>tr>:nth-child(16){overflow-wrap:anywhere}
-.editor table.cut-1>tbody>tr>:nth-child(1){min-width:var(--cut-1,48px)}.editor table.cut-2>tbody>tr>:nth-child(2){min-width:var(--cut-2,48px)}.editor table.cut-3>tbody>tr>:nth-child(3){min-width:var(--cut-3,48px)}.editor table.cut-4>tbody>tr>:nth-child(4){min-width:var(--cut-4,48px)}.editor table.cut-5>tbody>tr>:nth-child(5){min-width:var(--cut-5,48px)}.editor table.cut-6>tbody>tr>:nth-child(6){min-width:var(--cut-6,48px)}.editor table.cut-7>tbody>tr>:nth-child(7){min-width:var(--cut-7,48px)}.editor table.cut-8>tbody>tr>:nth-child(8){min-width:var(--cut-8,48px)}.editor table.cut-9>tbody>tr>:nth-child(9){min-width:var(--cut-9,48px)}.editor table.cut-10>tbody>tr>:nth-child(10){min-width:var(--cut-10,48px)}.editor table.cut-11>tbody>tr>:nth-child(11){min-width:var(--cut-11,48px)}.editor table.cut-12>tbody>tr>:nth-child(12){min-width:var(--cut-12,48px)}.editor table.cut-13>tbody>tr>:nth-child(13){min-width:var(--cut-13,48px)}.editor table.cut-14>tbody>tr>:nth-child(14){min-width:var(--cut-14,48px)}.editor table.cut-15>tbody>tr>:nth-child(15){min-width:var(--cut-15,48px)}.editor table.cut-16>tbody>tr>:nth-child(16){min-width:var(--cut-16,48px)}}
+@media (min-width:761px){.editor table.cut-1>tbody>tr>:nth-child(1),.editor table.cut-2>tbody>tr>:nth-child(2),.editor table.cut-3>tbody>tr>:nth-child(3),.editor table.cut-4>tbody>tr>:nth-child(4),.editor table.cut-5>tbody>tr>:nth-child(5),.editor table.cut-6>tbody>tr>:nth-child(6),.editor table.cut-7>tbody>tr>:nth-child(7),.editor table.cut-8>tbody>tr>:nth-child(8),.editor table.cut-9>tbody>tr>:nth-child(9),.editor table.cut-10>tbody>tr>:nth-child(10),.editor table.cut-11>tbody>tr>:nth-child(11),.editor table.cut-12>tbody>tr>:nth-child(12),.editor table.cut-13>tbody>tr>:nth-child(13),.editor table.cut-14>tbody>tr>:nth-child(14),.editor table.cut-15>tbody>tr>:nth-child(15),.editor table.cut-16>tbody>tr>:nth-child(16){overflow-wrap:anywhere}}
+/* largeur minimale de chaque colonne (mot le plus long, tablefit.ts), sur PC comme sur téléphone */
+.editor table>tbody>tr>:nth-child(1){min-width:var(--cut-1,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(2){min-width:var(--cut-2,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(3){min-width:var(--cut-3,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(4){min-width:var(--cut-4,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(5){min-width:var(--cut-5,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(6){min-width:var(--cut-6,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(7){min-width:var(--cut-7,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(8){min-width:var(--cut-8,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(9){min-width:var(--cut-9,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(10){min-width:var(--cut-10,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(11){min-width:var(--cut-11,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(12){min-width:var(--cut-12,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(13){min-width:var(--cut-13,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(14){min-width:var(--cut-14,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(15){min-width:var(--cut-15,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(16){min-width:var(--cut-16,var(--cell-min,48px))}
 .editor th{background:var(--side);font-weight:600}
 .editor td.nw,.editor th.nw{white-space:nowrap}
 .editor td>p,.editor th>p{margin:0}
@@ -365,9 +371,8 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
   .editor .codeblock pre{padding-top:10px;border-top-left-radius:0;border-top-right-radius:0}
   /* tableaux larges : défilement horizontal plutôt que des mots coupés lettre par lettre */
   .editor table{table-layout:auto;width:auto;min-width:100%}
-  /* audit 0.3.8 : colonnes moins écrasées (rangées moins hautes) et une ombre au bord qui montre qu'il y a une suite */
-  .editor td,.editor th{overflow-wrap:normal;min-width:7em}
-  .editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}
+  .editor td,.editor th{overflow-wrap:normal;min-width:4.5em}
+  .editor{--cell-min:4.5em}
   /* cibles tactiles : bouton du bandeau (« Libérer de la place… »), « ✎ Personnaliser » des modèles */
   .banner .btn{min-height:44px}
   .tpl-edit{min-width:44px;min-height:44px;top:0;right:0}

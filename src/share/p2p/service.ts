@@ -3,7 +3,7 @@
  * un seul par navigateur ou par Trame.exe (verrou), et seulement s'il y a des partages en cours.
  */
 import { ShareHost, announceRevoke, type HostState } from './host'
-import { listServed, getServed, delServed, isLive, servedVersion, pendingRevokes, doneRevokes, type ServedRec } from './served'
+import { listServed, getServedInfo, getSealed, delServed, isLive, servedVersion, pendingRevokes, doneRevokes, type ServedRec } from './served'
 import { isDesktop } from '../../platform/desktop'
 
 import { RDV } from './config'
@@ -72,7 +72,7 @@ export function flushRevokes(): Promise<void> {
 /** Révoqué ailleurs (annoncé par le point de rendez-vous) : plus servi ici. */
 async function dropRevoked(shares: string[]) {
   let n = 0
-  for (const s of shares) if (await getServed(s).catch(() => undefined)) { await delServed(s).catch(() => undefined); n++ }
+  for (const s of shares) if (await getServedInfo(s).catch(() => undefined)) { await delServed(s).catch(() => undefined); n++ }
   if (n) void startSharing()
 }
 
@@ -98,9 +98,10 @@ export async function startSharing(): Promise<void> {
     const h = new ShareHost({
       rdv: RDV, hostId, secret,
       lookup: async (share) => {
-        const r = await getServed(share)
+        // audit 0.3.8 : petites données d'abord ; la version complète n'est lue qu'au moment de l'envoyer
+        const r = await getServedInfo(share)
         if (!r || r.host !== hostId || !isLive(r)) return null
-        return { auth: r.auth, expires: r.expires, v: servedVersion(r), sealed: async () => r.sealed }
+        return { auth: r.auth, expires: r.expires, v: servedVersion(r), sealed: () => getSealed(share) }
       },
       shares: async () => (await listServed()).filter((r) => r.host === hostId && isLive(r)).map((r) => r.share),
       halves: async () => {

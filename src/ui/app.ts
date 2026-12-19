@@ -7,7 +7,7 @@ import * as media from '../store/media'
 import { migrateInlineFiles } from '../store/migrate-assets'
 import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
-import { watchTables } from './tablefit'
+import { watchTables, refitAfter } from './tablefit'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { buildToolbar } from './toolbar'
 import { newNoteFolder } from './newfolder'
@@ -32,13 +32,11 @@ import { openSpace } from './space'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
-import { renderTemplateBar, openTemplatePicker, openOrganize } from './lazy'
+import { renderTemplateBar, openTemplatePicker, openOrganize, openAI } from './lazy'
 import { openCodeToCommand } from '../modules/ui'
 import { isTemplateFolder, userTemplates, instantiate, autoValues, JOURNAL_TPL } from '../templates/templates'
 import { openShare, startLinkPurge } from '../share/ui'
-import { maintainServed } from '../share/p2p/create'
 import { openExplorer, wireSide } from './explorer'
-import { openAI } from '../ai/panel'
 import { wireShortcuts } from './shortcuts'
 import { wireSideKeys, rekeyFocus } from './sidekeys'
 import { letter, ctrlKey, altKey } from './keys'
@@ -136,7 +134,8 @@ export class App {
     onDocLoaded.add((ed) => { if (ed === this.editor) this.toc.refresh(true) })
     // tableaux : mots entiers si possible, coupés seulement s'ils ne tiennent pas (tablefit.ts)
     const fit = watchTables($('#scroll'), $('#editorHost'))
-    this.editor.on('update', fit)
+    // audit 0.3.8 : seulement les tableaux que la transaction touche (la frappe ailleurs ne remesure rien)
+    this.editor.on('update', ({ transaction }) => refitAfter(this.editor.view, transaction, fit))
     onDocLoaded.add((ed) => { if (ed === this.editor) fit() })
     this.toolbar = buildToolbar($('#toolbar'), this.editor)
     this.find = new FindBar(() => this.editor, () => this.canEdit())
@@ -208,15 +207,23 @@ export class App {
     // partages pair à pair : versions « toujours à jour » refaites, liens révoqués ailleurs retirés
     // un seul entretien à la fois ; chaque enregistrement (frappe, dossier, corbeille) ou synchro venue d'un autre
     // appareil le relance 1 s après, pour qu'un lien « toujours à jour » serve aussitôt la nouvelle version
-    let running: Promise<void> | null = null, again = false
-    const keepServed = () => {
+    // audit 0.3.8 : module chargé à la demande ; un lien déjà refait il y a moins de 20 s attend la fin de
+    // l'intervalle (relance prévue) ; page cachée ou fermée : tout part tout de suite (now)
+    let running: Promise<void> | null = null, again = false, force = false
+    let later: ReturnType<typeof setTimeout> | undefined
+    const keepServed = (now = false) => {
+      force ||= now
       if (running) { again = true; return }
-      running = maintainServed((id) => this.store.get(id)).catch((e) => console.warn('Trame : partages servis', e))
+      const f = force; force = false
+      running = import('../share/p2p/maintain').then((m) => m.maintainServed((id) => this.store.get(id), { now: f }))
+        .then((due) => { clearTimeout(later); if (due !== null) later = setTimeout(() => keepServed(), due + 200) })
+        .catch((e) => console.warn('Trame : partages servis', e))
         .finally(() => { running = null; if (again) { again = false; keepServed() } })
     }
-    this.servedSoon = () => { clearTimeout(this.servedTimer); this.servedTimer = setTimeout(keepServed, 1000) }
-    setTimeout(keepServed, 3000)
-    setInterval(keepServed, 60_000)
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepServed(true) })
+    this.servedSoon = () => { clearTimeout(this.servedTimer); this.servedTimer = setTimeout(() => keepServed(), 1000) }
+    setTimeout(() => keepServed(), 3000)
+    setInterval(() => keepServed(), 60_000)
     this.store.onState(() => { if (this.store.state.kind === 'saved') this.servedSoon() })
     this.store.onChange(() => this.servedSoon())
   }
@@ -233,14 +240,18 @@ export class App {
     const pending = new Set<string>()
     let timer: ReturnType<typeof setTimeout> | null = null
     let busy: Promise<void> = Promise.resolve()
+    // audit 0.3.8 : onglet caché, rien n'est réaffiché ; tout est relu d'un coup quand il revient au premier plan
+    const flush = () => {
+      timer = null
+      if (document.hidden || !pending.size) return
+      const ids = [...pending]; pending.clear()
+      busy = busy.then(() => this.refreshAfterSync(ids)).catch((e) => console.warn('Trame : relecture après un autre onglet', e))
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && pending.size) timer ??= setTimeout(flush, 0) })
     const stop = onOtherTabWrite((ids) => {
       for (const id of ids) pending.add(id)
-      // plusieurs enregistrements rapprochés (frappe continue) : une seule relecture
-      timer ??= setTimeout(() => {
-        timer = null
-        const ids = [...pending]; pending.clear()
-        busy = busy.then(() => this.refreshAfterSync(ids)).catch((e) => console.warn('Trame : relecture après un autre onglet', e))
-      }, 60)
+      // plusieurs enregistrements rapprochés (frappe continue) : une seule relecture (au plus ≈ 4 par seconde)
+      timer ??= setTimeout(flush, 250)
     })
     if (!navigator.locks) return
     // en file d'attente : le verrou arrive quand l'onglet qui écrit se ferme (ou se recharge)
