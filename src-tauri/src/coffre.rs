@@ -233,7 +233,8 @@ pub async fn dossier_info(lieux: State<'_, Lieux>, choisis: State<'_, Choisis>, 
 }
 
 /// Dossiers rangés dans les réglages d'avant 0.3.0 (coffre local, dossier en plus) : repris comme « choisis »,
-/// une seule fois par installation (voir `Choisis::reprendre_anciens`). Rend le nombre repris.
+/// une seule fois par installation, au premier lancement, et seulement ceux qui contiennent déjà un coffre.json
+/// (voir `Choisis::reprendre_anciens`). Rend le nombre repris.
 #[tauri::command]
 pub async fn dossiers_anciens(lieux: State<'_, Lieux>, choisis: State<'_, Choisis>, racines: Vec<String>) -> Result<usize, String> {
     Ok(choisis.reprendre_anciens(&lieux, &racines))

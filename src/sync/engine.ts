@@ -495,12 +495,17 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     // audit 0.3.8 : liste lue APRÈS le relevé de l'état d'ici. « Alléger » note ses versions (addTrimmed) AVANT
     // de les effacer : une version absente du relevé est donc soit dans cette liste, soit vraiment supprimée.
     // Lue avant (comme jusqu'en 0.3.8), un allègement fait pendant l'en-tête effaçait ces versions partout.
+    /** nom dans le stockage → identifiant en clair, pour les fichiers joints de ces versions */
+    const keptAssets = new Map<string, string>()
     const trimmedNames = async (): Promise<Set<string>> => {
       const out = new Set<string>()
       for (const [noteId, list] of Object.entries(await readTrimmed())) {
         for (const v of list) {
           out.add(await memoName(vault.header!.id, names, 'versions', `${noteId}\u0000${v.t}`))
-          for (const a of v.a ?? []) out.add(await memoName(vault.header!.id, names, 'assets', a))
+          for (const a of v.a ?? []) {
+            const n = await memoName(vault.header!.id, names, 'assets', a)
+            out.add(n); keptAssets.set(n, a)
+          }
         }
       }
       return out
@@ -672,6 +677,15 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         } else await upload(name, L)
       } else if (!L && R) {
         if (kept.has(name)) {
+          // audit 0.3.8 bis (M2) : un fichier joint retiré d'ici qu'une note d'ici utilise de nouveau (version
+          // restaurée, même image recollée ailleurs) revient. Seulement ceux-là : l'identifiant est connu par la
+          // liste des versions retirées, rien n'est lu pour les autres. Une fois ici, il n'est plus « absent ».
+          const id = keptAssets.get(name)
+          if (id && name.startsWith('a/')) {
+            used ??= await hooks.usedAssets()
+            if (used.has(id)) { hooks.busy?.(); await download(name); return }
+            keptUnused.push(name)
+          }
           // retiré d'ici seulement : le stockage le garde, on ne le retélécharge pas (base gardée à jour)
           if (!B || B.r !== R) state.files[name] = { l: B?.l ?? '', r: R }
           return
@@ -722,6 +736,9 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       if (m?.size) for (const b of Object.values(state.files)) { const f = m.get(b.r); if (f) b.r = f }
     }
     // famille par famille (images avant notes), plusieurs transferts à la fois dans chaque famille
+    /** fichiers joints retirés d'ici, inutilisés au moment de les examiner (revus si des notes arrivent ensuite) */
+    const keptUnused: string[] = []
+    const changedBefore = rep.changedNotes.length
     let done = 0
     hooks.progress?.(0, sorted.length)
     for (const store of ORDER) {
@@ -737,6 +754,13 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       }
       try { await Promise.all(Array.from({ length: st.parallel ?? PARALLEL }, worker)) } finally { await settle().catch(() => {}) }
       await hooks.storeDone?.(store, rep)
+    }
+    // audit 0.3.8 bis (M2) : les images passent avant les notes. Une note arrivée dans ce passage (version
+    // restaurée ailleurs, image recollée) peut utiliser de nouveau un fichier joint retiré d'ici : il revient
+    // maintenant, sans attendre le passage suivant (seulement ceux-là, revus une fois)
+    if (keptUnused.length && rep.changedNotes.length > changedBefore) {
+      const now = await hooks.usedAssets()
+      for (const name of keptUnused) if (now.has(keptAssets.get(name)!)) await download(name)
     }
 
     // ---------- copies « en conflit » laissées par un outil de synchro
@@ -904,6 +928,33 @@ export async function freeT(noteId: string, t: number): Promise<number> {
   return t
 }
 
+/** Un fichier du stockage, déchiffré et vérifié (bon nom, bon magasin). null : absent. */
+async function openRemote(dataKey: CryptoKey, names: CryptoKey, st: Storage, store: db.StoreName, k: string): Promise<{ data: Uint8Array; v: unknown } | null> {
+  const name = await fileName(names, store, k)
+  const data = await st.read(name)
+  if (!data) return null
+  const r = decode(await envelope.open(dataKey, data))
+  if (r.s !== store || r.k !== k) throw new Error('fichier du stockage abîmé ou déplacé')
+  return { data, v: r.v }
+}
+
+/**
+ * audit 0.3.8 bis (M2) : relit dans un stockage synchronisé un fichier joint absent d'ici (retiré par « Alléger
+ * l'historique ») qu'une note affichée utilise de nouveau, et le range ici. Rend vrai s'il est ici après coup,
+ * faux s'il n'est pas dans ce stockage.
+ */
+export async function fetchAsset(vault: Vault, st: Storage, id: string): Promise<boolean> {
+  if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  if ((await db.rawGet('assets', id).catch(() => undefined)) !== undefined) return true
+  const master = vault.masterCopy()
+  try {
+    const a = await openRemote(await K.dataKey(master), await K.nameKey(master), st, 'assets', id)
+    if (!a) return false
+    await db.putRaw('assets', [{ key: id, rec: { id, [db.ENC]: a.data } }])
+    return true
+  } finally { master.fill(0) }
+}
+
 /**
  * Relit dans un stockage synchronisé une version retirée de cet appareil (« Alléger l'historique »), avec
  * les fichiers joints qui manquent ici pour l'afficher (rangés ici, toujours protégés côté stockage).
@@ -914,14 +965,7 @@ export async function fetchVersion(vault: Vault, st: Storage, noteId: string, t:
   const master = vault.masterCopy()
   try {
     const dataKey = await K.dataKey(master), names = await K.nameKey(master)
-    const open = async (store: db.StoreName, k: string) => {
-      const name = await fileName(names, store, k)
-      const data = await st.read(name)
-      if (!data) return null
-      const r = decode(await envelope.open(dataKey, data))
-      if (r.s !== store || r.k !== k) throw new Error('fichier du stockage abîmé ou déplacé')
-      return { data, v: r.v }
-    }
+    const open = (store: db.StoreName, k: string) => openRemote(dataKey, names, st, store, k)
     const got = await open('versions', `${noteId}\u0000${t}`)
     if (!got) return null
     const v = got.v as Version

@@ -4,6 +4,7 @@
  */
 import type { App } from './app'
 import { isTemplateFolder } from '../templates/templates'
+import { undoAvailable } from '../ai/organize-undo'
 
 type Organize = typeof import('../ai/organize')
 let organize: Organize | null = null
@@ -11,8 +12,8 @@ const loadOrganize = async () => (organize ??= await import('../ai/organize'))
 
 export async function openOrganize(...a: Parameters<Organize['openOrganize']>) { return (await loadOrganize()).openOrganize(...a) }
 export async function undoOrganize(...a: Parameters<Organize['undoOrganize']>) { return (await loadOrganize()).undoOrganize(...a) }
-/** Rien n'a pu être rangé tant que le module n'a pas été chargé : rien à annuler. */
-export const canUndoOrganize = () => !!organize?.canUndoOrganize()
+/** audit 0.3.8 bis : rangement gardé ici (lu au démarrage, organize-undo.ts) ou fait depuis que le module est chargé. */
+export const canUndoOrganize = () => undoAvailable() || !!organize?.canUndoOrganize()
 
 type TemplatesUi = typeof import('../templates/ui')
 const templatesUi = () => import('../templates/ui')

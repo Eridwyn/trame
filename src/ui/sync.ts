@@ -6,7 +6,7 @@
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
 import { storageInfo, askPersist, nearFull, describe as describeStorage } from '../store/persist'
-import { syncOnce, fetchVersion, sentTest, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
+import { syncOnce, fetchVersion, fetchAsset, sentTest, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
 import { PRESETS, presetOf, serverOf, presetError, presetProblem, TRAME_DIR } from '../sync/webdav-presets'
@@ -17,6 +17,7 @@ import { DesktopGoogleAuth, desktopGoogleAvailable } from '../platform/desktop-g
 import { forgotNotice, tellForgot } from './google-forgot'
 import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere, dossierInfo, dossiersAnciens } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
+import { setMissingFetcher } from '../store/assets'
 import type { Vault } from '../store/vault'
 import { tooNew, VaultTooNew, type VaultHeader } from '../crypto/keys'
 import { manualUpdateCheck } from './update'
@@ -152,6 +153,7 @@ export class SyncManager {
   async start() {
     // audit 0.3.8 : jamais dans l'onglet en lecture seule (l'appli ne l'y lance pas ; garde en plus)
     if (this.ro()) { this.render(); return }
+    setMissingFetcher((id) => this.fetchAsset(id))
     // réglages illisibles (erreur passagère d'IndexedDB) : on ne devine RIEN. Croire qu'il n'y a pas
     // d'endroit en plus ferait déplacer puis oublier son état (migrateLocalState) ; on s'arrête là.
     let dav: WebDavConfig | undefined, dir: FileSystemDirectoryHandle | undefined, gd: DriveConfig | undefined
@@ -168,7 +170,8 @@ export class SyncManager {
     }
     if (isDesktop()) {
       // audit 0.3.8 (M5 de 0.3.4) : un dossier réglé avant 0.3.0 n'a jamais été « choisi » ; l'exe le reprend
-      // (une seule fois), et il reste permis même si son coffre.json disparaît un moment
+      // (une seule fois, au premier lancement de cette version, et seulement s'il contient déjà un coffre.json),
+      // et il reste ensuite permis même si son coffre.json disparaît un moment
       const old = [root, plus].filter((x): x is string => typeof x === 'string' && !!x && x !== 'off')
       await dossiersAnciens(old).catch((e) => console.warn('Trame : reprise des dossiers réglés', e))
       // Trame.exe : le coffre local (à côté de l'exe, sur la clé) est TOUJOURS synchronisé, sans rien demander
@@ -684,6 +687,22 @@ export class SyncManager {
     }
     if (failed) return { error: `Cette version a été retirée de cet appareil. Impossible de la relire dans le stockage synchronisé pour l’instant (${failed}) : vérifie la connexion (☁) puis réessaie.` }
     return { error: 'Cette version a été retirée de cet appareil, et elle n’est pas non plus dans le stockage synchronisé : soit elle y a été supprimée entre-temps (historique éclairci sur un autre appareil), soit elle n’y avait jamais été envoyée quand elle a été retirée d’ici (avant Trame 0.3.5).' }
+  }
+
+  /**
+   * audit 0.3.8 bis (M2) : un fichier joint retiré de cet appareil, qu'une note affichée utilise de nouveau, est
+   * relu dans le stockage synchronisé (coffre local de Trame.exe d'abord). null : rien pour en juger maintenant.
+   */
+  async fetchAsset(id: string): Promise<boolean | null> {
+    if (this.ro() || !this.app.vault.unlocked) return null
+    const places = [this.local, this.storage].filter((x): x is Storage => !!x)
+    if (!places.length) return null
+    let unsure = false
+    for (const st of places) {
+      try { if (await fetchAsset(this.app.vault, st, id)) return true }
+      catch (e) { unsure = true; console.warn('Trame : fichier joint absent d’ici', e) }
+    }
+    return unsure ? null : false
   }
 
   /** Trame.exe : ranger le coffre local ailleurs (autre dossier, autre disque). */

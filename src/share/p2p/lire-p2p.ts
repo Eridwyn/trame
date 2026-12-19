@@ -6,7 +6,9 @@ import * as envelope from '../../crypto/envelope'
 import { cleanPage } from '../../sanitize'
 import { decodeLink, shareKeys, passwordBytes, hexOf, F_PDF, F_LIVE, F_SPLIT, type LinkParts } from './format'
 import { unpackLite } from './lite'
-import { thumbUrls, litePage } from './lite-read'
+import { thumbUrls, litePage, setNoteCss } from './lite-read'
+// la page de lecture garde les styles des notes avec elle (l'appli, elle, les charge à la demande)
+import appCss from '../../styles.css?raw'
 import { fetchFull, fetchHalf, openRdv, askNotify, P2PError, type Step } from './receive'
 import { RDV, VAPID_PUBLIC } from './config'
 import type { FullDoc } from './create'
@@ -168,6 +170,7 @@ export async function openP2P(hash: string) {
     if (lost) noThumbs = ' Ce navigateur ne sait pas afficher les aperçus des images.'
     let html: string
     // audit 0.3.8 ter : pas d'encadré « version allégée » dans la page : le bandeau du haut le dit déjà (un seul message)
+    setNoteCss(appCss)
     try {
       html = litePage(liteDoc.meta, thumbs, '')
     } catch { message('Lien abîmé', 'La version rangée dans ce lien est illisible. Demande un nouveau lien à la personne qui te l’a envoyé.'); return }

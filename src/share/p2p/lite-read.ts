@@ -1,5 +1,6 @@
 /** Lecture de la version allégée (page du lien) : vignettes décodées, page reconstruite. Sans l'éditeur. */
 import { pageFromBodies } from '../page'
+export { loadNoteCss, setNoteCss } from '../page'
 import { PLACEHOLDER, type LiteMeta } from './lite'
 
 /** Les vignettes en adresses data: (WebP), dans l'ordre. Tableau vide si le navigateur ne sait pas les décoder. */

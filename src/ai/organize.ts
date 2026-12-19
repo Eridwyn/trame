@@ -16,6 +16,7 @@ import { h, toast, dialog } from '../ui/dom'
 import { docText } from '../editor/text'
 import { normFolder, withParents, inFolder, SEP } from '../clip/folder'
 import * as db from '../store/db'
+import { readUndo, writeUndo, undoAvailable } from './organize-undo'
 import { LOG_KEY, type FolderLog } from '../store/folder-log'
 import { isTemplateFolder } from '../templates/templates'
 import { JOURNAL } from '../ui/dashboard'
@@ -95,21 +96,16 @@ interface Undo { moves: Move[]; newFolders: string[]; stamps: Record<string, num
 let last: Undo | null = null
 /**
  * audit 0.3.8 (reste 0.3.4) : le dernier rangement se défait aussi après un rechargement ou un verrouillage
- * (gardé 7 jours dans la base locale : numéros de notes et noms de dossiers, sans titre ni texte).
+ * (gardé 7 jours dans la base de cet appareil : numéros de notes et noms de dossiers, sans titre ni texte ;
+ * voir organize-undo.ts).
  */
-const UNDO_KEY = 'ia-rangement-annuler'
-const UNDO_DAYS = 7
-let peeked = false
 async function loadUndo(): Promise<Undo | null> {
-  const u = await db.get<Undo>('meta', UNDO_KEY).catch(() => undefined)
-  if (!u || !Array.isArray(u.moves) || Date.now() - u.t > UNDO_DAYS * 864e5) return null
-  return { ...u, moves: u.moves.map((m) => ({ ...m, title: '' })) }
+  const u = await readUndo()
+  return u ? { ...u, moves: u.moves.map((m) => ({ ...m, title: '' })) } : null
 }
-const saveUndo = (u: Undo | null) => (u ? db.put('meta', { ...u, moves: u.moves.map(({ id, from, to }) => ({ id, from, to })) }, UNDO_KEY) : db.del('meta', [UNDO_KEY])).catch(() => undefined)
-export const canUndoOrganize = () => {
-  if (!last && !peeked) { peeked = true; void loadUndo().then((u) => { if (u && !last) last = u }) }
-  return !!last
-}
+const saveUndo = (u: Undo | null) => writeUndo(u)
+/** audit 0.3.8 bis : vrai dès le démarrage s'il reste un rangement gardé (lu sans charger ce module). */
+export const canUndoOrganize = () => !!last || undoAvailable()
 
 /** Déplace les notes choisies ; rend de quoi défaire (et devient le rangement que /annuler-rangement défait). */
 export async function applyMoves(app: App, moves: Move[]): Promise<Undo> {

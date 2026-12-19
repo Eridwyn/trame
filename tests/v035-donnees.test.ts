@@ -272,14 +272,28 @@ describe('C. en-tête du coffre remplacé par la synchro', () => {
 
 // ------------------------------------------------------------------------------------------------ D
 describe('D. rejeu du journal de secours', () => {
+  /**
+   * audit 0.3.8 bis (M3) : la page « morte » de ces essais garde un enregistrement différé (s.update, 250 ms).
+   * Laissé tel quel, il se déclenchait pendant l'essai suivant (G) et écrivait ses notes dans la base de
+   * l'appareil en cours : 23 notes au lieu de 21, selon la charge. Il est annulé à la fin de chaque essai.
+   */
+  const dead: NoteStore[] = []
+  const deadStore = () => { const s = new NoteStore(); dead.push(s); return s }
   beforeEach(async () => {
     await db.closeDB()
     ;(globalThis as { indexedDB: IDBFactory }).indexedDB = new IDBFactory()
     db.setKey(null)
   })
+  afterEach(() => {
+    for (const s of dead.splice(0)) {
+      const t = (s as unknown as { timer: ReturnType<typeof setTimeout> | null }).timer
+      if (t) clearTimeout(t)
+      s.readOnly = true // et plus aucune écriture, même déjà en route
+    }
+  })
 
   it('une version arrivée juste avant la fermeture est gardée dans l’historique avant d’être recouverte', async () => {
-    const s = new NoteStore(); await s.load()
+    const s = deadStore(); await s.load()
     const n = s.create('Général', 'T', para('S1')); await s.flush()
     vi.spyOn(db, 'putMany').mockImplementation(() => new Promise<void>(() => {})) // la page meurt avant d'écrire
     s.update(n.id, { doc: para('S2 tapé ici') })
@@ -302,7 +316,7 @@ describe('D. rejeu du journal de secours', () => {
   })
 
   it('même texte dans le journal et dans la base : pas de version inutile', async () => {
-    const s = new NoteStore(); await s.load()
+    const s = deadStore(); await s.load()
     const n = s.create('Général', 'T', para('pareil')); await s.flush()
     vi.spyOn(db, 'putMany').mockImplementation(() => new Promise<void>(() => {}))
     s.update(n.id, { pinned: true })
