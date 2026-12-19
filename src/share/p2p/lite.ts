@@ -75,17 +75,43 @@ function standIn(): ImageBitmap {
   return c.transferToImageBitmap()
 }
 
+/** Taille maximale des vignettes (la plus grande des tailles essayées dans buildLite). */
+const THUMB_W = 683, THUMB_H = 512
+
+/**
+ * audit 0.3.8 : image décodée puis réduite TOUT DE SUITE à la taille des vignettes, l'originale fermée aussitôt
+ * (une photo de 12 Mpx occupe 48 Mo décodée, hors du tas JS : sans close(), Chrome la rend très tard).
+ * Trop long (8 s) : null, et l'image décodée plus tard est fermée dès qu'elle arrive.
+ */
 async function bitmap(src: string): Promise<ImageBitmap | null> {
-  return within(decode(src), 8000).catch(() => null)
+  let late = false
+  const p = decode(src).then((b) => { if (late && b) b.close(); return b })
+  const r = await within(p, 8000).catch(() => null)
+  if (r === null) late = true
+  return r
 }
 async function decode(src: string): Promise<ImageBitmap | null> {
-  try { return await createImageBitmap(await (await fetch(src)).blob()) } catch {
+  const full = await createImageBitmap(await (await fetch(src)).blob()).catch(async () => {
     // SVG : passe par une balise <img>
-    try {
-      const img = new Image(); img.src = src; await img.decode()
-      return await createImageBitmap(img)
-    } catch { return null }
-  }
+    const img = new Image(); img.src = src; await img.decode()
+    return createImageBitmap(img)
+  }).catch(() => null)
+  return full && shrink(full)
+}
+/** Réduit à la taille des vignettes (si besoin) et ferme l'originale. */
+async function shrink(full: ImageBitmap): Promise<ImageBitmap> {
+  const f = fit(full, THUMB_W, THUMB_H)
+  if (f.w >= full.width && f.h >= full.height) return full
+  try {
+    return await createImageBitmap(full, { resizeWidth: f.w, resizeHeight: f.h, resizeQuality: 'high' })
+  } catch {
+    // navigateur sans resizeWidth : dessin réduit
+    const c = new OffscreenCanvas(f.w, f.h)
+    const g = c.getContext('2d')!
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(full, 0, 0, f.w, f.h)
+    return c.transferToImageBitmap()
+  } finally { full.close() }
 }
 
 function fit(b: { width: number; height: number }, maxW: number, maxH: number) {
@@ -163,9 +189,12 @@ export async function buildLite(notes: Note[], opts: { title: string; expires: n
 
   const textOnly = await size(base(bodies))
   if (srcs.length && textOnly < opts.maxBytes) {
-    const bms = (await Promise.all(srcs.map(bitmap)))
+    // audit 0.3.8 : une image à la fois (avant : toutes décodées en pleine taille en même temps)
+    const bms: (ImageBitmap | null)[] = []
+    for (const src of srcs) bms.push(await bitmap(src))
     const ok = bms.some(Boolean) ? bms.map((b) => b ?? standIn()) : null
-    if (ok) {
+    // toutes les vignettes (et les remplaçantes) sont fermées à la fin, quel que soit le résultat
+    if (ok) try {
       const room = opts.maxBytes - textOnly
       // AV1 : quantificateur (0 = parfait, 63 = très compressé) puis taille
       const tries: [number, number, number][] = [[683, 512, 40], [683, 512, 50], [683, 512, 58], [512, 384, 58], [683, 512, 63], [400, 300, 63]]
@@ -178,7 +207,7 @@ export async function buildLite(notes: Note[], opts: { title: string; expires: n
         const t = await webpThumbs(ok, mw, mh, q)
         if (t && t.data.length <= room - 200) return done(base(bodies, t.thumbs), t.data, 'webp')
       }
-    }
+    } finally { for (const b of ok) b.close() }
   }
   if (textOnly <= opts.maxBytes) return done(base(bodies), undefined, null)
   // trop de texte : les premières notes entières, les autres en titre seul

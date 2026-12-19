@@ -77,7 +77,7 @@ export async function revoke(id: string, hosts: LinkHost[]): Promise<boolean> {
   if (l.p2p) {
     // d'abord marqué révoqué (l'entretien ne le resservira plus), puis retiré ici et annoncé à mes autres appareils
     await mark(id, Date.now())
-    const { revokeServed } = await import('./p2p/create')
+    const { revokeServed } = await import('./p2p/maintain')
     return revokeServed(l.p2p, l.expires)
   }
   const host = hosts.find((h) => h.id === l.host)

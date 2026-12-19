@@ -25,3 +25,11 @@ export function renderTemplateBar(app: App, bar: HTMLElement) {
   if (!n || n.trashed || !isTemplateFolder(n.folder)) { bar.replaceChildren(); bar.hidden = true; return }
   void templatesUi().then((m) => m.renderTemplateBar(app, bar))
 }
+
+/** audit 0.3.8 : panneau IA (≈ 34 ko : panneau, repères, recherche, consignes) chargé à la première ouverture. */
+type AIPanel = typeof import('../ai/panel')
+let aiPanel: AIPanel | null = null
+const loadAI = async () => (aiPanel ??= await import('../ai/panel'))
+export function openAI(...a: Parameters<AIPanel['openAI']>) { void loadAI().then((m) => m.openAI(...a)) }
+/** Jamais ouvert : rien à fermer. */
+export function closeAI() { aiPanel?.closeAI() }
