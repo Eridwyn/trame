@@ -15,7 +15,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### Détails
 
 - Dessin : « Mes icônes » et « Ma bibliothèque » sont maintenant chiffrées comme le reste du coffre, partent à la synchro dès qu'elles changent et se lisent sur tes autres appareils (elles y restaient vides). Ajoutées des deux côtés, ou reprises d'une sauvegarde, elles sont réunies au lieu de se remplacer. Un onglet en lecture seule n'y écrit plus. Celles déjà enregistrées sont chiffrées au démarrage, sans rien perdre. Fermer le dessin sans rien changer rend la main à la note.
-- Dessin : un dessin pas encore terminé est enregistré avant que Trame se verrouille ou que tu fermes la fenêtre. Ses menus restent toujours dans l'écran, même au bord.
+- Dessin : un dessin pas encore terminé est enregistré dans la note avant que Trame se verrouille ou que tu fermes Trame.exe. Dans le navigateur, fermer l'onglet te le demande d'abord, et une copie de secours t'est reproposée. Ses menus restent toujours dans l'écran, même au bord.
 - Verrouillage : verrouiller Trame dans un onglet (🔒, Ctrl+L ou verrouillage automatique) verrouille maintenant tous tes onglets Trame ouverts, et le temps d'inactivité compte pour tous les onglets.
 - Import d'un dossier : les [[ ]] écrits dans un bloc de code restent tels quels. L'en-tête d'une note Obsidian (tags, alias) est gardé en tête de note, dans un bloc de code. Réimporter un dossier ajoute ce qui est nouveau (notes, images, fichiers) sans rien créer en double, et te signale ce qui a changé.
 - Tableau de bord : le petit graphe ne fige plus l'écran au démarrage, même avec beaucoup de notes.
