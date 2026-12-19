@@ -13,7 +13,7 @@ import { NotesIndex } from './notes-index'
 import { tagsOf } from '../ui/search'
 import { isSendKey, autoGrow, renderInto, answerHtml, answerFragment, liveRender } from './render'
 import { ask, AiError, AiStopped, config, loadConfig, missing, modelOf, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
-import { slimNodes, toHtml, legend, parseAnswer, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
+import { slimNodes, toHtml, legend, parseAnswer, mediaDropped, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
 
 const NOTE_MAX = 120_000
 /** pose des attributs (aria-*, role) : plus sûr que les propriétés ariaX, pas reflétées partout */
@@ -310,7 +310,9 @@ function build(app: App): Panel {
       const replaced = new Set<number>()
       const built = await buildSchemas(text, target, replaced)
       if (built.errors.length) toast(built.errors.join(' · '))
-      const answer = parseAnswer(built.text)
+      const stats = { dropped: 0 }
+      const answer = parseAnswer(built.text, stats)
+      if (stats.dropped) out.append(dropWarn(stats.dropped))
       if (!answer.length) { out.append(h('p', { class: 'muted', textContent: 'Réponse vide.' })); return }
       const stillThere = () => app.current?.id === noteId && app.editor.state.doc.eq(snap)
       if (sc === 'note') showHunks(diff(slimAll, answer, objs, cut).map((hk) => ({ ...hk, lost: hk.lost.filter((o) => !replacedObj(o, objs, replaced)) })), full, slimAll, objs, stillThere)
@@ -322,6 +324,9 @@ function build(app: App): Panel {
     } finally { busy(false, go); ctrl = null }
   }
 
+  /** audit 0.3.8 bis (M3) : médias retirés de la réponse, signalés dans le panneau (jamais dans la note) */
+  const dropWarn = (n: number) => at(h('p', { class: 'ai-warn ai-dropped', textContent: mediaDropped(n) }), { role: 'status' })
+
   const replacedObj = (o: JSONContent, objs: Objs, rep: Set<number>) => [...rep].some((n) => JSON.stringify(objs.list[n - 1]) === JSON.stringify(o))
 
   function showHunks(hunks: Hunk[], full: JSONContent[], slim: JSONContent[], objs: Objs, stillThere: () => boolean) {
@@ -332,7 +337,7 @@ function build(app: App): Panel {
     const all = h('button', { class: 'btn small', textContent: 'Tout cocher' })
     const none = h('button', { class: 'btn small', textContent: 'Tout décocher' })
     const boxes: HTMLInputElement[] = []
-    out.append(h('div', { class: 'ai-sum' }, h('b', { textContent: `${hunks.length} changement${hunks.length > 1 ? 's' : ''} proposé${hunks.length > 1 ? 's' : ''}` }), '. Coche ceux à garder : le reste de la note ne bouge pas. ', all, none))
+    out.append(h('div', { class: 'ai-sum' }, h('span', {}, h('b', { textContent: `${hunks.length} changement${hunks.length > 1 ? 's' : ''} proposé${hunks.length > 1 ? 's' : ''}` }), `. Coche ${hunks.length > 1 ? 'ceux' : 'celui'} à garder : le reste de la note ne bouge pas.`), all, none))
     if (nLost) out.append(h('label', { class: 'ai-check' }, keep, ` Garder les ${nLost} image(s) ou objet(s) que l’IA a oubliés (remis à la fin du passage)`))
     hunks.forEach((hk, k) => {
       const cb = h('input', { type: 'checkbox', checked: hk.on })
@@ -489,8 +494,10 @@ function build(app: App): Panel {
       const text = await ask(cfg, { system: SYSTEM_ASK, messages: [...convo, { role: 'user', text: userText }], signal: mine.signal, onText: (s) => view.push(s) })
       view.cancel()
       convo.push({ role: 'user', text: userText }, { role: 'assistant', text })
-      const blocks = parseAnswer(text)
+      const stats = { dropped: 0 }
+      const blocks = parseAnswer(text, stats)
       renderInto(ans, text, (b) => answerHtml(b, refs))
+      if (stats.dropped) ans.prepend(dropWarn(stats.dropped))
       const insert = h('button', { class: 'btn small', type: 'button', textContent: 'Insérer dans la note' })
       insert.onclick = () => {
         if (!app.current || !app.canEdit()) { toast('Ouvre une note modifiable'); return }

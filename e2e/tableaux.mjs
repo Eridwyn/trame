@@ -10,12 +10,17 @@ const errors = []
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
 
 const row = (cells, tag = 'td') => '<tr>' + cells.map((c) => `<${tag}><p>${c}</p></${tag}>`).join('') + '</tr>'
-// le tableau de la capture 01 de l'audit, plus un tableau à 8 colonnes qui ne peut pas tenir à 1024 px
+// le tableau de la capture 01 de l'audit, plus un tableau à 8 colonnes qui ne peut pas tenir à 1024 px.
+// audit 0.3.8 ter (CI) : mots courts dans le tableau à 6 colonnes (« Gi0/1 » plutôt que « GigabitEthernet0/1 »),
+// pour que ses mots les plus longs tiennent à 1440 px avec n'importe quelle police (environ 615 px ici, 665 px en
+// DejaVu Sans, pour 802 px de place) : la vérification « tient sans défiler » s'applique aussi en CI. Deux colonnes
+// de phrases (Nom, Remarque) : si les largeurs « confortables » d'un tableau qui défile restaient après un
+// élargissement, il dépasserait (865 px).
 const html = '<h2>Adressage</h2><table><tbody>' +
   row(['VLAN', 'Nom', 'Réseau', 'Passerelle', 'Interface', 'Remarque'], 'th') +
-  row(['10', 'Administration', '192.168.10.0/24', '192.168.10.254', 'GigabitEthernet0/1', 'Accès SSH seulement depuis le poste admin']) +
-  row(['20', 'Voix', '192.168.20.0/24', '192.168.20.254', 'GigabitEthernet0/2', 'QoS EF']) +
-  row(['30', 'Invités', '10.30.0.0/16', '10.30.255.254', 'Port-channel1', 'Isolé, Internet seulement']) +
+  row(['10', 'Admin des serveurs du site', '192.168.10.0/24', '192.168.10.254', 'Gi0/1', 'Accès SSH seulement depuis le poste admin']) +
+  row(['20', 'Téléphones IP des bureaux', '192.168.20.0/24', '192.168.20.254', 'Gi0/2', 'QoS EF']) +
+  row(['30', 'Wi-Fi des visiteurs et salles', '10.30.0.0/16', '10.30.255.254', 'Po1', 'Isolé, Internet seulement']) +
   '</tbody></table><h2>Liaisons</h2><table><tbody>' +
   row(['Équipement', 'Interface', 'Adresse', 'Voisin', 'Interface voisine', 'Adresse voisine', 'MAC', 'Remarque'], 'th') +
   row(['SW-CORE-01', 'TenGigabitEthernet1/0/49', '172.16.100.1/30', 'RTR-EDGE-01', 'GigabitEthernet0/0/0', '172.16.100.2/30', '00:1a:2b:3c:4d:5e', 'Lien principal vers Internet']) +
@@ -79,23 +84,27 @@ try {
 
   // frappe dans une cellule : les tableaux restent bien rangés (remesure après un changement de tableau)
   await p.click('.ProseMirror td >> text=QoS EF')
-  await p.keyboard.press('End'); await p.keyboard.type(' 192.168.200.254/24 VoIP')
+  await p.keyboard.press('End'); await p.keyboard.type(' 10.0.0.9/8 VoIP')
   await p.waitForTimeout(300)
   cut = await broken(p)
   ok(!cut.length, `après frappe dans le tableau : aucun mot coupé ${cut.join(' | ')}`)
 
-  // fenêtre élargie : remesure (largeur changée), le tableau 6 colonnes tient toujours sans coupure
+  // fenêtre étroite (860 px) : le tableau à 6 colonnes ne tient pas, même coupé : il défile, ses colonnes de
+  // phrases gardent une largeur confortable
+  await p.setViewportSize({ width: 860, height: 900 })
+  await p.waitForTimeout(300)
+  s = await scrolls(p)
+  ok(s[0].over && s[0].scrollable, '860 px : le tableau à 6 colonnes défile')
+  // fenêtre élargie : remesure (largeur changée), le tableau 6 colonnes tient sans défiler et sans coupure
   await p.setViewportSize({ width: 1440, height: 900 })
   await p.waitForTimeout(300)
   cut = await broken(p)
   ok(!cut.length, `1440 px : aucun mot coupé ${cut.join(' | ')}`)
-  // (la largeur des mots dépend des polices de la machine : on n'exige « sans défiler » que si les mots les plus
-  // longs de chaque colonne tiennent ensemble dans la largeur ; sinon, défiler est le bon comportement)
-  const fit = await p.waitForFunction(() => {
+  // somme des mots les plus longs de chaque colonne (marges comprises) : la place qu'il faut au plus serré
+  const need = () => p.evaluate(() => {
     const w = document.querySelector('.ProseMirror .tableWrapper')
-    const t = w.querySelector('table')
     const cols = []
-    for (const tr of t.rows) [...tr.cells].forEach((c, i) => {
+    for (const tr of w.querySelector('table').rows) [...tr.cells].forEach((c, i) => {
       const cs = getComputedStyle(c)
       let longest = 0
       const tw = document.createTreeWalker(c, NodeFilter.SHOW_TEXT)
@@ -103,15 +112,19 @@ try {
         const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length)
         longest = Math.max(longest, [...r.getClientRects()].reduce((a, x) => a + x.width, 0))
       }
-      const need = longest + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)
-      cols[i] = Math.max(cols[i] ?? 0, need)
+      cols[i] = Math.max(cols[i] ?? 0, longest + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth))
     })
-    const need = cols.reduce((a, x) => a + x, 0)
-    const over = w.scrollWidth > w.clientWidth + 1
-    // tient s'il le peut (on laisse au remesurage le temps de passer)
-    return need > w.clientWidth || !over ? { need: Math.round(need), width: w.clientWidth, over } : null
-  }, null, { timeout: 3000 }).then((h) => h.jsonValue()).catch(() => null)
-  ok(!!fit, `1440 px : le tableau d’adressage (6 colonnes) tient sans défiler quand ses mots tiennent ${fit ? JSON.stringify(fit) : ''}`)
+    return { need: Math.round(cols.reduce((a, x) => a + x, 0)), width: w.clientWidth, over: w.scrollWidth > w.clientWidth + 1 }
+  })
+  const n0 = await need()
+  // audit 0.3.8 ter : plus de condition sur la police (avant : vérification vide en CI, 850 > 802)
+  ok(n0.need <= n0.width * 0.9, `1440 px : les mots les plus longs du tableau d’adressage tiennent largement ${JSON.stringify(n0)}`)
+  // (on laisse au remesurage le temps de passer)
+  const fit = await p.waitForFunction(() => {
+    const w = document.querySelector('.ProseMirror .tableWrapper')
+    return w.scrollWidth <= w.clientWidth + 1
+  }, null, { timeout: 3000 }).then(() => true).catch(() => false)
+  ok(fit, `1440 px : le tableau d’adressage (6 colonnes) tient sans défiler ${JSON.stringify(await need())}`)
 
   // ---------- audit 0.3.8 bis : un dossier au chemin long ne cache pas les boutons de la barre du haut (1024 px)
   await p.setViewportSize({ width: 1024, height: 800 })
@@ -120,6 +133,31 @@ try {
     const o = document.createElement('option'); o.value = 'long'; o.textContent = 'Cours BTS SIO/SISR/Module 4 - Administration des réseaux et services'
     sel.append(o); sel.value = 'long'
   })
+  // audit 0.3.8 ter : et entre 761 et 900 px (barre latérale de 300 px), en clair et en sombre : la barre ne déborde
+  // pas (scrollWidth ≤ clientWidth), aucun bouton ne sort de l'écran, le menu des dossiers reste lisible
+  for (const scheme of ['light', 'dark']) {
+    await p.emulateMedia({ colorScheme: scheme })
+    for (const width of [761, 800, 850, 900, 1024]) {
+      await p.setViewportSize({ width, height: 800 })
+      await p.waitForTimeout(150)
+      const bar = await p.evaluate(() => {
+        const t = document.querySelector('.topbar')
+        return {
+          sw: t.scrollWidth, cw: t.clientWidth, h: t.offsetHeight,
+          theme: document.documentElement.dataset.theme ?? '',
+          folder: document.querySelector('#noteFolder').offsetWidth,
+          out: [...t.children].filter((e) => {
+            const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > window.innerWidth + 1 || r.right > t.getBoundingClientRect().right + 1)
+          }).map((e) => e.id || e.className),
+        }
+      })
+      if (width === 800) await p.screenshot({ path: `e2e/out-tableaux-barre-800-${scheme}.png`, clip: { x: 0, y: 0, width, height: 120 } })
+      ok(bar.sw <= bar.cw && !bar.out.length && bar.folder >= 100 && bar.h < 60,
+        `${width} px (${scheme}), dossier au nom long : la barre du haut tient sur une ligne, rien ne dépasse, menu des dossiers de ${bar.folder} px ${JSON.stringify(bar)}`)
+    }
+  }
+  await p.emulateMedia({ colorScheme: 'light' })
+  await p.setViewportSize({ width: 1024, height: 800 })
   await p.waitForTimeout(200)
   const hidden = await p.evaluate(() => [...document.querySelectorAll('.topbar > *')].filter((e) => {
     const r = e.getBoundingClientRect(); return r.width > 0 && getComputedStyle(e).display !== 'none' && r.right > window.innerWidth + 1

@@ -421,7 +421,8 @@ export function onReturn(go: () => void, target: Window = window) {
 
 // audit 0.3.8 : la note ouverte et l'endroit où on en était, pour y revenir après le déverrouillage (pas le tableau de bord)
 const LOCK_SPOT = 'trame-verrouillee-ici'
-export interface LockSpot { note: string; top: number }
+/** pos : place du curseur dans la note (audit 0.3.8 bis, M8), absente si le curseur n'y était pas */
+export interface LockSpot { note: string; top: number; pos?: number }
 
 /** Lu (et effacé) au démarrage de l'appli : la note à rouvrir si la page vient d'être rechargée par un verrouillage. */
 export function takeLockSpot(): LockSpot | null {
@@ -429,10 +430,11 @@ export function takeLockSpot(): LockSpot | null {
     const raw = sessionStorage.getItem(LOCK_SPOT)
     sessionStorage.removeItem(LOCK_SPOT)
     if (!raw) return null
-    const s = JSON.parse(raw) as { at?: unknown; note?: unknown; top?: unknown }
+    const s = JSON.parse(raw) as { at?: unknown; note?: unknown; top?: unknown; pos?: unknown }
     // même garde-fou que la marque, mais le déverrouillage peut prendre longtemps (personne partie) : 12 h
     if (typeof s.note !== 'string' || typeof s.at !== 'number' || Date.now() - s.at > 12 * 3600_000) return null
-    return { note: s.note, top: typeof s.top === 'number' && s.top > 0 ? s.top : 0 }
+    const pos = typeof s.pos === 'number' && Number.isInteger(s.pos) && s.pos >= 0 ? s.pos : undefined
+    return { note: s.note, top: typeof s.top === 'number' && s.top > 0 ? s.top : 0, pos }
   } catch { return null }
 }
 

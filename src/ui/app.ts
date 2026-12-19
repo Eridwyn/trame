@@ -84,6 +84,7 @@ export class App {
   home = new Dashboard(this)
   atHome = false
   editor!: Editor
+  private caretInNote = false
   current: Note | null = null
   folder = ALL
   query = ''
@@ -136,6 +137,12 @@ export class App {
     this.toc = new Toc(() => this.editor)
     // le sommaire suit tout changement du texte (frappe, collage, IA, synchro…)
     this.editor.on('update', () => this.toc.schedule())
+    // audit 0.3.8 bis (M8) : le curseur était-il dans la note (pour l'y remettre après un verrouillage) ?
+    this.editor.on('focus', () => { this.caretInNote = true })
+    document.addEventListener('focusin', (e) => {
+      const t = e.target as HTMLElement | null
+      if (t && !t.closest('.ProseMirror') && t.matches('input,textarea,select,[contenteditable="true"]')) this.caretInNote = false
+    })
     onDocLoaded.add((ed) => { if (ed === this.editor) this.toc.refresh(true) })
     // tableaux : mots entiers si possible, coupés seulement s'ils ne tiennent pas (tablefit.ts)
     const fit = watchTables($('#scroll'), $('#editorHost'))
@@ -177,7 +184,7 @@ export class App {
     // sur téléphone, on arrive sur la liste (sauf lien direct vers une note, ou retour après verrouillage)
     const direct = /^#note=(.+)$/.exec(location.hash)
     if (direct && this.store.get(decodeURIComponent(direct[1]))) this.open(decodeURIComponent(direct[1]))
-    else if (back) this.restoreScroll(back.top)
+    else if (back) this.restoreScroll(back.top, back.pos)
     else if (isPhone()) setView('list')
 
     // garanties à la fermeture / mise en arrière-plan
@@ -490,14 +497,24 @@ export class App {
 
   /** Pour le verrouillage : la note ouverte et sa position de défilement (rien depuis le tableau de bord). */
   lockSpot(): LockSpot | null {
-    return this.current && !this.atHome ? { note: this.current.id, top: $('#scroll').scrollTop } : null
+    if (!this.current || this.atHome) return null
+    // audit 0.3.8 bis (M8) : le curseur aussi, s'il était dans la note
+    // (le clic sur 🔒 a pu prendre le focus : on retient si le dernier champ utilisé était la note)
+    const pos = this.caretInNote || this.editor.view.hasFocus() ? this.editor.state.selection.from : undefined
+    return { note: this.current.id, top: $('#scroll').scrollTop, pos }
   }
 
   /** Rend la position de défilement une fois la note mise en page (tableaux ajustés, images posées). */
-  private restoreScroll(top: number) {
-    if (!top) return
-    const put = () => { $('#scroll').scrollTop = top }
-    requestAnimationFrame(() => { put(); setTimeout(put, 300) })
+  private restoreScroll(top: number, pos?: number) {
+    // audit 0.3.8 bis (M8) : le curseur revient dans la note, là où il était, pour reprendre la frappe tout
+    // de suite (pas sur téléphone en lecture : le clavier s'ouvrirait)
+    const caret = () => {
+      if (pos === undefined || !this.canEdit() || document.activeElement?.closest('input,textarea,select,dialog')) return
+      const at = Math.min(pos, this.editor.state.doc.content.size)
+      this.editor.commands.focus(at, { scrollIntoView: false })
+    }
+    const put = () => { if (top) $('#scroll').scrollTop = top }
+    requestAnimationFrame(() => { caret(); put(); setTimeout(put, 300) })
   }
 
   open(id: string, fromLink = false) {
