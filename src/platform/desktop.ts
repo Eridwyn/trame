@@ -62,6 +62,11 @@ export class NativeFolderStorage implements Storage {
 
 export interface DossierInfo { chemin: string; coffre: boolean; vide: boolean }
 export const dossierInfo = (chemin: string) => invoke<DossierInfo>('dossier_info', { chemin })
+/**
+ * audit 0.3.8 (M5 de 0.3.4) : dossiers rangés dans les réglages (coffre local, dossier en plus), repris par
+ * l'exe comme « choisis » une seule fois par installation (les réglages d'avant 0.3.0 ne l'étaient pas).
+ */
+export const dossiersAnciens = (racines: string[]) => invoke<number>('dossiers_anciens', { racines })
 
 /** Le coffre par défaut (à côté de l'exe) existe-t-il déjà ? */
 export async function defaultVaultHere(): Promise<boolean> {

@@ -15,7 +15,7 @@ import { DriveStorage } from '../sync/gdrive'
 import { GoogleAuth, NeedsLogin, builtInClientId, forgetToken, DRIVE_ACCESS } from '../sync/google-auth'
 import { DesktopGoogleAuth, desktopGoogleAvailable } from '../platform/desktop-google'
 import { forgotNotice, tellForgot } from './google-forgot'
-import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere, dossierInfo } from '../platform/desktop'
+import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere, dossierInfo, dossiersAnciens } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
 import { tooNew, VaultTooNew, type VaultHeader } from '../crypto/keys'
@@ -151,6 +151,10 @@ export class SyncManager {
       return
     }
     if (isDesktop()) {
+      // audit 0.3.8 (M5 de 0.3.4) : un dossier réglé avant 0.3.0 n'a jamais été « choisi » ; l'exe le reprend
+      // (une seule fois), et il reste permis même si son coffre.json disparaît un moment
+      const old = [root, plus].filter((x): x is string => typeof x === 'string' && !!x && x !== 'off')
+      await dossiersAnciens(old).catch((e) => console.warn('Trame : reprise des dossiers réglés', e))
       // Trame.exe : le coffre local (à côté de l'exe, sur la clé) est TOUJOURS synchronisé, sans rien demander
       if (!root || root === 'off') root = (await lieux()).coffre // « off » : ancien réglage, le local ne s'arrête plus
       await migrateLocalState(!!(gd || dav || plus))
@@ -283,6 +287,8 @@ export class SyncManager {
    */
   syncNow(auto = false): Promise<void> {
     if (!this.active(auto)) return Promise.resolve()
+    // synchro en pause (« Alléger l'historique ») : elle repart dès la fin de la pause
+    if (this.held) { this.again = true; this.againAuto &&= auto; return this.held.then(() => this.running ?? undefined) }
     // une synchro tourne déjà : on attend aussi celle qui la suit (à la fermeture, la dernière modif doit partir)
     if (this.running) { this.again = true; this.againAuto &&= auto; return this.running.then(() => this.running ?? undefined) }
     this.lastStart = Date.now()
@@ -291,6 +297,26 @@ export class SyncManager {
       if (this.again) { const a = this.againAuto; this.again = false; this.againAuto = true; void this.syncNow(a) }
     })
     return this.running
+  }
+
+  private held: Promise<void> | null = null
+  /**
+   * audit 0.3.8 : `fn` tourne synchro en pause. Le passage en cours est attendu, le suivant attend la fin
+   * de `fn`, puis repart s'il a été demandé entre-temps. Sert à « Alléger l'historique » : un passage qui
+   * croise l'allègement ne doit pas prendre une version retirée d'ici pour une version supprimée.
+   */
+  async paused<T>(fn: () => Promise<T>): Promise<T> {
+    while (this.held) await this.held.catch(() => {})
+    let release!: () => void
+    this.held = new Promise<void>((r) => { release = r })
+    try {
+      while (this.running) await this.running.catch(() => {})
+      return await fn()
+    } finally {
+      this.held = null
+      if (this.again) { const a = this.againAuto; this.again = false; this.againAuto = true; void this.syncNow(a) }
+      release()
+    }
   }
 
   /**
@@ -579,11 +605,38 @@ export class SyncManager {
   connected(): boolean { return !!this.local || !!this.storage }
 
   /**
-   * « Alléger l'historique » : test « cette version est déjà dans un stockage synchronisé » (coffre local de
-   * Trame.exe ou endroit réglé). undefined : aucune synchro réglée (l'allègement ne dépend alors de rien).
+   * audit 0.3.8 : les endroits RÉGLÉS (enregistrés dans la base), et non ceux de ce gestionnaire : un onglet en
+   * lecture seule ne démarre pas la synchro, et un endroit illisible au démarrage reste réglé. Trame.exe : le
+   * coffre local l'est toujours. null : réglages illisibles (on ne sait pas : rien n'est tenu pour envoyé).
+   */
+  async places(): Promise<{ local: boolean; plus: boolean } | null> {
+    try {
+      const keys = [WEBDAV_KEY, FOLDER_KEY, GDRIVE_KEY, ...(isDesktop() ? [NATIVE_PLUS_KEY] : [])]
+      const plus = (await Promise.all(keys.map((k) => db.get('meta', k)))).some((v) => v !== undefined && v !== null)
+      return { local: isDesktop() || !!this.local, plus: plus || !!this.storage }
+    } catch (e) {
+      console.warn('Trame : réglages de synchro illisibles', e)
+      return null
+    }
+  }
+
+  /** Une synchro est-elle réglée (enregistrée), même si elle ne tourne pas dans cet onglet ? Illisible : oui, par prudence. */
+  async configured(): Promise<boolean> {
+    const p = await this.places()
+    return !p || p.local || p.plus
+  }
+
+  /**
+   * « Alléger l'historique » : test « cette version est déjà dans le stockage synchronisé ». undefined :
+   * aucune synchro réglée (l'allègement ne dépend alors de rien).
+   * audit 0.3.8 : avec un endroit en plus (Drive, NAS, dossier), la version doit y être : le coffre local de
+   * Trame.exe ne suffit pas (la synchro va toujours d'ici vers chaque endroit, jamais de l'un à l'autre :
+   * retirée d'ici, elle n'atteindrait jamais Drive ni les autres appareils).
    */
   async sentTest(): Promise<((key: [string, number], rec: unknown) => Promise<boolean>) | undefined> {
-    const keys = [...(this.local ? [LOCAL_STATE_KEY] : []), ...(this.storage ? [STATE_KEY] : [])]
+    const p = await this.places()
+    if (!p) return async () => false
+    const keys = p.plus ? [STATE_KEY] : p.local ? [LOCAL_STATE_KEY] : []
     return keys.length ? sentTest(this.app.vault, keys) : undefined
   }
 

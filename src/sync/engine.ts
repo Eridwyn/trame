@@ -386,14 +386,6 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     const rinfo = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f]))
     const remote = new Map([...rinfo].map(([n, f]) => [n, f.fp]))
     let again = false
-    // versions retirées d'ici seulement (et leurs fichiers joints) : laissées telles quelles dans le stockage
-    const kept = new Set<string>()
-    for (const [noteId, list] of Object.entries(await readTrimmed())) {
-      for (const v of list) {
-        kept.add(await memoName(vault.header.id, names, 'versions', `${noteId}\u0000${v.t}`))
-        for (const a of v.a ?? []) kept.add(await memoName(vault.header.id, names, 'assets', a))
-      }
-    }
     // un sous-dossier ABSENT (pas vide) alors que la base en attendait des fichiers : stockage incomplet
     // (NAS à moitié monté, dossier déplacé) → on ne touche à rien, jamais une « liste vide »
     for (const d of st.missing ?? []) if (Object.keys(state.files).some((n) => n.startsWith(d + '/'))) throw new StorageEmptied(d)
@@ -484,6 +476,25 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       }
       cache.set(store, { mark: smark, entries })
     }
+    // versions retirées d'ici seulement (et leurs fichiers joints) : laissées telles quelles dans le stockage.
+    // audit 0.3.8 : liste lue APRÈS le relevé de l'état d'ici. « Alléger » note ses versions (addTrimmed) AVANT
+    // de les effacer : une version absente du relevé est donc soit dans cette liste, soit vraiment supprimée.
+    // Lue avant (comme jusqu'en 0.3.8), un allègement fait pendant l'en-tête effaçait ces versions partout.
+    const trimmedNames = async (): Promise<Set<string>> => {
+      const out = new Set<string>()
+      for (const [noteId, list] of Object.entries(await readTrimmed())) {
+        for (const v of list) {
+          out.add(await memoName(vault.header!.id, names, 'versions', `${noteId}\u0000${v.t}`))
+          for (const a of v.a ?? []) out.add(await memoName(vault.header!.id, names, 'assets', a))
+        }
+      }
+      return out
+    }
+    const kept = await trimmedNames()
+    /** relue une fois par passage, juste avant d'effacer du stockage une version ou un fichier joint */
+    let keptNow: Promise<Set<string>> | null = null
+    const keptLater = async (name: string) => kept.has(name) || (await (keptNow ??= trimmedNames())).has(name)
+
     /** L'enveloppe à envoyer : celle lue tout à l'heure, sinon relue dans la base (null : effacée entre-temps). */
     const envOf = async (L: Local): Promise<{ env: Uint8Array; hash: string } | null> => {
       if (L.env) return { env: L.env, hash: L.hash }
@@ -651,6 +662,8 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           return
         }
         if (B && R === B.r) {
+          // audit 0.3.8 : retirée d'ici seulement pendant ce passage (« Alléger ») : le stockage la garde
+          if ((name.startsWith('v/') || name.startsWith('a/')) && (await keptLater(name))) { state.files[name] = { l: B.l, r: R }; return }
           // supprimé ici, inchangé là-bas → supprimé là-bas… sauf un fichier joint qu'une note d'ici utilise encore
           if (name.startsWith('a/')) {
             used ??= await hooks.usedAssets()

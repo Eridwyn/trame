@@ -374,9 +374,9 @@ class Explorer {
 
   private async moveTo(ids: string[], f: string) {
     if (f === '__new') { const nf = await this.app.addFolder(); if (!nf) { this.render(); return } f = nf }
-    let k = 0
     this.app.commitEditor()
-    for (const id of ids) { const n = this.app.store.get(id); if (!n || n.folder === f) continue; this.app.store.update(id, { folder: f }); k++ }
+    // audit 0.3.8 (M3 de 0.3.4) : une seule écriture, sans une version par note ni nouvelle date (comme le rangement)
+    const k = (await this.app.store.move(ids.map((id) => ({ id, folder: f })))).length
     if (k) { toast(`${k} note${plural(k)} déplacée${plural(k)} vers « ${f} »`); this.app.renderTop() }
     this.render()
   }

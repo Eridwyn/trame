@@ -220,15 +220,23 @@ pub fn trame_lieux(lieux: State<'_, Lieux>, app: tauri::AppHandle) -> InfoLieux 
     }
 }
 
-/// Un dossier choisi dans la fenêtre « Choisir un dossier » : forme à ranger + ce qu'il contient.
+/// Un dossier permis (choisi, ou dans le dossier de Trame) : forme à ranger + ce qu'il contient.
+/// audit 0.3.8 (sécurité n°4 de 0.3.4) : un autre dossier est refusé sans rien en dire (la page ne sonde pas le disque).
 #[tauri::command]
-pub async fn dossier_info(lieux: State<'_, Lieux>, chemin: String) -> Result<InfoDossier, String> {
-    let p = lieux.resoudre(&chemin)?;
+pub async fn dossier_info(lieux: State<'_, Lieux>, choisis: State<'_, Choisis>, chemin: String) -> Result<InfoDossier, String> {
+    let p = racine(&lieux, &choisis, &chemin)?;
     let mut vide = true;
     if let Ok(it) = std::fs::read_dir(&p) {
         vide = it.flatten().next().is_none();
     }
     Ok(InfoDossier { chemin: lieux.portable(&p), coffre: p.join("coffre.json").is_file(), vide })
+}
+
+/// Dossiers rangés dans les réglages d'avant 0.3.0 (coffre local, dossier en plus) : repris comme « choisis »,
+/// une seule fois par installation (voir `Choisis::reprendre_anciens`). Rend le nombre repris.
+#[tauri::command]
+pub async fn dossiers_anciens(lieux: State<'_, Lieux>, choisis: State<'_, Choisis>, racines: Vec<String>) -> Result<usize, String> {
+    Ok(choisis.reprendre_anciens(&lieux, &racines))
 }
 
 /// Fenêtre « Choisir un dossier », ouverte par l'exe : le dossier choisi est retenu (voir `Choisis`).

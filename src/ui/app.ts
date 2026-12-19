@@ -908,7 +908,8 @@ export class App {
     if (!to || to === f) return false
     if (this.allFolders().includes(to)) { toast('Ce dossier existe déjà'); return false }
     const open = openFolders()
-    for (const n of this.store.notes.values()) if (inFolder(n.folder, f)) this.store.update(n.id, { folder: renamedIn(n.folder, f, to) })
+    // audit 0.3.8 (M3 de 0.3.4) : un déplacement, pas une modification (ni version par note, ni nouvelle date)
+    await this.store.move([...this.store.notes.values()].filter((n) => inFolder(n.folder, f)).map((n) => ({ id: n.id, folder: renamedIn(n.folder, f, to) })))
     const known = new Set(this.store.folders)
     const list = this.allFolders().filter((x) => known.has(x) || inFolder(x, f))
     await this.store.setFolders(withParents(list.map((x) => renamedIn(x, f, to))))
