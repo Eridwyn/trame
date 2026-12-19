@@ -27,7 +27,7 @@ export function brief(md: string): string {
  * Typographie des notes : espace insécable après « et avant » (le guillemet ne passe plus seul à la ligne),
  * apostrophe courbe entre deux lettres (audit 0.3.8 v5, interface M4). Pas dans le `code`.
  */
-export const typo = (s: string) => s.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»').replace(/(\p{L})'(?=\p{L})/gu, '$1’')
+export const typo = (s: string) => s.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»').replace(/(\p{L})'(?=[\p{L}«])/gu, '$1’')
 
 export function releaseNotes(md: string): Node[] {
   const inline = (s: string) => {

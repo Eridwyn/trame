@@ -38,6 +38,7 @@ describe('notes de version', () => {
 
   it('typographie : « et » insécables, apostrophe courbe, le code intact (audit 0.3.8 v5, interface M4)', () => {
     expect(typo("à côté de « Trame » t'attend")).toBe('à côté de «\u00a0Trame\u00a0» t’attend')
+    expect(typo("plutôt qu'« introuvable »")).toBe('plutôt qu’«\u00a0introuvable\u00a0»')
     const div = document.createElement('div')
     div.append(...releaseNotes("### En bref\n\n- **« Quoi »** l'aide `a' « b »`"))
     expect(div.querySelector('b')?.textContent).toBe('«\u00a0Quoi\u00a0»')
