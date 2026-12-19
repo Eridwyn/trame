@@ -4,6 +4,7 @@
  */
 import { h, dialog, toast } from './dom'
 import { checkUpdate, installUpdate, type UpdateInfo } from '../platform/desktop'
+import { updateBadge } from './whatsnew'
 
 const LAST = 'trame:maj:last'
 
@@ -98,7 +99,10 @@ export async function updateCheck(app: Host) {
   try {
     const info = await checkUpdate()
     localStorage.setItem(LAST, String(Date.now()))
-    if (!info.plusRecente || !info.url || info.derniere === shown) return
+    if (!info.plusRecente || !info.url) return
+    // badge discret : reste tant que la mise à jour n'est pas faite (même après « Plus tard »)
+    updateBadge(info.derniere, () => void install(app, info))
+    if (info.derniere === shown) return
     shown = info.derniere
     const b = app.banner(`Trame ${info.derniere} est disponible (tu as la ${info.actuelle}). `, 'warn', 'majBanner')
     b.append(

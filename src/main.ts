@@ -5,6 +5,7 @@ import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
 import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './platform/desktop'
 import { watchUpdates } from './ui/update'
+import { updateBadge } from './ui/whatsnew'
 import { askPersist } from './store/persist'
 import { wireFileOpening } from './share/open-file'
 import { installErrorNet } from './ui/errors'
@@ -50,7 +51,10 @@ if (isDesktop()) {
   watchUpdates(app)
 } else {
   const updateSW = registerSW({
+    // nouvelle version cherchée aussi pendant qu'on travaille (pas seulement au chargement de la page)
+    onRegisteredSW(_url, r) { if (r) setInterval(() => { if (navigator.onLine) void r.update().catch(() => undefined) }, 3600_000) },
     onNeedRefresh() {
+      updateBadge('', async () => { app.commitEditor(); await app.store.flush(); void updateSW(true) })
       const b = app.banner('Une nouvelle version de Trame est prête. ', 'warn')
       const btn = document.createElement('button')
       btn.className = 'btn small'
