@@ -176,7 +176,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### Depuis la 0.2.0, en bref
 
 - **Tableau de bord** personnalisable, **palette Ctrl+K**, **graphe des liens**, **thèmes de couleur**, **blocs de code colorés**, **sommaire** de la note.
-- **Sous-dossiers** et import d'un dossier entier ou d'un export **Notion** ; vidéos **YouTube** dans la note ; raccourcis clavier (F1).
+- **Sous-dossiers** et import d'un dossier entier ; vidéos **YouTube** dans la note ; raccourcis clavier (F1).
 - **Synchro** cumulée dans Trame.exe (coffre local + Drive, NAS ou dossier), plus rapide, et même note ouverte dans deux onglets suivie en direct.
 - **Trame.exe** : mise à jour proposée au démarrage, fichiers `.trame` ouverts d'un double-clic, glisser-déposer, PDF et partage par lien réparés.
 - **Deux audits complets** : données protégées (conflits, suppressions en masse, stockage plein, fermeture brutale), sécurité renforcée, accessibilité.

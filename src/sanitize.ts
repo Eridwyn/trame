@@ -1,6 +1,6 @@
 /**
  * LE nettoyeur HTML de Trame (audit du 16/12) : tout HTML venu d'ailleurs (page clippée, import Word,
- * Markdown, Notion, bloc « HTML brut », note partagée) passe par ici avant d'être affiché.
+ * Markdown, bloc « HTML brut », note partagée) passe par ici avant d'être affiché.
  *
  * Les adresses sont jugées sur une LISTE BLANCHE de schémas, après avoir retiré ce que le navigateur ignore
  * (avant, `java&#9;script:` passait). Les animations SVG (qui peuvent réécrire un lien) sont retirées.

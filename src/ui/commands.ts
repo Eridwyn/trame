@@ -88,7 +88,7 @@ export function appCommands(): Command[] {
         openThemes()
       },
     },
-    { name: 'importer', icon: '⇪', label: 'Importer : sauvegarde, Notion, Obsidian, dossier', also: ['restaurer'], when: (a) => !a.readOnly, run: (a) => void openImport(a) },
+    { name: 'importer', icon: '⇪', label: 'Importer : sauvegarde, Obsidian, dossier', also: ['restaurer'], when: (a) => !a.readOnly, run: (a) => void openImport(a) },
     { name: 'sauvegarder', icon: '💾', label: 'Télécharger une sauvegarde chiffrée (.zip)', also: ['export', 'backup'], run: (a) => void exportBackup(a) },
     { name: 'capturer', icon: '📥', label: 'Capturer une page web, un Word ou un PDF', also: ['web', 'clip'], mod: 'web', when: (a) => !a.readOnly, run: (a) => void openClipper(a) },
     {
