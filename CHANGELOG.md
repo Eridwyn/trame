@@ -4,6 +4,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+- Partage : au plus 4 personnes reçoivent en même temps la version complète d'un même lien, et l'envoi est borné dans le temps : quelqu'un qui ouvre le lien sans rien lire ne garde plus la place 10 minutes. La 5ᵉ personne lit un message clair (« réessaie dans quelques minutes ») au lieu d'attendre.
+- Partage : la fenêtre de création d'un lien et la page Confidentialité disent que l'adresse IPv6 publique du PC n'est pas masquée, et que le repérage « même box » peut se tromper.
+- Page d'un lien : ⓘ ouvre l'explication dès le premier clic, un seul bandeau quand l'auteur est hors ligne, « 🔔 Me prévenir », pastilles plus contrastées, case cochée bien visible, noms à tirets (RTR-EDGE-01) plus coupés dans les tableaux, plus de bande grise au bord des tableaux.
+- Une création de lien abandonnée s'arrête vraiment ; le rangement des anciens partages ne fige plus l'écran au premier lancement.
+- Point de rendez-vous : compilé et empaqueté à chaque essai (CI) ; les refus pour limite sont comptés par paquets.
+
 ## 0.3.8
 
 ### En bref
@@ -21,7 +27,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Partage : le point de rendez-vous met dehors les connexions qui ne se présentent pas. Il refuse les messages inconnus, efface les « Prévenez-moi » d'un lien révoqué et dit « expiré » plutôt qu'« introuvable » pour un lien échu.
 - Suivi du déploiement (pour l'auteur de Trame) : le point de rendez-vous tient des compteurs ANONYMES (liens créés, ouverts, révoqués, blocages, demandes consommées), sans aucune adresse ni identifiant, lisibles seulement depuis le compte Cloudflare de l'auteur (aucune page publique). Rien n'est ajouté dans l'appli : aucun mouchard.
 - Point de rendez-vous du partage : limite de débit par adresse (60 connexions de lecteurs par minute, 10 pour les appareils de l'auteur, 500 connexions de lecteurs par jour ; une connexion IPv6 compte pour tout son réseau), pour que personne ne puisse l'épuiser en le bombardant. La page du lien dit « attends une minute » au lieu de « injoignable ».
-- Partage : les adresses de ton PC dans ton réseau local ne sont plus envoyées à la personne qui lit, sauf si le point de rendez-vous la voit derrière la même box que toi (seule l'adresse publique de la box reste visible, comme pour tout échange direct).
+- Partage : les adresses de ton PC dans ton réseau local ne sont plus envoyées à la personne qui lit, sauf si le point de rendez-vous la voit derrière la même box que toi (l'adresse publique de la box reste visible, comme pour tout échange direct, et, si ta connexion a l'IPv6, l'adresse IPv6 publique du PC, qui sert à la connexion directe). Ce repérage de « la même box » peut se tromper (4G, certains fournisseurs) : la page Confidentialité le détaille.
 - Coffre et sécurité : si tu choisis « jamais » pour le verrouillage automatique alors que Trame.exe garde des partages dans la barre des tâches, un avertissement le rappelle (les partages continuent même coffre verrouillé).
 - Création d'un lien : ce que voit la personne est dit plus clairement : adresse réseau de ta box, images venues d'une adresse web, PDF qui gêne la copie sans l'empêcher. Un conseil apparaît si le mot de passe choisi est court.
 - Historique : « Alléger » pendant une synchro n'efface plus jamais ces anciennes versions de ton stockage synchronisé ni de tes autres appareils ; dans un 2ᵉ onglet (lecture seule), « Libérer de la place » ne peut plus rien effacer et te demande de fermer l'autre onglet.

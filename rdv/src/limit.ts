@@ -1,6 +1,8 @@
 /**
- * Limites de débit du point de rendez-vous (audit 0.3.8) : personne ne doit pouvoir épuiser le quota gratuit
- * de Cloudflare (100 000 demandes par jour) en le bombardant. Strictes mais au-dessus d'un usage normal :
+ * Limites de débit du point de rendez-vous (audit 0.3.8) : elles limitent ce qu'UNE adresse peut faire. Elles
+ * tournent DANS le Worker, donc chaque demande refusée compte quand même dans le quota gratuit de Cloudflare
+ * (100 000 demandes par jour) : le quota global se protège par une règle de limitation du pare-feu Cloudflare
+ * devant le Worker, ou par Workers Paid (voir rdv/LISEZ-MOI.md). Strictes mais au-dessus d'un usage normal :
  * ouvrir un lien coûte 1 à 3 connexions, un appareil de l'auteur se reconnecte rarement.
  */
 export const LIMITS = {

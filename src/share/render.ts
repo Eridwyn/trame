@@ -99,10 +99,36 @@ export function noteBodyNode(doc: JSONContent, shared: Set<string>): HTMLElement
   // audit 0.3.8 : chez le lecteur, la case d'une tâche montre l'état mais ne se coche pas (elle n'aurait aucun effet)
   for (const c of box.querySelectorAll<HTMLInputElement>('li[data-checked] input[type="checkbox"]')) c.setAttribute('disabled', '')
   colorCode(box)
+  keepHyphenated(box)
   // rien ne déborde d'un bloc brut (lien géant posé sur la page)
   for (const raw of box.querySelectorAll<HTMLElement>('div.raw')) raw.style.contain = 'paint'
   return box
 }
+
+/**
+ * Audit 0.3.8 ter : dans un tableau, un nom à tirets (« RTR-EDGE-01 ») ne passe plus à la ligne après un tiret
+ * (la page partagée n'a pas le calcul des largeurs de l'appli) : le tableau défile plutôt que de couper le nom.
+ * Seulement les mots courts (moins de 24 caractères), pour qu'une longue phrase à tirets puisse encore se couper.
+ */
+export function keepHyphenated(box: HTMLElement) {
+  const doc = box.ownerDocument
+  const walk = doc.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+  const texts: Text[] = []
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const t = n as Text
+    if (t.parentElement?.closest('td,th') && !t.parentElement.closest('.nw') && /\S-\S/.test(t.data)) texts.push(t)
+  }
+  for (const t of texts) {
+    const parts = t.data.split(/(\s+)/)
+    if (!parts.some((w) => isHyphenName(w))) continue
+    const frag = doc.createDocumentFragment()
+    for (const w of parts) {
+      if (isHyphenName(w)) { const s = doc.createElement('span'); s.className = 'nw'; s.textContent = w; frag.append(s) } else if (w) frag.append(w)
+    }
+    t.replaceWith(frag)
+  }
+}
+const isHyphenName = (w: string) => w.length < 24 && /\S-\S/.test(w) && !/\s/.test(w)
 
 /** Construit la page complète. Les notes doivent déjà avoir leurs fichiers intégrés (inlineDoc). */
 export function buildPage(notes: Note[], opts: PageOpts): string {

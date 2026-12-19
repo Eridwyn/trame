@@ -4,7 +4,7 @@ Petit Worker Cloudflare (offre gratuite) qui met en relation la page d'un lien d
 l'auteur (Trame.exe, ou un onglet Trame ouvert), pour qu'ils se connectent **en direct** (WebRTC).
 
 - Il ne relaie que les messages de connexion (SDP) : jamais le contenu des notes, qui passe en direct, chiffré.
-- Il ne stocke rien, sauf l'adresse de notification d'un lecteur qui a cliqué « Prévenez-moi » (effacée dès
+- Il ne stocke rien, sauf l'adresse de notification d'un lecteur qui a demandé à être prévenu (« Me prévenir ») (effacée dès
   que l'auteur se reconnecte, ou au bout de 7 jours), la moitié de clé de chaque lien (32 octets sans contenu,
   effacée à la révocation ou à l'échéance : le lien devient illisible, version allégée comprise), le numéro des liens révoqués (jusqu'à leur échéance, pour
   qu'aucun appareil de l'auteur resté verrouillé ne les serve encore) et, quelques minutes, les preuves de travail
@@ -19,11 +19,31 @@ Avec le wrangler figé du dépôt (pas « npx wrangler », qui prendrait la dern
 
 ```
 (cd tools/deploy && npm ci)
+npx tsc -p rdv                                                             # types (comme la CI)
 cd rdv
+../tools/deploy/node_modules/.bin/wrangler deploy --dry-run --outdir /tmp/rdv   # sans rien envoyer : vérifier les 5 bindings
 ../tools/deploy/node_modules/.bin/wrangler deploy
+# premier déploiement, ou changement de clé seulement (les secrets restent d'un déploiement à l'autre) :
 ../tools/deploy/node_modules/.bin/wrangler secret put VAPID_PUBLIC        # clé publique VAPID (base64url, 65 octets)
 ../tools/deploy/node_modules/.bin/wrangler secret put VAPID_PRIVATE_JWK   # clé privée VAPID (JWK)
 ```
+
+La CI (`.github/workflows/tests.yml`, étape « Point de rendez-vous ») fait déjà le `tsc` et le `--dry-run` à chaque
+essai, et échoue s'il manque un des 5 bindings.
+
+**Contrôle après déploiement** (tableau de bord Cloudflare › Workers › `trame-rdv` › Paramètres › Liaisons, ou la
+fin de la sortie de `wrangler deploy`) : les 5 bindings doivent y être :
+
+| Binding | Type | Sans lui |
+|---|---|---|
+| `SALON` (`Salon`) | Durable Object | rien ne marche |
+| `COMPTEUR` (`Compteur`) | Durable Object | pas de plafond par jour (500 connexions de lecteur par adresse) |
+| `SUIVI` (`trame_suivi`) | Analytics Engine | pas de suivi |
+| `LIM_LECTEUR` (60 / 60 s) | Rate Limit | limite par minute en mémoire seulement (moins sûre) |
+| `LIM_HOTE` (10 / 60 s) | Rate Limit | idem pour les appareils de l'auteur |
+
+Plus les deux secrets `VAPID_PUBLIC` et `VAPID_PRIVATE_JWK` (sans eux, « Me prévenir » ne marche pas). Le Worker
+0.3.7 n'avait que `SALON` et les secrets : un binding absent après un déploiement ne se voit nulle part ailleurs.
 
 Ordre de mise en ligne (0.3.8) : déployer le point de rendez-vous AVANT de publier l'appli. Une Trame 0.3.7
 marche avec le rendez-vous 0.3.8 (le champ `near` en plus est ignoré) ; l'inverse aussi, mais sans `near`
@@ -59,3 +79,19 @@ FROM trame_suivi WHERE timestamp > NOW() - INTERVAL '14' DAY GROUP BY jour ORDER
 ```
 
 Ordre des colonnes : `ORDER` dans `src/stats.ts` (ne jamais le réordonner).
+
+**Ces chiffres de demandes sont des minima.** Les compteurs `req_*` (et les refus pour limite, `limite_*`) sont
+groupés en mémoire et envoyés au plus une fois par minute : ce qui reste en attente quand un salon s'endort ou
+qu'une instance du Worker s'arrête est perdu. `req_worker` et `req_objets` ci-dessus sont donc en dessous de la
+réalité. Pour décider de passer à l'offre payante, ce sont les chiffres officiels du compte qui font foi : API
+GraphQL de Cloudflare, `workersInvocationsAdaptive` (Worker) et `durableObjectsInvocationsAdaptiveGroups`
+(Durable Objects). Les événements (liens créés, ouvertures, versions complètes, révocations…) partent tout de
+suite, eux : ils sont justes.
+
+**Ping des appareils de l'auteur** (toutes les 50 s, `src/share/p2p/host.ts`) : répondu automatiquement sans
+réveiller le salon, donc absent du suivi. Cloudflare ne le facture pas en durée, mais sa documentation ne dit pas
+clairement s'il compte dans les demandes Durable Objects (20 messages = 1 demande). S'il compte : environ 86
+demandes par jour et par appareil allumé 24 h sur 24 (≈ 1 150 appareils pour atteindre les 100 000 par jour). À
+vérifier une fois en ligne : comparer `durableObjectsInvocationsAdaptiveGroups` à `req_salon + msg_salon / 20` ;
+si l'écart est grand, passer le ping à 90 s (Cloudflare coupe une WebSocket muette vers 100 s, `HOST_STALE` vaut
+130 s).

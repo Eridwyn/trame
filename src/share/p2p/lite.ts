@@ -174,7 +174,8 @@ export interface LiteResult { bytes: Uint8Array; images: number; thumbs: number;
  * Ordre des sacrifices : qualité des vignettes, taille des vignettes, vignettes, puis les dernières notes
  * (gardées en titre seul : « dans la version complète »).
  */
-export async function buildLite(notes: Note[], opts: { title: string; expires: number | null; pdf?: boolean; maxBytes: number; seal: (plain: Uint8Array) => Promise<Uint8Array>; inline?: (src: string) => Promise<string> }): Promise<LiteResult> {
+export async function buildLite(notes: Note[], opts: { title: string; expires: number | null; pdf?: boolean; maxBytes: number; seal: (plain: Uint8Array) => Promise<Uint8Array>; inline?: (src: string) => Promise<string>; /** abandon demandé (audit 0.3.8 ter) : lève une erreur au prochain arrêt */ check?: () => void }): Promise<LiteResult> {
+  const check = opts.check ?? (() => undefined)
   const shared = new Set(notes.map((n) => n.id))
   const back = backlinks(notes)
   const srcs: string[] = []
@@ -191,7 +192,7 @@ export async function buildLite(notes: Note[], opts: { title: string; expires: n
   if (srcs.length && textOnly < opts.maxBytes) {
     // audit 0.3.8 : une image à la fois (avant : toutes décodées en pleine taille en même temps)
     const bms: (ImageBitmap | null)[] = []
-    for (const src of srcs) bms.push(await bitmap(src))
+    for (const src of srcs) { check(); bms.push(await bitmap(src)) }
     const ok = bms.some(Boolean) ? bms.map((b) => b ?? standIn()) : null
     // toutes les vignettes (et les remplaçantes) sont fermées à la fin, quel que soit le résultat
     if (ok) try {
@@ -199,11 +200,13 @@ export async function buildLite(notes: Note[], opts: { title: string; expires: n
       // AV1 : quantificateur (0 = parfait, 63 = très compressé) puis taille
       const tries: [number, number, number][] = [[683, 512, 40], [683, 512, 50], [683, 512, 58], [512, 384, 58], [683, 512, 63], [400, 300, 63]]
       for (const [mw, mh, q] of tries) {
+        check()
         const t = await av1Thumbs(ok, mw, mh, q)
         if (!t) break
         if (t.data.length <= room - 200) return done(base(bodies, t.thumbs), t.data, 'av1')
       }
       for (const [mw, mh, q] of [[683, 512, 0.5], [512, 384, 0.4], [400, 300, 0.3]] as const) {
+        check()
         const t = await webpThumbs(ok, mw, mh, q)
         if (t && t.data.length <= room - 200) return done(base(bodies, t.thumbs), t.data, 'webp')
       }

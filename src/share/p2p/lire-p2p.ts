@@ -18,7 +18,8 @@ html,body{margin:0;height:100%;height:100dvh;font-family:"Segoe UI",system-ui,-a
 .lp-bar img{width:22px;height:22px}
 .lp-title{font-weight:600}
 .lp-pill{border-radius:999px;padding:3px 10px;font-size:12px;background:rgba(67,67,191,.12);color:#4343bf;white-space:nowrap}
-.lp-pill.ok{background:rgba(16,124,16,.13);color:#107c10}.lp-pill.warn{background:rgba(196,115,0,.15);color:#a35f00}
+/* audit 0.3.8 ter : textes des pastilles à 4,5:1 au moins sur leur fond (4,2:1 avant) */
+.lp-pill.ok{background:rgba(16,124,16,.13);color:#0b6a0b}.lp-pill.warn{background:rgba(196,115,0,.15);color:#8a5000}
 @media (prefers-color-scheme:dark){.lp-pill{color:#a9a9ff}.lp-pill.ok{color:#6ccb6c}.lp-pill.warn{color:#f0b35a}}
 .lp-sp{flex:1}
 .lp-btn{font:inherit;font-size:12.5px;border:1px solid rgba(127,127,160,.45);background:transparent;color:inherit;border-radius:8px;padding:4px 10px;cursor:pointer}
@@ -82,9 +83,12 @@ const FAIL: Record<string, string> = {
   rdv: 'Le point de rendez-vous de Trame est injoignable pour l’instant (connexion ?).',
   limite: 'Trop de demandes sont parties de ta connexion en peu de temps. Attends une minute, puis réessaie.',
   denied: 'L’appareil de l’auteur a refusé ce lien.',
+  busy: 'Trop de personnes lisent ce lien en ce moment sur l’appareil de l’auteur. Réessaie dans quelques minutes.',
 }
 const GONE = 'L’auteur a retiré ce partage, ou il a expiré : il ne se lit plus. Demande un nouveau lien à la personne qui te l’a envoyé.'
 const ABOUT = 'Ce lien contient une version allégée de la note (texte, schémas, aperçus des images), lisible même quand l’auteur est hors ligne, tant qu’il ne l’a pas révoquée. La version complète arrive en direct de l’appareil de l’auteur, quand Trame y est ouverte. Tout est chiffré : seul ce lien permet de lire la note, et il ne s’ouvre plus dès que l’auteur le retire ou qu’il expire.'
+/** audit 0.3.8 ter : la page tutoie partout (« Prévenez-moi » mélangeait) */
+const NOTIFY = '🔔 Me prévenir'
 const hour = (t: number) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
 
 export async function openP2P(hash: string) {
@@ -121,7 +125,7 @@ export async function openP2P(hash: string) {
   pill.setAttribute('aria-live', 'polite')
   const title = h('span', { className: 'lp-title', textContent: liteDoc?.meta.title ?? 'Partage Trame' })
   const retry = h('button', { className: 'lp-btn', textContent: '↻ Réessayer', hidden: true })
-  const notify = h('button', { className: 'lp-btn', textContent: '🔔 Prévenez-moi', hidden: true, title: 'Une notification quand la version complète est disponible' })
+  const notify = h('button', { className: 'lp-btn', textContent: NOTIFY, hidden: true, title: 'Une notification quand la version complète est disponible' })
   const print = h('button', { className: 'lp-btn', textContent: '📄 PDF', hidden: !pdf, title: 'Imprimer ou enregistrer en PDF' })
   const infoBtn = h('button', { className: 'lp-btn', textContent: 'ⓘ', title: 'Comment marche ce lien', ariaLabel: 'Comment marche ce lien' })
   infoBtn.setAttribute('aria-expanded', 'false')
@@ -132,7 +136,13 @@ export async function openP2P(hash: string) {
   const showInfo = (on: boolean) => { info.hidden = !on; infoBtn.setAttribute('aria-expanded', String(on)) }
   // ⓘ : le dernier message, puis l'explication complète du lien
   let last = ''
-  infoBtn.onclick = () => { if (info.hidden) info.textContent = last ? last + '\n\n' + ABOUT : ABOUT; showInfo(info.hidden !== false) }
+  // audit 0.3.8 ter : bandeau déjà ouvert (un message) sans l'explication : ⓘ l'ajoute, sans rien fermer ;
+  // il ne ferme qu'au clic suivant
+  infoBtn.onclick = () => {
+    if (!info.hidden && info.textContent?.includes(ABOUT)) return showInfo(false)
+    info.textContent = last ? last + '\n\n' + ABOUT : ABOUT
+    showInfo(true)
+  }
   const say = (text: string, cls = '') => { pill.textContent = text; pill.className = 'lp-pill' + (cls ? ' ' + cls : '') }
   const explain = (t: string) => { info.textContent = last = t; showInfo(true) }
   let current: HTMLIFrameElement | null = null
@@ -148,15 +158,18 @@ export async function openP2P(hash: string) {
   }
   print.onclick = () => current?.contentWindow?.print()
 
+  let noThumbs = ''
   let liteFrame: () => HTMLIFrameElement = () => { throw new Error('pas de version allégée') }
   if (liteDoc) {
     document.title = liteDoc.meta.title
     // décodeur d'images qui ne répond jamais (certains navigateurs intégrés) : on n'attend pas plus de 8 s
     const thumbs = await Promise.race([thumbUrls(liteDoc.meta, liteDoc.data).catch(() => [] as string[]), new Promise<string[]>((r) => setTimeout(() => r([]), 8000))])
     const lost = liteDoc.meta.thumbs && !thumbs.length
+    if (lost) noThumbs = ' Ce navigateur ne sait pas afficher les aperçus des images.'
     let html: string
+    // audit 0.3.8 ter : pas d'encadré « version allégée » dans la page : le bandeau du haut le dit déjà (un seul message)
     try {
-      html = litePage(liteDoc.meta, thumbs, 'Version allégée (rangée dans le lien) : les images sont des aperçus. La version complète arrive de l’appareil de l’auteur quand il est allumé.' + (lost ? ' Ce navigateur ne sait pas afficher les aperçus.' : ''))
+      html = litePage(liteDoc.meta, thumbs, '')
     } catch { message('Lien abîmé', 'La version rangée dans ce lien est illisible. Demande un nouveau lien à la personne qui te l’a envoyé.'); return }
     liteFrame = () => frame(html, pdf)
     show(liteFrame())
@@ -224,7 +237,7 @@ export async function openP2P(hash: string) {
         say(kind === 'absent' ? 'Auteur hors ligne' : 'Version allégée', 'warn')
         retry.textContent = '↻ Réessayer'
         if (!liteDoc) message('Partage indisponible', FAIL[kind] ?? FAIL.network, retry, notify)
-        else explain((FAIL[kind] ?? FAIL.network) + ' Tu lis une version allégée (images en aperçu).' + (canNotify ? ' Clique 🔔 Prévenez-moi pour savoir quand la version complète sera disponible.' : ''))
+        else explain((FAIL[kind] ?? FAIL.network) + ' Tu lis la version allégée rangée dans le lien (images en aperçu).' + noThumbs + (canNotify ? ` Touche « ${NOTIFY} » pour savoir quand la version complète sera disponible.` : ''))
       }
       retry.hidden = false
       notify.hidden = !canNotify
@@ -240,7 +253,7 @@ export async function openP2P(hash: string) {
     } catch (e) {
       const why = e instanceof P2PError && e.message === 'plein' ? 'trop de personnes attendent déjà ce partage, réessaie plus tard.' : e instanceof P2PError ? 'le point de rendez-vous est injoignable pour l’instant.' : String(e instanceof Error ? e.message : e)
       explain('Notification impossible : ' + why)
-    } finally { notify.disabled = false; notify.textContent = '🔔 Prévenez-moi' }
+    } finally { notify.disabled = false; notify.textContent = NOTIFY }
   }
   // page revenue du cache « précédent / suivant » : on redemande l'état à l'auteur (lien peut-être révoqué)
   addEventListener('pageshow', (e) => { if (e.persisted) void full() })

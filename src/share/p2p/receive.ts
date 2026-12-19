@@ -7,7 +7,7 @@ import { b64u, fromB64u, proof } from './format'
 import { solvePow } from './pow-solve'
 import { concat } from '../../crypto/bytes'
 
-export type Fail = 'absent' | 'unknown' | 'gone' | 'timeout' | 'network' | 'denied' | 'rdv' | 'clock' | 'limite'
+export type Fail = 'absent' | 'unknown' | 'gone' | 'timeout' | 'network' | 'denied' | 'rdv' | 'clock' | 'limite' | 'busy'
 export class P2PError extends Error { constructor(readonly kind: Fail, msg: string = kind) { super(msg) } }
 export type Step = 'pow' | 'rdv' | 'connect' | 'auth' | 'download'
 
@@ -92,9 +92,11 @@ export async function fetchFull(o: FetchOpts): Promise<Uint8Array> {
     const answer = await new Promise<string>((res, rej) => {
       const t = setTimeout(() => rej(new P2PError('timeout')), 30_000)
       ws.onmessage = (e) => {
-        let m: { t?: string; sdp?: string }
+        let m: { t?: string; sdp?: string; why?: string }
         try { m = JSON.parse(String(e.data)) } catch { return }
         if (m.t === 'answer' && m.sdp) { clearTimeout(t); res(m.sdp) }
+        // audit 0.3.8 ter : « busy » = trop de lecteurs sur ce lien en ce moment (refus de l'appareil de l'auteur)
+        else if ((m.t === 'unknown' || m.t === 'timeout') && m.why === 'busy') { clearTimeout(t); rej(new P2PError('busy')) }
         else if (m.t === 'absent' || m.t === 'unknown' || m.t === 'timeout' || m.t === 'gone') { clearTimeout(t); rej(new P2PError(m.t)) }
       }
       ws.onclose = () => { clearTimeout(t); rej(new P2PError('rdv')) }
@@ -136,7 +138,7 @@ export async function fetchFull(o: FetchOpts): Promise<Uint8Array> {
           o.onStep?.('download', 0, size)
         }
         else if (m.t === 'end') { finished = true; clearTimeout(t); res(concat(...parts)) }
-        else if (m.t === 'denied') fail(m.why === 'pending' || m.why === 'gone' ? 'unknown' : m.why === 'error' ? 'network' : 'denied')
+        else if (m.t === 'denied') fail(m.why === 'busy' ? 'busy' : m.why === 'pending' || m.why === 'gone' ? 'unknown' : m.why === 'error' ? 'network' : 'denied')
       }
     })
   } finally { cleanup() }

@@ -51,6 +51,14 @@ main .editor{min-height:0}
 .editor li[data-checked]{list-style:none;display:flex;gap:8px;align-items:flex-start}
 .editor li[data-checked]>label{flex:none;margin-top:4px}
 .editor li[data-checked]>label input{width:16px;height:16px;accent-color:var(--accent);pointer-events:none}
+/* audit 0.3.8 ter : la case désactivée ignore accent-color (cochée = gris pâle) : dessinée à la main */
+.editor li[data-checked]>label input{appearance:none;-webkit-appearance:none;margin:0;border:2px solid var(--muted);border-radius:4px;background:var(--panel);display:grid;place-content:center;opacity:1}
+.editor li[data-checked]>label input:checked{background:var(--accent);border-color:var(--accent)}
+.editor li[data-checked]>label input:checked::after{content:"";width:9px;height:5px;border:solid #fff;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+/* audit 0.3.8 ter : nom à tirets gardé d'un bloc dans un tableau (voir keepHyphenated) */
+.editor td .nw,.editor th .nw{white-space:nowrap}
+/* audit 0.3.8 ter : ombre au bord du tableau qui défile, sur le fond de la carte (et non celui de l'appli : bande grise) */
+.editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}
 .editor li[data-checked]>div{flex:1;min-width:0}
 .editor li[data-checked="true"]>div{color:var(--muted);text-decoration:line-through}
 .editor .callout{border-radius:10px;padding:8px 14px;margin:10px 0}
@@ -60,8 +68,7 @@ main .editor{min-height:0}
 @media (max-width:760px){.wrap{display:block}nav{position:static;width:auto;height:auto;border-right:none;border-bottom:1px solid var(--border)}main{padding:14px 8px 60px}main>section{border-radius:10px}
   /* audit 0.3.8 : comme dans l'appli, colonnes moins écrasées et ombre au bord du tableau qui défile */
   .editor table{table-layout:auto;width:auto;min-width:100%}
-  .editor td,.editor th{overflow-wrap:normal;min-width:7em}
-  .editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}}
+  .editor td,.editor th{overflow-wrap:normal;min-width:7em}}
 @media print{
   nav{position:static;height:auto;width:auto;border:none;background:none;break-after:page}
   .wrap{display:block} main{padding:0} .foot{display:none}

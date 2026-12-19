@@ -19,10 +19,13 @@ export const ORDER: Stat[] = ['req_worker', 'req_salon', 'msg_salon', 'req_compt
  * Envois vers Analytics Engine (gratuit jusqu'à 100 000 points par jour, ne coûte aucune demande) :
  * un événement (lien créé, ouverture…) part tout de suite (sinon perdu quand le salon s'endort) ; les simples
  * compteurs de demandes attendent d'être groupés, une minute au plus (audit 0.3.8 : un point par demande
- * aurait épuisé ce quota avant celui du Worker). Les demandes facturées exactes : API GraphQL du compte.
+ * aurait épuisé ce quota avant celui du Worker). Les refus pour limite sont groupés de même (audit 0.3.8 ter :
+ * un point par refus épuisait ce quota pendant une attaque, juste quand le chiffre sert).
+ * Les compteurs groupés sont des MINIMA (perdus si l'instance s'arrête avant l'envoi) : les demandes facturées
+ * exactes, c'est l'API GraphQL du compte (voir rdv/LISEZ-MOI.md).
  */
 export const FLUSH_EVERY = 60_000
-const REQ: Stat[] = ['req_worker', 'req_salon', 'msg_salon', 'req_compteur']
+export const GROUPED: Stat[] = ['req_worker', 'req_salon', 'msg_salon', 'req_compteur', 'limite_minute', 'limite_jour']
 
 export const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
 
@@ -35,7 +38,7 @@ export class Tally {
   take(now = Date.now(), force = false): Counts | null {
     const keys = Object.keys(this.c) as Stat[]
     if (!keys.length) return null
-    const onlyReq = keys.every((k) => REQ.includes(k))
+    const onlyReq = keys.every((k) => GROUPED.includes(k))
     if (!force && onlyReq && now - this.last < FLUSH_EVERY) return null
     const out = this.c
     this.c = {}

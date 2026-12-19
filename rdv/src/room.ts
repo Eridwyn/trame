@@ -76,7 +76,7 @@ type Msg = Record<string, unknown> & { t?: string }
 const parse = (s: string): Msg | null => { if (s.length > MAX_MSG) return null; try { const m = JSON.parse(s); return m && typeof m === 'object' ? m as Msg : null } catch { return null } }
 const send = (s: Sock, m: Msg) => { try { s.send(JSON.stringify(m)) } catch { /* fermé */ } }
 
-interface Pending { reader: Sock; expect: number; replies: number; best?: { sdp: string; v: number; from: Sock }; losers: Sock[]; done: boolean; graced: boolean; timers: (() => void)[] }
+interface Pending { reader: Sock; expect: number; replies: number; best?: { sdp: string; v: number; from: Sock }; losers: Sock[]; done: boolean; graced: boolean; timers: (() => void)[]; busy?: boolean }
 
 export class Room {
   private pending = new Map<string, Pending>()
@@ -173,6 +173,8 @@ export class Room {
       else if (!p.graced) { p.graced = true; const c = this.io.later(ANSWER_GRACE, () => this.finish(sid)); if (c) p.timers.push(c) }
     } else if (m.t === 'refuse') {
       p.replies++
+      // audit 0.3.8 ter : lien déjà lu par trop de monde, ou place reprise : le lecteur saura qu'il faut réessayer
+      if (m.why === 'busy') p.busy = true
       if (p.replies >= p.expect) this.finish(sid)
     }
   }
@@ -185,7 +187,7 @@ export class Room {
     this.pending.delete(sid)
     for (const c of p.timers.splice(0)) c()
     if (p.best) { this.io.count?.('complet'); send(p.best.from, { t: 'won', sid }); send(p.reader, { t: 'answer', sdp: p.best.sdp, v: p.best.v }) }
-    else { this.io.count?.('sans_reponse'); send(p.reader, { t: timedOut ? 'timeout' : 'unknown' }) }
+    else { this.io.count?.('sans_reponse'); send(p.reader, p.busy ? { t: timedOut ? 'timeout' : 'unknown', why: 'busy' } : { t: timedOut ? 'timeout' : 'unknown' }) }
     for (const h of p.losers) send(h, { t: 'drop', sid })
   }
 

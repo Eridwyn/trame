@@ -35,15 +35,19 @@ export async function createP2PLink(notes: Note[], o: CreateOpts): Promise<Creat
   // place pour la version allégée : le budget du lien, moins l'adresse et l'en-tête
   const head = encodeLink(o.base, { flags: 0, host: new Uint8Array(16), share, key, salt }).length
   const maxBytes = Math.floor((LINK_BUDGET - head) * 3 / 4)
-  const lite = await buildLite(clean, { title: o.title, expires: o.expires, pdf: o.pdf, maxBytes, seal: (p) => envelope.seal(keys.lite, p) })
+  // audit 0.3.8 ter : une création abandonnée (90 s) s'arrête vraiment, au lieu de finir codages et scellé pour rien
+  const check = () => { if (o.stop?.cancelled) throw new Error('Création abandonnée') }
+  const lite = await buildLite(clean, { title: o.title, expires: o.expires, pdf: o.pdf, maxBytes, seal: (p) => envelope.seal(keys.lite, p), check })
+  check()
   const liteSealed = await envelope.seal(keys.lite, lite.bytes)
   const parts = { flags: (o.pdf ? F_PDF : 0) | (o.live ? F_LIVE : 0) | F_SPLIT, host: fromHex(hostId), share, key, salt, lite: liteSealed }
   const url = encodeLink(o.base, parts)
   const short = shortLink(o.base, parts)
   const shareHex = hexOf(share)
   const sig = await signature(notes, o.title, o.expires, o.pdf)
+  check()
   const sealed = await sealFull(clean, o.title, o.expires, o.pdf, keys.full)
-  if (o.stop?.cancelled) throw new Error('Création abandonnée')
+  check()
   if (o.stop) o.stop.committed = true
   // sans sa moitié rangée au point de rendez-vous, le lien ne s'ouvrirait pas : on ne le donne qu'une fois rangée
   // (au plus 15 s) ; ensuite on va jusqu'au bout, même si l'attente a dépassé le délai de la fenêtre

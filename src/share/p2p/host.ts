@@ -45,7 +45,9 @@ export class ShareHost {
   private ping: ReturnType<typeof setInterval> | null = null
   private pcs = new Map<string, () => void>()
   /** audit 0.3.8 : demandes pas encore prouvées (défi), de la plus ancienne à la plus récente */
-  private unproven = new Map<string, { share: string; close: () => void }>()
+  private unproven = new Map<string, { share: string; evict: () => void }>()
+  /** audit 0.3.8 ter : lecteurs prouvés en cours d'envoi, et leur partage (au plus MAX_PROVEN_SHARE par partage) */
+  private proven = new Map<string, string>()
   /** demandes en attente du choix du point de rendez-vous : ajoute les adresses du lecteur */
   private wins = new Map<string, () => void>()
   state: HostState = 'off'
@@ -110,22 +112,49 @@ export class ShareHost {
     const served = await this.o.lookup(share).catch(() => null)
     const live = !!served && !(served.expires !== null && served.expires < Date.now())
     if (live) this.makeRoom(share) // audit 0.3.8 : place prise aux demandes pas prouvées les plus anciennes
-    if (!served || !live || this.pcs.size >= MAX_PEERS) { this.send({ t: 'refuse', sid }); this.o.onServe?.(share, false); return }
+    // audit 0.3.8 ter : « busy » (lien déjà lu par MAX_PROVEN_SHARE personnes, ou appareil plein) : le lecteur
+    // l'apprend tout de suite au lieu d'un « version complète pas servie ici » trompeur
+    const full = this.pcs.size >= MAX_PEERS || !!served && this.provenOf(share) >= MAX_PROVEN_SHARE
+    if (!served || !live || full) { this.send(full && served && live ? { t: 'refuse', sid, why: 'busy' } : { t: 'refuse', sid }); this.o.onServe?.(share, false); return }
     const pc = new RTCPeerConnection(ICE)
     const ports: number[] = []
-    // limite de sûreté : un transfert dure rarement plus d'une minute ; le lecteur abandonne de lui-même s'il bloque
-    const end = setTimeout(() => close(), 600_000)
+    // limite de sûreté avant la preuve ; après, délai d'envoi borné (voir deadline)
+    let end = setTimeout(() => close(), 600_000)
     const close = () => {
-      clearTimeout(end); clearTimeout(unproven); pc.close(); this.pcs.delete(sid); this.wins.delete(sid); this.unproven.delete(sid)
+      clearTimeout(end); clearTimeout(unproven); pc.close(); this.pcs.delete(sid); this.wins.delete(sid); this.unproven.delete(sid); this.proven.delete(sid)
       for (const p of ports.splice(0)) void this.o.closePort?.(p).catch(() => undefined)
     }
+    /** réponse déjà partie au point de rendez-vous, et canal ouvert par le lecteur */
+    let answered = false
+    let chan: RTCDataChannel | null = null
+    // évincée (place reprise) : le lecteur est prévenu (refus au point de rendez-vous, ou sur le canal), sans
+    // attendre les 20 s du rendez-vous (audit 0.3.8 bis n°2)
+    const evict = () => {
+      if (!answered) this.send({ t: 'refuse', sid, why: 'busy' })
+      else try { chan?.send(BUSY) } catch { /* lecteur parti */ }
+      close()
+    }
     this.pcs.set(sid, close)
-    this.unproven.set(sid, { share, close })
+    this.unproven.set(sid, { share, evict })
     // audit 0.3.8 : une demande qui ne prouve pas vite qu'elle a le lien ne garde ni sa place (MAX_PEERS)
     // ni les ports de la box ouverts pour elle (sinon 8 fausses demandes bloquaient le partage 10 min)
     let proven = false
     const unproven = setTimeout(() => { if (!proven) close() }, PROVE_WITHIN)
-    pc.ondatachannel = (e) => this.serve(e.channel, share, served, close, () => { proven = true; clearTimeout(unproven); this.unproven.delete(sid) })
+    pc.ondatachannel = (e) => {
+      chan = e.channel
+      this.serve(e.channel, share, served, {
+        close,
+        prove: () => {
+          proven = true; clearTimeout(unproven); this.unproven.delete(sid)
+          // audit 0.3.8 ter : au plus MAX_PROVEN_SHARE lecteurs prouvés par lien (un lecteur prouvé qui ne lit pas
+          // gardait sa place 10 min : quelques-uns suffisaient à bloquer toutes les versions complètes)
+          if (this.provenOf(share) >= MAX_PROVEN_SHARE) return false
+          this.proven.set(sid, share)
+          return true
+        },
+        deadline: (ms) => { clearTimeout(end); end = setTimeout(() => close(), ms) },
+      })
+    }
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') close() }
     try {
       // adresses du lecteur mises de côté jusqu'au choix (voir splitCandidates)
@@ -159,6 +188,7 @@ export class ShareHost {
       // adresses locales gardées pour un lecteur de la même maison seulement (dit par le point de rendez-vous)
       out = hideLocal(out, near)
       this.send({ t: 'answer', sid, sdp: out, v: served.v })
+      answered = true
       // point de rendez-vous ancien (sans « won ») : on n'attend pas indéfiniment
       setTimeout(addReader, 4000)
     } catch { close(); this.send({ t: 'refuse', sid }) }
@@ -173,15 +203,20 @@ export class ShareHost {
    */
   private makeRoom(share: string) {
     const mine = [...this.unproven.values()].filter((u) => u.share === share)
-    if (mine.length >= MAX_UNPROVEN_SHARE) mine[0].close()
-    if (this.unproven.size < MAX_UNPROVEN) return
+    if (mine.length >= MAX_UNPROVEN_SHARE) mine[0].evict()
+    // (appareil plein : une demande pas prouvée cède aussi sa place, plutôt que de refuser la nouvelle)
+    if (this.unproven.size < MAX_UNPROVEN && this.pcs.size < MAX_PEERS) return
+    if (!this.unproven.size) return
     const count = new Map<string, number>()
     for (const u of this.unproven.values()) count.set(u.share, (count.get(u.share) ?? 0) + 1)
     const most = Math.max(...count.values())
-    ;[...this.unproven.values()].find((u) => count.get(u.share) === most)?.close()
+    ;[...this.unproven.values()].find((u) => count.get(u.share) === most)?.evict()
   }
 
-  private serve(ch: RTCDataChannel, share: string, served: Served, close: () => void, onProven: () => void) {
+  private provenOf(share: string) { let n = 0; for (const s of this.proven.values()) if (s === share) n++; return n }
+
+  private serve(ch: RTCDataChannel, share: string, served: Served, o: { close: () => void; prove: () => boolean; deadline: (ms: number) => void }) {
+    const close = o.close
     ch.binaryType = 'arraybuffer'
     const nonce = random(32)
     ch.onopen = () => ch.send(JSON.stringify({ t: 'challenge', nonce: b64u(nonce) }))
@@ -195,9 +230,13 @@ export class ShareHost {
       if (m.t !== 'proof' || typeof m.p !== 'string') return close()
       const want = await proof(served.auth, nonce, fromHex(share))
       if (!same(want, fromB64u(m.p))) { ch.send(JSON.stringify({ t: 'denied', why: 'proof' })); this.o.onServe?.(share, false); setTimeout(close, 500); return }
-      onProven()
+      if (!o.prove()) { ch.send(BUSY); this.o.onServe?.(share, false); setTimeout(close, 500); return }
+      o.deadline(SEND_MIN)
       const data = await served.sealed().catch(() => null)
       if (!data) { ch.send(JSON.stringify({ t: 'denied', why: 'pending' })); setTimeout(close, 500); return }
+      // audit 0.3.8 ter : envoi borné (au moins SEND_RATE octets/s, en plus de SEND_MIN) : un lecteur qui ne lit
+      // pas ne garde plus sa place 10 min
+      o.deadline(sendDeadline(data.length))
       ch.send(JSON.stringify({ t: 'meta', size: data.length }))
       try { await sendBytes(ch, data); ch.send(JSON.stringify({ t: 'end' })); this.o.onServe?.(share, true) } catch {
         try { ch.send(JSON.stringify({ t: 'denied', why: 'error' })) } catch { /* lecteur parti */ }
@@ -209,6 +248,13 @@ export class ShareHost {
 
 /** au plus autant de lecteurs servis en même temps par cet appareil */
 const MAX_PEERS = 8
+/** au plus autant de lecteurs prouvés en même temps par lien (audit 0.3.8 ter) : un lien ne prend pas tout */
+export const MAX_PROVEN_SHARE = 4
+/** délai d'envoi après la preuve : SEND_MIN, plus la taille à SEND_RATE octets/s au moins */
+export const SEND_MIN = 30_000
+export const SEND_RATE = 50_000
+export const sendDeadline = (size: number) => SEND_MIN + Math.ceil(size / SEND_RATE * 1000)
+const BUSY = JSON.stringify({ t: 'denied', why: 'busy' })
 /** demandes pas encore prouvées gardées en même temps, par partage et en tout (audit 0.3.8) */
 const MAX_UNPROVEN_SHARE = 3
 const MAX_UNPROVEN = 6
