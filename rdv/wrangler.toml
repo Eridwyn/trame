@@ -36,15 +36,7 @@ class_name = "Compteur"
 tag = "v2"
 new_sqlite_classes = ["Compteur"]
 
-# 0.3.8 : suivi du déploiement (compteurs anonymes par jour, page /suivi?cle=…, secret SUIVI_CLE)
-[[durable_objects.bindings]]
-name = "SUIVI"
-class_name = "Suivi"
-
-[[migrations]]
-tag = "v3"
-new_sqlite_classes = ["Suivi"]
-
-[vars]
-CF_ACCOUNT = ""   # facultatif, avec le secret CF_STATS_TOKEN (lecture seule des statistiques)
-CF_ZONE = ""
+# 0.3.8 : suivi du déploiement, compteurs anonymes (Analytics Engine, lisibles seulement par l'API du compte)
+[[analytics_engine_datasets]]
+binding = "SUIVI"
+dataset = "trame_suivi"

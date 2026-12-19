@@ -33,8 +33,17 @@ garde une limite en mémoire par instance (moins sûre). Chiffres dans `src/limi
 
 ## Suivi du déploiement (0.3.8)
 
-Objet `Suivi` (migration `v3`) : une entrée par jour, rien que des nombres (liens créés, ouvertures, versions
-complètes servies, révocations, blocages, demandes estimées). Aucune adresse IP ni identifiant.
-Page privée : `https://<rdv>/suivi?cle=<SUIVI_CLE>` (secret `SUIVI_CLE`). Facultatif : secret `CF_STATS_TOKEN`
-(jeton Cloudflare en lecture seule : Account Analytics + Zone Analytics) avec les variables `CF_ACCOUNT` et
-`CF_ZONE` pour les chiffres officiels du compte entier et les pages vues de trame.markcha.fr.
+Compteurs anonymes (rien que des nombres : liens créés, ouvertures, versions complètes, révocations, blocages,
+demandes) écrits par paquets dans Analytics Engine (jeu `trame_suivi`, gardé 3 mois). Aucune adresse IP, aucun
+identifiant, et AUCUNE page ni point d'accès public : on les lit avec l'API SQL du compte Cloudflare
+(`POST /accounts/<compte>/analytics_engine/sql`), par exemple :
+
+```sql
+SELECT toDate(timestamp) AS jour, SUM(_sample_interval * double5) AS liens_crees, SUM(_sample_interval * double6) AS ouvertures,
+  SUM(_sample_interval * double7) AS completes, SUM(_sample_interval * double10) AS revocations,
+  SUM(_sample_interval * double13) AS bloques_minute, SUM(_sample_interval * double14) AS bloques_jour,
+  SUM(_sample_interval * double1) AS req_worker, SUM(_sample_interval * (double2 + double3 / 20 + double4)) AS req_objets
+FROM trame_suivi WHERE timestamp > NOW() - INTERVAL '14' DAY GROUP BY jour ORDER BY jour
+```
+
+Ordre des colonnes : `ORDER` dans `src/stats.ts` (ne jamais le réordonner).

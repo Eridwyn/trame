@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { Tally, merge, estimate, page, FLUSH_EVERY } from '../rdv/src/stats'
+import { Tally, merge, estimate, ORDER, FLUSH_EVERY } from '../rdv/src/stats'
 import { Room, type RoomIO, type Sock, type Stat } from '../rdv/src/room'
 
 describe('suivi du déploiement (compteurs anonymes)', () => {
@@ -17,15 +17,12 @@ describe('suivi du déploiement (compteurs anonymes)', () => {
     expect(merge({ ouverture: 1 }, { ouverture: 2, revoque: -4, complet: NaN } as never)).toEqual({ ouverture: 3 })
   })
   it('estimation : messages comptés à 1 pour 20', () => {
-    expect(estimate({ req_worker: 10, req_salon: 10, msg_salon: 40, req_compteur: 5, req_suivi: 1 })).toEqual({ worker: 10, objets: 18 })
+    expect(estimate({ req_worker: 10, req_salon: 10, msg_salon: 40, req_compteur: 5 })).toEqual({ worker: 10, objets: 17 })
   })
-  it('la page s’affiche, sans script, et échappe les noms de version', () => {
-    const html = page({ days: [{ day: '2026-12-19', c: { ouverture: 4, complet: 2, req_worker: 9, req_salon: 8 } }], official: null,
-      downloads: [{ tag: 'v0.3.8<b>', date: '2026-12-19', files: [{ name: 'Trame-setup.exe', n: 5 }, { name: 'Trame-windows.zip', n: 2 }, { name: 'SHA256SUMS.version.sig', n: 1 }] }],
-      now: Date.parse('2026-12-19T12:00:00Z') })
-    expect(html).not.toContain('<script')
-    expect(html).toContain('v0.3.8&lt;b&gt;')
-    expect(html).toContain('7 téléchargements')
+  it('ordre des colonnes figé (les relevés passés en dépendent)', () => {
+    expect(ORDER.slice(0, 6)).toEqual(['req_worker', 'req_salon', 'msg_salon', 'req_compteur', 'lien_cree', 'ouverture'])
+    expect(new Set(ORDER).size).toBe(ORDER.length)
+    expect(ORDER.length).toBeLessThanOrEqual(20) // limite d'Analytics Engine
   })
   it('le salon compte les liens créés et les révocations, sans rien retenir d’autre', async () => {
     const counts: Partial<Record<Stat, number>> = {}

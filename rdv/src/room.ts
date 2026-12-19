@@ -41,7 +41,7 @@ export interface RoomIO {
   count?(k: Stat, n?: number): void
 }
 /** ce que le suivi compte, par jour et en tout (voir stats.ts) */
-export type Stat = 'lien_cree' | 'revoque' | 'ouverture' | 'complet' | 'auteur_absent' | 'sans_reponse' | 'notif_demandee' | 'limite_minute' | 'limite_jour' | 'req_worker' | 'req_salon' | 'msg_salon' | 'req_compteur' | 'req_suivi' | 'appareil_connecte'
+export type Stat = 'lien_cree' | 'revoque' | 'ouverture' | 'complet' | 'auteur_absent' | 'sans_reponse' | 'notif_demandee' | 'limite_minute' | 'limite_jour' | 'req_worker' | 'req_salon' | 'msg_salon' | 'req_compteur' | 'appareil_connecte'
 
 export const MAX_MSG = 24_000
 export const MAX_SUBS = 200
