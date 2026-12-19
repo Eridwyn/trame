@@ -726,6 +726,8 @@ body.ai-open .main>:not(#banners):not(.topbar){margin-right:440px}
 @container side (max-width:370px){
   .brand{padding:14px 10px 8px 12px;gap:6px;font-size:17px}
   .brand .beta{display:none}
+  /* le numéro de version reste (« Quoi de neuf ») tant qu'il y a la place */
+  .brand button.beta{display:inline-block;padding:2px 5px}
   .brand-tools{gap:0}
   .brand-tools button{padding:4px 4px}
   .search,.newrow{margin-left:10px;margin-right:10px}
@@ -1041,3 +1043,5 @@ body.storage-full .paper{opacity:.92}
 .maj-notes h4 { margin: .6rem 0 .3rem }
 .maj-notes ul { margin: 0 0 .4rem; padding-left: 1.2rem }
 .maj-notes li { margin: .2rem 0 }
+/* barre très étroite : plus de place pour le numéro de version */
+@container side (max-width:250px){.brand button.beta{display:none}}
