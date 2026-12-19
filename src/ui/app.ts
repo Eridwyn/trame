@@ -20,7 +20,7 @@ import { openVersions } from './versions'
 import { openDrawing } from '../drawing/bridge'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
-import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, takeLockSpot, type LockSpot } from './lock'
+import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, takeLockSpot, listenOtherTabsLock, lockedElsewhere, clearLockedElsewhere, lockFromOtherTab, type LockSpot } from './lock'
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
 import { startThemes } from './themes'
@@ -108,7 +108,10 @@ export class App {
     // rien n'est lu avant l'ouverture du coffre (création au premier lancement)
     startThemes()
     await this.vault.init()
+    // coffre déjà là avant ce lancement (pas un tout premier lancement) : sert à « Quoi de neuf »
+    const existed = this.vault.exists
     await gate(this.vault)
+    clearLockedElsewhere()
     this.store.crypt = this.vault
     this.layout()
     this.wireSpace()
@@ -203,9 +206,11 @@ export class App {
     if (!this.readOnly) watchClips(this, clip)
     else if (clip) toast('Trame est déjà ouverte dans un autre onglet : la capture se fait là-bas')
     startAutoLock(this, this.vault)
+    // audit 0.3.8 v4 (sécurité n°1) : un verrouillage fait dans un autre onglet verrouille aussi celui-ci
+    listenOtherTabsLock(this, this.vault)
     if (!this.readOnly) this.startWriting()
     // premier lancement après une mise à jour : ce qui a changé, en quelques lignes (une seule fois)
-    if (!this.readOnly) setTimeout(() => void whatsNewOnStart(), 1500)
+    if (!this.readOnly) setTimeout(() => void whatsNewOnStart(existed), 1500)
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 
@@ -268,6 +273,13 @@ export class App {
     if (!navigator.locks) return
     // en file d'attente : le verrou arrive quand l'onglet qui écrit se ferme (ou se recharge)
     void navigator.locks.request('trame-writer', async () => {
+      // audit 0.3.8 v4 : l'onglet qui écrivait a lâché la main parce qu'il se verrouillait : on se verrouille
+      // aussi, sans jamais reprendre l'écriture d'un coffre verrouillé (le message du canal peut arriver après)
+      if (lockedElsewhere() || !this.vault.unlocked) {
+        stop()
+        lockFromOtherTab(this, this.vault)
+        return new Promise<void>(() => {})
+      }
       stop()
       if (timer) { clearTimeout(timer); timer = null }
       await busy

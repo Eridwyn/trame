@@ -51,12 +51,17 @@ export function showWhatsNew(seen?: string): Promise<unknown> {
   })
 }
 
+/** La dernière version qui n'écrivait pas encore `trame-vu` (la clé existe depuis la 0.3.8). */
+export const BEFORE_SEEN = '0.3.7'
+
 /**
  * Au démarrage : rien au tout premier lancement (on note la version) ; la fenêtre une seule fois après
  * chaque mise à jour. Rend vrai si elle a été montrée.
+ * existed : le coffre existait déjà avant ce lancement. Sans `trame-vu`, ce n'est alors pas un tout premier
+ * lancement mais une mise à jour depuis la 0.3.7 ou avant (audit 0.3.8 v4, ci I1) : on montre depuis la 0.3.7.
  */
-export async function whatsNewOnStart(store: Pick<Storage, 'getItem' | 'setItem'> = localStorage): Promise<boolean> {
-  const seen = store.getItem(SEEN)
+export async function whatsNewOnStart(existed = false, store: Pick<Storage, 'getItem' | 'setItem'> = localStorage): Promise<boolean> {
+  const seen = store.getItem(SEEN) ?? (existed ? BEFORE_SEEN : null)
   store.setItem(SEEN, version)
   if (!seen || cmpVersion(version, seen) <= 0 || !newsSince(seen).length) return false
   await showWhatsNew(seen)

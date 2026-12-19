@@ -557,7 +557,7 @@ export class SyncManager {
   /** Juste après la création d'un coffre : proposer tout de suite où le ranger pour le retrouver partout. */
   async offerFirstSync() {
     if (this.refuse()) return
-    const opts: [string, string][] = [['drive', '☁ Google Drive'], ['nas', '🖧 Mon NAS ou WebDAV (kDrive, Nextcloud…)']]
+    const opts: [string, string][] = [['drive', '☁ Google Drive'], ['nas', '🖧 Mon NAS ou mon cloud (kDrive, Nextcloud…)']]
     if (folderSupported() || isDesktop()) opts.push(['folder', '📁 Un dossier (clé USB, SynologyDrive…)'])
     const where = isDesktop()
       ? await choice('Une copie ailleurs ?', opts, 'Plus tard', 'Ton coffre est rangé (chiffré) dans le dossier « Coffre » à côté de Trame. Pour le retrouver sur tes autres appareils (et en ligne), Trame peut en garder EN PLUS une copie sur Google Drive, ton NAS ou un dossier synchronisé. Tu pourras changer plus tard avec ☁.')
@@ -775,7 +775,7 @@ export class SyncManager {
     })
     const pick = (primary: boolean) => [
       act('☁ Google Drive…', () => this.chooseDrive(), primary ? 'btn primary' : 'btn'),
-      act('🖧 NAS ou WebDAV (kDrive, Nextcloud…)…', () => this.chooseWebDav(), primary ? 'btn primary' : 'btn'),
+      act('🖧 Mon NAS ou mon cloud (kDrive, Nextcloud…)…', () => this.chooseWebDav(), primary ? 'btn primary' : 'btn'),
       act(this.local ? '📁 Autre dossier (SynologyDrive, OneDrive…)…' : '📁 Dossier…', () => this.choose(), primary ? 'btn primary' : 'btn'),
     ]
     const head = this.local
@@ -795,7 +795,7 @@ export class SyncManager {
           : 'Pas de synchro. Choisis un dossier (clé USB, dossier SynologyDrive), ton NAS en direct (WebDAV) ou Google Drive : Trame y range ton coffre (chiffré), et tes autres PC peuvent s’y synchroniser.' }),
         h('div', { class: 'lock-btns left' },
           act('📁 Dossier…', () => this.choose(), this.storage ? 'btn' : 'btn primary'),
-          act('🖧 NAS ou WebDAV (kDrive, Nextcloud…)…', () => this.chooseWebDav(), this.storage ? 'btn' : 'btn primary'),
+          act('🖧 Mon NAS ou mon cloud (kDrive, Nextcloud…)…', () => this.chooseWebDav(), this.storage ? 'btn' : 'btn primary'),
           act('☁ Google Drive…', () => this.chooseDrive(), this.storage ? 'btn' : 'btn primary'),
           this.storage ? syncBtn : null,
           this.storage ? act('Arrêter la synchro', () => this.disconnect()) : null,

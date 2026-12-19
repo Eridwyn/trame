@@ -99,6 +99,42 @@ try {
   const fin = await b.evaluate(async (x) => { const t = window.trame; await t.store.load(); return { txt: JSON.stringify(t.store.get(x).doc), v: (await t.store.versions(x)).length } }, id)
   ok(fin.txt.includes('Ajout depuis A.') && fin.txt.includes('Puis B.'), 'la note enregistrée contient la modif de A puis celle de B')
   ok(fin.v >= versionsAvant, "l'historique est gardé")
+
+  // audit 0.3.8 v4 (sécurité n°1) : verrouiller un onglet verrouille tous les onglets Trame du navigateur
+  const verrouille = (p) => p.evaluate(() => !!document.querySelector('#lockScreen') && !(window.trame && window.trame.vault && window.trame.vault.unlocked))
+  let c = await ctx.newPage(); watch(c, 'C')
+  await c.goto(`http://localhost:${PORT}/#note=${encodeURIComponent(id)}`)
+  await ouvrirCoffre(c, { reprendre: false })
+  await c.waitForSelector('#readOnlyTab')
+  // 1) 🔒 dans l'onglet qui écrit (B) : l'onglet en lecture seule (C) se verrouille, sans reprendre l'écriture
+  await b.bringToFront()
+  await b.click('#lockBtn')
+  await b.waitForSelector('#lockScreen', { timeout: 5000 })
+  await c.waitForSelector('#lockScreen', { timeout: 5000 })
+  await c.waitForTimeout(1500)
+  ok(await verrouille(c), "🔒 dans l'onglet qui écrit verrouille aussi l'onglet en lecture seule")
+  ok(!(await c.evaluate(() => document.body.textContent.includes('peut maintenant modifier'))), "l'onglet en lecture seule ne reprend pas l'écriture d'un coffre verrouillé")
+  // 2) Ctrl+L dans l'onglet en lecture seule : l'onglet qui écrit se verrouille, et ce qu'il venait de taper est enregistré
+  await ouvrirCoffre(b, { reprendre: false })
+  await b.evaluate((x) => window.trame.open(x), id)
+  ok(!(await b.evaluate(() => window.trame.readOnly)), 'B rouvert écrit de nouveau')
+  await ouvrirCoffre(c, { reprendre: false })
+  await c.waitForSelector('#readOnlyTab')
+  await b.bringToFront()
+  await b.click('.editor')
+  await b.keyboard.press('Control+End')
+  await b.keyboard.type(' Tapé juste avant le verrou.')
+  await c.bringToFront()
+  await c.click('.editor')
+  await c.keyboard.press('Control+l')
+  await c.waitForSelector('#lockScreen', { timeout: 5000 })
+  await b.waitForSelector('#lockScreen', { timeout: 5000 })
+  ok(await verrouille(b), "Ctrl+L dans l'onglet en lecture seule verrouille aussi l'onglet qui écrit")
+  await c.close(); c = null
+  await ouvrirCoffre(b, { reprendre: false })
+  const garde = await b.evaluate(async (x) => { const t = window.trame; await t.store.load(); return JSON.stringify(t.store.get(x).doc) }, id)
+  ok(garde.includes('Tapé juste avant le verrou.'), 'ce qui était en cours d’enregistrement dans l’onglet verrouillé à distance est gardé')
+
   ok(!errors.length, 'aucune erreur dans les pages' + (errors.length ? ' : ' + errors.join(' | ') : ''))
 } catch (e) {
   console.error(e)

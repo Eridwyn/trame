@@ -34,6 +34,20 @@ describe('quoi de neuf', () => {
     expect(shown).toEqual([])
   })
 
+  it('tout premier lancement (coffre neuf) : rien, même sans trame-vu', async () => {
+    expect(await whatsNewOnStart(false)).toBe(false)
+    expect(shown).toEqual([])
+  })
+
+  it('mise à jour depuis la 0.3.7 (pas de trame-vu, coffre déjà là) : montré depuis la 0.3.7, une fois', async () => {
+    expect(localStorage.getItem(SEEN)).toBeNull()
+    expect(await whatsNewOnStart(true)).toBe(true)
+    expect(shown[0]).toContain(appVersion)
+    expect(localStorage.getItem(SEEN)).toBe(appVersion)
+    expect(await whatsNewOnStart(true)).toBe(false)
+    expect(shown.length).toBe(1)
+  })
+
   it('après une mise à jour : montré une fois, puis plus', async () => {
     localStorage.setItem(SEEN, '0.3.6')
     expect(await whatsNewOnStart()).toBe(true)

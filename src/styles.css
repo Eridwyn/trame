@@ -190,7 +190,7 @@ textarea.title{display:block;resize:none;overflow:hidden;line-height:1.25;field-
 .editor pre code{background:none;color:inherit;padding:0}
 .editor .codeblock{position:relative;margin:10px 0}
 .editor .codeblock pre{margin:0;padding-top:34px}
-.editor .cb-bar{position:absolute;top:6px;right:8px;left:8px;display:flex;justify-content:flex-end;gap:6px;opacity:.55;transition:opacity .15s;user-select:none}
+.editor .cb-bar{position:absolute;top:6px;right:8px;left:8px;display:flex;justify-content:flex-end;gap:6px;opacity:.7;transition:opacity .15s;user-select:none}
 .editor .codeblock:hover .cb-bar,.editor .codeblock:focus-within .cb-bar{opacity:1}
 .editor .cb-bar select,.editor .cb-bar button{font:12px "Segoe UI",system-ui,sans-serif;color:var(--code-text);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:6px;padding:2px 8px;cursor:pointer}
 .editor .ProseMirror[contenteditable=false] .cb-lang{pointer-events:none;opacity:.55;appearance:none;-webkit-appearance:none;cursor:default}
@@ -431,6 +431,7 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 
 /* ---------- coffre : écrans de création / ouverture ---------- */
 .lock-screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:1000;padding:20px;overflow:auto}
+.lock-veil{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);z-index:3000;font-size:1.1rem;padding:20px;text-align:center}
 .lock-card{width:min(440px,100%);background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:28px 30px;box-shadow:0 10px 40px rgba(20,20,60,.12)}
 .lock-card h2{margin:6px 0 10px;font-size:20px}
 .lock-card p{color:var(--muted);line-height:1.5;font-size:14px;margin:0 0 14px}
@@ -501,7 +502,7 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 .clip-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .clip-row .dlg-in{flex:1;min-width:200px}
 .clip-row p{flex:1;min-width:220px;margin:0}
-.clip-fav{display:inline-block;padding:8px 14px;border-radius:9px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;cursor:grab;white-space:nowrap}
+.clip-fav{display:inline-block;padding:8px 14px;border-radius:9px;background:var(--accent-fill);color:#fff;font-weight:600;text-decoration:none;cursor:grab;white-space:nowrap}
 /* commentaires (annotations) */
 .editor .cmt{background:rgba(250,204,21,.22);border-bottom:2px dotted #d97706;cursor:help}
 .editor .cmt::after{content:"💬";font-size:10px;vertical-align:super;margin-left:1px}
@@ -582,8 +583,8 @@ body.xpon .xp{display:flex}
 .xp-head select{padding:7px 8px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text)}
 .xbtn{border:1px solid var(--border);background:var(--panel);border-radius:8px;padding:6px 10px;font-size:13.5px;white-space:nowrap}
 .xbtn:hover{border-color:var(--accent);color:var(--accent)}
-.xbtn.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.xbtn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.xbtn.on{background:var(--accent-fill);border-color:var(--accent-fill);color:#fff}
+.xbtn.pri{background:var(--accent-fill);border-color:var(--accent-fill);color:#fff}
 .xbtn.pri:hover{color:#fff;filter:brightness(1.08)}
 .xbtn.danger:hover{border-color:var(--danger);color:var(--danger)}
 .xseg{display:inline-flex}.xseg .xbtn{border-radius:0}.xseg .xbtn:first-child{border-radius:8px 0 0 8px}.xseg .xbtn:last-child{border-radius:0 8px 8px 0;margin-left:-1px}
@@ -926,6 +927,7 @@ body.at-home .topbar>:not(#listBtn):not(#backBtn):not(#fwdBtn):not(.status){disp
 .w-star.on{color:#a87500}[data-theme=dark] .w-star.on{color:#e0a100}
 .w-graph{flex:1;min-height:200px;position:relative;border-radius:10px;background:var(--bg)}
 .w-graph[data-empty]::after{content:"Pas encore de liens [[ ]] à montrer";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px}
+.w-graph[data-loading]::after{content:"Graphe en préparation…";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:13px}
 .w-graph-big{position:absolute;right:14px;top:8px}
 .w-body .w-graph-big{position:absolute}
 .home-grid.editing .widget{outline:2px dashed var(--border);outline-offset:-2px;cursor:grab}

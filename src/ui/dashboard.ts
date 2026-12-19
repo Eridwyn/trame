@@ -531,7 +531,8 @@ function stateWidget(app: App, body: HTMLElement) {
   row('Enregistré', st.kind === 'error' ? '⚠ en échec' : st.kind === 'saving' ? 'en cours…' : '✓ à jour', st.kind === 'error' ? 'bad' : 'ok')
   const sync = app.sync.summary()
   row('Synchro', sync.text, sync.warn ? 'bad' : '')
-  row('Notes', `${app.store.active.length} · ${app.allFolders().length} dossiers`)
+  const nN = app.store.active.length, nF = app.allFolders().length
+  row('Notes', `${nN} · ${nF} dossier${nF > 1 ? 's' : ''}`)
   const last = Number(localStorage.getItem('trame-last-export') || 0)
   row('Sauvegarde', last ? fmtDate(last) : 'jamais (💾)')
   const place = h('dd', { textContent: '…' })

@@ -35,6 +35,16 @@ async function loadEquipment(srcs: string[]) {
   }
 }
 
+/**
+ * Lance `f` une fois l'index de recherche complet (audit 0.3.8 v4, code-perfs I1) : au démarrage il se
+ * remplit par lots ; graphOf l'appellerait sinon d'un coup (gel de 0,6 à 1,7 s). `alive` : la vue est-elle encore là ?
+ */
+function whenIndexed(app: App, alive: () => boolean, f: () => void): boolean {
+  if (app.search.ready) { f(); return true }
+  void app.search.whenReady().then(() => { if (alive()) f() })
+  return false
+}
+
 /** Le graphe d'après les notes de l'appli et des réglages. */
 function graphOf(app: App, s: Settings, center: string | null) {
   const notes = [...app.store.notes.values()]
@@ -151,7 +161,8 @@ export function openGraph(app: App, opts: { local?: boolean } = {}) {
 
   const renderPanel = (): void => fillPanel({ app, s, prefs, view, panel, search, rebuild, renderViews, renderPanel })
   renderPanel()
-  rebuild()
+  const mine = page
+  if (!whenIndexed(app, () => page === mine, () => rebuild())) count.textContent = 'Graphe en préparation…'
   ;(s.local ? locB : allB).focus()
 }
 
@@ -312,7 +323,12 @@ export function miniGraph(app: App, host: HTMLElement): () => void {
     view.set(g)
     if (!g.nodes.length) host.dataset.empty = '1'; else delete host.dataset.empty
   }
-  draw()
-  needEquipment(app, s, () => { if (host.isConnected) draw() })
-  return () => view.destroy()
+  let gone = false
+  const alive = () => !gone && host.isConnected
+  if (!whenIndexed(app, alive, () => { draw(); needEquipment(app, s, () => { if (alive()) draw() }) })) {
+    host.dataset.loading = '1'
+    host.setAttribute('aria-busy', 'true')
+    void app.search.whenReady().then(() => { delete host.dataset.loading; host.removeAttribute('aria-busy') })
+  }
+  return () => { gone = true; view.destroy() }
 }

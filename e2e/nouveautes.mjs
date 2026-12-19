@@ -32,6 +32,16 @@ try {
   await ouvrirCoffre(page)
   ok(!(await quoiDeNeuf()), 'une seule fois')
 
+  // audit 0.3.8 v4 (ci I1) : mise à jour depuis la 0.3.7, qui n'écrit pas trame-vu (coffre déjà là)
+  await page.evaluate(() => localStorage.removeItem('trame-vu'))
+  await page.reload()
+  await ouvrirCoffre(page)
+  ok(await quoiDeNeuf(), 'mise à jour depuis la 0.3.7 (sans trame-vu) : « Quoi de neuf » est montré')
+  const txt37 = await page.textContent('.dlg')
+  ok(txt37.includes(`Version ${version}`) && !txt37.includes('Version 0.3.7'), 'les nouveautés depuis la 0.3.7, pas avant')
+  await page.click('.dlg .btn.primary')
+  ok(await page.evaluate(() => localStorage.getItem('trame-vu')) === version, 'version notée après la 0.3.7')
+
   // rouvrable : palette Ctrl+K « /nouveautes »
   await page.keyboard.press('Control+k')
   await page.keyboard.type('/nouveautes')
