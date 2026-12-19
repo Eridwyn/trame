@@ -59,9 +59,13 @@ describe('audit 0.3.8 : aucun média écrit par l’IA', () => {
 
   it('la réponse insérée dans la note ne contient pas l’image piégée', () => {
     const objs: Objs = { list: [] }
-    const nodes = restore(parseAnswer(`<p>Voici.</p><img src="${EVIL}">`), objs, new Set())
+    const stats = { dropped: 0 }
+    const nodes = restore(parseAnswer(`<p>Voici.</p><img src="${EVIL}"><p>Le logo <img src="${EVIL}"> est ici.</p>`, stats), objs, new Set())
     noEvil(JSON.stringify(nodes))
-    expect(JSON.stringify(nodes)).toContain('retiré')
+    // audit 0.3.8 bis (M3) : l'avertissement va dans le panneau (compté), pas dans la note ni au milieu d'une phrase
+    expect(JSON.stringify(nodes)).not.toContain('retiré')
+    expect(stats.dropped).toBe(2)
+    expect(JSON.stringify(nodes)).toContain('Le logo ')
   })
 
   it('les images de la note, par leurs marqueurs, reviennent intactes', () => {

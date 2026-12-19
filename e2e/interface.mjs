@@ -224,6 +224,13 @@ try {
     return n.id
   })
   await page.waitForTimeout(300)
+  // audit 0.3.8 bis (M8) : le curseur dans la note, sur « Ligne 30 »
+  const caret = await page.evaluate(() => {
+    const ed = window.trame.editor; let at = 0
+    ed.state.doc.descendants((n, pos) => { if (n.isText && n.text === 'Ligne 30') at = pos + 2 })
+    ed.commands.focus(at, { scrollIntoView: false })
+    return at
+  })
   await page.evaluate(() => { document.getElementById('scroll').scrollTop = 500 })
   await page.click('#lockBtn')
   await page.waitForSelector('#lockScreen')
@@ -235,6 +242,10 @@ try {
   await page.waitForTimeout(600)
   const apres = await page.evaluate(() => ({ id: window.trame.current?.id, home: window.trame.atHome, top: document.getElementById('scroll').scrollTop }))
   ok(apres.id === avant && !apres.home && Math.abs(apres.top - 500) < 2, 'déverrouillage : retour à la note ouverte, au même endroit ' + JSON.stringify(apres))
+  const cur = await page.evaluate(() => ({ inNote: !!document.activeElement?.closest('.ProseMirror'), from: window.trame.editor.state.selection.from }))
+  ok(cur.inNote && cur.from === caret, `déverrouillage : le curseur est rendu à la note, au même endroit ${JSON.stringify(cur)} (avant : ${caret})`)
+  await page.keyboard.type('X')
+  ok(await page.evaluate(() => document.querySelector('.ProseMirror').textContent.includes('LiXgne 30')), 'déverrouillage : on reprend la frappe sans recliquer')
 
   ok(!errors.length, 'aucune erreur dans la console' + (errors.length ? ' : ' + errors.join(' / ') : ''))
   if (AXE) {

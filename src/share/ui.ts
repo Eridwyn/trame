@@ -153,10 +153,12 @@ export function openShare(app: App) {
       if ((document.activeElement === document.body || !document.activeElement) && b.isConnected) b.focus()
     }
   }
+  // audit 0.3.8 bis (M11) : « 30 Ko » plutôt que « 0.0 Mo », virgule décimale
+  const taille = (n: number) => n < 1048576 ? `${Math.max(1, Math.ceil(n / 1024))} Ko` : `${(n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
   bHtml.onclick = () => busy(bHtml, async () => {
     const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
     downloadBlob(fileName(title.value) + '.html', new Blob([html], { type: 'text/html' }))
-    toast(`Page téléchargée (${(html.length / 1048576).toFixed(1)} Mo) : envoie-la par mail, clé USB… Elle s’ouvre dans n’importe quel navigateur.`, 6000)
+    toast(`Page téléchargée (${taille(html.length)}) : envoie-la par mail, clé USB… Elle s’ouvre dans n’importe quel navigateur.`, 6000)
   })
   bLink.onclick = () => busy(bLink, async () => {
     const base = publicBase()

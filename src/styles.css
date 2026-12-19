@@ -103,6 +103,28 @@ a.btn{color:var(--text);text-decoration:none}
   /* audit 0.3.8 : un chemin de dossier long ne pousse plus Versions, Partager, 🗑 et « Enregistré » hors de l'écran */
   max-width:clamp(120px,22vw,300px);min-width:0;text-overflow:ellipsis}
 .status{font-size:12.5px;color:var(--muted);margin-left:auto;white-space:nowrap}
+/* audit 0.3.8 ter : barre du haut entre 761 et ~1100 px (ou barre latérale large). Les règles suivent la largeur de la
+   barre elle-même (requête de conteneur), pas celle de la fenêtre : la barre latérale se redimensionne.
+   Du plus large au plus étroit : libellés des boutons cachés (icônes, le nom reste dans title et aria-label),
+   « ✓ Enregistré » réduit à son signe, puis → caché (Alt+→ et le bouton Suivant de la souris restent).
+   Le menu des dossiers garde toujours au moins ~100 px ; en dernier recours la barre passe sur deux lignes
+   plutôt que de cacher des boutons hors de l'écran. */
+@media (min-width:761px){
+  .topbar{container-type:inline-size;flex-wrap:wrap;row-gap:6px}
+  .topbar .iconbtn{white-space:nowrap;flex:none}
+  /* largeur de son plus long dossier, limitée à la place laissée par les boutons (100cqw : largeur de la barre) */
+  .topbar select{flex:0 1 auto;min-width:104px;max-width:min(300px,22vw,100cqw - 630px)}
+  @container (max-width:819px){.topbar .lbl{display:none}.topbar select{max-width:min(300px,100cqw - 430px)}}
+  @container (max-width:599px){
+    .topbar select{max-width:min(300px,100cqw - 372px)}
+    #status.saved,#status.saving{font-size:0;min-width:18px;text-align:center}
+    #status.saved::before,#status.saving::before{font-size:15px}
+    #status.saved::before{content:"✓";color:var(--ok-b)}
+    #status.saving::before{content:"⟳"}
+  }
+  @container (max-width:469px){.topbar #fwdBtn{display:none}.topbar select{max-width:min(300px,100cqw - 332px)}}
+}
+@media (min-width:761px) and (max-width:1100px){.topbar{padding:10px 14px;gap:6px}}
 .status.error{color:var(--danger);font-weight:600}
 .iconbtn{border:1px solid var(--border);background:var(--bg);border-radius:8px;padding:6px 10px;font-size:13px}
 .iconbtn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
@@ -207,7 +229,8 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .editor .tableWrapper{overflow-x:auto;margin:10px 0}
 /* audit 0.3.8 : tableau trop large (il défile) : une ombre sur le bord où il reste à voir. Les deux premiers fonds
    suivent le contenu (local) et cachent l'ombre quand on est au bout ; les deux derniers restent sur les bords */
-.editor .tableWrapper{background:linear-gradient(to right,var(--bg) 30%,transparent) left/28px 100% no-repeat local,linear-gradient(to left,var(--bg) 30%,transparent) right/28px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.2),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.2),transparent) right/12px 100% no-repeat scroll}
+.editor .tableWrapper{background:linear-gradient(to right,var(--bg) 30%,transparent) left/28px 100% no-repeat local,linear-gradient(to left,var(--bg) 30%,transparent) right/28px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}
+/* audit 0.3.8 bis (M1) : ombre couleur du texte (noir à 20 % ne se voyait pas sur le fond sombre) */
 /* largeur des colonnes selon leur contenu : on coupe aux espaces, jamais au milieu d'un mot ou d'une adresse IP
    (« 192.168.20.0/2 | 4 ») ; si le tableau ne tient vraiment pas, voir cut-N plus bas */
 .editor table{border-collapse:collapse;width:100%;table-layout:auto;margin:0}
@@ -664,7 +687,7 @@ body.xpon .xp{display:flex}
 .ai-panel[hidden]{display:none}
 body.ai-open .main>:not(#banners):not(.topbar){margin-right:440px}
 .ai-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border)}
-.ai-who{font-size:11.5px;color:var(--muted);background:var(--accent-soft);padding:2px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.ai-who{font-size:11.5px;color:var(--text);background:var(--accent-soft);padding:2px 8px;border-radius:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
 .ai-x{margin-left:auto;border:none;background:none;font-size:15px;padding:4px 6px;border-radius:6px;color:var(--text)}
 .ai-x+.ai-x{margin-left:0}
 .ai-x:hover{background:var(--hover)}
@@ -673,6 +696,7 @@ body.ai-open .main>:not(#banners):not(.topbar){margin-right:440px}
 .ai-tab.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
 .ai-warn{margin:8px 14px 0;padding:8px 10px;border-radius:8px;background:var(--warn);font-size:12.5px}
 .ai-warn[hidden]{display:none}
+.ai-warn.ai-dropped{margin:0 0 8px} /* audit 0.3.8 bis (M3) : médias retirés, au-dessus de la réponse */
 .ai-pane{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--border)}
 .ai-body{flex:1;min-height:0;overflow:auto;padding:12px 14px 16px;display:flex;flex-direction:column;gap:9px}
 /* zone de saisie collée en bas : coins arrondis, bouton d'envoi intégré, bordure visible au focus */
@@ -691,7 +715,7 @@ body.ai-open .main>:not(#banners):not(.topbar){margin-right:440px}
 .ai-pane[hidden]{display:none}
 .ai-chips{display:flex;flex-wrap:wrap;gap:5px}
 .ai-chips button{border:1px solid var(--border);background:var(--bg);border-radius:16px;padding:4px 10px;font-size:12.5px;color:var(--text)}
-.ai-chips button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.ai-chips button.on{background:var(--accent-fill);border-color:var(--accent-fill);color:#fff} /* audit 0.3.8 bis (M4) : --accent en sombre avec du blanc : 2,95:1 */
 .ai-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
 .ai-scope{flex:1;padding:5px 8px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:13px}
 .ai-in{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:13.5px;resize:vertical}
