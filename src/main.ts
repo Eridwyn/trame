@@ -1,9 +1,9 @@
 import './styles.css'
 import { App } from './ui/app'
-import { preloadDrawing } from './drawing/bridge'
+import { preloadDrawing, drawingReady } from './drawing/bridge'
 import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
-import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './platform/desktop'
+import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks, reportSmoke } from './platform/desktop'
 import { watchUpdates } from './ui/update'
 import { updateBadge } from './ui/whatsnew'
 import { askPersist } from './store/persist'
@@ -63,4 +63,26 @@ if (isDesktop()) {
       b.append(btn)
     },
   })
+}
+
+// Essai de Trame.exe en CI (bureau.yml) : l'écran d'accueil s'affiche-t-il, et le module de dessin démarre-t-il ?
+// La commande ne fait rien chez un utilisateur (pas de variable TRAME_ESSAI).
+if (isDesktop()) {
+  const errors: string[] = []
+  addEventListener('error', (e) => errors.push(String(e.message)))
+  addEventListener('unhandledrejection', (e) => errors.push(String((e.reason as Error)?.message ?? e.reason)))
+  void (async () => {
+    // pas en essai (cas normal) : on s'arrête là, rien n'est chargé en plus
+    if (!(await reportSmoke('').catch(() => false))) return
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      const fatal = document.querySelector('.fatal')
+      if (fatal) return void reportSmoke('erreur : ' + fatal.textContent).catch(() => undefined)
+      if (document.getElementById('lockScreen') || document.querySelector('.app')) {
+        const dessin = await drawingReady().then(() => 'dessin ok', (e) => 'dessin en échec : ' + (e instanceof Error ? e.message : e))
+        return void reportSmoke(`ok : ${document.getElementById('lockScreen') ? 'écran du coffre' : 'appli'} ; ${dessin}${errors.length ? ' ; erreurs : ' + errors.join(' | ') : ''}`).catch(() => undefined)
+      }
+    }
+    void reportSmoke('erreur : rien affiché au bout de 30 s').catch(() => undefined)
+  })()
 }
