@@ -10,7 +10,7 @@ import type { App } from '../ui/app'
 import type { JSONContent } from '@tiptap/core'
 import { h, toast } from '../ui/dom'
 import * as db from '../store/db'
-import { GoogleAuth, NeedsLogin, CAL_ACCESS, builtInClientId } from '../sync/google-auth'
+import { GoogleAuth, NeedsLogin, CAL_ACCESS, builtInClientId, type Forgot } from '../sync/google-auth'
 import { isDesktop } from '../platform/desktop'
 import type { GCal, GCalendar, GEvent } from './gcal'
 import { isoDay, parseDay, monthGrid, addDays, longDay, dueOf, dueMark } from './dates'
@@ -155,12 +155,14 @@ export async function connectCalendar(): Promise<boolean> {
   } catch (e) { toast(e instanceof Error ? e.message : String(e), 7000); return false }
 }
 
-export async function disconnectCalendar() {
+/** audit 0.3.8 : rend le résultat de la révocation ('kept' : accès encore ouvert chez Google, à dire). */
+export async function disconnectCalendar(): Promise<Forgot> {
   const a = await getAuth()
   // efface aussi le jeton de renouvellement de Trame.exe (invalidate le garde) et révoque l'accès chez Google
-  await a?.forget()
+  const f = (await a?.forget()) ?? 'none'
   await db.del('meta', [ON_KEY, CALS_SELECTED_KEY]).catch(() => {})
   forgetCalendar(); changed()
+  return f
 }
 
 async function shownCalendars(): Promise<GCalendar[]> {

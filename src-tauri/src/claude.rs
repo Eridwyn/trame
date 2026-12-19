@@ -1,11 +1,14 @@
 //! IA par l'abonnement Claude : Trame.exe lance la commande `claude -p` (Claude Code), déjà installée
 //! et connectée sur ce PC. Aucune clé API : c'est l'abonnement claude.ai qui sert.
 //!
-//! - la demande passe par l'entrée standard, les images par des fichiers d'un dossier temporaire ;
-//! - Claude Code n'a droit qu'à l'outil Read (lire ces images), rien d'autre : `--tools Read` ne lui donne
-//!   que cet outil (les règles « allow » de l'utilisateur n'y changent rien), `--disallowedTools` refuse en
-//!   plus les outils qui écrivent, exécutent ou vont sur le web, `--strict-mcp-config` écarte ses serveurs MCP
-//!   (une note piégée ne peut pas lui faire utiliser ses autres outils) ;
+//! - la demande ET les images passent par l'entrée standard, en un message JSON (`--input-format stream-json`,
+//!   images en blocs base64) ;
+//! - audit 0.3.8 : Claude Code n'a plus AUCUN outil (`--tools ""`). Avant, il avait l'outil Read pour lire les
+//!   images d'un dossier temporaire, mais `--allowedTools Read(./**)` ne faisait qu'autoriser ce dossier sans
+//!   interdire le reste : une note piégée aurait pu lui faire lire ~/.ssh ou ses identifiants, puis les faire
+//!   sortir par une image de la réponse. `--disallowedTools` refuse en plus Read et les outils qui écrivent,
+//!   exécutent ou vont sur le web (ancienne version qui ignorerait `--tools`), `--strict-mcp-config` écarte
+//!   ses serveurs MCP. Il tourne dans un dossier temporaire vide (pas de CLAUDE.md ni de réglages de projet) ;
 //! - l'exe lance `claude.exe` (ou `node cli.js`) DIRECTEMENT, sans cmd ni script caché
 //!   (un lancement caché via cmd/VBS avait été pris pour un virus par l'antivirus) ;
 //! - la réponse arrive au fil de l'eau (`--output-format stream-json --include-partial-messages`) : chaque
@@ -89,7 +92,11 @@ fn commande(l: &Lanceur) -> Command {
 }
 
 /// Outils refusés en plus (au cas où `--tools` serait ignoré par une ancienne version de Claude Code).
-pub const OUTILS_REFUSES: &str = "Bash,BashOutput,KillShell,Edit,MultiEdit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Glob,Grep,TodoWrite,SlashCommand,Skill";
+/// audit 0.3.8 : Read, LS et NotebookRead aussi (lecture de fichiers hors du dossier temporaire).
+pub const OUTILS_REFUSES: &str = "Read,LS,NotebookRead,Bash,BashOutput,KillShell,Edit,MultiEdit,Write,NotebookEdit,WebFetch,WebSearch,Task,Agent,Glob,Grep,TodoWrite,SlashCommand,Skill";
+
+/// audit 0.3.8 : images + version de Claude Code sans `--input-format stream-json` ni `--tools`.
+const TROP_ANCIEN_IMAGES: &str = "Cette version de Claude Code est trop ancienne pour recevoir les images de la note sans lui ouvrir tes fichiers. Mets-la à jour (tape « claude update » dans un terminal), ou décoche « Images ».";
 
 /// Arguments de `claude -p`. `avec_tools` : false pour une version de Claude Code qui ne connaît pas `--tools`.
 pub fn arguments(system: &str, model: Option<&str>) -> Vec<String> {
@@ -97,7 +104,7 @@ pub fn arguments(system: &str, model: Option<&str>) -> Vec<String> {
 }
 
 fn arguments_avec(system: &str, model: Option<&str>, avec_tools: bool) -> Vec<String> {
-    let mut a: Vec<String> = vec!["-p".into(), "--output-format".into(), "text".into(), "--allowedTools".into(), "Read(./**)".into()];
+    let mut a: Vec<String> = vec!["-p".into(), "--output-format".into(), "text".into()];
     options_communes(&mut a, system, model, avec_tools);
     a
 }
@@ -105,8 +112,8 @@ fn arguments_avec(system: &str, model: Option<&str>, avec_tools: bool) -> Vec<St
 /// Arguments de `claude -p` en flux : une ligne JSON par événement, avec les morceaux de texte.
 pub fn arguments_flux(system: &str, model: Option<&str>) -> Vec<String> {
     let mut a: Vec<String> = vec![
-        "-p".into(), "--output-format".into(), "stream-json".into(), "--verbose".into(), "--include-partial-messages".into(),
-        "--allowedTools".into(), "Read(./**)".into(),
+        "-p".into(), "--input-format".into(), "stream-json".into(), "--output-format".into(), "stream-json".into(), "--verbose".into(),
+        "--include-partial-messages".into(),
     ];
     options_communes(&mut a, system, model, true);
     a
@@ -114,8 +121,9 @@ pub fn arguments_flux(system: &str, model: Option<&str>) -> Vec<String> {
 
 fn options_communes(a: &mut Vec<String>, system: &str, model: Option<&str>, avec_tools: bool) {
     if avec_tools {
+        // audit 0.3.8 : aucun outil (les images arrivent dans le message, plus besoin de Read)
         a.push("--tools".into());
-        a.push("Read".into());
+        a.push(String::new());
     }
     a.extend(["--disallowedTools".into(), OUTILS_REFUSES.into(), "--strict-mcp-config".into()]);
     if !system.trim().is_empty() {
@@ -126,6 +134,35 @@ fn options_communes(a: &mut Vec<String>, system: &str, model: Option<&str>, avec
         a.push("--model".into());
         a.push(m.to_string());
     }
+}
+
+/// Type d'une image d'après ses premiers octets (la page envoie du JPEG, parfois du PNG).
+pub fn type_image(b: &[u8]) -> &'static str {
+    if b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else if b.starts_with(b"GIF8") {
+        "image/gif"
+    } else if b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        "image/jpeg"
+    }
+}
+
+/// audit 0.3.8 : la demande en un message `stream-json` (une ligne) : texte, puis chaque image en base64,
+/// précédée de son nom. Rien n'est écrit sur le disque, et Claude Code n'a besoin d'aucun outil.
+pub fn message_json(prompt: &str, images: &[Image]) -> Result<String, String> {
+    let mut blocs = vec![serde_json::json!({ "type": "text", "text": prompt })];
+    for (i, im) in images.iter().enumerate() {
+        let data = base64::engine::general_purpose::STANDARD.decode(im.b64.trim().as_bytes()).map_err(|e| format!("image illisible : {e}"))?;
+        blocs.push(serde_json::json!({ "type": "text", "text": format!("Image jointe n° {} ({}) :", i + 1, nom_sur(&im.name, i)) }));
+        blocs.push(serde_json::json!({
+            "type": "image",
+            "source": { "type": "base64", "media_type": type_image(&data), "data": base64::engine::general_purpose::STANDARD.encode(&data) },
+        }));
+    }
+    let m = serde_json::json!({ "type": "user", "message": { "role": "user", "content": blocs } });
+    Ok(format!("{m}\n"))
 }
 
 /// Nom de fichier sans danger (pas de chemin).
@@ -159,23 +196,17 @@ fn lancer(prompt: String, system: String, images: Vec<Image>, model: Option<Stri
     let dir = std::env::temp_dir().join(format!("trame-ia-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
     std::fs::create_dir_all(&dir).map_err(|e| format!("dossier temporaire : {e}"))?;
     let res = (|| {
-        let mut prompt = prompt;
-        if !images.is_empty() {
-            let mut noms = vec![];
-            for (i, im) in images.iter().enumerate() {
-                let nom = nom_sur(&im.name, i);
-                let data = base64::engine::general_purpose::STANDARD.decode(im.b64.as_bytes()).map_err(|e| format!("image illisible : {e}"))?;
-                std::fs::write(dir.join(&nom), data).map_err(|e| format!("image : {e}"))?;
-                noms.push(nom);
-            }
-            prompt.push_str(&format!("\n\nLes images jointes sont dans le dossier courant, dans cet ordre : {}. Lis chacune avec l'outil Read avant de répondre.", noms.join(", ")));
-        }
         if let Some(f) = &flux {
-            match executer_flux(&l, &dir, &prompt, &arguments_flux(&system, model.as_deref()), f) {
+            let msg = message_json(&prompt, &images)?;
+            match executer_flux(&l, &dir, &msg, &arguments_flux(&system, model.as_deref()), f) {
                 // ancienne version de Claude Code (sans flux ou sans --tools) : réponse d'un bloc, comme avant
-                Err(e) if ["--include-partial-messages", "--output-format", "--verbose", "--tools"].iter().any(|o| option_inconnue(&e, o)) => {}
+                Err(e) if ["--include-partial-messages", "--input-format", "--output-format", "--verbose", "--tools"].iter().any(|o| option_inconnue(&e, o)) => {}
                 r => return r,
             }
+        }
+        // audit 0.3.8 : la réponse d'un bloc n'a aucun moyen sûr de recevoir les images (plus d'outil Read)
+        if !images.is_empty() {
+            return Err(TROP_ANCIEN_IMAGES.to_string());
         }
         match executer(&l, &dir, &prompt, &arguments(&system, model.as_deref())) {
             // ancienne version de Claude Code sans --tools : on garde --disallowedTools et --strict-mcp-config
@@ -387,14 +418,15 @@ mod tests {
     #[test]
     fn arguments_lecture_seule() {
         let a = arguments("consigne", Some("sonnet"));
-        assert_eq!(&a[..5], &["-p", "--output-format", "text", "--allowedTools", "Read(./**)"]);
+        assert_eq!(&a[..3], &["-p", "--output-format", "text"]);
         assert!(a.windows(2).any(|w| w[0] == "--append-system-prompt" && w[1] == "consigne"));
         assert!(a.windows(2).any(|w| w[0] == "--model" && w[1] == "sonnet"));
         assert!(!arguments("", None).iter().any(|x| x == "--model" || x == "--append-system-prompt"));
-        // seulement Read, rien qui écrive, exécute ou aille sur le web, et pas les serveurs MCP de l'utilisateur
-        assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1] == "Read"));
+        // audit 0.3.8 : aucun outil (pas même Read), rien d'autorisé en plus, pas les serveurs MCP de l'utilisateur
+        assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1].is_empty()));
+        assert!(!a.iter().any(|x| x == "--allowedTools" || x.contains("Read(")));
         let refuses = a.windows(2).find(|w| w[0] == "--disallowedTools").map(|w| w[1].clone()).unwrap();
-        for o in ["Bash", "Edit", "Write", "WebFetch", "WebSearch"] {
+        for o in ["Read", "Bash", "Edit", "Write", "WebFetch", "WebSearch", "Glob", "Grep"] {
             assert!(refuses.split(',').any(|x| x == o), "{o}");
         }
         assert!(a.iter().any(|x| x == "--strict-mcp-config"));
@@ -407,8 +439,9 @@ mod tests {
     #[test]
     fn flux_arguments_et_lignes() {
         let a = arguments_flux("consigne", Some("sonnet"));
-        assert_eq!(&a[..5], &["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
-        assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1] == "Read"));
+        assert_eq!(&a[..7], &["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
+        assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1].is_empty()));
+        assert!(!a.iter().any(|x| x == "--allowedTools" || x.contains("Read(")));
         assert!(a.iter().any(|x| x == "--strict-mcp-config") && a.iter().any(|x| x == "--disallowedTools"));
         assert_eq!(lire_ligne(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Bon"}}}"#), Ligne::Texte("Bon".into()));
         assert_eq!(lire_ligne(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{"}}}"#), Ligne::Autre);
@@ -457,6 +490,29 @@ mod tests {
         assert_eq!(h.join().unwrap().unwrap(), "Bonjour"); // début gardé (« result » jamais arrivé)
         assert!(debut.elapsed().as_secs() < 10, "arrêté sans attendre la fin");
         std::env::remove_var("LENT");
+    }
+
+    /// audit 0.3.8 : images dans le message (base64), rien sur le disque, aucun appel à l'outil Read.
+    #[test]
+    fn message_avec_images() {
+        let png = base64::engine::general_purpose::STANDARD.encode([0x89, b'P', b'N', b'G', 0, 1, 2]);
+        let jpg = base64::engine::general_purpose::STANDARD.encode([0xFF, 0xD8, 0xFF, 0]);
+        let ims = vec![Image { name: "img-1.png".into(), b64: png.clone() }, Image { name: "../x.jpg".into(), b64: jpg }];
+        let m = message_json("Bonjour", &ims).unwrap();
+        assert!(m.ends_with('\n') && !m.trim_end().contains('\n'), "une seule ligne");
+        let v: serde_json::Value = serde_json::from_str(m.trim()).unwrap();
+        assert_eq!(v["type"], "user");
+        let c = v["message"]["content"].as_array().unwrap();
+        assert_eq!(c[0]["text"], "Bonjour");
+        assert_eq!(c[2]["type"], "image");
+        assert_eq!(c[2]["source"]["media_type"], "image/png");
+        assert_eq!(c[2]["source"]["data"], png.as_str());
+        assert_eq!(c[4]["source"]["media_type"], "image/jpeg");
+        assert!(c[3]["text"].as_str().unwrap().contains("x.jpg") && !c[3]["text"].as_str().unwrap().contains(".."));
+        assert!(!m.contains("Read"));
+        assert!(message_json("x", &[Image { name: "a".into(), b64: "pas du base64 !".into() }]).is_err());
+        assert_eq!(type_image(b"RIFF\0\0\0\0WEBPVP8 "), "image/webp");
+        assert_eq!(type_image(b"GIF89a"), "image/gif");
     }
 
     #[test]

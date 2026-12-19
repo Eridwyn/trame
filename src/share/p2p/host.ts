@@ -44,6 +44,8 @@ export class ShareHost {
   private timer: ReturnType<typeof setTimeout> | null = null
   private ping: ReturnType<typeof setInterval> | null = null
   private pcs = new Map<string, () => void>()
+  /** audit 0.3.8 : demandes pas encore prouvées (défi), de la plus ancienne à la plus récente */
+  private unproven = new Map<string, { share: string; close: () => void }>()
   /** demandes en attente du choix du point de rendez-vous : ajoute les adresses du lecteur */
   private wins = new Map<string, () => void>()
   state: HostState = 'off'
@@ -106,21 +108,24 @@ export class ShareHost {
 
   private async answer(sid: string, share: string, sdp: string) {
     const served = await this.o.lookup(share).catch(() => null)
-    if (!served || (served.expires !== null && served.expires < Date.now()) || this.pcs.size >= MAX_PEERS) { this.send({ t: 'refuse', sid }); this.o.onServe?.(share, false); return }
+    const live = !!served && !(served.expires !== null && served.expires < Date.now())
+    if (live) this.makeRoom(share) // audit 0.3.8 : place prise aux demandes pas prouvées les plus anciennes
+    if (!served || !live || this.pcs.size >= MAX_PEERS) { this.send({ t: 'refuse', sid }); this.o.onServe?.(share, false); return }
     const pc = new RTCPeerConnection(ICE)
     const ports: number[] = []
     // limite de sûreté : un transfert dure rarement plus d'une minute ; le lecteur abandonne de lui-même s'il bloque
     const end = setTimeout(() => close(), 600_000)
     const close = () => {
-      clearTimeout(end); clearTimeout(unproven); pc.close(); this.pcs.delete(sid); this.wins.delete(sid)
+      clearTimeout(end); clearTimeout(unproven); pc.close(); this.pcs.delete(sid); this.wins.delete(sid); this.unproven.delete(sid)
       for (const p of ports.splice(0)) void this.o.closePort?.(p).catch(() => undefined)
     }
     this.pcs.set(sid, close)
+    this.unproven.set(sid, { share, close })
     // audit 0.3.8 : une demande qui ne prouve pas vite qu'elle a le lien ne garde ni sa place (MAX_PEERS)
     // ni les ports de la box ouverts pour elle (sinon 8 fausses demandes bloquaient le partage 10 min)
     let proven = false
     const unproven = setTimeout(() => { if (!proven) close() }, PROVE_WITHIN)
-    pc.ondatachannel = (e) => this.serve(e.channel, share, served, close, () => { proven = true; clearTimeout(unproven) })
+    pc.ondatachannel = (e) => this.serve(e.channel, share, served, close, () => { proven = true; clearTimeout(unproven); this.unproven.delete(sid) })
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') close() }
     try {
       // adresses du lecteur mises de côté jusqu'au choix (voir splitCandidates)
@@ -159,6 +164,23 @@ export class ShareHost {
     } catch { close(); this.send({ t: 'refuse', sid }) }
   }
 
+  /**
+   * audit 0.3.8 (sécurité n°5) : quelqu'un qui a UN lien pouvait occuper les 8 places de cet appareil avec des
+   * demandes jamais prouvées, et plus aucun lien ne partait en version complète. Les demandes pas encore
+   * prouvées ont donc leur propre plafond : 3 par partage, 6 en tout. Au-delà, c'est la PLUS ANCIENNE qui part
+   * (celle du même partage d'abord, sinon celle du partage qui en a le plus), pas la nouvelle : un vrai lecteur
+   * prouve en 1 à 5 s, les fausses demandes ne tiennent plus la place.
+   */
+  private makeRoom(share: string) {
+    const mine = [...this.unproven.values()].filter((u) => u.share === share)
+    if (mine.length >= MAX_UNPROVEN_SHARE) mine[0].close()
+    if (this.unproven.size < MAX_UNPROVEN) return
+    const count = new Map<string, number>()
+    for (const u of this.unproven.values()) count.set(u.share, (count.get(u.share) ?? 0) + 1)
+    const most = Math.max(...count.values())
+    ;[...this.unproven.values()].find((u) => count.get(u.share) === most)?.close()
+  }
+
   private serve(ch: RTCDataChannel, share: string, served: Served, close: () => void, onProven: () => void) {
     ch.binaryType = 'arraybuffer'
     const nonce = random(32)
@@ -183,8 +205,12 @@ export class ShareHost {
 
 /** au plus autant de lecteurs servis en même temps par cet appareil */
 const MAX_PEERS = 8
-/** délai pour se connecter ET prouver qu'on a le lien (défi), après la réponse de cet appareil */
-const PROVE_WITHIN = 30_000
+/** demandes pas encore prouvées gardées en même temps, par partage et en tout (audit 0.3.8) */
+const MAX_UNPROVEN_SHARE = 3
+const MAX_UNPROVEN = 6
+/** délai pour se connecter ET prouver qu'on a le lien (défi), après la réponse de cet appareil
+ *  (audit 0.3.8 : 15 s au lieu de 30 ; une connexion directe s'établit en 1 à 5 s) */
+const PROVE_WITHIN = 15_000
 /** adresses de la box d'abord (192.168.x, puis 10.x) : les cartes virtuelles (Hyper-V, WSL : 172.x) en dernier */
 const preferHome = <T extends { ip: string }>(l: T[]) => [...l].sort((a, b) => rank(a.ip) - rank(b.ip))
 const rank = (ip: string) => ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : 2

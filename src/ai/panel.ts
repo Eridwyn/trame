@@ -11,7 +11,7 @@ import { ACTIONS, SYSTEM, SYSTEM_ASK, SYSTEM_KEYWORDS, type Scope } from './prom
 import { keywords, parseKeywords, excerpt } from './retrieve'
 import { NotesIndex } from './notes-index'
 import { tagsOf } from '../ui/search'
-import { isSendKey, autoGrow, renderInto, answerHtml, liveRender } from './render'
+import { isSendKey, autoGrow, renderInto, answerHtml, answerFragment, liveRender } from './render'
 import { ask, AiError, AiStopped, config, loadConfig, missing, modelOf, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
 import { slimNodes, toHtml, legend, parseAnswer, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
 
@@ -339,8 +339,8 @@ function build(app: App): Panel {
       boxes.push(cb)
       const kind = hk.old.length && hk.nw.length ? '✏ Modifié' : hk.nw.length ? '＋ Ajouté' : '✕ Supprimé'
       const box = h('div', { class: 'ai-hunk' + (hk.on ? ' on' : '') }, h('label', { class: 'ai-hh' }, cb, ` ${kind}`, hk.lost.length ? h('small', { textContent: ` · 🖼 ${hk.lost.length} objet(s) absent(s) de la réponse` }) : ''))
-      if (hk.old.length) box.append(h('div', { class: 'ai-old', innerHTML: previewHtml(hk.old.map((i) => slim[i]), objs) }))
-      if (hk.nw.length) box.append(h('div', { class: 'ai-new', innerHTML: previewHtml(hk.nwSlim, objs) }))
+      if (hk.old.length) box.append(h('div', { class: 'ai-old' }, answerFragment(previewHtml(hk.old.map((i) => slim[i]), objs))))
+      if (hk.nw.length) box.append(h('div', { class: 'ai-new' }, answerFragment(previewHtml(hk.nwSlim, objs)))) // audit 0.3.8 : nettoyé, sans média
       cb.onchange = () => { hk.on = cb.checked; box.classList.toggle('on', cb.checked) }
       out.append(box)
       void k
@@ -363,7 +363,7 @@ function build(app: App): Panel {
   }
 
   function showInsert(answer: JSONContent[], objs: Objs, sc: Scope, from: number, to: number, stillThere: () => boolean, replaced: Set<number>) {
-    out.append(h('div', { class: 'ai-new ai-prev', innerHTML: previewHtml(answer, objs) }))
+    out.append(h('div', { class: 'ai-new ai-prev' }, answerFragment(previewHtml(answer, objs)))) // audit 0.3.8 : nettoyé, sans média
     const used = new Set<number>()
     const nodes = restore(answer, objs, used)
     // sélection : les objets oubliés sont remis à la fin

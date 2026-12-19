@@ -99,7 +99,7 @@ function explain(c: AiConfig, e: unknown): string {
 }
 
 /**
- * Abonnement : Trame.exe lance `claude -p` (lecture seule). La réponse arrive au fil de l'eau par un canal
+ * Abonnement : Trame.exe lance `claude -p` sans aucun outil (audit 0.3.8 : images envoyées dans le message). La réponse arrive au fil de l'eau par un canal
  * (Trame.exe lit le flux JSON de Claude Code) ; ⏹ tue le programme. Ancienne version de Claude Code : d'un bloc.
  */
 async function askClaudeCode(c: AiConfig, o: AskOpts): Promise<string> {

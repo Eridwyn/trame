@@ -14,6 +14,7 @@ import type { Storage } from '../sync/storage'
 import { DriveStorage } from '../sync/gdrive'
 import { GoogleAuth, NeedsLogin, builtInClientId, forgetToken, DRIVE_ACCESS } from '../sync/google-auth'
 import { DesktopGoogleAuth, desktopGoogleAvailable } from '../platform/desktop-google'
+import { forgotNotice, tellForgot } from './google-forgot'
 import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere, dossierInfo } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
@@ -541,7 +542,8 @@ export class SyncManager {
       if (!root) return
       if (root === this.local?.root) { toast('C’est déjà le dossier du coffre local.'); return }
       await db.put('meta', root, NATIVE_PLUS_KEY)
-      await forgetToken(DRIVE_ACCESS) // Drive remplacé : jeton effacé et révoqué chez Google
+      const f = await forgetToken(DRIVE_ACCESS) // Drive remplacé : jeton effacé et révoqué chez Google
+      if (forgotNotice(f, 'drive')) void tellForgot(f, 'drive') // audit 0.3.8 : dit si l'accès reste ouvert chez Google
       await db.del('meta', [WEBDAV_KEY, FOLDER_KEY, GDRIVE_KEY, 'sync:gtoken'])
       this.auth = null
       const st = new NativeFolderStorage(root)
@@ -562,13 +564,15 @@ export class SyncManager {
   async disconnect() {
     // la base de la synchro est gardée (elle dit de quel endroit elle vient) : revenir au même endroit
     // plus tard ne relit rien et ne fait pas revenir ce qui a été supprimé ailleurs entre-temps
-    await forgetToken(DRIVE_ACCESS) // Google Drive : jeton effacé et révoqué chez Google (sans attendre)
+    const f = await forgetToken(DRIVE_ACCESS) // Google Drive : jeton effacé et révoqué chez Google (sans attendre)
     await db.del('meta', [FOLDER_KEY, WEBDAV_KEY, GDRIVE_KEY, 'sync:gtoken', NATIVE_PLUS_KEY])
     this.storage = null
     this.auth = null
     document.getElementById('syncBanner')?.remove()
     this.setStatus({ kind: 'off' })
     toast(this.local ? 'Copie arrêtée (son contenu n’est pas touché). Le coffre local continue.' : 'Synchro arrêtée (le contenu du dossier ou du NAS n’est pas touché)')
+    // audit 0.3.8 : accès Google encore ouvert (Agenda branché, ou hors ligne) : on le dit, avec la marche à suivre
+    if (forgotNotice(f, 'drive')) void tellForgot(f, 'drive')
   }
 
   /** Y a-t-il un stockage synchronisé (coffre local de Trame.exe, Drive, NAS, dossier) ? */
