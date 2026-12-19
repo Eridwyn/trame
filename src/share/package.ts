@@ -85,7 +85,9 @@ export async function readPackage(bytes: ArrayBuffer, password: string): Promise
   }
   if (!Array.isArray(v.notes)) throw new Error('Partage illisible')
   // identifiants sûrs, et aucune image chargée depuis Internet à l'ouverture (pisteur de l'expéditeur)
-  const notes = safeIds(v.notes).notes.map((n) => ({ ...n, doc: webImagesToLinks(n.doc) }))
+  // repères d'import de l'expéditeur (chemins de son disque) : jamais repris, même d'un paquet d'avant ce correctif ;
+  // un origin / parts / imported fabriqué ferait sauter ou planter les imports de dossier du destinataire
+  const notes = safeIds(v.notes).notes.map(({ origin: _o, parts: _p, imported: _i, ...n }) => ({ ...n, doc: webImagesToLinks(n.doc) }) as Note)
   return { title: String(v.title ?? ''), notes, folders: Array.isArray(v.folders) ? v.folders.map(String) : [], assets, rejected }
 }
 
