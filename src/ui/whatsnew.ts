@@ -1,0 +1,77 @@
+/**
+ * Mises à jour visibles (0.3.8) :
+ *  - « Quoi de neuf » : au premier lancement après une mise à jour (Trame.exe ou web), une fenêtre résume
+ *    en quelques lignes ce qui a changé depuis la version qu'on avait ; rouvrable à tout moment
+ *    (numéro de version à côté de « Trame », palette « /nouveautes », À propos) ;
+ *  - badge « Nouvelle version » : discret, dans la barre latérale, tant qu'une version plus récente attend
+ *    (il reste même après « Plus tard » sur le bandeau).
+ */
+import list from 'virtual:nouveautes'
+import { version } from '../../package.json'
+import { h, dialog } from './dom'
+import { releaseNotes } from './update'
+
+/** Dernière version dont on a montré (ou sauté, au tout premier lancement) les nouveautés. */
+export const SEEN = 'trame-vu'
+export const SITE_NEWS = 'https://trame.markcha.fr/nouveautes'
+
+/** 0.3.10 > 0.3.9 ; une version illisible compte pour 0. */
+export function cmpVersion(a: string, b: string): number {
+  const p = (s: string) => s.split('.').map((x) => Number.parseInt(x, 10) || 0)
+  const x = p(a), y = p(b)
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0)
+    if (d) return Math.sign(d)
+  }
+  return 0
+}
+
+/** Les versions plus récentes que `seen`, jusqu'à `current` comprise (au plus `max`). */
+export function newsSince(seen: string, current = version, all = list, max = 5) {
+  return all.filter((x) => cmpVersion(x.v, seen) > 0 && cmpVersion(x.v, current) <= 0 && x.md).slice(0, max)
+}
+
+function body(items: { v: string; md: string }[]): HTMLElement {
+  const box = h('div', { class: 'maj-notes news-notes', tabIndex: 0 })
+  box.setAttribute('role', 'region')
+  box.setAttribute('aria-label', 'Nouveautés')
+  for (const it of items) box.append(h('h4', { textContent: `Version ${it.v}` }), ...releaseNotes(it.md))
+  return h('div', {},
+    box,
+    h('p', { class: 'muted small' }, 'Toutes les versions : ', h('a', { href: SITE_NEWS, target: '_blank', rel: 'noopener', textContent: 'trame.markcha.fr/nouveautes' })))
+}
+
+/** Fenêtre « Quoi de neuf » : depuis `seen` (après une mise à jour) ou les dernières versions (à la demande). */
+export function showWhatsNew(seen?: string): Promise<unknown> {
+  const items = seen ? newsSince(seen) : list.filter((x) => x.md && cmpVersion(x.v, version) <= 0).slice(0, 3)
+  return dialog({
+    title: seen ? `✨ Quoi de neuf dans Trame ${version}` : `✨ Nouveautés de Trame`,
+    body: items.length ? body(items) : h('p', { textContent: `Tu as Trame ${version}.` }),
+    ok: 'C’est noté', cancel: false,
+  })
+}
+
+/**
+ * Au démarrage : rien au tout premier lancement (on note la version) ; la fenêtre une seule fois après
+ * chaque mise à jour. Rend vrai si elle a été montrée.
+ */
+export async function whatsNewOnStart(store: Pick<Storage, 'getItem' | 'setItem'> = localStorage): Promise<boolean> {
+  const seen = store.getItem(SEEN)
+  store.setItem(SEEN, version)
+  if (!seen || cmpVersion(version, seen) <= 0 || !newsSince(seen).length) return false
+  await showWhatsNew(seen)
+  return true
+}
+
+/** Badge discret « Nouvelle version » (barre latérale) : `run` lance la mise à jour. '' = numéro inconnu (web), null = on le retire. */
+export function updateBadge(next: string | null, run?: () => void) {
+  const b = document.getElementById('majBadge') as HTMLButtonElement | null
+  if (!b) return
+  b.hidden = next === null
+  if (next === null) return
+  b.textContent = next ? `⬆ Trame ${next} disponible` : '⬆ Nouvelle version prête'
+  b.title = `Une nouvelle version de Trame${next ? ` (${next})` : ''} est prête : clique pour mettre à jour (tu as la ${version}).`
+  b.onclick = () => run?.()
+}
+
+export { version as appVersion }

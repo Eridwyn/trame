@@ -7,7 +7,7 @@ import { b64u, fromB64u, proof } from './format'
 import { solvePow } from './pow-solve'
 import { concat } from '../../crypto/bytes'
 
-export type Fail = 'absent' | 'unknown' | 'gone' | 'timeout' | 'network' | 'denied' | 'rdv' | 'clock'
+export type Fail = 'absent' | 'unknown' | 'gone' | 'timeout' | 'network' | 'denied' | 'rdv' | 'clock' | 'limite'
 export class P2PError extends Error { constructor(readonly kind: Fail, msg: string = kind) { super(msg) } }
 export type Step = 'pow' | 'rdv' | 'connect' | 'auth' | 'download'
 
@@ -34,7 +34,7 @@ function connectRdv(rdv: string, host: string, stamp: string): Promise<WebSocket
       else if (m.t === 'error' && m.e === 'pow') {
         if (typeof m.now === 'number') skew = m.now - Date.now()
         rej(new P2PError('clock'))
-      } else rej(new P2PError('rdv'))
+      } else rej(new P2PError(m.t === 'error' && m.e === 'limite' ? 'limite' : 'rdv'))
     }
     ws.onerror = () => { clearTimeout(t); rej(new P2PError('rdv')) }
     ws.onclose = () => { clearTimeout(t); rej(new P2PError('rdv')) }
@@ -120,6 +120,8 @@ export async function fetchFull(o: FetchOpts): Promise<Uint8Array> {
         alive()
         if (typeof e.data !== 'string') {
           const b = new Uint8Array(e.data as ArrayBuffer); parts.push(b); got += b.length
+          // plus que la taille annoncée (ou que le plafond) : pair défaillant ou malveillant, on arrête là
+          if (got > (size || MAX_FULL) || got > MAX_FULL) { parts.length = 0; return fail('network') }
           o.onStep?.('download', got, size)
           return
         }
@@ -128,7 +130,11 @@ export async function fetchFull(o: FetchOpts): Promise<Uint8Array> {
         if (m.t === 'challenge' && m.nonce) {
           o.onStep?.('auth')
           ch.send(JSON.stringify({ t: 'proof', p: b64u(await proof(o.auth, fromB64u(m.nonce), fromHex(o.share))) }))
-        } else if (m.t === 'meta') { size = m.size ?? 0; o.onStep?.('download', 0, size) }
+        } else if (m.t === 'meta') {
+          size = typeof m.size === 'number' && m.size > 0 ? m.size : 0
+          if (size > MAX_FULL) return fail('network')
+          o.onStep?.('download', 0, size)
+        }
         else if (m.t === 'end') { finished = true; clearTimeout(t); res(concat(...parts)) }
         else if (m.t === 'denied') fail(m.why === 'pending' || m.why === 'gone' ? 'unknown' : m.why === 'error' ? 'network' : 'denied')
       }
@@ -151,5 +157,8 @@ export async function askNotify(o: { rdv: string; host: string; share: string; e
     })
   } finally { ws.close() }
 }
+
+/** plafond de la version complète reçue (comme la décompression : 200 Mo) */
+const MAX_FULL = 200 * 1024 * 1024
 
 const fromHex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16))

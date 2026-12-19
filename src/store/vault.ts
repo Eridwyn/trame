@@ -123,6 +123,8 @@ export class Vault {
   }
 
   private async open(master: Uint8Array, convert = true) {
+    // base écrite par une Trame plus récente (retour à une ancienne version) : on n'y touche pas
+    if (this.header) K.assertReadable(this.header)
     this.master = master
     db.setKey(await K.dataKey(master))
     await this.deriveJournalKey()
@@ -226,6 +228,7 @@ export class Vault {
    */
   async adoptHeader(h: K.VaultHeader) {
     if (!this.header || h.id !== this.header.id) throw new Error('Autre coffre')
+    K.assertReadable(h)
     if (!(await this.isAuthentic(h))) throw new Error('En-tête du coffre non authentifié')
     await db.put('meta', h, 'vault')
     this.header = h
@@ -237,6 +240,7 @@ export class Vault {
    * les notes d'ici seront ajoutées au coffre rejoint à la synchro.
    */
   async join(h: K.VaultHeader, secret: string): Promise<boolean> {
+    K.assertReadable(h)
     if (!K.kdfOk(h.kdf)) return false
     const m = await masterOf(h, secret)
     if (!m) return false

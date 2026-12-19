@@ -1,10 +1,11 @@
 import './styles.css'
 import { App } from './ui/app'
-import { preloadDrawing } from './drawing/bridge'
+import { preloadDrawing, drawingReady } from './drawing/bridge'
 import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
-import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './platform/desktop'
+import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks, reportSmoke } from './platform/desktop'
 import { watchUpdates } from './ui/update'
+import { updateBadge } from './ui/whatsnew'
 import { askPersist } from './store/persist'
 import { wireFileOpening } from './share/open-file'
 import { installErrorNet } from './ui/errors'
@@ -50,7 +51,10 @@ if (isDesktop()) {
   watchUpdates(app)
 } else {
   const updateSW = registerSW({
+    // nouvelle version cherchée aussi pendant qu'on travaille (pas seulement au chargement de la page)
+    onRegisteredSW(_url, r) { if (r) setInterval(() => { if (navigator.onLine) void r.update().catch(() => undefined) }, 3600_000) },
     onNeedRefresh() {
+      updateBadge('', async () => { app.commitEditor(); await app.store.flush(); void updateSW(true) })
       const b = app.banner('Une nouvelle version de Trame est prête. ', 'warn')
       const btn = document.createElement('button')
       btn.className = 'btn small'
@@ -59,4 +63,26 @@ if (isDesktop()) {
       b.append(btn)
     },
   })
+}
+
+// Essai de Trame.exe en CI (bureau.yml) : l'écran d'accueil s'affiche-t-il, et le module de dessin démarre-t-il ?
+// La commande ne fait rien chez un utilisateur (pas de variable TRAME_ESSAI).
+if (isDesktop()) {
+  const errors: string[] = []
+  addEventListener('error', (e) => errors.push(String(e.message)))
+  addEventListener('unhandledrejection', (e) => errors.push(String((e.reason as Error)?.message ?? e.reason)))
+  void (async () => {
+    // pas en essai (cas normal) : on s'arrête là, rien n'est chargé en plus
+    if (!(await reportSmoke('').catch(() => false))) return
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      const fatal = document.querySelector('.fatal')
+      if (fatal) return void reportSmoke('erreur : ' + fatal.textContent).catch(() => undefined)
+      if (document.getElementById('lockScreen') || document.querySelector('.app')) {
+        const dessin = await drawingReady().then(() => 'dessin ok', (e) => 'dessin en échec : ' + (e instanceof Error ? e.message : e))
+        return void reportSmoke(`ok : ${document.getElementById('lockScreen') ? 'écran du coffre' : 'appli'} ; ${dessin}${errors.length ? ' ; erreurs : ' + errors.join(' | ') : ''}`).catch(() => undefined)
+      }
+    }
+    void reportSmoke('erreur : rien affiché au bout de 30 s').catch(() => undefined)
+  })()
 }

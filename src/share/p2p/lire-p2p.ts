@@ -79,6 +79,7 @@ const FAIL: Record<string, string> = {
   clock: 'L’horloge de ton appareil semble décalée : règle la date et l’heure (mode automatique), puis réessaie.',
   network: 'Connexion directe impossible entre ton réseau et celui de l’auteur (réseau d’entreprise ou d’école, partage de connexion 4G…). Essaie depuis un autre réseau.',
   rdv: 'Le point de rendez-vous de Trame est injoignable pour l’instant (connexion ?).',
+  limite: 'Trop de demandes sont parties de ta connexion en peu de temps. Attends une minute, puis réessaie.',
   denied: 'L’appareil de l’auteur a refusé ce lien.',
 }
 const GONE = 'L’auteur a retiré ce partage, ou il a expiré : il ne se lit plus. Demande un nouveau lien à la personne qui te l’a envoyé.'
@@ -106,7 +107,10 @@ export async function openP2P(hash: string) {
       message('Lien incorrect', 'La clé du lien ne permet pas de l’ouvrir. Vérifie que tu l’as copié en entier.'); return
     }
   }
-  const pdf = !!(link.flags & F_PDF)
+  // le choix « PDF » rangé (chiffré) dans la version allégée fait foi : retoucher l'octet d'options du lien
+  // ne débloque rien. Liens d'avant la 0.3.8 / liens courts : l'option du lien (la version complète, chiffrée,
+  // redit le vrai choix en arrivant).
+  const pdf = typeof liteDoc?.meta.pdf === 'boolean' ? liteDoc.meta.pdf : !!(link.flags & F_PDF)
   document.body.classList.toggle('noprint', !pdf)
   if (liteDoc && liteDoc.meta.expires !== null && Date.now() > liteDoc.meta.expires) {
     message('Partage expiré', `Ce lien n’est plus valable depuis le ${when(liteDoc.meta.expires)}. Demande un nouveau lien à la personne qui te l’a envoyé.`); return
@@ -144,9 +148,13 @@ export async function openP2P(hash: string) {
   let liteFrame: () => HTMLIFrameElement = () => { throw new Error('pas de version allégée') }
   if (liteDoc) {
     document.title = liteDoc.meta.title
-    const thumbs = await thumbUrls(liteDoc.meta, liteDoc.data).catch(() => [])
+    // décodeur d'images qui ne répond jamais (certains navigateurs intégrés) : on n'attend pas plus de 8 s
+    const thumbs = await Promise.race([thumbUrls(liteDoc.meta, liteDoc.data).catch(() => [] as string[]), new Promise<string[]>((r) => setTimeout(() => r([]), 8000))])
     const lost = liteDoc.meta.thumbs && !thumbs.length
-    const html = litePage(liteDoc.meta, thumbs, 'Version allégée (rangée dans le lien) : les images sont des aperçus. La version complète arrive de l’appareil de l’auteur quand il est allumé.' + (lost ? ' Ce navigateur ne sait pas afficher les aperçus.' : ''))
+    let html: string
+    try {
+      html = litePage(liteDoc.meta, thumbs, 'Version allégée (rangée dans le lien) : les images sont des aperçus. La version complète arrive de l’appareil de l’auteur quand il est allumé.' + (lost ? ' Ce navigateur ne sait pas afficher les aperçus.' : ''))
+    } catch { message('Lien abîmé', 'La version rangée dans ce lien est illisible. Demande un nouveau lien à la personne qui te l’a envoyé.'); return }
     liteFrame = () => frame(html, pdf)
     show(liteFrame())
   } else message('Connexion…', 'Ce lien court ne contient pas de version allégée : il faut que l’appareil de l’auteur soit allumé.')
@@ -262,7 +270,7 @@ async function openKey(link: LinkParts, share: string, host: string): Promise<{ 
       const kind = e instanceof P2PError ? e.kind : 'rdv'
       // lien ancien : le point de rendez-vous injoignable n'empêche pas de lire la version allégée
       if (!split) return {}
-      why = kind === 'clock' ? FAIL.clock : 'Le point de rendez-vous de Trame, qui garde la moitié de la clé de ce lien, est injoignable pour l’instant (connexion ?).'
+      why = kind === 'clock' || kind === 'limite' ? FAIL[kind] : 'Le point de rendez-vous de Trame, qui garde la moitié de la clé de ce lien, est injoignable pour l’instant (connexion ?).'
     }
     const again = h('button', { className: 'lp-btn primary', textContent: '↻ Réessayer' })
     await new Promise<void>((res) => { again.onclick = () => res(); message('Partage indisponible', why, again) })

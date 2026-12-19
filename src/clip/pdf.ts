@@ -11,7 +11,7 @@ export type PdfMode = 'pages' | 'text' | 'attach'
 
 interface PdfPage {
   getViewport(o: { scale: number }): { width: number; height: number }
-  render(o: { canvasContext: CanvasRenderingContext2D; viewport: unknown; background?: string }): { promise: Promise<void> }
+  render(o: { canvas: HTMLCanvasElement | null; canvasContext: CanvasRenderingContext2D; viewport: unknown; background?: string }): { promise: Promise<void> }
   getTextContent(): Promise<{ items: { str?: string; transform: number[]; hasEOL?: boolean }[] }>
   cleanup(): void
 }
@@ -24,7 +24,7 @@ function loadPdfJs(): Promise<PdfLib> {
   if (w.pdfjsLib) return Promise.resolve(w.pdfjsLib)
   lib ??= new Promise<PdfLib>((ok, ko) => {
     const s = document.createElement('script')
-    s.type = 'module' // pdf.js 4 : module qui définit globalThis.pdfjsLib
+    s.type = 'module' // pdf.js 4 et plus : module qui définit globalThis.pdfjsLib
     s.src = new URL('legacy/pdfjs/pdf.min.mjs', document.baseURI).href
     s.onload = () => {
       if (!w.pdfjsLib) return ko(new Error('lecteur PDF indisponible'))
@@ -108,7 +108,7 @@ export async function pdfToDoc(file: File, o: PdfOpts): Promise<{ doc: JSONConte
         c.width = Math.round(vp.width); c.height = Math.round(vp.height)
         const cx = c.getContext('2d')!
         cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height)
-        await page.render({ canvasContext: cx, viewport: vp, background: '#ffffff' }).promise
+        await page.render({ canvas: cx.canvas, canvasContext: cx, viewport: vp, background: '#ffffff' }).promise
         let blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/webp', 0.82))
         if (!blob || blob.type !== 'image/webp') blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.85))
         c.width = c.height = 0

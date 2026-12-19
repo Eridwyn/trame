@@ -4,6 +4,30 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## Non publié
 
+## 0.3.8
+
+### En bref
+
+- **Tu vois enfin ce qui change** : au premier lancement après une mise à jour, une fenêtre « Quoi de neuf » résume les nouveautés en quelques lignes. Elle se rouvre à tout moment (numéro de version à côté de « Trame », `/nouveautes` dans Ctrl+K, ou « À propos »), et toutes les versions sont sur la nouvelle page trame.markcha.fr/nouveautes.
+- **Une nouvelle version t'attend ?** Un badge discret « ⬆ Nouvelle version » reste dans la barre latérale (même après « Plus tard »), dans Trame.exe comme dans la version web, qui vérifie aussi pendant que tu travailles.
+- **Trame se prépare à la 1.0** : un coffre enregistré par une version plus récente de Trame (sur un autre appareil) n'est plus ni ouvert, ni synchronisé par une version plus ancienne. Elle s'arrête sans rien toucher et te demande de la mettre à jour.
+- **Partage par lien plus solide**, après un audit dédié : la box ne garde plus de port ouvert pour quelqu'un qui ne prouve pas qu'il a le lien, et Trame.exe referme ses ports en quittant (et au démarrage s'il en restait d'avant). Les limites sont dites plus franchement à la création du lien.
+
+### Détails
+
+- Partage : une demande qui ne prouve pas en 30 s qu'elle a le lien est lâchée (avant, 8 fausses demandes bloquaient le partage 10 minutes). Seuls les ports que Windows donne à WebRTC (49152 à 65535) peuvent être ouverts sur la box.
+- Partage : le choix « PDF autorisé » est rangé chiffré dans le lien : retoucher le lien ne le débloque plus. La réception de la version complète est plafonnée, et la page n'attend plus sans fin les aperçus d'images quand le navigateur ne sait pas les décoder.
+- Partage : le point de rendez-vous met dehors les connexions qui ne se présentent pas. Il refuse les messages inconnus, efface les « Prévenez-moi » d'un lien révoqué et dit « expiré » plutôt qu'« introuvable » pour un lien échu.
+- Suivi du déploiement (pour l'auteur de Trame) : le point de rendez-vous tient des compteurs ANONYMES (liens créés, ouverts, révoqués, blocages, demandes consommées), sans aucune adresse ni identifiant, lisibles seulement depuis le compte Cloudflare de l'auteur (aucune page publique). Rien n'est ajouté dans l'appli : aucun mouchard.
+- Point de rendez-vous du partage : limite de débit par adresse (60 ouvertures de lien par minute, 10 connexions par minute pour les appareils de l'auteur, 500 par jour en tout), pour que personne ne puisse l'épuiser en le bombardant. La page du lien dit « attends une minute » au lieu de « injoignable ».
+- Partage : les adresses de ton PC dans ton réseau local ne sont plus envoyées à la personne qui lit, sauf si elle est connectée à la même box (seule l'adresse publique de la box reste visible, comme pour tout échange direct).
+- Coffre et sécurité : si tu choisis « jamais » pour le verrouillage automatique alors que Trame.exe garde des partages dans la barre des tâches, un avertissement le rappelle (les partages continuent même coffre verrouillé).
+- Création d'un lien : ce que voit la personne est dit plus clairement : adresse réseau de ta box, images venues d'une adresse web, PDF qui gêne la copie sans l'empêcher. Un conseil apparaît si le mot de passe choisi est court.
+- Trame.exe est maintenant lancée pour de vrai à chaque fabrication (écran du coffre et module de dessin vérifiés) avant toute publication.
+- Lecteur PDF : pdf.js 6.
+- WebDAV : l'aide du numéro de kDrive est placée sous son champ.
+- Page d'accueil du site sous protection CSP (styles et script sortis de la page). Les vieux aperçus des PR fermées sont nettoyés automatiquement.
+
 ## 0.3.7
 
 ### En bref

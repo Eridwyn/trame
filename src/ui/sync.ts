@@ -17,7 +17,8 @@ import { DesktopGoogleAuth, desktopGoogleAvailable } from '../platform/desktop-g
 import { isDesktop, lieux, NativeFolderStorage, pickNativeFolder, defaultVaultHere, dossierInfo } from '../platform/desktop'
 import { cleanOrphans, findOrphans, usedAssets } from '../store/cleanup'
 import type { Vault } from '../store/vault'
-import type { VaultHeader } from '../crypto/keys'
+import { tooNew, VaultTooNew, type VaultHeader } from '../crypto/keys'
+import { manualUpdateCheck } from './update'
 import type { NoteStore } from '../store/notes'
 import type { Version } from '../model'
 
@@ -369,6 +370,16 @@ export class SyncManager {
     }
   }
 
+  /** Le stockage contient un coffre d'un format plus récent : synchro arrêtée (rien lu ni écrit), on le dit une fois. */
+  private tooNewBanner() {
+    if (document.getElementById('syncTooNew')) return
+    const b = this.app.banner('Ton coffre a été mis au format d’une version plus récente de Trame (sur un autre appareil). La synchro est en pause, rien n’a été modifié : mets Trame à jour ici pour la reprendre.', 'warn', 'syncTooNew')
+    b.append(h('button', {
+      class: 'btn small', type: 'button', textContent: isDesktop() ? 'Mettre à jour' : 'Recharger',
+      onclick: () => { if (isDesktop()) void manualUpdateCheck(this.app as unknown as Parameters<typeof manualUpdateCheck>[0]); else location.reload() },
+    }))
+  }
+
   /** L'endroit en plus (navigateur : le seul). Rend vrai si tout s'est bien passé (ou rien à faire). */
   private async runPlus(auto: boolean): Promise<boolean> {
     const st = this.storage
@@ -382,6 +393,7 @@ export class SyncManager {
       await this.showPartial(e)
       if (e instanceof StorageEmptied || e instanceof MassDeletion) { this.setStatus({ kind: 'error', msg: e.message }); this.safetyStop(e, this.placeName(), STATE_KEY); return false }
       if (e instanceof VaultMismatch) { this.setStatus({ kind: 'error', msg: 'autre coffre à cet endroit' }); void this.offerJoin(e.remote); return false }
+      if (e instanceof VaultTooNew) { this.setStatus({ kind: 'error', msg: 'Trame à mettre à jour' }); this.tooNewBanner(); return false }
       const msg = e instanceof Error ? e.message : String(e)
       // Google : jeton expiré → en pause sans bandeau, le prochain clic renouvelle (bandeau si ça a échoué)
       if (e instanceof NeedsLogin && st instanceof DriveStorage && !this.renewFailed && !isDesktop()) { this.setStatus({ kind: 'reconnect' }); return false }
@@ -417,6 +429,7 @@ export class SyncManager {
         return this.runLocal(true)
       }
       if (e instanceof StorageEmptied || e instanceof MassDeletion) this.safetyStop(e, st.label, LOCAL_STATE_KEY)
+      if (e instanceof VaultTooNew) this.tooNewBanner()
       this.localStatus = { kind: 'error', msg: e instanceof VaultMismatch ? 'autre coffre dans ce dossier' : e instanceof Error ? e.message : String(e) }
       this.render()
       return false
@@ -744,6 +757,8 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
   const serverF = field('Serveur', server)
   const userF = field('Identifiant', user)
   const help = h('p', { class: 'muted' })
+  // aide propre au champ (numéro de kDrive, serveur Nextcloud…) : sous ce champ, pas sous « Service » (audit 0.3.4)
+  const serverHelp = h('p', { class: 'muted small' })
   const passHelp = h('p', { class: 'muted small' })
   const nasOpts = h('div', {}, ...(relay ? [
     h('label', { class: 'lock-check' }, insecure, ' Certificat du NAS « auto-signé » (adresse IP locale) : l’accepter'),
@@ -764,7 +779,9 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
     ;(userF.firstChild as HTMLElement).textContent = p ? p.userLabel : 'Identifiant'
     user.placeholder = p ? p.userPh : 'identifiant DSM'
     pass.placeholder = p ? 'mot de passe' : 'mot de passe DSM'
-    help.textContent = p ? (p.server?.help ?? `Trame range ton coffre (chiffré) dans un dossier « ${TRAME_DIR} » de ton ${p.name}.`)
+    serverHelp.textContent = p?.server?.help ?? ''
+    serverHelp.hidden = !p?.server?.help
+    help.textContent = p ? `Trame range ton coffre (chiffré) dans un dossier « ${TRAME_DIR} » de ton ${p.name}.`
       : 'Sur le NAS Synology : installe le paquet « WebDAV Server » et active HTTPS (port 5006). Choisis un dossier partagé où ton compte peut écrire ; Trame y crée son dossier.'
     passHelp.textContent = p?.passHelp ?? ''
     passHelp.hidden = !p
@@ -775,7 +792,7 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
   sync()
   const body = h('div', {},
     field('Service', service), help,
-    urlF, serverF, userF, field('Mot de passe', pass), passHelp, where,
+    urlF, serverF, serverHelp, userF, field('Mot de passe', pass), passHelp, where,
     nasOpts, noRelay,
     m,
   )
@@ -912,6 +929,7 @@ async function joinFrom(v: Vault, st: Storage, ask: (title: string) => Promise<s
     if (!warn) return 'empty'
     toast('Pas de coffre Trame à cet endroit (fichier coffre.json absent).', 6000); return false
   }
+  if (tooNew(hdr)) { toast(new VaultTooNew(hdr.v).message, 10000); return false }
   let title = 'Mot de passe de ce coffre (ou sa clé de secours)'
   for (;;) {
     const pw = await ask(title)

@@ -28,6 +28,7 @@ import { isPhone } from './phone'
 import { isDesktop } from '../platform/desktop'
 import { fold } from './dom'
 import { version } from '../../package.json'
+import { showWhatsNew } from './whatsnew'
 
 const BG_ARGS: Record<string, Bg> = { systeme: 'auto', auto: 'auto', clair: 'light', sombre: 'dark', papier: 'sepia', nuit: 'black' }
 const note = (app: App) => !!app.current && !app.atHome
@@ -110,13 +111,14 @@ export function appCommands(): Command[] {
     { name: 'raccourcis', icon: '⌨', label: 'Raccourcis clavier (F1)', also: ['aide', 'clavier'], run: () => openShortcuts() },
     { name: 'reglages', icon: '⚙', label: 'Réglages et outils', also: ['parametres', 'options'], run: (a) => a.openSettings() },
     { name: 'version-bureau', icon: '🖥', label: 'Télécharger Trame pour Windows', also: ['windows', 'exe'], run: () => openDesktopDownload() },
+    { name: 'nouveautes', icon: '✨', label: 'Quoi de neuf dans Trame', also: ['mise-a-jour', 'changements'], run: () => void showWhatsNew() },
     { name: 'a-propos', icon: 'ℹ', label: 'À propos de Trame', also: ['version', 'licence'], run: () => openAbout() },
   ])
 }
 
 export function openAbout() {
   const body = h('div', { class: 'about' },
-    h('p', {}, h('b', { textContent: `Trame ${version}` }), isDesktop() ? ' · version bureau' : ' · version web'),
+    h('p', {}, h('b', { textContent: `Trame ${version}` }), isDesktop() ? ' · version bureau' : ' · version web', ' · ', h('button', { class: 'link', type: 'button', textContent: '✨ Quoi de neuf', onclick: () => void showWhatsNew() })),
     h('p', { textContent: 'Carnet de notes chiffré, local d’abord : tes notes restent chez toi (ce navigateur, ton PC, ton Drive ou ton NAS), personne d’autre ne peut les lire.' }),
     h('p', {}, 'Logiciel libre sous licence AGPL-3.0. Code source : ', h('a', { href: REPO, target: '_blank', rel: 'noopener noreferrer', textContent: 'github.com/Eridwyn/trame' })),
   )

@@ -6,9 +6,10 @@ import { h, dialog, toast, $ } from './dom'
 import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES, ReauthError } from '../store/vault'
+import { tooNew } from '../crypto/keys'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
-import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
+import { isDesktop, defaultVaultHere, lieux, inTray } from '../platform/desktop'
 import { manualUpdateCheck } from './update'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { bioAvailable, enroll, prfSecret, BioError } from '../crypto/bio'
@@ -223,6 +224,7 @@ function pinOffer(v: Vault): Promise<void> {
 
 // ------------------------------------------------------------------ ouverture
 async function unlockFlow(v: Vault) {
+  if (v.header && tooNew(v.header)) return tooNewScreen()
   const bio = (await v.bioInfo()) && (await bioAvailable())
   let mode: 'bio' | 'pin' | 'pw' | 'rec' = bio ? 'bio' : (await v.hasPin()) ? 'pin' : 'pw'
   let autoBio = true // la demande d'empreinte part toute seule une fois, pas après un retour en arrière
@@ -330,6 +332,22 @@ async function unlockFlow(v: Vault) {
     }
     void render()
   })
+}
+
+/** Base écrite par une Trame plus récente (retour à une ancienne version) : on explique, on ne touche à rien. */
+function tooNewScreen(): Promise<void> {
+  const go = h('button', {
+    class: 'btn primary', type: 'button',
+    textContent: isDesktop() ? 'Télécharger la dernière version' : 'Recharger Trame',
+    onclick: () => { if (isDesktop()) openDesktopDownload(); else location.reload() },
+  })
+  screen(
+    h('h2', { textContent: 'Trame doit être mise à jour' }),
+    h('p', { textContent: 'Ce coffre a été enregistré par une version plus récente de Trame. Cette version-ci ne sait pas encore le lire : elle n’y touche pas, pour ne rien abîmer.' }),
+    h('p', { class: 'muted', textContent: 'Installe la dernière version de Trame, puis rouvre-la : tes notes sont intactes.' }),
+    h('div', { class: 'lock-btns' }, go),
+  )
+  return new Promise<void>(() => { /* rien d'autre à faire ici */ })
 }
 
 /** Après une ouverture par clé de secours : on choisit un nouveau mot de passe, sans l'ancien. */
@@ -447,11 +465,16 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
   const bio = await v.bioInfo()
   const canBio = await bioAvailable()
   const sel = h('select', {}, ...[0, 1, 5, 15, 30, 60, 240].map((n) => h('option', { value: String(n), textContent: n ? `après ${n} min sans activité` : 'jamais', selected: n === autoLockMinutes() })))
-  sel.onchange = () => { localStorage.setItem(AUTOLOCK_KEY, sel.value); toast('Réglage enregistré') }
+  // audit 0.3.8 : Trame.exe reste ouverte dans la barre des tâches pour servir des partages ; sans verrouillage, le coffre reste ouvert
+  const trayWarn = h('p', { class: 'warn-text', textContent: 'Attention : des partages sont en cours, Trame.exe reste ouverte dans la barre des tâches même fenêtre fermée. Avec « jamais », ton coffre reste ouvert sur ce PC tant que Trame tourne. Les partages continuent aussi coffre verrouillé : garde un verrouillage automatique.' })
+  const showWarn = () => { trayWarn.hidden = !(sel.value === '0' && inTray()) }
+  showWarn()
+  sel.onchange = () => { localStorage.setItem(AUTOLOCK_KEY, sel.value); showWarn(); toast('Réglage enregistré') }
   const act = (label: string, f: () => Promise<void>) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { document.querySelector('.overlay')?.remove(); void f() } })
   const body = h('div', { class: 'vault-settings' },
     h('p', { class: 'muted', textContent: `Coffre chiffré (AES-256, mot de passe étiré par Argon2id) créé le ${new Date(v.header!.created).toLocaleDateString('fr-FR')}.` }),
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Verrouillage automatique' }), sel),
+    trayWarn,
     h('div', { class: 'lock-btns left' },
       act('🔒 Verrouiller maintenant', async () => { await lockNow(app, v) }),
       act('Changer le mot de passe', () => changePasswordDialog(v)),

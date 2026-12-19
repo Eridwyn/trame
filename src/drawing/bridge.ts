@@ -42,6 +42,9 @@ function ensureFrame(): Promise<void> {
 /** Précharge le module (appelé au démarrage, en tâche de fond). */
 export function preloadDrawing() { void ensureFrame().catch(() => {}) }
 
+/** Essai de Trame.exe en CI : le module de dessin démarre-t-il (CSP, fins de ligne…) ? */
+export const drawingReady = (): Promise<void> => ensureFrame()
+
 
 /**
  * Ouvre le dessin. src = dessin existant (SVG), image à annoter, ou null pour un nouveau dessin.

@@ -24,3 +24,26 @@ npx wrangler secret put VAPID_PRIVATE_JWK   # clé privée VAPID (JWK)
 
 Clés VAPID : `node scripts/vapid.mjs`. La clé publique va aussi dans la variable de fabrication `VITE_VAPID_PUBLIC`,
 l'adresse du Worker dans `VITE_RDV_URL` (ex. `wss://trame-rdv.<compte>.workers.dev`).
+
+## Limites de débit (0.3.8)
+
+`wrangler.toml` déclare deux limites Cloudflare (`LIM_LECTEUR` 60/min, `LIM_HOTE` 10/min, par adresse IP) et
+un objet `Compteur` (plafond de 500 connexions par adresse et par jour, migration `v2`). Sans elles, le Worker
+garde une limite en mémoire par instance (moins sûre). Chiffres dans `src/limit.ts`.
+
+## Suivi du déploiement (0.3.8)
+
+Compteurs anonymes (rien que des nombres : liens créés, ouvertures, versions complètes, révocations, blocages,
+demandes) écrits par paquets dans Analytics Engine (jeu `trame_suivi`, gardé 3 mois). Aucune adresse IP, aucun
+identifiant, et AUCUNE page ni point d'accès public : on les lit avec l'API SQL du compte Cloudflare
+(`POST /accounts/<compte>/analytics_engine/sql`), par exemple :
+
+```sql
+SELECT toDate(timestamp) AS jour, SUM(_sample_interval * double5) AS liens_crees, SUM(_sample_interval * double6) AS ouvertures,
+  SUM(_sample_interval * double7) AS completes, SUM(_sample_interval * double10) AS revocations,
+  SUM(_sample_interval * double13) AS bloques_minute, SUM(_sample_interval * double14) AS bloques_jour,
+  SUM(_sample_interval * double1) AS req_worker, SUM(_sample_interval * (double2 + double3 / 20 + double4)) AS req_objets
+FROM trame_suivi WHERE timestamp > NOW() - INTERVAL '14' DAY GROUP BY jour ORDER BY jour
+```
+
+Ordre des colonnes : `ORDER` dans `src/stats.ts` (ne jamais le réordonner).

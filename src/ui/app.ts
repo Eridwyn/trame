@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import { showWhatsNew, whatsNewOnStart, appVersion } from './whatsnew'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { isPhone, phoneQuery, setView, view } from './phone'
 import { NoteStore } from '../store/notes'
@@ -180,6 +181,8 @@ export class App {
     else if (clip) toast('Trame est déjà ouverte dans un autre onglet : la capture se fait là-bas')
     startAutoLock(this, this.vault)
     if (!this.readOnly) this.startWriting()
+    // premier lancement après une mise à jour : ce qui a changé, en quelques lignes (une seule fois)
+    if (!this.readOnly) setTimeout(() => void whatsNewOnStart(), 1500)
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 
@@ -312,13 +315,14 @@ export class App {
   <header class="sr-only"><h1>Trame</h1></header>
   <div class="side" role="complementary" aria-label="Dossiers et notes">
     <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
-    <div class="brand"><button class="brand-home" id="homeBtn" title="Accueil : tableau de bord" aria-label="Trame : accueil"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span></button><small class="beta">aperçu</small><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">☁</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">🔒</button></span></div>
+    <div class="brand"><button class="brand-home" id="homeBtn" title="Accueil : tableau de bord" aria-label="Trame : accueil"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span></button><button class="beta" id="verBtn" type="button" title="Quoi de neuf dans cette version de Trame" aria-label="Version ${appVersion} : quoi de neuf">v${appVersion}</button><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">☁</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">🔒</button></span></div>
     <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="Rechercher dans toutes les notes, ou / pour une commande" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot. / en tête : les commandes (/synchro, /theme…)" autocomplete="off"><div class="pal-list side-pal" id="qPal" hidden></div></div>
     <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)" aria-label="Nouvelle note">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Alt+E)" aria-label="Explorateur pleine page">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF" aria-label="Capturer une page web ou un document">📥</button></div>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier" aria-label="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
     <div class="section-title" id="listTitle">Notes</div>
     <div class="notes" id="notes"></div>
+    <button class="maj-badge" id="majBadge" type="button" hidden></button>
     <div class="side-foot">
       <button id="settingsBtn" title="Réglages et outils : synchro, coffre, modules, thème, import, sauvegarde" aria-label="Réglages et outils">⚙<span class="lbl"> Réglages et outils</span></button>
       <button id="paletteBtn" title="Chercher une note ou lancer une commande (Ctrl+K)" aria-label="Palette de commandes (Ctrl+K)">⌘<span class="lbl"> Ctrl+K</span></button>
@@ -365,6 +369,7 @@ export class App {
     $('#homeHost').replaceWith(this.home.el)
     $('#homeBtn').onclick = () => this.showHome()
     $('#settingsBtn').onclick = () => this.openSettings()
+    $('#verBtn').onclick = () => void showWhatsNew()
     $('#paletteBtn').onclick = () => openPalette(this)
     setCommands(appCommands())
     wirePalette(this)

@@ -61,13 +61,15 @@ export interface VaultContent {
   rejected: string[]
 }
 
+/** En-tête d'un coffre en fichiers (null : pas un coffre Trame). Lève VaultTooNew s'il vient d'une Trame plus récente. */
 export function readHeader(files: ZipEntry[]): K.VaultHeader | null {
   const f = files.find((x) => x.name === HEADER_FILE)
   if (!f) return null
-  try {
-    const h = JSON.parse(fromUtf8(f.data)) as K.VaultHeader
-    return h.format === 'trame-vault' ? h : null
-  } catch { return null }
+  let h: K.VaultHeader
+  try { h = JSON.parse(fromUtf8(f.data)) as K.VaultHeader } catch { return null }
+  if (!h || h.format !== 'trame-vault') return null
+  K.assertReadable(h)
+  return h
 }
 
 /** Déchiffre les fichiers d'un coffre avec sa clé maître. */

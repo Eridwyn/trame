@@ -1,15 +1,20 @@
 name: Ménage des aperçus
 # PR fermée (fusionnée ou non) : sa pré-version « apercu-prN » et son tag sont supprimés.
+# Rattrapage (à chaque mise à jour de main, ou lancé à la main) : les aperçus de toutes les PR déjà
+# fermées, restés d'avant ce ménage automatique (audit 0.3.4 : 33 vieux aperçus publics).
 # Aucun checkout, aucun code de la PR exécuté ; pas de pull_request_target : les PR venant d'un fork
 # (qui n'ont jamais d'aperçu) sont ignorées.
 on:
   pull_request:
     types: [closed]
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   menage:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -38,3 +43,26 @@ jobs:
             gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$TAG" --silent
             echo "Tag $TAG supprimé."
           fi
+
+  rattrapage:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Aperçus des PR fermées
+        run: |
+          set -euo pipefail
+          tags=$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[] | select(.prerelease) | .tag_name' | grep -E '^apercu-pr[0-9]+$' || true)
+          for tag in $tags; do
+            n=${tag#apercu-pr}
+            etat=$(gh api "repos/$GH_REPO/pulls/$n" --jq .state 2>/dev/null || echo inconnue)
+            if [ "$etat" = closed ]; then
+              gh release delete "$tag" --cleanup-tag --yes && echo "Aperçu $tag supprimé (PR fermée)."
+            fi
+          done

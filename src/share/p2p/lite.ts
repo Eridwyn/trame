@@ -20,7 +20,11 @@ const ph = (i: number) => `${PLACEHOLDER}#T${i}`
 
 export type LiteNote = Body
 export interface Thumbs { codec: 'av1' | 'webp'; codecString?: string; w: number; h: number; frames: { w: number; h: number }[]; sizes: number[]; keys?: boolean[] }
-export interface LiteMeta { v: 2; title: string; when: number; expires: number | null; notes: LiteNote[]; thumbs?: Thumbs; dropped: number }
+export interface LiteMeta {
+  v: 2; title: string; when: number; expires: number | null; notes: LiteNote[]; thumbs?: Thumbs; dropped: number
+  /** impression / PDF autorisés (0.3.8) : chiffré avec la note, donc impossible à changer en retouchant le lien */
+  pdf?: boolean
+}
 
 /** [longueur du JSON sur 4 octets][JSON][octets des vignettes] */
 export function packLite(meta: LiteMeta, data: Uint8Array = new Uint8Array(0)): Uint8Array {
@@ -144,7 +148,7 @@ export interface LiteResult { bytes: Uint8Array; images: number; thumbs: number;
  * Ordre des sacrifices : qualité des vignettes, taille des vignettes, vignettes, puis les dernières notes
  * (gardées en titre seul : « dans la version complète »).
  */
-export async function buildLite(notes: Note[], opts: { title: string; expires: number | null; maxBytes: number; seal: (plain: Uint8Array) => Promise<Uint8Array>; inline?: (src: string) => Promise<string> }): Promise<LiteResult> {
+export async function buildLite(notes: Note[], opts: { title: string; expires: number | null; pdf?: boolean; maxBytes: number; seal: (plain: Uint8Array) => Promise<Uint8Array>; inline?: (src: string) => Promise<string> }): Promise<LiteResult> {
   const shared = new Set(notes.map((n) => n.id))
   const back = backlinks(notes)
   const srcs: string[] = []
@@ -153,7 +157,7 @@ export async function buildLite(notes: Note[], opts: { title: string; expires: n
     const doc = markImages(await inlineDoc(n.doc, opts.inline), srcs)
     bodies.push({ id: n.id, title: n.title || 'Sans titre', folder: n.folder, updated: n.updated, html: noteBody(doc, shared), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })
   }
-  const base = (list: LiteNote[], thumbs?: Thumbs, dropped = 0): LiteMeta => ({ v: 2, title: opts.title, when: Date.now(), expires: opts.expires, notes: list, thumbs, dropped })
+  const base = (list: LiteNote[], thumbs?: Thumbs, dropped = 0): LiteMeta => ({ v: 2, title: opts.title, when: Date.now(), expires: opts.expires, notes: list, thumbs, dropped, pdf: opts.pdf })
   const size = async (m: LiteMeta, d?: Uint8Array) => (await opts.seal(packLite(m, d))).length
   const done = (m: LiteMeta, d: Uint8Array | undefined, codec: Thumbs['codec'] | null) => ({ bytes: packLite(m, d), images: srcs.length, thumbs: m.thumbs?.frames.length ?? 0, dropped: m.dropped, codec })
 

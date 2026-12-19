@@ -417,6 +417,9 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       let rh: K.VaultHeader | null = null
       try { rh = JSON.parse(fromUtf8(raw!)) } catch { /* illisible */ }
       if (!rh || rh.format !== 'trame-vault') throw new Error('coffre.json illisible dans le stockage')
+      // coffre passé à un format plus récent (par une Trame plus récente, ailleurs) : on s'arrête AVANT
+      // de lire ou d'écrire quoi que ce soit d'autre
+      K.assertReadable(rh)
       if (rh.id !== vault.header.id) throw new VaultMismatch(rh)
       const rfp = remote.get(HEADER_FILE)!
       const when = (x: K.VaultHeader) => x.changed ?? x.created

@@ -93,6 +93,8 @@ export async function onClose(save: () => Promise<void>) {
 }
 
 let keepInTray = false
+/** Trame.exe garde des partages dans la barre des tâches. */
+export const inTray = () => keepInTray
 /** Trame.exe : icône dans la barre des tâches (zone de notification) tant qu'un partage par lien est en cours. */
 export async function setKeepInTray(on: boolean) {
   if (keepInTray === on) return
@@ -162,3 +164,10 @@ export interface UpdateInfo { actuelle: string; derniere: string; plusRecente: b
 export const checkUpdate = () => invoke<UpdateInfo>('maj_verifier')
 /** Télécharge, remplace Trame.exe sur la clé et relance (ne revient pas si tout va bien). */
 export const installUpdate = (url: string) => invoke<void>('maj_installer', { url })
+
+/**
+ * Essai automatique de Trame.exe (CI) : la page dit ce qu'elle affiche. Sans la variable d'environnement
+ * TRAME_ESSAI (jamais posée chez un utilisateur), la commande ne fait rien et rend false. `etat` vide : simple question
+ * « essai en cours ? ».
+ */
+export const reportSmoke = (etat: string) => invoke<boolean>('essai_rapport', { etat })
