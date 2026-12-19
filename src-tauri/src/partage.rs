@@ -222,7 +222,11 @@ pub async fn menage_au_lancement() {
         }
     }
     for p in vieux {
-        let _ = borne(box_.remove_port(PortMappingProtocol::UDP, p)).await;
+        // audit 0.3.8 : une ouverture faite par CETTE session pendant le ménage (lecteur arrivé tout de suite) reste
+        let a_nous = OUVERTS.lock().ok().is_some_and(|m| m.as_ref().is_some_and(|m| m.values().any(|(_, e)| *e == p)));
+        if !a_nous {
+            let _ = borne(box_.remove_port(PortMappingProtocol::UDP, p)).await;
+        }
     }
 }
 

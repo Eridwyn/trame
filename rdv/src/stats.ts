@@ -15,8 +15,11 @@ export type Day = { day: string; c: Counts }
  * seulement ajouter à la fin (les relevés passés en dépendent). Voir rdv/LISEZ-MOI.md pour la requête.
  */
 export const ORDER: Stat[] = ['req_worker', 'req_salon', 'msg_salon', 'req_compteur', 'lien_cree', 'ouverture', 'complet', 'auteur_absent', 'sans_reponse', 'revoque', 'notif_demandee', 'appareil_connecte', 'limite_minute', 'limite_jour']
-/** une instance n'envoie ses compteurs qu'une fois par minute au plus (chaque envoi coûte une demande) */
-export const FLUSH_EVERY = 60_000
+/**
+ * Écart minimal entre deux envois. Analytics Engine ne coûte aucune demande : envoi à la fin de chaque
+ * événement (audit 0.3.8 : sinon ce qui restait en mémoire quand le salon s'endormait était perdu).
+ */
+export const FLUSH_EVERY = 0
 
 export const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
 

@@ -8,7 +8,7 @@ export const LIMITS = {
   reader: 60,
   /** connexions d'appareils de l'auteur (création, révocation des liens), par adresse IP et par minute */
   host: 10,
-  /** plafond de connexions (lecteurs + appareils de l'auteur) par adresse IP et par jour (UTC) */
+  /** plafond de connexions de lecteurs par adresse IP et par jour (UTC) ; les appareils de l'auteur n'y comptent pas */
   day: 500,
   /** messages d'une connexion de lecteur, par minute (une ouverture en envoie moins de 5) */
   readerMsgs: 30,
@@ -38,7 +38,23 @@ export class Window<K> {
 }
 
 /** Compteur du jour pour une adresse : rend le nouveau total (remis à zéro chaque jour, UTC). */
-export function countDay(prev: { day: string; n: number } | undefined, now: number): { day: string; n: number } {
+export function countDay(prev: { day: string; n: number } | undefined, now: number, add = 1): { day: string; n: number } {
   const day = new Date(now).toISOString().slice(0, 10)
-  return { day, n: prev?.day === day ? prev.n + 1 : 1 }
+  return { day, n: (prev?.day === day ? prev.n : 0) + add }
 }
+
+/**
+ * Clé de limite d'une adresse : IPv4 telle quelle, IPv6 ramenée à son /64 (une box en donne des milliards :
+ * sans ça, changer d'adresse dans son /64 suffirait à contourner les limites).
+ */
+export function ipKey(ip: string): string {
+  if (!ip.includes(':')) return ip
+  const [head, tail = ''] = ip.toLowerCase().split('::')
+  const h = head ? head.split(':') : []
+  const t = tail ? tail.split(':') : []
+  const full = [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t]
+  return full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':') + '::/64'
+}
+
+/** une instance ne réveille le compteur du jour qu'une fois toutes les DAY_BATCH connexions d'une adresse */
+export const DAY_BATCH = 25

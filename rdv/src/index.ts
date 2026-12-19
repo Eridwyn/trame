@@ -9,7 +9,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { Room, type RoomIO, type Sock, type Sub } from './room'
 import { powOk } from '../../src/share/p2p/pow'
 import { vapidPush } from './vapid'
-import { LIMITS, Window, countDay } from './limit'
+import { LIMITS, Window, countDay, ipKey, DAY_BATCH } from './limit'
 import { Tally, ORDER, today } from './stats'
 
 /** limite de débit Cloudflare (wrangler.toml [[ratelimits]]) : partagée entre les instances d'un même lieu */
@@ -24,7 +24,7 @@ interface Env {
   VAPID_PUBLIC?: string
   VAPID_PRIVATE_JWK?: string
 }
-type Att = { role: 'host' | 'reader'; hostId: string; at: number; ok?: boolean; sid?: string; shares?: string[]; offer?: boolean; notify?: boolean; key?: boolean }
+type Att = { role: 'host' | 'reader'; hostId: string; at: number; ok?: boolean; closed?: boolean; sid?: string; shares?: string[]; offer?: boolean; notify?: boolean; key?: boolean }
 type Half = { k: string; until: number | null }
 
 /** le ping des appareils de l'auteur, répondu sans réveiller le salon (rien à payer) */
@@ -71,11 +71,15 @@ export class Salon extends DurableObject<Env> {
   private setAtt = (ws: WebSocket, more: Partial<Att>) => ws.serializeAttachment({ ...this.att(ws), ...more })
 
   /** appareils de l'auteur vivants ; met dehors ceux qui ne se sont jamais présentés */
+  /** audit 0.3.8 : une connexion fermée peut rester listée le temps de la poignée de main : marquée, elle ne compte plus */
+  private kick(ws: WebSocket) { try { this.setAtt(ws, { closed: true }); ws.close(4008, 'hello') } catch { /* */ } }
+
   private liveHosts(): WebSocket[] {
     const now = Date.now()
     return this.ctx.getWebSockets('host').filter((ws) => {
       const a = this.att(ws)
-      if (!a.ok) { if (now - a.at > HELLO_WAIT) try { ws.close(4008, 'hello') } catch { /* */ } return false }
+      if (a.closed) return false
+      if (!a.ok) { if (now - a.at > HELLO_WAIT) this.kick(ws); return false }
       const last = Math.max(a.at, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0)
       return now - last < HOST_STALE
     })
@@ -152,10 +156,10 @@ export class Salon extends DurableObject<Env> {
     if (role === 'r' && !(await room.admitReader(u.searchParams.get('pow') ?? ''))) return refused('pow')
     if (role === 'h') {
       this.liveHosts() // met dehors les muets
-      const all = this.ctx.getWebSockets('host')
+      const all = this.ctx.getWebSockets('host').filter((ws) => !this.att(ws).closed)
       const pending = all.filter((ws) => !this.att(ws).ok).sort((a, b) => this.att(a).at - this.att(b).at)
       if (all.length - pending.length >= MAX_HOST_SOCKETS) return new Response('trop d’appareils', { status: 429 })
-      for (const ws of pending.slice(0, Math.max(0, pending.length - MAX_PENDING_HOSTS + 1))) try { ws.close(4008, 'hello') } catch { /* */ }
+      for (const ws of pending.slice(0, Math.max(0, pending.length - MAX_PENDING_HOSTS + 1))) this.kick(ws)
     }
     const pair = new WebSocketPair()
     const r = role === 'h' ? 'host' : 'reader'
@@ -221,17 +225,20 @@ function sendTally(env: Env, t: Tally, force = false) {
  * (jour + nombre), effacé le lendemain. Rien d'autre n'y est rangé.
  */
 export class Compteur extends DurableObject<Env> {
-  async hit(): Promise<boolean> {
+  /** ajoute `n` connexions (envoyées par paquets) ; rend false au-delà du plafond du jour */
+  async hit(n = 1): Promise<boolean> {
     const now = Date.now()
-    const c = countDay(await this.ctx.storage.get<{ day: string; n: number }>('c'), now)
+    const c = countDay(await this.ctx.storage.get<{ day: string; n: number }>('c'), now, n)
     await this.ctx.storage.put('c', c)
-    if (c.n === 1) await this.ctx.storage.setAlarm(Date.parse(c.day) + 864e5 + 60_000)
+    if (!(await this.ctx.storage.getAlarm())) await this.ctx.storage.setAlarm(Date.parse(c.day) + 864e5 + 60_000)
     return c.n <= LIMITS.day
   }
   async alarm() { await this.ctx.storage.deleteAll() }
 }
 /** adresses déjà au plafond (par instance) : refusées sans même réveiller leur compteur */
 const overDay = new Map<string, string>()
+/** connexions du jour vues par cette instance, pas encore envoyées au compteur (audit 0.3.8 : un réveil par paquet) */
+const dayLocal = new Map<string, { day: string; n: number }>()
 
 /** secours en mémoire si la limite Cloudflare n'est pas branchée (par instance seulement) */
 const memReader = new Window<string>(LIMITS.reader)
@@ -240,18 +247,26 @@ const memHost = new Window<string>(LIMITS.host)
 /** Audit 0.3.8 : connexions limitées par adresse IP, avant tout travail (quota gratuit protégé). */
 async function allowed(env: Env, role: string, ip: string): Promise<true | 'limite_minute' | 'limite_jour'> {
   const lim = role === 'h' ? env.LIM_HOTE : env.LIM_LECTEUR
+  const key = ipKey(ip)
   let ok: boolean | null = null
-  if (lim) { try { ok = (await lim.limit({ key: ip })).success } catch { /* limite indisponible : secours */ } }
-  if (ok === null) ok = (role === 'h' ? memHost : memReader).hit(ip)
+  if (lim) { try { ok = (await lim.limit({ key })).success } catch { /* limite indisponible : secours */ } }
+  if (ok === null) ok = (role === 'h' ? memHost : memReader).hit(key)
   if (!ok) return 'limite_minute'
-  if (!env.COMPTEUR) return true
+  // plafond du jour : lecteurs seulement (un réseau partagé plein de lecteurs ne coupe pas l'auteur)
+  if (role === 'h' || !env.COMPTEUR) return true
   const day = today()
-  if (overDay.get(ip) === day) return 'limite_jour'
+  if (overDay.get(key) === day) return 'limite_jour'
+  const loc = dayLocal.get(key)?.day === day ? dayLocal.get(key)! : { day, n: 0 }
+  loc.n++
+  if (dayLocal.size > 10_000) dayLocal.clear()
+  dayLocal.set(key, loc)
+  if (loc.n < DAY_BATCH) return true
+  dayLocal.delete(key)
   try {
     tally.add('req_compteur')
-    if (await env.COMPTEUR.get(env.COMPTEUR.idFromName(ip)).hit()) return true
+    if (await env.COMPTEUR.get(env.COMPTEUR.idFromName(key)).hit(loc.n)) return true
     if (overDay.size > 10_000) overDay.clear()
-    overDay.set(ip, day)
+    overDay.set(key, day)
     return 'limite_jour'
   } catch { return true } // compteur indisponible : on ne bloque pas les vrais lecteurs
 }
@@ -270,6 +285,8 @@ export default {
 async function route(req: Request, env: Env): Promise<Response> {
     const u = new URL(req.url)
     const m = /^\/([hr])\/([0-9a-f]{32})$/.exec(u.pathname)
+    // audit 0.3.8 : preuve de travail vérifiée AVANT les limites (une mauvaise preuve ne réveille aucun compteur)
+    if (m?.[1] === 'r' && req.headers.get('Upgrade')?.toLowerCase() === 'websocket' && !(await powOk(u.searchParams.get('pow') ?? '', m[2]))) return refused('pow')
     const ip = req.headers.get('CF-Connecting-IP') ?? ''
     const ok = m && ip ? await allowed(env, m[1], ip) : true
     if (ok !== true) {
@@ -278,7 +295,5 @@ async function route(req: Request, env: Env): Promise<Response> {
     }
     if (!m) return new Response('Trame Partage : point de rendez-vous. Aucun contenu ne passe ni ne reste ici.\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } })
     if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket attendu', { status: 426 })
-    // preuve de travail vérifiée ici, avant de réveiller le salon (une mauvaise preuve ne coûte presque rien)
-    if (m[1] === 'r' && !(await powOk(u.searchParams.get('pow') ?? '', m[2]))) return refused('pow')
     return env.SALON.get(env.SALON.idFromName(m[2])).fetch(req)
 }

@@ -33,3 +33,18 @@ describe('plafond du jour', () => {
     expect(LIMITS.day).toBe(500)
   })
 })
+
+describe('clé de limite par adresse', () => {
+  it('IPv6 ramenée au /64, IPv4 telle quelle', async () => {
+    const { ipKey } = await import('../rdv/src/limit')
+    expect(ipKey('81.1.2.3')).toBe('81.1.2.3')
+    expect(ipKey('2a01:e0a:12:3400:1:2:3:4')).toBe('2a01:e0a:12:3400::/64')
+    expect(ipKey('2a01:e0a:12:3400::99')).toBe(ipKey('2a01:e0a:12:3400:ffff::1'))
+    expect(ipKey('2a01:0e0a:0012::1')).toBe('2a01:e0a:12:0::/64')
+  })
+  it('le compteur du jour reçoit les paquets', async () => {
+    const { countDay } = await import('../rdv/src/limit')
+    const t = Date.parse('2026-12-19T10:00:00Z')
+    expect(countDay({ day: '2026-12-19', n: 30 }, t, 25).n).toBe(55)
+  })
+})

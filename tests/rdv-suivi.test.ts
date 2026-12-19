@@ -3,15 +3,15 @@ import { Tally, merge, estimate, ORDER, FLUSH_EVERY } from '../rdv/src/stats'
 import { Room, type RoomIO, type Sock, type Stat } from '../rdv/src/room'
 
 describe('suivi du déploiement (compteurs anonymes)', () => {
-  it('Tally : envoi groupé une fois par minute, rien perdu si l’envoi rate', () => {
+  it('Tally : tout part à chaque événement (rien ne reste en mémoire), rien perdu si l’envoi rate', () => {
+    expect(FLUSH_EVERY).toBe(0)
     const t = new Tally()
     t.add('ouverture'); t.add('ouverture'); t.add('lien_cree', 3)
-    const a = t.take(FLUSH_EVERY + 1)!
+    const a = t.take(1)!
     expect(a).toEqual({ ouverture: 2, lien_cree: 3 })
-    t.add('revoque')
-    expect(t.take(FLUSH_EVERY + 2)).toBeNull() // trop tôt
-    t.putBack(a)
-    expect(t.take(FLUSH_EVERY + 2, true)).toEqual({ revoque: 1, ouverture: 2, lien_cree: 3 })
+    expect(t.take(2)).toBeNull() // plus rien
+    t.add('revoque'); t.putBack(a)
+    expect(t.take(3)).toEqual({ revoque: 1, ouverture: 2, lien_cree: 3 })
   })
   it('merge ignore ce qui n’est pas un nombre positif', () => {
     expect(merge({ ouverture: 1 }, { ouverture: 2, revoque: -4, complet: NaN } as never)).toEqual({ ouverture: 3 })
