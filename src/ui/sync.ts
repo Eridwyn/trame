@@ -757,6 +757,8 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
   const serverF = field('Serveur', server)
   const userF = field('Identifiant', user)
   const help = h('p', { class: 'muted' })
+  // aide propre au champ (numéro de kDrive, serveur Nextcloud…) : sous ce champ, pas sous « Service » (audit 0.3.4)
+  const serverHelp = h('p', { class: 'muted small' })
   const passHelp = h('p', { class: 'muted small' })
   const nasOpts = h('div', {}, ...(relay ? [
     h('label', { class: 'lock-check' }, insecure, ' Certificat du NAS « auto-signé » (adresse IP locale) : l’accepter'),
@@ -777,7 +779,9 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
     ;(userF.firstChild as HTMLElement).textContent = p ? p.userLabel : 'Identifiant'
     user.placeholder = p ? p.userPh : 'identifiant DSM'
     pass.placeholder = p ? 'mot de passe' : 'mot de passe DSM'
-    help.textContent = p ? (p.server?.help ?? `Trame range ton coffre (chiffré) dans un dossier « ${TRAME_DIR} » de ton ${p.name}.`)
+    serverHelp.textContent = p?.server?.help ?? ''
+    serverHelp.hidden = !p?.server?.help
+    help.textContent = p ? `Trame range ton coffre (chiffré) dans un dossier « ${TRAME_DIR} » de ton ${p.name}.`
       : 'Sur le NAS Synology : installe le paquet « WebDAV Server » et active HTTPS (port 5006). Choisis un dossier partagé où ton compte peut écrire ; Trame y crée son dossier.'
     passHelp.textContent = p?.passHelp ?? ''
     passHelp.hidden = !p
@@ -788,7 +792,7 @@ export async function webdavForm(cur?: WebDavConfig): Promise<WebDavConfig | nul
   sync()
   const body = h('div', {},
     field('Service', service), help,
-    urlF, serverF, userF, field('Mot de passe', pass), passHelp, where,
+    urlF, serverF, serverHelp, userF, field('Mot de passe', pass), passHelp, where,
     nasOpts, noRelay,
     m,
   )
