@@ -185,7 +185,11 @@ export class ShareHost {
     ch.binaryType = 'arraybuffer'
     const nonce = random(32)
     ch.onopen = () => ch.send(JSON.stringify({ t: 'challenge', nonce: b64u(nonce) }))
+    // audit 0.3.8 bis : une seule preuve par canal (sinon chaque preuve renvoyait une copie complète : mémoire saturée)
+    let asked = false
     ch.onmessage = async (e) => {
+      if (asked) return close()
+      asked = true
       let m: { t?: string; p?: string }
       try { m = JSON.parse(String(e.data)) } catch { return close() }
       if (m.t !== 'proof' || typeof m.p !== 'string') return close()

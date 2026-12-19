@@ -89,8 +89,45 @@ try {
   await p.waitForTimeout(300)
   cut = await broken(p)
   ok(!cut.length, `1440 px : aucun mot coupé ${cut.join(' | ')}`)
-  s = await scrolls(p)
-  ok(!s[0].over, '1440 px : le tableau d’adressage (6 colonnes) tient sans défiler')
+  // (la largeur des mots dépend des polices de la machine : on n'exige « sans défiler » que si les mots les plus
+  // longs de chaque colonne tiennent ensemble dans la largeur ; sinon, défiler est le bon comportement)
+  const fit = await p.waitForFunction(() => {
+    const w = document.querySelector('.ProseMirror .tableWrapper')
+    const t = w.querySelector('table')
+    const cols = []
+    for (const tr of t.rows) [...tr.cells].forEach((c, i) => {
+      const cs = getComputedStyle(c)
+      let longest = 0
+      const tw = document.createTreeWalker(c, NodeFilter.SHOW_TEXT)
+      for (let n = tw.nextNode(); n; n = tw.nextNode()) for (const m of n.data.matchAll(/\S+/g)) {
+        const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length)
+        longest = Math.max(longest, [...r.getClientRects()].reduce((a, x) => a + x.width, 0))
+      }
+      const need = longest + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)
+      cols[i] = Math.max(cols[i] ?? 0, need)
+    })
+    const need = cols.reduce((a, x) => a + x, 0)
+    const over = w.scrollWidth > w.clientWidth + 1
+    // tient s'il le peut (on laisse au remesurage le temps de passer)
+    return need > w.clientWidth || !over ? { need: Math.round(need), width: w.clientWidth, over } : null
+  }, null, { timeout: 3000 }).then((h) => h.jsonValue()).catch(() => null)
+  ok(!!fit, `1440 px : le tableau d’adressage (6 colonnes) tient sans défiler quand ses mots tiennent ${fit ? JSON.stringify(fit) : ''}`)
+
+  // ---------- audit 0.3.8 bis : un dossier au chemin long ne cache pas les boutons de la barre du haut (1024 px)
+  await p.setViewportSize({ width: 1024, height: 800 })
+  await p.evaluate(() => {
+    const sel = document.querySelector('#noteFolder')
+    const o = document.createElement('option'); o.value = 'long'; o.textContent = 'Cours BTS SIO/SISR/Module 4 - Administration des réseaux et services'
+    sel.append(o); sel.value = 'long'
+  })
+  await p.waitForTimeout(200)
+  const hidden = await p.evaluate(() => [...document.querySelectorAll('.topbar > *')].filter((e) => {
+    const r = e.getBoundingClientRect(); return r.width > 0 && getComputedStyle(e).display !== 'none' && r.right > window.innerWidth + 1
+  }).map((e) => e.id || e.className))
+  ok(!hidden.length, `1024 px, dossier au nom long : rien ne sort de la barre du haut ${hidden.join(', ')}`)
+  await p.evaluate(() => { const sel = document.querySelector('#noteFolder'); sel.querySelector('option[value="long"]').remove(); sel.selectedIndex = 0 })
+  await p.setViewportSize({ width: 1440, height: 900 })
+  await p.waitForTimeout(300)
 
   // ---------- 1440 px + panneau IA ouvert (capture 02)
   await p.click('.ProseMirror p >> text=fin')

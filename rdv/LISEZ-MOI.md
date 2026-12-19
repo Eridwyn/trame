@@ -25,6 +25,10 @@ cd rdv
 ../tools/deploy/node_modules/.bin/wrangler secret put VAPID_PRIVATE_JWK   # clé privée VAPID (JWK)
 ```
 
+Ordre de mise en ligne (0.3.8) : déployer le point de rendez-vous AVANT de publier l'appli. Une Trame 0.3.7
+marche avec le rendez-vous 0.3.8 (le champ `near` en plus est ignoré) ; l'inverse aussi, mais sans `near`
+l'appli 0.3.8 cache toujours ses adresses locales, même à un lecteur de la même maison.
+
 Protection du quota (audit 0.3.8) : les limites par adresse tournent DANS le Worker ; elles ne l'empêchent pas
 d'être appelé. Pour qu'une seule machine ne puisse pas vider les 100 000 demandes/jour du compte : servir le
 rendez-vous depuis un domaine à soi (`workers_dev = false` + route) avec une règle de limitation du pare-feu
