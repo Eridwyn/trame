@@ -18,6 +18,7 @@ import { $, h, toast, dialog, fold, fmtDate, popMenu } from './dom'
 import { openImport } from './import'
 import { openVersions } from './versions'
 import { openDrawing } from '../drawing/bridge'
+import { sealLooseMeta } from '../drawing/ink-prefs'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
 import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, takeLockSpot, type LockSpot } from './lock'
@@ -124,6 +125,8 @@ export class App {
     }
     // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
     if (!this.readOnly) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
+    // audit 0.3.8 v4 (données I1) : réglages du dessin laissés en clair par Trame ≤ 0.3.8 → chiffrés
+    if (!this.readOnly) await sealLooseMeta().catch((e) => console.warn('Trame : réglages du dessin', e))
     await this.store.load()
     // audit 0.3.8 bis : « Annuler le dernier rangement par l'IA » reste proposé après un rechargement
     await peekUndo(!this.readOnly).catch((e) => console.warn('Trame : annulation du rangement', e))
@@ -292,6 +295,7 @@ export class App {
     document.getElementById('readOnlyTab')?.remove()
     setGraphPrefsWritable(true)
     await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
+    await sealLooseMeta().catch((e) => console.warn('Trame : réglages du dessin', e))
     this.applyEditable()
     this.renderTop()
     this.renderStatus()
@@ -332,6 +336,8 @@ export class App {
     ctx.displayUrl = (src) => media.displayUrl(src)
     ctx.toast = toast
     ctx.openAI = () => openAI(this)
+    ctx.focusEditor = () => { if (this.current) this.editor.commands.focus(null, { scrollIntoView: false }) }
+    ctx.readOnly = () => this.store.readOnly
     ctx.codeToCommand = null
     const syncCodeCmd = () => { ctx.codeToCommand = isOn('commandes') ? (code) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }) : null }
     syncCodeCmd(); onModules(syncCodeCmd)

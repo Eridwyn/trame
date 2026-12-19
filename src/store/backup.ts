@@ -23,8 +23,12 @@ const MERGED_META: Record<string, (mine: never, theirs: never) => unknown> = {
   [TPL_KEY]: (m: TemplateStore | undefined, t: TemplateStore) => mergeTemplates(m, t),
   [LOG_KEY]: (m: FolderLog | undefined, t: FolderLog) => mergeLogs(m, t),
   [GRAPH_KEY]: (m: GraphPrefs | undefined, t: GraphPrefs) => mergeGraphPrefs(m, t),
+  // audit 0.3.8 v4 (données I1) : icônes et schémas du dessin réunis par id (la sauvegarde ne remplace plus)
+  [INK_ICONS]: (m: unknown, t: unknown) => mergeInkList(m, t),
+  [INK_LIB]: (m: unknown, t: unknown) => mergeInkList(m, t),
 }
 import { safeIds } from '../share/package'
+import { INK_ICONS, INK_LIB, mergeInkList } from '../drawing/ink-prefs'
 
 export interface TrameBackup {
   format: 'trame-backup'
@@ -47,7 +51,7 @@ export async function makeBackup(withVersions = true): Promise<TrameBackup> {
     db.get<string[]>('meta', 'folders'),
   ])
   const meta: Record<string, unknown> = {}
-  for (const k of ['ink:inkIcons', 'ink:inkLib', 'legacyImport', ...Object.keys(MERGED_META)]) { const v = await db.get('meta', k); if (v !== undefined) meta[k] = v }
+  for (const k of new Set(['legacyImport', ...Object.keys(MERGED_META)])) { const v = await db.get('meta', k); if (v !== undefined) meta[k] = v }
   return {
     format: 'trame-backup', version: 1, saved: Date.now(), folders: folders ?? [], notes, versions,
     assets: assets.map((a) => ({ id: a.id, type: a.type, created: a.created, data: bytesToDataUrl(a.type, a.data) })),
@@ -104,8 +108,8 @@ export async function restoreParts(b: Parts): Promise<{ notes: number }> {
   const folders = [...new Set([...((await db.get<string[]>('meta', 'folders')) ?? []), ...b.folders])]
   items.push({ store: 'meta', value: folders, key: 'folders' })
   for (const [k, v] of Object.entries(b.meta ?? {})) {
-    if (k.startsWith('ink:')) items.push({ store: 'meta', value: v, key: k })
-    else if (MERGED_META[k] && v) items.push({ store: 'meta', value: MERGED_META[k]((await db.get('meta', k)) as never, v as never), key: k })
+    if (MERGED_META[k] && v) items.push({ store: 'meta', value: MERGED_META[k]((await db.get('meta', k)) as never, v as never), key: k })
+    else if (k.startsWith('ink:') && (await db.get('meta', k).catch(() => null)) === undefined) items.push({ store: 'meta', value: v, key: k })
   }
   for (let i = 0; i < items.length; i += 200) await db.putMany(items.slice(i, i + 200))
   return { notes: b.notes.length }

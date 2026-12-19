@@ -3,39 +3,76 @@
  * Il s'ouvre dans un cadre plein écran au-dessus de Trame.
  */
 import * as media from '../store/media'
+import * as db from '../store/db'
 import { ctx } from '../editor/context'
+import { inkKey } from './ink-prefs'
 
 interface InkWindow extends Window { TrameInk?: { open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string): Promise<{ src: string; plan: string | null } | null>; importPdf(file: File, theme: string): Promise<string | null> } }
 
 let frame: HTMLIFrameElement | null = null
 let ready: Promise<void> | null = null
 let busy = false
+let wired = false
+
+/** Le cadre du dessin (celui d'aujourd'hui : un cadre abandonné après un démarrage raté ne compte plus). */
+const fromFrame = (e: MessageEvent) => e.origin === location.origin && !!frame && e.source === frame.contentWindow
+
+/**
+ * Réglages du dessin (« Mes icônes », bibliothèque…) : audit 0.3.8 v4 (données I1), le dessin demande, l'appli
+ * lit et écrit par db.ts (chiffrement, marque pour la synchro, annonce aux autres onglets, refus en lecture seule).
+ */
+export async function inkMeta(d: { op?: unknown; k?: unknown; v?: unknown }): Promise<unknown> {
+  const k = inkKey(d.k)
+  if (!k) throw new Error('réglage inconnu')
+  if (d.op === 'get') return db.get('meta', k)
+  if (d.op !== 'set') throw new Error('demande inconnue')
+  if (ctx.readOnly()) throw new db.ReadOnlyError()
+  await db.put('meta', d.v, k)
+  return undefined
+}
+
+/** Une seule fois pour tout le module (audit 0.3.8 v4, code M1 : plus d'écouteurs en double après un essai raté). */
+function wire() {
+  if (wired) return
+  wired = true
+  addEventListener('message', (e) => {
+    if (!fromFrame(e)) return
+    const d = e.data as { trame?: unknown; id?: unknown; n?: unknown; op?: unknown; k?: unknown; v?: unknown } | null
+    if (d?.trame === 'openNote' && typeof d.id === 'string') ctx.openNote(d.id)
+    else if (d?.trame === 'inkMeta' && typeof d.n === 'number') {
+      const src = e.source as Window
+      // false : valeur impossible à transmettre (ou cadre retiré entre-temps)
+      const reply = (m: Record<string, unknown>) => { try { src.postMessage({ trame: 'inkMetaRes', n: d.n, ...m }, location.origin); return true } catch { return false } }
+      inkMeta(d).then((v) => { if (!reply({ ok: true, v })) reply({ ok: false, err: 'réglage illisible' }) },
+        (x: unknown) => reply({ ok: false, err: x instanceof Error ? x.message : String(x) }))
+    }
+  })
+}
 
 function ensureFrame(): Promise<void> {
   if (ready) return ready
+  wire()
   frame = document.createElement('iframe')
   frame.className = 'ink-frame'
   frame.title = 'Dessin'
   frame.src = 'legacy/dessin.html'
   frame.hidden = true
   document.body.append(frame)
+  let on: ((e: MessageEvent) => void) | null = null
   ready = new Promise((res, rej) => {
     const t = setTimeout(() => rej(new Error('le module de dessin ne répond pas')), 15000)
-    addEventListener('message', function on(e) {
-      if (e.origin !== location.origin || e.source !== frame?.contentWindow) return
-      if (e.data?.trame !== 'inkReady') return
+    on = (e: MessageEvent) => {
+      if (!fromFrame(e) || (e.data as { trame?: unknown } | null)?.trame !== 'inkReady') return
       clearTimeout(t)
       // le module réseau (script à part) peut être prêt alors que les scripts du dessin ont été refusés
       // (empreintes de la CSP fausses) : le dire clairement, et recharger le cadre au prochain essai
       if ((frame?.contentWindow as InkWindow | null)?.TrameInk) res()
       else rej(new Error('le module de dessin n’a pas pu démarrer (scripts bloqués)'))
-    })
+    }
+    addEventListener('message', on)
   })
-  addEventListener('message', (e) => {
-    if (e.origin !== location.origin || e.source !== frame?.contentWindow) return
-    if (e.data?.trame === 'openNote' && typeof e.data.id === 'string') ctx.openNote(e.data.id)
-  })
-  ready.catch(() => { frame?.remove(); frame = null; ready = null })
+  const off = () => { if (on) removeEventListener('message', on); on = null }
+  ready.then(off, () => { off(); frame?.remove(); frame = null; ready = null })
   return ready
 }
 
@@ -53,6 +90,7 @@ export const drawingReady = (): Promise<void> => ensureFrame()
 export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void, notes: { id: string; title: string; folder: string }[] = []) {
   if (busy) return
   busy = true
+  const back = document.activeElement
   try {
     await ensureFrame()
     const w = frame!.contentWindow as InkWindow
@@ -67,7 +105,17 @@ export async function openDrawing(src: string | null, done: (src: string, plan: 
     ctx.toast('Dessin indisponible : ' + (e instanceof Error ? e.message : e))
   } finally {
     busy = false
+    // audit 0.3.8 v4 (interface M2) : fermé sans rien changer (Annuler, Échap), le focus revient à la note
+    if (!frame || frame.hidden) giveFocusBack(back)
   }
+}
+
+function giveFocusBack(back: Element | null) {
+  const a = document.activeElement
+  if (a && a !== document.body && a !== frame) return
+  // dans la note : par l'éditeur, qui remet le curseur où il était (un simple focus() le mettrait au début)
+  if (back instanceof HTMLElement && back.isConnected && back !== document.body && !back.closest('.ProseMirror')) back.focus({ preventScroll: true })
+  else ctx.focusEditor()
 }
 
 /** Import d'un PDF avec l'outil de l'ancien carnet. Rend du HTML (pages en images, texte, ou pièce jointe), ou null. */
