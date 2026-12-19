@@ -141,10 +141,14 @@ fn adresse_locale(ip: &str) -> Option<Ipv4Addr> {
     (v4.is_private() && !v4.is_loopback()).then_some(v4)
 }
 
-/// Ports que la page peut faire ouvrir : ceux de WebRTC (jamais un port système, < 1024).
+/// Ports que la page peut faire ouvrir : ceux que WebRTC reçoit de Windows (plage dynamique 49152-65535),
+/// jamais un port de service (SSDP 1900, WSD 3702, mDNS 5353, LLMNR 5355… : audit 0.3.8).
 fn port_permis(port: u16) -> bool {
-    port >= 1024
+    port >= 49152
 }
+
+/// Nom des ouvertures de port de Trame sur la box (pour les retrouver et les refermer).
+const DESCRIPTION: &str = "Trame partage";
 
 /// Demande à la box (UPnP) d'ouvrir `port` UDP vers ce PC. `None` : pas de box UPnP, refus, ou adresse refusée.
 #[tauri::command]
@@ -156,9 +160,9 @@ pub async fn upnp_ouvrir(ip: String, port: u16) -> Result<Option<PortOuvert>, St
     let Some((box_, publique)) = box_de(locale).await else { return Ok(None) };
     let local = SocketAddr::new(IpAddr::V4(locale), port);
     // même numéro dehors que dedans si libre, sinon celui que la box choisit
-    let externe = match borne(box_.add_port(PortMappingProtocol::UDP, port, local, BAIL_UPNP, "Trame partage")).await {
+    let externe = match borne(box_.add_port(PortMappingProtocol::UDP, port, local, BAIL_UPNP, DESCRIPTION)).await {
         Some(()) => port,
-        None => match borne(box_.add_any_port(PortMappingProtocol::UDP, local, BAIL_UPNP, "Trame partage")).await {
+        None => match borne(box_.add_any_port(PortMappingProtocol::UDP, local, BAIL_UPNP, DESCRIPTION)).await {
             Some(p) => p,
             None => return Ok(None),
         },
@@ -177,6 +181,49 @@ pub async fn upnp_fermer(port: u16) -> Result<(), String> {
         let _ = borne(box_.remove_port(PortMappingProtocol::UDP, externe)).await;
     }
     Ok(())
+}
+
+/// Quitter Trame : tous les ports encore ouverts sont refermés tout de suite (pas au bout du bail ; certaines
+/// box ignorent les baux et les garderaient ouverts pour toujours). 4 s au plus.
+pub async fn fermer_tout() {
+    let tous: Vec<(Gateway<Tokio>, u16)> = OUVERTS.lock().ok().and_then(|mut m| m.take()).map(|m| m.into_values().collect()).unwrap_or_default();
+    if tous.is_empty() {
+        return;
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(4), async {
+        for (box_, externe) in tous {
+            let _ = borne(box_.remove_port(PortMappingProtocol::UDP, externe)).await;
+        }
+    })
+    .await;
+}
+
+/// L'adresse locale par laquelle ce PC sort vers Internet (rien n'est envoyé : « connect » UDP ne fait que choisir).
+fn adresse_sortante() -> Option<Ipv4Addr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    match s.local_addr().ok()?.ip() {
+        IpAddr::V4(v4) => adresse_locale(&v4.to_string()),
+        IpAddr::V6(_) => None,
+    }
+}
+
+/// Au lancement : les ouvertures « Trame partage » de CE PC laissées par une session précédente (plantage,
+/// coupure de courant, box qui ignore les baux) sont refermées. Celles des autres appareils ne sont pas touchées.
+pub async fn menage_au_lancement() {
+    let Some(locale) = adresse_sortante() else { return };
+    let Some((box_, _)) = box_de(locale).await else { return };
+    let ici = locale.to_string();
+    let mut vieux = Vec::new();
+    for i in 0..64u32 {
+        let Some(e) = borne(box_.get_generic_port_mapping_entry(i)).await else { break };
+        if e.port_mapping_description == DESCRIPTION && e.internal_client == ici && matches!(e.protocol, PortMappingProtocol::UDP) {
+            vieux.push(e.external_port);
+        }
+    }
+    for p in vieux {
+        let _ = borne(box_.remove_port(PortMappingProtocol::UDP, p)).await;
+    }
 }
 
 #[cfg(test)]
@@ -199,6 +246,11 @@ mod tests {
         assert!(!port_permis(0));
         assert!(!port_permis(137));
         assert!(!port_permis(1023));
+        assert!(!port_permis(1900));
+        assert!(!port_permis(5353));
+        assert!(!port_permis(49151));
+        assert!(port_permis(49152));
         assert!(port_permis(54321));
+        assert!(port_permis(65535));
     }
 }

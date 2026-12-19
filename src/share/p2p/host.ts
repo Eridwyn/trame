@@ -112,11 +112,15 @@ export class ShareHost {
     // limite de sûreté : un transfert dure rarement plus d'une minute ; le lecteur abandonne de lui-même s'il bloque
     const end = setTimeout(() => close(), 600_000)
     const close = () => {
-      clearTimeout(end); pc.close(); this.pcs.delete(sid); this.wins.delete(sid)
+      clearTimeout(end); clearTimeout(unproven); pc.close(); this.pcs.delete(sid); this.wins.delete(sid)
       for (const p of ports.splice(0)) void this.o.closePort?.(p).catch(() => undefined)
     }
     this.pcs.set(sid, close)
-    pc.ondatachannel = (e) => this.serve(e.channel, share, served, close)
+    // audit 0.3.8 : une demande qui ne prouve pas vite qu'elle a le lien ne garde ni sa place (MAX_PEERS)
+    // ni les ports de la box ouverts pour elle (sinon 8 fausses demandes bloquaient le partage 10 min)
+    let proven = false
+    const unproven = setTimeout(() => { if (!proven) close() }, PROVE_WITHIN)
+    pc.ondatachannel = (e) => this.serve(e.channel, share, served, close, () => { proven = true; clearTimeout(unproven) })
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') close() }
     try {
       // adresses du lecteur mises de côté jusqu'au choix (voir splitCandidates)
@@ -138,6 +142,8 @@ export class ShareHost {
         const tries = preferHome(privateHosts(out)).slice(0, 2).map(async (c) => {
           const pub = await open(c.ip, c.port).catch(() => null)
           if (!pub) return null
+          // lecture lâchée pendant que la box répondait : port refermé tout de suite (pas au bout du bail)
+          if (!this.pcs.has(sid)) { void this.o.closePort?.(c.port).catch(() => undefined); return null }
           ports.push(c.port)
           return `candidate:${c.foundation}9 ${c.component} udp 1677729535 ${pub.ip} ${pub.port} typ srflx raddr ${c.ip} rport ${c.port}`
         })
@@ -151,7 +157,7 @@ export class ShareHost {
     } catch { close(); this.send({ t: 'refuse', sid }) }
   }
 
-  private serve(ch: RTCDataChannel, share: string, served: Served, close: () => void) {
+  private serve(ch: RTCDataChannel, share: string, served: Served, close: () => void, onProven: () => void) {
     ch.binaryType = 'arraybuffer'
     const nonce = random(32)
     ch.onopen = () => ch.send(JSON.stringify({ t: 'challenge', nonce: b64u(nonce) }))
@@ -161,6 +167,7 @@ export class ShareHost {
       if (m.t !== 'proof' || typeof m.p !== 'string') return close()
       const want = await proof(served.auth, nonce, fromHex(share))
       if (!same(want, fromB64u(m.p))) { ch.send(JSON.stringify({ t: 'denied', why: 'proof' })); this.o.onServe?.(share, false); setTimeout(close, 500); return }
+      onProven()
       const data = await served.sealed().catch(() => null)
       if (!data) { ch.send(JSON.stringify({ t: 'denied', why: 'pending' })); setTimeout(close, 500); return }
       ch.send(JSON.stringify({ t: 'meta', size: data.length }))
@@ -174,6 +181,8 @@ export class ShareHost {
 
 /** au plus autant de lecteurs servis en même temps par cet appareil */
 const MAX_PEERS = 8
+/** délai pour se connecter ET prouver qu'on a le lien (défi), après la réponse de cet appareil */
+const PROVE_WITHIN = 30_000
 /** adresses de la box d'abord (192.168.x, puis 10.x) : les cartes virtuelles (Hyper-V, WSL : 172.x) en dernier */
 const preferHome = <T extends { ip: string }>(l: T[]) => [...l].sort((a, b) => rank(a.ip) - rank(b.ip))
 const rank = (ip: string) => ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : 2

@@ -22,9 +22,17 @@ type Half = { k: string; until: number | null }
 const PING = '{"t":"ping"}', PONG = '{"t":"pong"}'
 /** un appareil de l'auteur muet depuis plus longtemps (veille, réseau changé) ne compte plus */
 const HOST_STALE = 130_000
-/** un appareil qui ne s'est pas présenté au bout de 10 s est mis dehors */
-const HELLO_WAIT = 10_000
+/** un appareil qui ne s'est pas présenté au bout de 5 s est mis dehors (Trame se présente dès l'ouverture) */
+const HELLO_WAIT = 5_000
+/** appareils de l'auteur vérifiés (secret d'hôte prouvé) */
 const MAX_HOST_SOCKETS = 16
+/**
+ * connexions « hôte » pas encore présentées : au-delà, la plus ancienne est mise dehors (audit 0.3.8 : avant,
+ * quelqu'un qui connaît le lien pouvait occuper les 16 places sans secret et bloquer l'auteur et ses révocations)
+ */
+const MAX_PENDING_HOSTS = 8
+/** lien échu : une trace sans clé reste ce temps-là, pour dire « expiré » plutôt que « introuvable » */
+const EXPIRED_KEEP = 30 * 864e5
 const POW_KEEP = 6 * 60_000
 
 /**
@@ -124,9 +132,12 @@ export class Salon extends DurableObject<Env> {
     if (!Room.idOk(hostId ?? '')) return new Response('salon', { status: 400 })
     const room = this.roomFor(hostId)
     if (role === 'r' && !(await room.admitReader(u.searchParams.get('pow') ?? ''))) return refused('pow')
-    if (role === 'h' && this.ctx.getWebSockets('host').length >= MAX_HOST_SOCKETS) {
+    if (role === 'h') {
       this.liveHosts() // met dehors les muets
-      if (this.ctx.getWebSockets('host').length >= MAX_HOST_SOCKETS) return new Response('trop d’appareils', { status: 429 })
+      const all = this.ctx.getWebSockets('host')
+      const pending = all.filter((ws) => !this.att(ws).ok).sort((a, b) => this.att(a).at - this.att(b).at)
+      if (all.length - pending.length >= MAX_HOST_SOCKETS) return new Response('trop d’appareils', { status: 429 })
+      for (const ws of pending.slice(0, Math.max(0, pending.length - MAX_PENDING_HOSTS + 1))) try { ws.close(4008, 'hello') } catch { /* */ }
     }
     const pair = new WebSocketPair()
     const r = role === 'h' ? 'host' : 'reader'
@@ -153,7 +164,14 @@ export class Salon extends DurableObject<Env> {
     const gone: string[] = []
     for (const [k, s] of await st.list<Sub>({ prefix: 'sub:' })) if (now - s.at > 7 * 864e5) gone.push(k)
     for (const [k, until] of await st.list<number | null>({ prefix: 'rv:' })) if (until !== null && until < now) gone.push(k)
-    for (const [k, h] of await st.list<Half>({ prefix: 'k:' })) if (h.until !== null && h.until < now) gone.push(k)
+    const traces: Record<string, Half> = {}
+    for (const [k, h] of await st.list<Half>({ prefix: 'k:' })) {
+      if (h.until === null || h.until >= now) continue
+      // échu : la moitié de clé est effacée tout de suite ; une trace sans clé dit « expiré » pendant 30 jours
+      if (now - h.until > EXPIRED_KEEP) gone.push(k)
+      else if (h.k) traces[k] = { k: '', until: h.until }
+    }
+    if (Object.keys(traces).length) await st.put(traces)
     let stamps = 0
     for (const [k, t] of await st.list<number>({ prefix: 'pw:' })) { if (now - t > POW_KEEP) gone.push(k); else stamps++ }
     for (let i = 0; i < gone.length; i += 128) await st.delete(gone.slice(i, i + 128))

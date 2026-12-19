@@ -140,10 +140,18 @@ pub fn run() {
                     NewWindowResponse::Deny
                 })
                 .build()?;
+            // ports de la box laissés ouverts par une session précédente (plantage…) : refermés
+            tauri::async_runtime::spawn(partage::menage_au_lancement());
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Trame n'a pas pu démarrer");
+        .build(tauri::generate_context!())
+        .expect("Trame n'a pas pu démarrer")
+        .run(|_, ev| {
+            // en quittant (fenêtre, « Quitter » de la barre des tâches, mise à jour) : ports de la box refermés
+            if let tauri::RunEvent::Exit = ev {
+                tauri::async_runtime::block_on(partage::fermer_tout());
+            }
+        });
 }
 
 #[cfg(test)]

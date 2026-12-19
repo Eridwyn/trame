@@ -219,6 +219,33 @@ describe('point de rendez-vous', () => {
     expect(pushEndpointOk('http://fcm.googleapis.com/x')).toBe(false)
     expect(MAX_SUBS).toBeGreaterThan(10)
   })
+  it('audit 0.3.8 : message de type inconnu = connexion coupée ; adresse trop longue refusée', async () => {
+    const { room } = fakeRoom('aa'.repeat(16))
+    const r = new FakeSock()
+    await room.onReaderMessage(r, JSON.stringify({ t: 'bavard', share: 'ab'.repeat(16) }))
+    expect(r.closed).toBe(4000)
+    const r2 = new FakeSock()
+    await room.onReaderMessage(r2, JSON.stringify({ t: 'notify', share: 'ab'.repeat(16), endpoint: 'https://fcm.googleapis.com/' + 'x'.repeat(2000) }))
+    expect(r2.got.at(-1)).toEqual({ t: 'error', e: 'notification' })
+  })
+  it('audit 0.3.8 : révoquer efface aussi les « Prévenez-moi » du lien ; trace d’un lien échu = « expiré »', async () => {
+    const secret = b64u(random(32))
+    const { room, subs, halves } = fakeRoom(await hostIdOf(secret))
+    const share = 'ef'.repeat(16), other = 'cd'.repeat(16)
+    for (const sh of [share, other]) await room.onReaderMessage(new FakeSock(), JSON.stringify({ t: 'notify', share: sh, endpoint: 'https://fcm.googleapis.com/fcm/send/' + sh }))
+    expect(subs.length).toBe(2)
+    const a = new FakeSock()
+    // l'hôte arrive sans servir ces liens : personne n'est réveillé
+    await room.onHostMessage(a, JSON.stringify({ t: 'hello', secret, shares: [] }))
+    expect(subs.length).toBe(2)
+    await room.onHostMessage(a, JSON.stringify({ t: 'revoke', shares: [{ share, until: null }] }))
+    expect(subs.map((x) => x.share)).toEqual([other])
+    // trace laissée par le ménage (clé effacée) : la page dit « expiré »
+    halves.set(other, { k: '', until: null })
+    const r = new FakeSock()
+    await room.onReaderMessage(r, JSON.stringify({ t: 'key', share: other }))
+    expect(r.got.at(-1)).toEqual({ t: 'gone', why: 'expired' })
+  })
   it('message trop gros ou illisible : connexion coupée', async () => {
     const { room } = fakeRoom('aa'.repeat(16))
     const r = new FakeSock()

@@ -120,6 +120,8 @@ export async function fetchFull(o: FetchOpts): Promise<Uint8Array> {
         alive()
         if (typeof e.data !== 'string') {
           const b = new Uint8Array(e.data as ArrayBuffer); parts.push(b); got += b.length
+          // plus que la taille annoncée (ou que le plafond) : pair défaillant ou malveillant, on arrête là
+          if (got > (size || MAX_FULL) || got > MAX_FULL) { parts.length = 0; return fail('network') }
           o.onStep?.('download', got, size)
           return
         }
@@ -128,7 +130,11 @@ export async function fetchFull(o: FetchOpts): Promise<Uint8Array> {
         if (m.t === 'challenge' && m.nonce) {
           o.onStep?.('auth')
           ch.send(JSON.stringify({ t: 'proof', p: b64u(await proof(o.auth, fromB64u(m.nonce), fromHex(o.share))) }))
-        } else if (m.t === 'meta') { size = m.size ?? 0; o.onStep?.('download', 0, size) }
+        } else if (m.t === 'meta') {
+          size = typeof m.size === 'number' && m.size > 0 ? m.size : 0
+          if (size > MAX_FULL) return fail('network')
+          o.onStep?.('download', 0, size)
+        }
         else if (m.t === 'end') { finished = true; clearTimeout(t); res(concat(...parts)) }
         else if (m.t === 'denied') fail(m.why === 'pending' || m.why === 'gone' ? 'unknown' : m.why === 'error' ? 'network' : 'denied')
       }
@@ -151,5 +157,8 @@ export async function askNotify(o: { rdv: string; host: string; share: string; e
     })
   } finally { ws.close() }
 }
+
+/** plafond de la version complète reçue (comme la décompression : 200 Mo) */
+const MAX_FULL = 200 * 1024 * 1024
 
 const fromHex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16))

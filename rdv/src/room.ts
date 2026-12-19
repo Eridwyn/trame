@@ -40,6 +40,8 @@ export interface RoomIO {
 
 export const MAX_MSG = 24_000
 export const MAX_SUBS = 200
+/** adresse de notification : quelques centaines de caractères en vrai */
+export const MAX_ENDPOINT = 1024
 export const SUBS_PER_SHARE = 20
 export const SUB_TTL = 7 * 864e5
 export const ANSWER_WAIT = 20_000
@@ -104,6 +106,10 @@ export class Room {
       await this.io.revoked.add(list)
       // la moitié de clé disparaît : le lien ne s'ouvre plus du tout, version allégée comprise
       await this.io.halves.del(list.map((x) => x.share))
+      // les « Prévenez-moi » de ces liens ne serviront plus : effacés tout de suite (pas au bout de 7 jours)
+      const ids = new Set(list.map((x) => x.share))
+      const subs = (await this.io.subs.list()).filter((x) => ids.has(x.share))
+      if (subs.length) await this.io.subs.remove(subs.map((x) => x.id))
       for (const h of this.io.hosts()) send(h, { t: 'revoked', shares: list.map((x) => x.share) })
       return
     }
@@ -165,7 +171,9 @@ export class Room {
       if (this.io.flag(s, 'key')) return s.close(4000, 'une seule demande')
       if (await this.io.revoked.has(share)) return send(s, { t: 'gone', why: 'revoked' })
       const h = await this.io.halves.get(share)
+      // (le ménage garde quelques semaines une trace sans clé des liens échus : « expiré » plutôt que « introuvable »)
       if (h && h.until !== null && h.until <= this.io.now()) return send(s, { t: 'gone', why: 'expired' })
+      if (h && !h.k) return send(s, { t: 'gone', why: 'expired' })
       // ni révoqué ni échu, mais pas de moitié ici (perdue, ou lien d'avant la clé coupée) : à l'appareil de l'auteur de la redonner
       if (!h) return send(s, { t: 'missing' })
       return send(s, { t: 'key', k: h.k })
@@ -183,7 +191,7 @@ export class Room {
       this.io.later(ANSWER_WAIT, () => this.finish(sid, true))
     } else if (m.t === 'notify') {
       const endpoint = String(m.endpoint ?? '')
-      if (!pushEndpointOk(endpoint)) return send(s, { t: 'error', e: 'notification' })
+      if (endpoint.length > MAX_ENDPOINT || !pushEndpointOk(endpoint)) return send(s, { t: 'error', e: 'notification' })
       if (this.io.flag(s, 'notify')) return s.close(4000, 'une seule demande')
       const list = await this.io.subs.list()
       const now = this.io.now()
@@ -195,7 +203,7 @@ export class Room {
       send(s, { t: 'notified' })
       // l'auteur est peut-être déjà là
       if (this.io.hosts().length) await this.wake()
-    }
+    } else s.close(4000, 'type') // audit 0.3.8 : une preuve de travail ne paie pas une suite de messages inconnus
   }
 
   /**
