@@ -281,7 +281,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
   <div class="inkstage t-draw" id="inkStage"><canvas id="inkBase"></canvas><canvas id="inkLive"></canvas>
     <div class="inkselbar" id="inkSelBar"><button data-s="align" id="inkSelAlign" title="Aligner / répartir les éléments sélectionnés">⊞</button><span class="inkalpop" id="inkAlPop"><button data-al="l" title="Aligner à gauche"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 2v16"/><rect x="5" y="4" width="10" height="4"/><rect x="5" y="12" width="6" height="4"/></svg></button><button data-al="c" title="Centrer verticalement (même axe)"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 2v16"/><rect x="4" y="4" width="12" height="4"/><rect x="6" y="12" width="8" height="4"/></svg></button><button data-al="r" title="Aligner à droite"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M17 2v16"/><rect x="5" y="4" width="10" height="4"/><rect x="9" y="12" width="6" height="4"/></svg></button><button data-al="t" title="Aligner en haut"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 3h16"/><rect x="4" y="5" width="4" height="10"/><rect x="12" y="5" width="4" height="6"/></svg></button><button data-al="m" title="Aligner sur la même ligne (milieux)"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 10h16"/><rect x="4" y="4" width="4" height="12"/><rect x="12" y="6" width="4" height="8"/></svg></button><button data-al="b" title="Aligner en bas"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 17h16"/><rect x="4" y="5" width="4" height="10"/><rect x="12" y="9" width="4" height="6"/></svg></button><button data-al="dh" title="Répartir horizontalement (espaces égaux)"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 3v14M18 3v14"/><rect x="8" y="6" width="4" height="8"/></svg></button><button data-al="dv" title="Répartir verticalement (espaces égaux)"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 2h14M3 18h14"/><rect x="6" y="8" width="8" height="4"/></svg></button></span><button data-s="edit" id="inkSelEdit" title="Modifier : fiche de l'icône (nom, IP…), texte, interfaces d'une liaison (F2 ou double-clic)">✏️</button><button data-s="similar" id="inkSelSim" title="Sélectionner tous les éléments du même type (mêmes icônes, même câble…)">≡</button><button data-s="stcopy" title="Copier le style (Ctrl+Maj+C)">🖌</button><button data-s="stpaste" id="inkSelStP" title="Appliquer le style copié (Ctrl+Maj+V)">🪣</button><button data-s="lib" title="⭐ Garder dans ma bibliothèque pour le réutiliser">⭐</button><button data-s="note" id="inkSelNote" title="Ouvrir la note liée à cette icône">↗</button><button data-s="rot" id="inkSelRot" title="Pivoter l'icône de 90°">⟳</button><button data-s="group" id="inkSelGroup" title="Grouper : se déplacent ensemble (Ctrl+G)">⊡</button><button data-s="ungroup" id="inkSelUngroup" title="Dégrouper (Ctrl+Maj+G)">⊟</button><button data-s="lock" id="inkSelLock" title="Verrouiller : ne bouge plus quand on clique dessus (Alt+clic pour le resélectionner)">🔒</button><button data-s="unlock" id="inkSelUnlock" title="Déverrouiller">🔓</button><button data-s="del" title="Supprimer (Suppr)">🗑</button><button data-s="dup" title="Dupliquer (Ctrl+D)">⧉</button><button data-s="front" title="Premier plan">⤒</button><button data-s="back" title="Arrière-plan">⤓</button></div>
   </div>
-  <div class="inkstat"><span class="inkfind"><input id="inkFind" placeholder="🔎 Chercher un équipement, une IP… (Ctrl+F)" spellcheck="false"><b id="inkFindN"></b></span><span>Outil : <b id="inkToolN"></b></span><span id="inkDev">🖱 Souris</span><span id="inkDiag"></span><span id="inkEvc"></span><span id="inkZoom"></span><span class="grow"></span><span class="inkhint">Molette : défiler · Ctrl+molette ou pincer : zoom · Espace / clic droit : déplacer · Ctrl+Z : annuler · Ctrl+Entrée : terminer</span></div>
+  <div class="inkstat"><span class="inkfind"><input id="inkFind" placeholder="🔎 Équipement, IP…" title="Chercher un équipement, une IP… (Ctrl+F)" aria-label="Chercher un équipement, une IP (Ctrl+F)" spellcheck="false"><b id="inkFindN"></b></span><span>Outil : <b id="inkToolN"></b></span><span id="inkDev">🖱 Souris</span><span id="inkDiag"></span><span id="inkEvc"></span><span id="inkZoom"></span><span class="grow"></span><span class="inkhint">Molette : défiler · Ctrl+molette ou pincer : zoom · Espace / clic droit : déplacer · Ctrl+Z : annuler · Ctrl+Entrée : terminer</span></div>
 </div>
 <input type="file" id="filePdf" accept="application/pdf,.pdf" hidden>
 
@@ -365,6 +365,8 @@ const DB=(()=>{
 const FONT='"Segoe UI",system-ui,-apple-system,Roboto,sans-serif';
 const INK_COLORS=['#1d2033','#dc2626','#ea580c','#16a34a','#2563eb','#9333ea','#0891b2','#ffffff'];
 const HL_COLORS2=['#facc15','#4ade80','#60a5fa','#f472b6','#fb923c'];
+// audit 0.3.8 : les pastilles ont un nom lu et une bulle (« Rouge »), plus « #dc2626 »
+const COLOR_NAMES={'#1d2033':'Noir','#dc2626':'Rouge','#ea580c':'Orange','#16a34a':'Vert','#2563eb':'Bleu','#9333ea':'Violet','#0891b2':'Cyan','#ffffff':'Blanc','#facc15':'Jaune','#4ade80':'Vert','#60a5fa':'Bleu','#f472b6':'Rose','#fb923c':'Orange'};
 const STAMPS={
   pc:['PC','M8 8h48v34H8z M26 42l-2 10 M38 42l2 10 M18 54h28'],
   laptop:['Portable','M14 12h36v26H14z M6 46h52l-5 6H11z'],
@@ -1375,7 +1377,7 @@ function updBar(){
   bar.querySelector('[data-o=fill]').classList.toggle('on',!!S.fill);bar.querySelector('[data-a=grid]').classList.toggle('on',!!S.grid);{const lb=document.getElementById('inkLayBtn');if(lb&&doc){const a=doc.la&&doc.la!=='base';lb.classList.toggle('on',!!(a||(doc.lh&&doc.lh.length)));lb.textContent='🗂'+(a?' '+(LAYERS.find(l=>l[0]===doc.la)||['',''])[1].split(' ')[0]:'')+'▾'}}
   ov.querySelectorAll('[data-gsz]').forEach(x=>x.classList.toggle('on',+x.dataset.gsz===(S.gsz||20)));{const jb=document.getElementById('inkJmp');if(jb)jb.classList.toggle('on',!!doc&&doc.jmp!==0)}{const vb=document.getElementById('inkVlanC');if(vb)vb.classList.toggle('on',!!(doc&&doc.vc))}{const pi=document.getElementById('inkPlanIns');if(pi){pi.classList.toggle('on',!!wantPlan);pi.textContent=wantPlan?'✅ Le tableau sera ajouté sous le schéma':'📋 Ajouter le tableau sous le schéma'}}bar.querySelector('[data-o=dash]').classList.toggle('on',!!S.dash);
   const pal=S.tool==='hl'?HL_COLORS2:INK_COLORS,cc=curColor();
-  $('#inkSw').innerHTML=pal.map(c=>`<button type="button" class="sw${c===cc?' on':''}" data-c="${esc(c)}" style="background:${esc(c)}" title="${esc(c)}"></button>`).join('');
+  $('#inkSw').innerHTML=pal.map(c=>`<button type="button" class="sw${c===cc?' on':''}" data-c="${esc(c)}" style="background:${esc(c)}" title="${esc(COLOR_NAMES[c]||c)}" aria-label="${esc(COLOR_NAMES[c]||c)}" aria-pressed="${c===cc}"></button>`).join('');
   $('#inkCustom').value=/^#[0-9a-f]{6}$/i.test(cc)?cc:'#000000';
   const g=grp(S.tool),sz=$('#inkSize');sz.value=S.size[g]||3;$('#inkSizeV').textContent=g==='eraser'?sz.value+'px':sz.value;
   sz.disabled=S.tool==='hand';
@@ -1660,7 +1662,7 @@ function diag(e,tool){
 }
 function diagNote(s){const l=diagLog[diagLog.length-1];if(l)l.note=s;const d=document.getElementById('inkDiag');if(d)setTimeout(()=>{d.innerHTML+=' · <span class="warn">'+s+'</span>'},0)}
 function devLabel(e){
-  if(e.pointerType==='pen'){penSeen=true;const p=e.pressure;
+  if(e.pointerType==='pen'){if(!penSeen)penTip();penSeen=true;const p=e.pressure;
     $('#inkDev').innerHTML=`✒️ <b>Stylet</b> · pression <b>${p.toFixed(2)}</b>${e.tiltX||e.tiltY?` · inclinaison ${e.tiltX}°/${e.tiltY}°`:''}${(e.buttons&32)||e.button===5?' · <b>bout gomme</b>':(e.buttons&2)||e.button===2?' · <b>bouton latéral (clic droit)</b>':''}${spaceDown?' · ✋ déplacement (Espace)':''}`;
   }else $('#inkDev').innerHTML=e.pointerType==='touch'?(penSeen||S.palm?'☝ Doigt : déplace la vue (le stylet dessine)':'☝ Doigt'):'🖱 Souris';
 }
@@ -1969,8 +1971,11 @@ async function openInk(img){
   U=[];R=[];dirty=false;sel=[];act=null;txt=null;pointers.clear();warned=false;penEraseWarned=false;barrelWarned=false;pressStats={n:0,real:0};
   isOpen=true;ov.classList.add('open');document.body.style.overflow='hidden';
   updBar();resize();fit();
-  if(!img&&!localStorage.getItem('tssr_ink_seen')){try{localStorage.setItem('tssr_ink_seen','1')}catch(_){}
-    toastAct('✏️ Stylet : appuie plus fort pour un trait plus épais · bout gomme = gomme · garde le stylet immobile en fin de trait pour une forme parfaite · le doigt déplace la vue.','OK',null,12000)}
+}
+// audit 0.3.8 : l'astuce du stylet attend le premier vrai stylet (elle s'affichait aussi à la souris, sur la barre d'état)
+function penTip(){
+  try{if(localStorage.getItem('tssr_ink_seen'))return;localStorage.setItem('tssr_ink_seen','1')}catch(_){return}
+  toastAct('✏️ Stylet : appuie plus fort pour un trait plus épais · bout gomme = gomme · garde le stylet immobile en fin de trait pour une forme parfaite · le doigt déplace la vue.','OK',null,12000)
 }
 function closeInk(){isOpen=false;ov.classList.remove('open');document.body.style.overflow='';if(txt){ta.remove();txt=null}doc=null;bgImg=null;target=null;act=null;hover=null;spaceDown=false}
 async function cancel(){

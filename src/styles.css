@@ -45,6 +45,8 @@ a.btn{color:var(--text);text-decoration:none}
 .brand .beta{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;background:var(--accent-soft);color:var(--accent);padding:2px 6px;border-radius:5px}
 .brand button.beta{border:0;cursor:pointer;font-family:inherit;text-transform:none;letter-spacing:.02em}
 .brand button.beta:hover{filter:brightness(.95);text-decoration:underline}
+/* audit 0.3.8 : le badge de version est un vrai bouton : cible d'au moins 24 px de haut */
+.brand button.beta{padding:4px 7px;min-height:24px}
 /* badge « nouvelle version » : discret, au-dessus de Réglages, tant qu'une mise à jour attend */
 .maj-badge{margin:6px 10px 0;padding:6px 10px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-soft);color:var(--accent);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;text-align:left}
 .maj-badge:hover{filter:brightness(.96)}
@@ -142,6 +144,8 @@ a.btn{color:var(--text);text-decoration:none}
 [data-textw="large"] .paper{max-width:1240px}
 [data-textw="plein"] .paper{max-width:none}
 .title{width:100%;border:none;outline:none;background:none;color:var(--text);font:inherit;font-size:30px;font-weight:700;padding:0;margin-bottom:4px}
+/* audit 0.3.8 : le titre (zone de texte d'une ligne logique) passe à la ligne au lieu d'être coupé net */
+textarea.title{display:block;resize:none;overflow:hidden;line-height:1.25;field-sizing:content;min-height:1.25em;overflow-wrap:break-word}
 .meta{font-size:12px;color:var(--muted);margin-bottom:14px}
 .empty{display:flex;flex-direction:column;align-items:center;gap:10px;padding:80px 20px;color:var(--muted)}
 .empty[hidden]{display:none}
@@ -361,7 +365,9 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
   .editor .codeblock pre{padding-top:10px;border-top-left-radius:0;border-top-right-radius:0}
   /* tableaux larges : défilement horizontal plutôt que des mots coupés lettre par lettre */
   .editor table{table-layout:auto;width:auto;min-width:100%}
-  .editor td,.editor th{overflow-wrap:normal;min-width:4.5em}
+  /* audit 0.3.8 : colonnes moins écrasées (rangées moins hautes) et une ombre au bord qui montre qu'il y a une suite */
+  .editor td,.editor th{overflow-wrap:normal;min-width:7em}
+  .editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}
   /* cibles tactiles : bouton du bandeau (« Libérer de la place… »), « ✎ Personnaliser » des modèles */
   .banner .btn{min-height:44px}
   .tpl-edit{min-width:44px;min-height:44px;top:0;right:0}
@@ -389,6 +395,9 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 /* barre contextuelle : une seule ligne (défile si l'écran est étroit) pour ne pas décaler la note */
 .tb-ctx .tb-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
 .tb-ctx .tb-row button{padding:5px 6px;white-space:nowrap;flex:0 0 auto}
+/* audit 0.3.8 : sur PC, la barre TABLEAU passe sur 2 lignes plutôt que cacher la moitié de ses boutons (🗑 Tableau compris) ;
+   sur téléphone, elle reste sur une ligne qui défile (règle plus haut) */
+@media (min-width:761px){.tb-ctx .tb-row{flex-wrap:wrap;overflow:visible;flex:1;min-width:0}}
 
 /* ---------- coffre : écrans de création / ouverture ---------- */
 .lock-screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:1000;padding:20px;overflow:auto}
@@ -472,6 +481,7 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 .share .muted.small{font-size:12.5px;margin:6px 0 0}
 .sh-modes{display:flex;flex-direction:column;gap:4px;font-size:14px}
 .sh-modes label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.sh-modes label:has(input:disabled){color:var(--muted);cursor:default} /* audit 0.3.8 : choix sans autre note, grisé */
 .sh-list{margin-top:8px;max-height:150px;overflow:auto;border:1px solid var(--border);border-radius:9px;padding:6px 10px;display:flex;flex-direction:column;gap:2px;font-size:13.5px}
 .sh-list small{color:var(--muted)}
 .sh-outs{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
@@ -495,6 +505,13 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 .p2p-opts .row .dlg-in{flex:1;min-width:200px;margin:0}
 .p2p-pw{margin:4px 0 6px 24px}
 .p2p-limits{margin:4px 0;padding-left:20px;color:var(--muted);line-height:1.45}
+/* audit 0.3.8 : titres de « Créer un lien » comme ceux de Partager, choix du contenu groupés, « Bon à savoir » replié */
+.p2p-opts .section-label{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:14px 0 6px;font-weight:600}
+.p2p-set{border:none;margin:0;padding:0;min-width:0}
+.p2p-set>legend{padding:0}
+.p2p-lead{margin:14px 0 4px}
+.p2p-more{margin:2px 0 6px}
+.p2p-more>summary{cursor:pointer;font-size:13px;color:var(--accent);padding:4px 0;width:max-content;max-width:100%}
 .p2p-qr{display:flex;justify-content:center;margin:8px 0}
 .p2p-qr svg{width:220px;height:220px;background:#fff;border-radius:8px}
 .clip-steps{margin:8px 0 0;padding-left:20px;font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
@@ -519,6 +536,8 @@ body.sresizing{user-select:none;cursor:col-resize}
 #sideTog{font-size:12px;letter-spacing:-2px}
 .sideopen{display:none;position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:60;border:1px solid var(--border);border-left:none;background:var(--panel);color:var(--accent);border-radius:0 10px 10px 0;padding:14px 5px;font-size:13px;letter-spacing:-2px;box-shadow:var(--shadow)}
 @media (min-width:761px){body.sidecol .side{display:none}body.sidecol .sideopen{display:block}}
+/* audit 0.3.8 : pastille sur ⟩⟩ quand une mise à jour attend (le badge est caché avec la barre) */
+.sideopen.has-maj::after{content:"";position:absolute;top:5px;right:4px;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--panel)}
 @media (max-width:760px){.sgrip,.sideopen,.desk-only{display:none!important}}
 
 /* ---------- explorateur pleine page (repris de l'ancien carnet) ---------- */
@@ -902,11 +921,14 @@ body.at-home .topbar>:not(#listBtn):not(#backBtn):not(#fwdBtn):not(.status){disp
 .pal-item{display:flex;align-items:baseline;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer;min-width:0}
 .pal-item.on{background:var(--accent-soft)}
 .pal-item.on .pal-l{color:var(--accent)}
+.pal-item.on .pal-s{color:var(--text)} /* audit 0.3.8 : contraste suffisant sur le fond de la ligne choisie (sombre : 4,26:1 avant) */
 .pal-ic{flex:none;width:20px;text-align:center}
 .pal-l{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .pal-item.cmd .pal-l,.pal-item.arg .pal-l{font-family:Consolas,"Cascadia Code",monospace}
 .pal-s{margin-left:auto;color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-left:8px}
 .pal-hint{font-size:11.5px;color:var(--muted);padding:7px 14px;border-top:1px solid var(--border)}
+/* audit 0.3.8 : l'aide clavier ne sert à rien au doigt */
+@media (max-width:760px),(hover:none) and (pointer:coarse){.pal-hint{display:none}}
 .search .side-pal{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);max-height:50vh}
 .search .side-pal .pal-s{display:none}
 .search .side-pal .pal-item{flex-wrap:wrap}

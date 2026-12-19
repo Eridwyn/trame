@@ -70,6 +70,11 @@ const clamp = (v: unknown, a: number, b: number) => Math.min(b, Math.max(a, Math
 
 /** Tâches non cochées d'un document : texte et chemin (indices) de chaque case. */
 const tasksMemo = new WeakMap<JSONContent, { text: string; path: number[] }[]>()
+/** Vrai si la note contient au moins une case à cocher (faite ou non). */
+function hasTask(n: JSONContent | undefined): boolean {
+  return !!n && (n.type === 'taskItem' || !!n.content?.some(hasTask))
+}
+
 export function openTasks(doc: JSONContent | undefined): { text: string; path: number[] }[] {
   if (doc) { const m = tasksMemo.get(doc); if (m) return m }
   const out: { text: string; path: number[] }[] = []
@@ -487,7 +492,10 @@ function tasksWidget(app: App, body: HTMLElement, box: HTMLElement, rerender: ()
     const row = h('div', { class: 'w-task' }, cb, h('div', {}, go, sub))
     rows.push(row)
   }
-  if (!total) body.append(emptyMsg('Rien à faire : toutes les cases sont cochées. « [] » en début de ligne crée une case, « 📅 2026-12-20 » lui donne une échéance.'))
+  // audit 0.3.8 : « toutes les cases sont cochées » seulement s'il y a des cases ; coffre sans tâche : on explique comment en créer
+  if (!total) body.append(emptyMsg(app.store.active.some((n) => hasTask(n.doc))
+    ? 'Rien à faire : toutes les cases sont cochées. « [] » en début de ligne crée une case, « 📅 2026-12-20 » lui donne une échéance.'
+    : 'Aucune tâche pour l’instant. Écris-en une ci-dessus, ou tape « [] » en début de ligne dans une note (« 📅 2026-12-20 » lui donne une échéance).'))
   else { body.append(...rows); if (total > rows.length) body.append(emptyMsg(`… et ${total - rows.length} autres`)) }
   box.querySelector('.w-title')?.append(total ? h('span', { class: 'w-badge', textContent: String(total) }) : '')
 }

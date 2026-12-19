@@ -54,6 +54,14 @@ export function toast(msg: string, ms = 3500, action?: { label: string; run: () 
   toastTimer = setTimeout(hide, action ? Math.max(ms, 8000) : ms)
 }
 
+/** audit 0.3.8 : retire le message en cours s'il est toujours celui-ci (« Préparation… » devenu périmé). */
+export function hideToast(msg: string) {
+  const t = $('#toast')
+  if (!t || !t.classList.contains('on') || t.textContent !== msg) return
+  t.classList.remove('on')
+  if (toastTimer) { clearTimeout(toastTimer); toastTimer = null }
+}
+
 // ------------------------------------------------------------------ fenêtres modales
 const modals: HTMLElement[] = []
 let dlgIds = 0

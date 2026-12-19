@@ -20,7 +20,7 @@ import { openVersions } from './versions'
 import { openDrawing } from '../drawing/bridge'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
-import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog } from './lock'
+import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, takeLockSpot, type LockSpot } from './lock'
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
 import { startThemes } from './themes'
@@ -52,6 +52,13 @@ const ALL = '__all', TRASH = '__trash'
 const OPEN_KEY = 'trame-folders-open'
 function openFolders(): Set<string> { try { return new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]')) } catch { return new Set() } }
 const LIST_PAGE = 400
+/** audit 0.3.8 : hauteur du titre selon son texte, là où `field-sizing:content` n'existe pas (Firefox, anciens Safari). */
+function fitTitle() {
+  if (CSS.supports?.('field-sizing', 'content')) return
+  const t = $('#title') as HTMLTextAreaElement | null
+  if (!t) return
+  t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'
+}
 /** Message dans la liste des notes (listbox) : une option désactivée, pas un élément sans rôle. */
 function noneMsg(text: string) { const d = h('div', { class: 'none', textContent: text }); d.setAttribute('role', 'option'); d.setAttribute('aria-disabled', 'true'); return d }
 function toggleFolder(f: string) { const s = openFolders(); if (s.has(f)) s.delete(f); else s.add(f); localStorage.setItem(OPEN_KEY, JSON.stringify([...s])) }
@@ -156,12 +163,17 @@ export class App {
     let last: string | null = null
     try { last = localStorage.getItem('trame-last') } catch { /* stockage illisible : première note */ }
     const first = (last && this.store.get(last) && !this.store.get(last)!.trashed) ? last : this.sorted(this.store.active)[0]?.id
-    if (isOn('tableau') && (this.home.startOnHome || !first)) this.showHome()
+    // audit 0.3.8 : après un verrouillage, on revient à la note où on était, au même endroit
+    const spot = takeLockSpot()
+    const back = spot && this.store.get(spot.note) && !this.store.get(spot.note)!.trashed ? spot : null
+    if (back) this.open(back.note)
+    else if (isOn('tableau') && (this.home.startOnHome || !first)) this.showHome()
     else if (first) this.open(first)
     else this.showEmpty()
-    // sur téléphone, on arrive sur la liste (sauf lien direct vers une note)
+    // sur téléphone, on arrive sur la liste (sauf lien direct vers une note, ou retour après verrouillage)
     const direct = /^#note=(.+)$/.exec(location.hash)
     if (direct && this.store.get(decodeURIComponent(direct[1]))) this.open(decodeURIComponent(direct[1]))
+    else if (back) this.restoreScroll(back.top)
     else if (isPhone()) setView('list')
 
     // garanties à la fermeture / mise en arrière-plan
@@ -277,7 +289,7 @@ export class App {
   }
 
   private wireContext() {
-    ctx.noteTitle = (id) => { const n = this.store.get(id); return n && !n.trashed ? (n.id === this.current?.id ? ($('#title') as HTMLInputElement).value : n.title) || 'Sans titre' : null }
+    ctx.noteTitle = (id) => { const n = this.store.get(id); return n && !n.trashed ? (n.id === this.current?.id ? ($('#title') as HTMLTextAreaElement).value : n.title) || 'Sans titre' : null }
     ctx.openNote = (id) => this.open(id, true)
     ctx.searchNotes = (q) => {
       const notes = this.store.active.filter((n) => n.id !== this.current?.id)
@@ -351,7 +363,7 @@ export class App {
     <div class="scroll" id="scroll">
       <div class="docrow">
       <div class="paper">
-        <input class="title" id="title" placeholder="Titre de la note" aria-label="Titre de la note" autocomplete="off">
+        <textarea class="title" id="title" rows="1" placeholder="Titre de la note" aria-label="Titre de la note" autocomplete="off" spellcheck="false"></textarea>
         <div class="meta" id="meta"></div>
         <div class="tplbar" id="tplbar" hidden></div>
         <div id="editorHost"></div>
@@ -409,8 +421,11 @@ export class App {
       if (mod && e.altKey && !e.shiftKey && k === 'n') { e.preventDefault(); this.newNote() }
       if (altKey(e, 'g') && isOn('graphe') && !document.querySelector('.overlay:not(.gp-ov)')) { e.preventDefault(); void import('../graph/page').then((m) => m.openGraph(this)) }
     })
-    const title = $('#title') as HTMLInputElement
+    // audit 0.3.8 : le titre est une zone d'une seule ligne logique qui passe à la ligne au lieu d'être coupée net
+    const title = $('#title') as HTMLTextAreaElement
     title.oninput = () => {
+      if (/[\r\n]/.test(title.value)) title.value = title.value.replace(/[\r\n]+/g, ' ') // collé sur plusieurs lignes
+      fitTitle()
       if (!this.current || this.readOnly) return
       this.typingTitle = true
       try { this.store.update(this.current.id, { title: title.value }) } finally { this.typingTitle = false }
@@ -457,6 +472,18 @@ export class App {
     return [...list].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated)
   }
 
+  /** Pour le verrouillage : la note ouverte et sa position de défilement (rien depuis le tableau de bord). */
+  lockSpot(): LockSpot | null {
+    return this.current && !this.atHome ? { note: this.current.id, top: $('#scroll').scrollTop } : null
+  }
+
+  /** Rend la position de défilement une fois la note mise en page (tableaux ajustés, images posées). */
+  private restoreScroll(top: number) {
+    if (!top) return
+    const put = () => { $('#scroll').scrollTop = top }
+    requestAnimationFrame(() => { put(); setTimeout(put, 300) })
+  }
+
   open(id: string, fromLink = false) {
     const n = this.store.get(id)
     if (!n) { toast('Note introuvable'); return }
@@ -473,7 +500,8 @@ export class App {
     this.leaveHome()
     $('#empty').hidden = true
     ;($('.paper') as HTMLElement).hidden = false
-    ;($('#title') as HTMLInputElement).value = n.title
+    ;($('#title') as HTMLTextAreaElement).value = n.title
+    fitTitle()
     this.showDoc(n.doc)
     // après l'affichage, et sans jamais bloquer l'ouverture (stockage plein : tant pis pour « dernière note »)
     try { localStorage.setItem('trame-last', id) } catch (e) { console.warn('Trame : dernière note non retenue', e) }
@@ -486,7 +514,7 @@ export class App {
     this.renderSide()
     this.renderNav()
     $('#scroll').scrollTop = 0
-    if (!n.title && !isPhone()) ($('#title') as HTMLInputElement).focus()
+    if (!n.title && !isPhone()) ($('#title') as HTMLTextAreaElement).focus()
   }
 
   /** Note précédente (-1) ou suivante (1) ; saute les notes supprimées entre-temps. */
@@ -521,7 +549,7 @@ export class App {
     const ok = this.canEdit()
     // sans événement « update » : passer en lecture / écriture ne modifie pas la note
     this.editor.setEditable(ok, false)
-    ;($('#title') as HTMLInputElement).readOnly = !ok
+    ;($('#title') as HTMLTextAreaElement).readOnly = !ok
     document.body.classList.toggle('editing', ok)
     const b = $('#editBtn') as HTMLButtonElement
     b.classList.toggle('on', this.editing)
@@ -769,7 +797,8 @@ export class App {
     if (!fresh || fresh.trashed) { this.showEmpty(); return }
     this.current = fresh
     if (ids.includes(cur.id) && !this.isEditing(cur.id) && !this.store.isDirty(cur.id)) {
-      ;($('#title') as HTMLInputElement).value = fresh.title
+      ;($('#title') as HTMLTextAreaElement).value = fresh.title
+      fitTitle()
       // la lecture reste où elle en était (la note change sous les yeux, la page ne saute pas en haut)
       const sc = $('#scroll'), top = sc.scrollTop
       this.showDoc(fresh.doc)
@@ -805,7 +834,7 @@ export class App {
     const n = this.store.create(folder, title)
     this.query = ''; ($('#q') as HTMLInputElement).value = ''
     this.open(n.id)
-    if (isPhone()) { this.setEditing(true); ($('#title') as HTMLInputElement).focus() }
+    if (isPhone()) { this.setEditing(true); ($('#title') as HTMLTextAreaElement).focus() }
   }
 
   private async trashCurrent() {

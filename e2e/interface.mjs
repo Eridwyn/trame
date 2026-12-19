@@ -4,7 +4,7 @@
 import { preview } from 'vite'
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ouvrirCoffre, MDP } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 const require = createRequire(import.meta.url)
@@ -217,10 +217,24 @@ try {
   await ph.close()
 
   // ---------------------------------------------------------------- écran de verrouillage
+  // audit 0.3.8 : une note ouverte et défilée ; après le déverrouillage, on y revient au même endroit
+  const avant = await page.evaluate(() => {
+    const t = window.trame, n = t.store.create(t.current?.folder ?? '', 'Note longue', { type: 'doc', content: Array.from({ length: 60 }, (_, i) => ({ type: 'paragraph', content: [{ type: 'text', text: 'Ligne ' + (i + 1) }] })) })
+    t.open(n.id)
+    return n.id
+  })
+  await page.waitForTimeout(300)
+  await page.evaluate(() => { document.getElementById('scroll').scrollTop = 500 })
   await page.click('#lockBtn')
   await page.waitForSelector('#lockScreen')
   ok(await page.evaluate(() => document.getElementById('lockScreen').tagName === 'MAIN'), 'verrouillage : écran dans un repère main')
   await axe('écran de verrouillage', page)
+  await page.fill('#lockScreen input[type=password]', MDP)
+  await page.click('#lockScreen .btn.primary')
+  await page.waitForSelector('#homeBtn', { timeout: 60000 })
+  await page.waitForTimeout(600)
+  const apres = await page.evaluate(() => ({ id: window.trame.current?.id, home: window.trame.atHome, top: document.getElementById('scroll').scrollTop }))
+  ok(apres.id === avant && !apres.home && Math.abs(apres.top - 500) < 2, 'déverrouillage : retour à la note ouverte, au même endroit ' + JSON.stringify(apres))
 
   ok(!errors.length, 'aucune erreur dans la console' + (errors.length ? ' : ' + errors.join(' / ') : ''))
   if (AXE) {
