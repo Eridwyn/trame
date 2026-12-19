@@ -6,6 +6,7 @@ import { h, dialog, toast, $ } from './dom'
 import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES, ReauthError } from '../store/vault'
+import { tooNew } from '../crypto/keys'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
@@ -223,6 +224,7 @@ function pinOffer(v: Vault): Promise<void> {
 
 // ------------------------------------------------------------------ ouverture
 async function unlockFlow(v: Vault) {
+  if (v.header && tooNew(v.header)) return tooNewScreen()
   const bio = (await v.bioInfo()) && (await bioAvailable())
   let mode: 'bio' | 'pin' | 'pw' | 'rec' = bio ? 'bio' : (await v.hasPin()) ? 'pin' : 'pw'
   let autoBio = true // la demande d'empreinte part toute seule une fois, pas après un retour en arrière
@@ -330,6 +332,22 @@ async function unlockFlow(v: Vault) {
     }
     void render()
   })
+}
+
+/** Base écrite par une Trame plus récente (retour à une ancienne version) : on explique, on ne touche à rien. */
+function tooNewScreen(): Promise<void> {
+  const go = h('button', {
+    class: 'btn primary', type: 'button',
+    textContent: isDesktop() ? 'Télécharger la dernière version' : 'Recharger Trame',
+    onclick: () => { if (isDesktop()) openDesktopDownload(); else location.reload() },
+  })
+  screen(
+    h('h2', { textContent: 'Trame doit être mise à jour' }),
+    h('p', { textContent: 'Ce coffre a été enregistré par une version plus récente de Trame. Cette version-ci ne sait pas encore le lire : elle n’y touche pas, pour ne rien abîmer.' }),
+    h('p', { class: 'muted', textContent: 'Installe la dernière version de Trame, puis rouvre-la : tes notes sont intactes.' }),
+    h('div', { class: 'lock-btns' }, go),
+  )
+  return new Promise<void>(() => { /* rien d'autre à faire ici */ })
 }
 
 /** Après une ouverture par clé de secours : on choisit un nouveau mot de passe, sans l'ancien. */

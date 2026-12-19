@@ -14,9 +14,36 @@ import { buf, fromB64, fromBase32, random, toB64, toBase32, utf8 } from './bytes
 export interface Kdf { alg: 'argon2id'; salt: string; m: number; t: number; p: number }
 export interface Wrapped { iv: string; ct: string }
 
+/**
+ * Version du FORMAT du coffre que cette Trame sait lire. Une Trame plus récente qui change le format
+ * (1.0 : en-tête en liste de clés, synchro par petites modifications…) passe ce numéro à 2 : les Trame
+ * d'avant refusent alors poliment ce coffre (« mets Trame à jour ») au lieu de le lire de travers ou
+ * de l'abîmer en le réécrivant à l'ancienne.
+ */
+export const VAULT_V = 1
+
+/** Coffre (ou en-tête) écrit par une Trame plus récente : ni lu, ni réécrit, ni synchronisé. */
+export class VaultTooNew extends Error {
+  constructor(readonly v: unknown) {
+    super('Ce coffre a été enregistré par une version plus récente de Trame : mets Trame à jour pour l’ouvrir. Rien n’a été modifié.')
+    this.name = 'VaultTooNew'
+  }
+}
+
+/** Vrai si l'en-tête vient d'un format que cette Trame ne connaît pas (absent = ancien en-tête = 1). */
+export function tooNew(h: { v?: unknown }): boolean {
+  return h.v !== undefined && !(Number.isInteger(h.v) && (h.v as number) >= 1 && (h.v as number) <= VAULT_V)
+}
+
+/** Lève VaultTooNew si l'en-tête vient d'une Trame plus récente. */
+export function assertReadable(h: { v?: unknown }): void {
+  if (tooNew(h)) throw new VaultTooNew(h.v)
+}
+
 export interface VaultHeader {
   format: 'trame-vault'
-  v: 1
+  /** format du coffre (voir VAULT_V) */
+  v: number
   id: string
   created: number
   /** dernière modification (mot de passe, clé de secours) : la plus récente gagne entre appareils */
