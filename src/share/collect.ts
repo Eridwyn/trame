@@ -40,8 +40,11 @@ export function backlinks(notes: Note[]): Map<string, Note[]> {
   return m
 }
 
-/** Copie « propre » d'une note pour quelqu'un d'autre : sans les traces de l'ancien carnet ni l'épingle. */
+/**
+ * Copie « propre » d'une note pour quelqu'un d'autre : sans les traces de l'ancien carnet ni l'épingle, ni les repères
+ * d'import (origin, parts : chemins, tailles et dates des fichiers de MON disque, inutiles chez l'autre).
+ */
 export function cleanForShare(n: Note): Note {
-  const { legacyId: _l, imported: _i, trashed: _t, ...rest } = n
+  const { legacyId: _l, imported: _i, trashed: _t, origin: _o, parts: _p, ...rest } = n
   return { ...rest, pinned: false }
 }

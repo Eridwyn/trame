@@ -43,6 +43,9 @@ export interface Plan {
   already: number
   /** fichiers déjà importés mais modifiés depuis (ou d'un autre dossier de même nom) : pas repris, sauf si demandé */
   changed: number
+  /** images d'un dossier importé avant la 0.3.8, déjà là au dernier import mais qu'aucune note ne nomme : sans doute
+   *  déjà dans les notes (montrées sous un autre nom), pas reprises sauf si demandé ; jamais dites « modifiées » */
+  unsure: number
   counts: Record<Kind, number>
   bytes: number
 }
@@ -78,6 +81,10 @@ export interface Known {
   legacy: Map<string, { imported?: number; names?: Set<string> }>
   /** nombre de notes « Images » / « Fichiers » déjà là, par origine */
   groups: Map<string, number>
+  /** dossiers racines importés avant la 0.3.8 (« dossier:Racine/ ») : date du dernier import (undefined : inconnue)
+   *  et noms des images montrées par leurs notes (alt d'une image d'un .md = nom du fichier sans extension).
+   *  Calculé une fois ici, pas pour chaque image (audit v5, perfs M1). */
+  roots?: Map<string, { last?: number; shown: Set<string> }>
 }
 
 const GROUP_ORIGIN = /\/#(images|files)$/
@@ -92,21 +99,54 @@ function namesIn(d: JSONContent | undefined, out = new Set<string>()): Set<strin
 
 /** Notes du coffre (hors corbeille) → ce qui est déjà importé. */
 export function knownFrom(notes: Iterable<Pick<Note, 'origin' | 'parts' | 'imported' | 'doc' | 'trashed'>>): Known {
-  const k: Known = { parts: new Map(), legacy: new Map(), groups: new Map() }
+  const k: Known = { parts: new Map(), legacy: new Map(), groups: new Map(), roots: new Map() }
   for (const n of notes) {
-    if (n.trashed || !n.origin) continue
+    if (n.trashed || !n.origin || typeof n.origin !== 'string') continue
     const group = GROUP_ORIGIN.test(n.origin)
     if (group) k.groups.set(n.origin, (k.groups.get(n.origin) ?? 0) + 1)
-    if (n.parts) {
-      for (const p of n.parts) { const r = relOfPart(p); if (!k.parts.has(r)) k.parts.set(r, new Set()); k.parts.get(r)!.add(p) }
-    } else {
+    // parts abîmé (note reçue d'ailleurs, coffre bricolé) : ignoré, l'import ne doit jamais planter pour ça
+    if (Array.isArray(n.parts)) {
+      for (const p of n.parts) {
+        if (typeof p !== 'string') continue
+        const r = relOfPart(p); if (!k.parts.has(r)) k.parts.set(r, new Set()); k.parts.get(r)!.add(p)
+      }
+    } else if (n.parts == null) {
       // import d'avant 0.3.8 : une note par origine, sans la liste de ses fichiers
+      const imported = typeof n.imported === 'number' ? n.imported : 0
       const prev = k.legacy.get(n.origin)
       const names = group ? namesIn(n.doc, prev?.names) : undefined
-      k.legacy.set(n.origin, { imported: Math.max(prev?.imported ?? 0, n.imported ?? 0) || undefined, names })
+      k.legacy.set(n.origin, { imported: Math.max(prev?.imported ?? 0, imported) || undefined, names })
+      const root = rootOf(n.origin)
+      if (root) {
+        const r = k.roots!.get(root) ?? { shown: new Set<string>() }
+        r.last = Math.max(r.last ?? 0, imported) || undefined
+        // images montrées par les notes d'un .md (pas par une note « Images » : celles-là ont leur propre règle)
+        if (!group) namesIn(n.doc, r.shown)
+        k.roots!.set(root, r)
+      }
     }
   }
   return k
+}
+
+/** « dossier:Racine/… » → « dossier:Racine/ » (undefined : pas un import de dossier, ou fichier à la racine). */
+function rootOf(origin: string): string | undefined {
+  if (!origin.startsWith('dossier:')) return undefined
+  const i = origin.indexOf('/', 8)
+  return i > 8 ? origin.slice(0, i + 1) : undefined
+}
+
+/** Dossiers racines des imports d'avant 0.3.8, si knownFrom ne les a pas donnés (Known construit à la main). */
+function rootsOf(k: Known): NonNullable<Known['roots']> {
+  const m: NonNullable<Known['roots']> = new Map()
+  for (const [o, v] of k.legacy) {
+    const root = rootOf(o)
+    if (!root) continue
+    const r = m.get(root) ?? { shown: new Set<string>() }
+    r.last = Math.max(r.last ?? 0, v.imported ?? 0) || undefined
+    m.set(root, r)
+  }
+  return m
 }
 
 /** Ancienne forme (ensemble d'origines) : chaque origine vaut « tout est importé ». */
@@ -115,7 +155,7 @@ const fromOrigins = (s: Set<string>): Known => ({
   legacy: new Map([...s].map((o) => [o, {}])),
 })
 
-type Status = 'new' | 'already' | 'changed'
+type Status = 'new' | 'already' | 'changed' | 'unsure'
 function statusOf(e: Entry, k: Known, groupOrigin?: string): Status {
   const mine = k.parts.get(e.rel)
   if (mine) return mine.has(partOf(e)) ? 'already' : 'changed'
@@ -127,14 +167,13 @@ function statusOf(e: Entry, k: Known, groupOrigin?: string): Status {
     if (g.imported === undefined || e.file.lastModified <= g.imported) return 'already'
     return g.names?.has(e.name) ? 'changed' : 'new'
   }
-  // audit v4 (cible I1) : image d'un dossier importé avant la 0.3.8 sans note « Images » (montrée par ses .md,
-  // ex. coffre Obsidian) : déjà là au dernier import de ce dossier = sans doute déjà importée, mais sa date ne
-  // le prouve pas (copie qui garde sa date) : signalée, reprise seulement si on coche la case ; plus récente = nouvelle
+  // image d'un dossier importé avant la 0.3.8 sans note « Images » (montrée par ses .md, ex. coffre Obsidian),
+  // déjà là au dernier import de ce dossier : nommée par une de ses notes = déjà importée ; sinon (alt personnalisé,
+  // copie qui garde sa date…) Trame ne peut pas en être sûr : à part, reprise seulement si on le demande.
+  // Plus récente que le dernier import : nouvelle.
   if (e.kind === 'image' || e.kind === 'video') {
-    const root = originOf(e.rel.split(/[\\/]/)[0] + '/')
-    let last: number | undefined, seen = false
-    for (const [o, v] of k.legacy) if (o.startsWith(root)) { seen = true; if (v.imported !== undefined) last = Math.max(last ?? 0, v.imported) }
-    if (seen && (last === undefined || e.file.lastModified <= last)) return 'changed'
+    const r = k.roots?.get(originOf(e.rel.split(/[\\/]/)[0] + '/'))
+    if (r && (r.last === undefined || e.file.lastModified <= r.last)) return r.shown.has(baseName(e.name)) || r.shown.has(e.name) ? 'already' : 'unsure'
   }
   return 'new'
 }
@@ -143,15 +182,17 @@ function statusOf(e: Entry, k: Known, groupOrigin?: string): Status {
  * Fichiers choisis → plan d'import (rien n'est écrit). existing = ce qui est déjà importé (knownFrom),
  * ou un ensemble d'origines. withChanged : reprendre aussi les fichiers déjà importés mais modifiés depuis.
  */
-export function planImport(files: InFile[], existing: Set<string> | Known = new Set(), opts: { withChanged?: boolean } = {}): Plan {
-  const known = existing instanceof Set ? fromOrigins(existing) : existing
+export function planImport(files: InFile[], existing: Set<string> | Known = new Set(), opts: { withChanged?: boolean; withUnsure?: boolean } = {}): Plan {
+  const k0 = existing instanceof Set ? fromOrigins(existing) : existing
+  const known = k0.roots ? k0 : { ...k0, roots: rootsOf(k0) }
   const take = (st: Status, n = 1) => {
     if (st === 'already') { plan.already += n; return false }
     if (st === 'changed' && !opts.withChanged) { plan.changed += n; return false }
+    if (st === 'unsure' && !opts.withUnsure) { plan.unsure += n; return false }
     return true
   }
   const counts = Object.fromEntries(['pdf', 'word', 'md', 'text', 'code', 'html', 'image', 'video', 'other'].map((k) => [k, 0])) as Record<Kind, number>
-  const plan: Plan = { root: '', singles: [], groups: [], embedded: new Map(), media: [], folders: [], skipped: [], already: 0, changed: 0, counts, bytes: 0 }
+  const plan: Plan = { root: '', singles: [], groups: [], embedded: new Map(), media: [], folders: [], skipped: [], already: 0, changed: 0, unsure: 0, counts, bytes: 0 }
   const groups = new Map<string, Group>()
   const folders = new Set<string>()
   for (const { file, rel } of [...files].sort((a, b) => a.rel.localeCompare(b.rel, 'fr', { numeric: true }))) {
@@ -190,6 +231,49 @@ export function planImport(files: InFile[], existing: Set<string> | Known = new 
   }
   plan.folders = [...folders]
   return plan
+}
+
+/** Ce que la fenêtre d'import dit d'abord, d'après le plan (fonction pure, testée). */
+export type FirstStep =
+  | { kind: 'close'; body: string }
+  | { kind: 'changed'; body: string }
+  | { kind: 'summary' }
+export function firstStep(plan: Pick<Plan, 'singles' | 'groups' | 'already' | 'changed' | 'unsure'>): FirstStep {
+  if (plan.singles.length + plan.groups.length) return { kind: 'summary' }
+  if (plan.changed) return { kind: 'changed', body: `Ce dossier est déjà importé (${plan.already} fichier(s)), mais ${plan.changed} fichier(s) ont changé depuis (ou viennent d'un autre dossier du même nom). Les réimporter ? (nouvelles notes ; les anciennes sont gardées)` }
+  // images d'un import d'avant 0.3.8 que Trame ne peut pas vérifier : rien n'a changé, on ne pousse pas à les reprendre
+  if (plan.unsure) return { kind: 'close', body: `Tout ce dossier est déjà importé (${plan.already ? `${plan.already} fichier(s) ; ` : ''}${plan.unsure} image(s) sans doute déjà dans tes notes). Rien de nouveau.` }
+  if (plan.already) return { kind: 'close', body: `Tout ce dossier est déjà importé (${plan.already} fichier(s)). Rien de nouveau.` }
+  return { kind: 'close', body: 'Je ne trouve aucun fichier à importer dans ce dossier.' }
+}
+
+/** Case du résumé pour les images « peut-être déjà là » (décochée). */
+export const unsureLabel = (n: number) => ` Importer aussi ${n} image(s) peut-être déjà là (présentes au premier import, fait avant la 0.3.8 ; elles iront dans une note « Images », en double si elles sont déjà dans tes notes)`
+
+/** Images et vidéos montrées par un .md (mêmes règles que mdToHtml, sans rien convertir). */
+export function shownIn(md: string, from: Entry, r: Resolver): Entry[] {
+  const t = shieldCode(frontMatter(md.replace(/^\uFEFF/, ''))).text
+  const out: Entry[] = []
+  const add = (e?: Entry) => { if (e && (e.kind === 'image' || e.kind === 'video')) out.push(e) }
+  for (const m of t.matchAll(/!\[\[([^\]]+)\]\]/g)) add(r.file(m[1], from))
+  for (const m of t.matchAll(/!\[([^\]]*)\]\(<?([^)>]+?)>?(?:\s+"[^"]*")?\)/g)) if (!/^[a-z]+:/i.test(m[2])) add(r.file(m[2], from))
+  return out
+}
+
+/**
+ * Nombre de notes que l'import créera : une note « Images » dont toutes les images sont montrées par un .md
+ * du plan n'est pas créée (elles vont dans la note du .md). Lit les .md (léger : rien n'est converti).
+ */
+export async function notesToCreate(plan: Plan): Promise<number> {
+  const all = plan.singles.length + plan.groups.length
+  const mds = plan.singles.filter((e) => e.kind === 'md')
+  if (!mds.length || !plan.groups.some((g) => g.kind === 'images')) return all
+  const r = new Resolver(plan)
+  const shown = new Set<string>()
+  for (const e of mds) {
+    try { for (const x of shownIn(await e.file.text(), e, r)) shown.add(x.rel) } catch { /* illisible : sa note sera en erreur, ses images restent dans « Images » */ }
+  }
+  return plan.singles.length + plan.groups.filter((g) => g.entries.some((e) => !shown.has(e.rel))).length
 }
 
 const mo = (n: number) => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko'

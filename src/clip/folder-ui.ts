@@ -6,7 +6,7 @@ import { docxToDoc } from './docs'
 import { clipHtml } from './web'
 import {
   planImport, Resolver, mdToHtml, htmlToDoc, textToDoc, codeToDoc, groupDoc, groupTitle, makeNote,
-  folderName, originOf, baseName, sizeLabel, knownFrom, partOf, type Entry, type InFile, type Plan,
+  folderName, originOf, baseName, sizeLabel, knownFrom, partOf, firstStep, notesToCreate, unsureLabel, type Entry, type InFile, type Plan,
 } from './folder'
 import { pdfToDoc, type PdfMode } from './pdf'
 
@@ -33,18 +33,21 @@ export async function openFolderImport(app: App) {
   if (!files.length) return
   const known = knownFrom(app.store.notes.values())
   let plan = planImport(files, known)
-  let nNotes = plan.singles.length + plan.groups.length
-  if (!nNotes && !plan.changed) {
-    await dialog({ title: '📁 Importer un dossier', body: plan.already ? `Tout ce dossier est déjà importé (${plan.already} fichier(s)). Rien de nouveau.` : 'Je ne trouve aucun fichier à importer dans ce dossier.', cancel: false })
+  let withChanged = false
+  const first = firstStep(plan)
+  if (first.kind === 'close') {
+    await dialog({ title: '📁 Importer un dossier', body: first.body, ok: 'Fermer', cancel: false })
     return
   }
-  if (!nNotes) {
+  if (first.kind === 'changed') {
     // seulement des fichiers déjà importés mais modifiés depuis (ou d'un autre dossier du même nom)
-    const again = await dialog({ title: '📁 Importer un dossier', body: `Ce dossier est déjà importé (${plan.already} fichier(s)), mais ${plan.changed} fichier(s) ont changé depuis (ou viennent d'un autre dossier du même nom). Les réimporter ? (nouvelles notes ; les anciennes sont gardées)`, ok: 'Réimporter' })
+    const again = await dialog({ title: '📁 Importer un dossier', body: first.body, ok: 'Réimporter' })
     if (!again) return
-    plan = planImport(files, known, { withChanged: true })
-    nNotes = plan.singles.length + plan.groups.length
+    withChanged = true
+    plan = planImport(files, known, { withChanged })
   }
+  // les images montrées par un .md vont dans sa note : sa note « Images » n'est pas créée
+  const nNotes = await notesToCreate(plan)
 
   // ---- résumé avant import
   const counts = KIND_LABEL.filter(([k]) => plan.counts[k]).map(([k, l]) => `${plan.counts[k]} ${l}${plan.counts[k] > 1 && !l.includes('/') ? 's' : ''}`)
@@ -54,6 +57,7 @@ export async function openFolderImport(app: App) {
     h('option', { value: 'attach', textContent: 'Pièce jointe seulement (le plus rapide)' }))
   const orig = h('input', { type: 'checkbox' })
   const changedBox = h('input', { type: 'checkbox' })
+  const unsureBox = h('input', { type: 'checkbox' })
   const big = plan.singles.filter((e) => e.kind === 'pdf').reduce((a, e) => a + e.file.size, 0)
   const body = h('div', { class: 'imp-report' },
     h('p', { innerHTML: '' }, h('b', { textContent: plan.root || 'Dossier' }), ` : ${plan.singles.length + plan.groups.reduce((a, g) => a + g.entries.length, 0)} fichier(s) (${sizeLabel(plan.bytes)}), ${plan.folders.length} dossier(s).`),
@@ -67,13 +71,14 @@ export async function openFolderImport(app: App) {
       h('label', { class: 'cm-opt' }, orig, ' Joindre aussi le PDF d’origine (ouvrable d’un clic, prend plus de place)')) : null,
     plan.already ? h('p', { class: 'muted', textContent: `${plan.already} fichier(s) déjà importé(s) : ignorés (pas de doublon).` }) : null,
     plan.changed ? h('label', { class: 'cm-opt' }, changedBox, ` Réimporter aussi ${plan.changed} fichier(s) déjà importé(s) mais modifié(s) depuis, ou d'un autre dossier du même nom (nouvelles notes ; les anciennes sont gardées)`) : null,
+    plan.unsure ? h('label', { class: 'cm-opt' }, unsureBox, unsureLabel(plan.unsure)) : null,
     plan.skipped.length ? h('div', {}, h('p', { class: 'warn', textContent: `⚠ ${plan.skipped.length} fichier(s) ignoré(s) :` }),
       h('ul', { class: 'imp-list' }, ...plan.skipped.slice(0, 50).map((s) => h('li', { textContent: `${s.rel} — ${s.why}` })), plan.skipped.length > 50 ? h('li', { textContent: '…' }) : null)) : null,
     h('p', { class: 'muted', textContent: 'Tes fichiers ne sont pas modifiés. Tu peux continuer à utiliser Trame pendant l’import, et l’arrêter à tout moment (ce qui est déjà importé reste).' }),
   )
   const ok = await dialog({ title: '📁 Importer un dossier', body, ok: `Importer ${nNotes} note(s)`, wide: true })
   if (!ok) return
-  if (changedBox.checked) plan = planImport(files, known, { withChanged: true })
+  if (changedBox.checked || unsureBox.checked) plan = planImport(files, known, { withChanged: withChanged || changedBox.checked, withUnsure: unsureBox.checked })
   await runImport(app, plan, { mode: (mode.value as PdfMode) || 'pages', withOriginal: orig.checked })
 }
 
