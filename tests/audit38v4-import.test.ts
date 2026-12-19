@@ -175,3 +175,16 @@ describe('M2 : import de l’ancien carnet', () => {
     expect(s2.folders).toContain('Dossier vide créé dans Trame')
   })
 })
+
+describe('audit v4 ciblé I1 : réimport d’un coffre Obsidian importé en 0.3.7', () => {
+  const T0 = 1_700_000_000_000
+  const f = (rel: string, body = 'x', lastModified = T0) => ({ rel, file: new File([body], rel.split('/').pop()!, { lastModified }) })
+  it('les images montrées par les .md ne reviennent pas en double ; une image plus récente est nouvelle', () => {
+    const n = makeNote('a', 'a', 'Vault', { type: 'doc', content: [] }, originOf('Vault/a.md'), T0 + 1000)
+    const plan = planImport([f('Vault/a.md', '![[img.png]]'), f('Vault/attachments/img.png', 'PNG')], knownFrom([n]))
+    expect(plan.groups.length).toBe(0)
+    expect(plan.already).toBe(2)
+    const plan2 = planImport([f('Vault/a.md', '![[img.png]]'), f('Vault/attachments/img.png', 'PNG'), f('Vault/attachments/new.png', 'N', T0 + 5000)], knownFrom([n]))
+    expect(plan2.groups.map((g) => g.entries.map((e) => e.name))).toEqual([['new.png']])
+  })
+})
