@@ -2,14 +2,6 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
-## Non publié
-
-- Partage : au plus 4 personnes reçoivent en même temps la version complète d'un même lien, et l'envoi est borné dans le temps : quelqu'un qui ouvre le lien sans rien lire ne garde plus la place 10 minutes. La 5ᵉ personne lit un message clair (« réessaie dans quelques minutes ») au lieu d'attendre.
-- Partage : la fenêtre de création d'un lien et la page Confidentialité disent que l'adresse IPv6 publique du PC n'est pas masquée, et que le repérage « même box » peut se tromper.
-- Page d'un lien : ⓘ ouvre l'explication dès le premier clic, un seul bandeau quand l'auteur est hors ligne, « 🔔 Me prévenir », pastilles plus contrastées, case cochée bien visible, noms à tirets (RTR-EDGE-01) plus coupés dans les tableaux, plus de bande grise au bord des tableaux.
-- Une création de lien abandonnée s'arrête vraiment ; le rangement des anciens partages ne fige plus l'écran au premier lancement.
-- Point de rendez-vous : compilé et empaqueté à chaque essai (CI) ; les refus pour limite sont comptés par paquets.
-
 ## 0.3.8
 
 ### En bref
@@ -22,6 +14,16 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### Détails
 
+- Partage : au plus 4 personnes reçoivent en même temps la version complète d'un même lien, et l'envoi est borné dans le temps : quelqu'un qui ouvre le lien sans rien lire ne garde plus la place 10 minutes. La 5ᵉ personne lit un message clair (« réessaie dans quelques minutes ») au lieu d'attendre.
+- Partage : la fenêtre de création d'un lien et la page Confidentialité disent que l'adresse IPv6 publique du PC n'est pas masquée, et que le repérage « même box » peut se tromper.
+- Page d'un lien : ⓘ ouvre l'explication dès le premier clic, un seul bandeau quand l'auteur est hors ligne, « 🔔 Me prévenir », pastilles plus contrastées, case cochée bien visible, noms à tirets (RTR-EDGE-01) qui ne sont plus coupés en deux dans les tableaux, plus de bande grise au bord des tableaux.
+- Une création de lien abandonnée s'arrête vraiment ; le rangement des anciens partages ne fige plus l'écran au premier lancement.
+- Point de rendez-vous : compilé et empaqueté à chaque essai (CI) ; les refus pour limite sont comptés par paquets.
+- Synchro : une image retirée de cet appareil par « Alléger » revient toute seule dès qu'une note d'ici en a de nouveau besoin (elle était restée dans ton stockage). L'annulation de « Ranger mes notes » reste proposée après un rechargement, et elle est propre à chaque appareil.
+- Trame.exe : un dossier de synchro réglé avant la 0.3.0 n'est repris que s'il contient bien un coffre.
+- Démarrage un peu plus léger (les styles du partage sont chargés seulement quand tu crées un lien), et le NAS évite une relecture quand le serveur le permet.
+- Après un déverrouillage, le curseur revient dans la note, à sa place. La barre du haut tient sur une ligne entre 761 et 900 px de large, avec un menu des dossiers lisible.
+- Petits défauts : ombre des tableaux visible en sombre, « 🚫 Image retirée » affiché dans le panneau de l'IA et plus dans la note, meilleurs contrastes (puce IA, « ✓ Terminer » du dessin), journal de diagnostic caché dans le dessin, aide Ctrl+K juste, tailles en Ko sous 1 Mo.
 - Partage : une demande qui ne prouve pas en 15 s qu'elle a le lien est lâchée (avant, 8 fausses demandes bloquaient le partage 10 minutes). Seuls les ports que Windows donne à WebRTC (49152 à 65535) peuvent être ouverts sur la box.
 - Partage : le choix « PDF autorisé » est rangé chiffré dans le lien : retoucher le lien ne le débloque plus. La réception de la version complète est plafonnée, et la page n'attend plus sans fin les aperçus d'images quand le navigateur ne sait pas les décoder.
 - Partage : le point de rendez-vous met dehors les connexions qui ne se présentent pas. Il refuse les messages inconnus, efface les « Prévenez-moi » d'un lien révoqué et dit « expiré » plutôt qu'« introuvable » pour un lien échu.

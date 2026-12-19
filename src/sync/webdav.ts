@@ -210,8 +210,9 @@ export class WebDavStorage implements Storage {
       // dossier quand il y a beaucoup d'écritures, au lieu d'un par fichier)
       const t = `?w${++this.seq}:${name}`
       // notes et réglages : l'empreinte du contenu écrit est gardée pour être comparée (voir settle) ; l'ETag
-      // rendu par le serveur pour ce contenu (MOVE, sinon PUT : Apache le garde au renommage) évite de le relire
-      const etag = strongEtag(m) ?? strongEtag(p)
+      // rendu par le serveur pour le renommage (MOVE) évite de le relire. audit 0.3.8 quater (M2) : jamais celui
+      // du PUT : un ETag « date à la seconde + taille » pourrait être celui d'une écriture d'ailleurs faite entre-temps
+      const etag = strongEtag(m)
       this.pending.set(name, { tmp: t, size: data.length, ...(SMALL.test(name) ? { sum: await digest(data), ...(etag ? { etag } : {}) } : {}) })
       return t
     }
@@ -233,7 +234,7 @@ export class WebDavStorage implements Storage {
    * différent, il garde la provisoire (le passage suivant le compare et traite le vrai conflit). Relu après :
    * une écriture d'ailleurs faite entre les deux se voit dans le contenu ; faite après, elle change l'empreinte.
    * audit 0.3.8 bis (perfs M6) : pas de relecture quand l'empreinte relevée EST l'ETag fort que le serveur a
-   * rendu pour notre écriture (PUT ou MOVE) : une écriture d'ailleurs, faite entre-temps, l'aurait changé.
+   * rendu pour notre renommage (MOVE) : une écriture d'ailleurs, faite entre-temps, l'aurait changé.
    * Sinon (ETag absent, faible, ou changé au renommage) : relu et comparé comme avant, par son SHA-256.
    */
   async settle(): Promise<Map<string, string>> {

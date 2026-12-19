@@ -85,7 +85,7 @@ const FAIL: Record<string, string> = {
   rdv: 'Le point de rendez-vous de Trame est injoignable pour l’instant (connexion ?).',
   limite: 'Trop de demandes sont parties de ta connexion en peu de temps. Attends une minute, puis réessaie.',
   denied: 'L’appareil de l’auteur a refusé ce lien.',
-  busy: 'Trop de personnes lisent ce lien en ce moment sur l’appareil de l’auteur. Réessaie dans quelques minutes.',
+  busy: 'L’appareil de l’auteur envoie déjà ses notes à beaucoup de personnes en ce moment. Réessaie dans quelques minutes.',
 }
 const GONE = 'L’auteur a retiré ce partage, ou il a expiré : il ne se lit plus. Demande un nouveau lien à la personne qui te l’a envoyé.'
 const ABOUT = 'Ce lien contient une version allégée de la note (texte, schémas, aperçus des images), lisible même quand l’auteur est hors ligne, tant qu’il ne l’a pas révoquée. La version complète arrive en direct de l’appareil de l’auteur, quand Trame y est ouverte. Tout est chiffré : seul ce lien permet de lire la note, et il ne s’ouvre plus dès que l’auteur le retire ou qu’il expire.'

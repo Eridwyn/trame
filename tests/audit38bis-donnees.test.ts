@@ -108,6 +108,27 @@ describe('M2. fichier joint retiré d’ici, de nouveau utilisé', () => {
     expect(await db.rawGet('assets', Y)).toBeUndefined()
   })
 
+  it('audit quater I1 : sans changement ici, les passages suivants ne relisent pas tout le coffre', async () => {
+    const st = new Counting()
+    const { A, id } = await trimmedImages(st)
+    let calls = 0
+    const run = async () => {
+      await A.use(); await A.store.flush()
+      await syncOnce(A.vault, st, { isDirty: (n) => A.store.isDirty(n), usedAssets: () => { calls++; return usedAssets(A.store.active) }, allowMassDeletion: () => false }, STATE_KEY)
+      await A.store.load()
+    }
+    await run(); calls = 0
+    await run(); await run()
+    expect(calls).toBe(0)
+    // une note change ici : le relevé est refait (au plus une fois par tour), puis plus rien
+    await A.use(); A.store.update(id, { doc: para('autre texte') })
+    await run()
+    expect(calls).toBeGreaterThan(0)
+    expect(calls).toBeLessThanOrEqual(2)
+    calls = 0
+    await run()
+    expect(calls).toBe(0)
+  })
   it('à l’affichage : relu dans le stockage quand une note d’ici en a besoin, et demandé une seule fois s’il n’y est pas', async () => {
     const st = new Counting()
     const { A, X, Y } = await trimmedImages(st)

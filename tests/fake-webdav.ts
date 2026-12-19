@@ -45,7 +45,7 @@ export class FakeDav {
         if (!f) return { status: 404 }
         const dest = decodeURIComponent(new URL(headers.destination).pathname)
         if (this.files.has(dest) && headers.overwrite === 'F') return { status: 412 }
-        this.files.delete(path); this.files.set(dest, this.apache ? f : { ...f, etag: `"e${++this.n}"` }); this.touch(this.parent(path)); this.touch(this.parent(dest)); return { status: 201 }
+        this.files.delete(path); this.files.set(dest, this.apache ? f : { ...f, etag: `"e${++this.n}"` }); this.touch(this.parent(path)); this.touch(this.parent(dest)); return { status: 201, ...(this.apache ? { headers: { ETag: this.files.get(dest)!.etag } } : {}) }
       }
       case 'PROPFIND': {
         const depth = headers.depth ?? 'infinity'

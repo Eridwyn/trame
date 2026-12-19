@@ -233,6 +233,9 @@ async function sealedEnv(store: db.StoreName, key: IDBValidKey, rec: unknown): P
  * Une synchro complète avec un endroit. `stateKey` : où garder la « base » de CET endroit. Trame.exe
  * synchronise plusieurs endroits l'un après l'autre (coffre local + Drive ou NAS), chacun avec la sienne.
  */
+/** dernier relevé des fichiers joints utilisés, par endroit (voir keptUsed) */
+const keptCache = new Map<string, { sig: string; ids: Set<string> }>()
+
 export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stateKey = STATE_KEY): Promise<SyncReport> {
   const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false, headerLost: [], quick: false }
   if (!vault.header || !vault.unlocked) throw new db.LockedError()
@@ -611,6 +614,21 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       return true
     }
     let used: Set<string> | null = null
+    /**
+     * audit 0.3.8 quater (I1) : fichiers joints retirés d'ici gardés dans le stockage. Les revoir à chaque
+     * passage déchiffrerait tout le coffre (usedAssets) : le résultat est gardé tant que rien d'autre que
+     * les fichiers joints n'a changé ici (empreintes des notes, versions, réglages).
+     */
+    const keptUsed = async (): Promise<Set<string>> => {
+      if (used) return used
+      let sig = ''
+      for (const [n, l] of local) if (l.store !== 'assets') sig += n + ':' + l.hash + ';'
+      const c = keptCache.get(stateKey)
+      if (c && c.sig === sig) return (used = c.ids)
+      used = await hooks.usedAssets()
+      keptCache.set(stateKey, { sig, ids: used })
+      return used
+    }
     /** Une heure de version libre ici ET dans le stockage (une version d'un autre appareil n'est jamais écrasée). */
     const freeVersionT = async (noteId: string, t: number): Promise<number> => {
       const taken = new Set((await db.getAllByIndex<Version>('versions', 'byNote', noteId)).map((v) => v.t))
@@ -682,8 +700,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           // liste des versions retirées, rien n'est lu pour les autres. Une fois ici, il n'est plus « absent ».
           const id = keptAssets.get(name)
           if (id && name.startsWith('a/')) {
-            used ??= await hooks.usedAssets()
-            if (used.has(id)) { hooks.busy?.(); await download(name); return }
+            if ((await keptUsed()).has(id)) { hooks.busy?.(); await download(name); return }
             keptUnused.push(name)
           }
           // retiré d'ici seulement : le stockage le garde, on ne le retélécharge pas (base gardée à jour)
