@@ -619,13 +619,17 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
      * passage déchiffrerait tout le coffre (usedAssets) : le résultat est gardé tant que rien d'autre que
      * les fichiers joints n'a changé ici (empreintes des notes, versions, réglages).
      */
+    let keptIds: Set<string> | null = null
     const keptUsed = async (): Promise<Set<string>> => {
+      // le relevé gardé ne sert qu'à retélécharger, jamais à supprimer (il ignore les notes en mémoire
+      // pas encore écrites) : il reste à part de `used`, celui des branches qui suppriment
       if (used) return used
+      if (keptIds) return keptIds
       let sig = ''
       for (const [n, l] of local) if (l.store !== 'assets') sig += n + ':' + l.hash + ';'
       const c = keptCache.get(stateKey)
-      if (c && c.sig === sig) return (used = c.ids)
-      used = await hooks.usedAssets()
+      if (c && c.sig === sig) return (keptIds = c.ids)
+      used ??= await hooks.usedAssets()
       keptCache.set(stateKey, { sig, ids: used })
       return used
     }

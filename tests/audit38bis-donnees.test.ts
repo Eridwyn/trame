@@ -129,6 +129,22 @@ describe('M2. fichier joint retiré d’ici, de nouveau utilisé', () => {
     await run()
     expect(calls).toBe(0)
   })
+  it('audit quater I1-a : le relevé gardé ne sert jamais à supprimer une image du stockage', async () => {
+    const st = new Counting()
+    const { A, id } = await trimmedImages(st)
+    await A.use()
+    const Z = (await assets.fromFile(new Blob([new Uint8Array([7, 8, 9])], { type: 'image/png' }))).slice(6)
+    await A.sync(st)
+    await A.use(); A.store.update(id, { doc: para('change') }); await A.sync(st)
+    await A.sync(st) // relevé gardé (sans Z)
+    expect([...st.files.keys()].filter((n) => n.startsWith('a/')).length).toBe(3)
+    // Z effacé ici, mais une note encore en mémoire (pas écrite) l'utilise : il doit rester dans le stockage
+    await A.use(); await db.del('assets', [Z])
+    await syncOnce(A.vault, st, { isDirty: () => false, usedAssets: async () => { const s = await usedAssets(A.store.active); s.add(Z); return s }, allowMassDeletion: () => false }, STATE_KEY)
+    await A.use()
+    expect([...st.files.keys()].filter((n) => n.startsWith('a/')).length).toBe(3)
+    expect(await db.rawGet('assets', Z)).toBeDefined()
+  })
   it('à l’affichage : relu dans le stockage quand une note d’ici en a besoin, et demandé une seule fois s’il n’y est pas', async () => {
     const st = new Counting()
     const { A, X, Y } = await trimmedImages(st)
@@ -230,7 +246,7 @@ describe('M1. annulation du rangement par l’IA', () => {
   })
 })
 
-describe('perfs M6. WebDAV : pas de relecture quand le serveur a rendu l’ETag de notre écriture', () => {
+describe('WebDAV : toujours relu et comparé, même avec un ETag (audit quater M2)', () => {
   const URL_NAS = 'https://nas.local:5006/home/Trame'
   const nas = async (mode: FakeDav['apache']) => {
     const dav = new FakeDav(); dav.dirs.add('/home/'); dav.apache = mode
@@ -240,15 +256,15 @@ describe('perfs M6. WebDAV : pas de relecture quand le serveur a rendu l’ETag 
   }
   const gets = (dav: FakeDav) => dav.requests.filter((r) => r.startsWith('GET ')).length
 
-  it('ETag fort rendu et gardé au renommage : aucune relecture, vraie empreinte prise', async () => {
+  it('ETag fort rendu au renommage : relu quand même (un ETag « date + taille » ne prouve rien), vraie empreinte prise', async () => {
     const { dav, st } = await nas('strong')
     const names = Array.from({ length: 10 }, (_, i) => 'n/note' + i) // relevé groupé (≥ 8)
     const tmps = await Promise.all(names.map((n, i) => st.write(n, new Uint8Array([i, 1, 2]))))
     const one = await st.write('m/folders', new Uint8Array([9])) // relevé un par un
     const before = gets(dav)
     const m = await st.settle()
-    expect(gets(dav) - before).toBe(0)
-    expect(st.rereads).toBe(0)
+    expect(gets(dav) - before).toBe(11)
+    expect(st.rereads).toBe(11)
     const list = new Map((await st.list()).map((f) => [f.name, f.fp]))
     names.forEach((n, i) => expect(m.get(tmps[i])).toBe(list.get(n)))
     expect(m.get(one)).toBe(list.get('m/folders'))
