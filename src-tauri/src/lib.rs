@@ -90,6 +90,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             coffre::trame_lieux,
             coffre::dossier_info,
+            coffre::dossiers_anciens,
             coffre::choisir_dossier,
             coffre::coffre_lister,
             coffre::coffre_lire,

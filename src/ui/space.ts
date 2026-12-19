@@ -31,6 +31,11 @@ async function show(app: App, why: 'typing' | 'menu') {
   await app.space.check().catch((e) => console.warn('Trame : lecture de la place', e))
   const full = app.space.full
   const u = usage(app)
+  // audit 0.3.8 : onglet en lecture seule : il n'écrit rien, donc ni « Alléger » ni « Supprimer… » (l'onglet qui
+  // écrit synchronise, lui : alléger ici effacerait des versions sans savoir si elles sont envoyées)
+  const ro = app.readOnly
+  // synchro RÉGLÉE (pas seulement démarrée dans cet onglet)
+  const synced = await app.sync.configured()
   const intro = h('div', { class: 'space-intro' })
   if (full) {
     intro.append(
@@ -41,6 +46,7 @@ async function show(app: App, why: 'typing' | 'menu') {
   } else {
     intro.append(h('p', { textContent: (u ? `Stockage : ${u}. ` : '') + (app.space.level === 'near' ? 'Il sera bientôt plein : au-delà, les notes passeront en lecture seule pour ne rien perdre.' : 'Il reste de la place.') }))
   }
+  if (ro) intro.append(h('p', { class: 'warn-text space-ro', textContent: 'Trame est ouverte dans un autre onglet : celui-ci est en lecture seule. Ferme l’autre onglet de Trame (ou libère la place depuis celui-là) pour alléger l’historique ou supprimer une note.' }))
 
   // 1. alléger l'historique
   const keepSel = h('select', { class: 'dlg-in small' })
@@ -56,6 +62,7 @@ async function show(app: App, why: 'typing' | 'menu') {
   const compute = async () => {
     const my = ++seq
     plan = null; lightenB.disabled = true; planOut.textContent = 'Calcul de la place gagnée…'; waitOut.hidden = true
+    if (ro) { planOut.textContent = 'Impossible depuis un onglet en lecture seule.'; return }
     try {
       // synchro réglée : seules les versions déjà envoyées au stockage synchronisé peuvent être retirées d'ici
       const p = await planLighten(Number(keepSel.value), app.store.memoryDocs(), await app.sync.sentTest())
@@ -77,8 +84,7 @@ async function show(app: App, why: 'typing' | 'menu') {
   keepSel.onchange = () => void compute()
   lightenB.onclick = async () => {
     const p = plan
-    if (!p?.versions) return
-    const synced = app.sync.connected()
+    if (!p?.versions || app.readOnly) return
     const body = synced
       ? `${p.versions} ancienne(s) version(s) seront retirées de cet appareil seulement (environ ${fmtBytes(planBytes(p))} gagnés ici). Ton stockage synchronisé (Google Drive, NAS ou dossier) garde tout l’historique, et tes autres appareils aussi : si tu ouvres une de ces versions, Trame ira la chercher là-bas. Tes notes ne changent pas, et les versions de sauvetage restent.`
       : `${p.versions} ancienne(s) version(s) seront supprimées de cet appareil (environ ${fmtBytes(planBytes(p))}). Aucune synchro n’est réglée : elles n’existent nulle part ailleurs, impossible de les retrouver ensuite. Tes notes ne changent pas, et les versions de sauvetage restent.`
@@ -86,7 +92,8 @@ async function show(app: App, why: 'typing' | 'menu') {
     if (!ok) return
     lightenB.disabled = true
     try {
-      const r = await applyLighten(p, app.store.memoryDocs())
+      // audit 0.3.8 : synchro en pause le temps d'alléger (un passage qui la croise ne doit rien effacer ailleurs)
+      const r = await app.sync.paused(() => applyLighten(p, app.store.memoryDocs(), app.store))
       toast(`Historique allégé sur cet appareil : ${r.versions} version(s)${r.assets ? `, ${r.assets} fichier(s) joint(s)` : ''} retirés`)
       await after()
     } catch (e) { toast('Allègement impossible : ' + (e instanceof Error ? e.message : String(e))) }
@@ -103,16 +110,16 @@ async function show(app: App, why: 'typing' | 'menu') {
     for (const n of list) {
       const openB = h('button', { type: 'button', class: 'btn small', textContent: 'Ouvrir' })
       openB.onclick = () => { closeDlg(); app.open(n.id, true) }
-      const delB = h('button', { type: 'button', class: 'btn small danger', textContent: 'Supprimer…' })
+      const delB = h('button', { type: 'button', class: 'btn small danger', textContent: 'Supprimer…', disabled: ro })
       delB.setAttribute('aria-label', `Supprimer définitivement ${n.title}`)
       delB.onclick = async () => {
         const ok = await dialog({ title: 'Supprimer définitivement ?', body: `« ${n.title} » (${fmtBytes(n.bytes)}), ses versions et les fichiers joints que plus rien n’utilise seront effacés. Impossible d’annuler.`, ok: 'Supprimer', danger: true })
-        if (!ok) return
+        if (!ok || app.readOnly) return
         const note = app.store.get(n.id)
         const files = note ? assetsOf(note.doc) : []
         try {
           await app.purgeNote(n.id)
-          const freed = await freeAssets(files, app.store.memoryDocs())
+          const freed = await freeAssets(files, app.store.memoryDocs(), app.store)
           toast(`Note supprimée${freed ? `, ${freed} fichier(s) joint(s) libéré(s)` : ''}`)
           await after()
         } catch (e) { toast('Suppression impossible : ' + (e instanceof Error ? e.message : String(e))) }
@@ -138,7 +145,7 @@ async function show(app: App, why: 'typing' | 'menu') {
   const body = h('div', { class: 'space-dlg' },
     intro,
     h('h4', { textContent: '1. Alléger l’historique (sur cet appareil)' }),
-    h('p', { class: 'muted small', textContent: app.sync.connected()
+    h('p', { class: 'muted small', textContent: synced
       ? 'Seulement ici : ton stockage synchronisé et tes autres appareils gardent tout l’historique ; une version retirée d’ici s’y relit quand tu l’ouvres.'
       : 'Aucune synchro n’est réglée : les versions retirées n’existeront plus nulle part.' }),
     h('label', { class: 'gp-field' }, h('span', { textContent: 'Garder ' }), keepSel),

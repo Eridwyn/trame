@@ -121,18 +121,50 @@ impl Lieux {
 }
 
 /// Dossiers choisis par la personne dans la fenêtre « Choisir un dossier » (ouverte par l'exe lui-même),
-/// retenus d'un lancement à l'autre. Les commandes du coffre n'acceptent que ces dossiers, le dossier de
-/// Trame (`@cle`) et un dossier qui contient déjà un coffre : une page piégée ne peut pas faire lire ou
-/// effacer des fichiers ailleurs sur le PC.
+/// retenus d'un lancement à l'autre. Les commandes du coffre n'acceptent que ces dossiers et le dossier de
+/// Trame (`@cle`) : une page piégée ne peut pas faire lire ou effacer des fichiers ailleurs sur le PC.
+/// Les dossiers réglés avant 0.3.0 (jamais « choisis ») sont repris une seule fois (`reprendre_anciens`).
 pub struct Choisis {
     fichier: PathBuf,
     liste: std::sync::Mutex<Vec<String>>,
+    /// reprise des anciens réglages déjà faite (à ce lancement, ou à un précédent : fichier témoin)
+    repris: std::sync::atomic::AtomicBool,
 }
+
+/// Au plus autant de dossiers repris des anciens réglages (le coffre local et le dossier en plus).
+const ANCIENS_MAX: usize = 4;
 
 impl Choisis {
     pub fn charger(fichier: PathBuf) -> Choisis {
         let liste = std::fs::read(&fichier).ok().and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok()).unwrap_or_default();
-        Choisis { fichier, liste: std::sync::Mutex::new(liste) }
+        let repris = std::sync::atomic::AtomicBool::new(fichier.with_extension("repris").exists());
+        Choisis { fichier, liste: std::sync::Mutex::new(liste), repris }
+    }
+
+    /// audit 0.3.8 (M5 de 0.3.4, sécurité n°4) : les dossiers rangés dans les réglages de la page avant 0.3.0
+    /// (`sync:native`, `sync:native-plus`) deviennent « choisis », UNE SEULE FOIS par installation (fichier
+    /// témoin, et une fois par lancement même s'il ne s'écrit pas). Ils restent ensuite permis même si leur
+    /// coffre.json disparaît un moment (resynchro OneDrive, lecteur débranché), et la règle « contient
+    /// coffre.json », qui permettait n'importe quel dossier contenant un coffre, n'a plus lieu d'être.
+    /// Rend le nombre de dossiers repris (0 : déjà fait).
+    pub fn reprendre_anciens(&self, lieux: &Lieux, formes: &[String]) -> usize {
+        use std::sync::atomic::Ordering;
+        if self.repris.swap(true, Ordering::SeqCst) {
+            return 0;
+        }
+        let mut n = 0;
+        for f in formes.iter().take(ANCIENS_MAX) {
+            if let Ok(p) = lieux.resoudre(f) {
+                self.ajouter(lieux.portable(&p));
+                n += 1;
+            }
+        }
+        let temoin = self.fichier.with_extension("repris");
+        if let Some(d) = temoin.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(&temoin, b"1");
+        n
     }
 
     /// Retient un dossier choisi (sous sa forme portable : `@cle/…`, `@lecteur/…` ou absolue).
@@ -156,10 +188,11 @@ impl Choisis {
 }
 
 impl Lieux {
-    /// Racine de coffre acceptée : dans le dossier de Trame, dans un dossier choisi, ou un dossier qui
-    /// contient déjà un coffre (coffre.json : réglages d'une version précédente, coffre déplacé…).
+    /// Racine de coffre acceptée : dans le dossier de Trame ou dans un dossier choisi (dont ceux repris des
+    /// réglages d'avant 0.3.0, voir `Choisis::reprendre_anciens`).
+    /// audit 0.3.8 : plus de règle « contient déjà un coffre.json » (tout dossier du PC qui en contient un).
     pub fn racine_permise(&self, choisis: &Choisis, p: &Path) -> bool {
-        p.starts_with(&self.racine) || choisis.contient(self, p) || p.join("coffre.json").is_file()
+        p.starts_with(&self.racine) || choisis.contient(self, p)
     }
 }
 
@@ -213,11 +246,32 @@ mod tests {
         let c2 = Choisis::charger(t.path().join("Trame").join("Trame-donnees").join("dossiers-choisis.json"));
         assert!(l.racine_permise(&c2, &choisi));
         assert!(!l.racine_permise(&c2, &ssh));
-        // un coffre déjà là (réglage d'une version précédente) : accepté
+        // un coffre déjà là, jamais choisi : refusé (audit 0.3.8, plus de règle « contient coffre.json »)
         let ancien = t.path().join("Ancien");
         std::fs::create_dir_all(&ancien).unwrap();
         std::fs::write(ancien.join("coffre.json"), b"{}").unwrap();
-        assert!(l.racine_permise(&c2, &ancien));
+        assert!(!l.racine_permise(&c2, &ancien));
+    }
+
+    #[test]
+    fn anciens_reglages_repris_une_seule_fois() {
+        let t = tempfile::tempdir().unwrap();
+        let l = Lieux::a(t.path().join("Trame"), true);
+        let f = t.path().join("Trame").join("Trame-donnees").join("dossiers-choisis.json");
+        let c = Choisis::charger(f.clone());
+        // dossier « en plus » réglé avant 0.3.0, coffre.json momentanément absent (resynchro OneDrive)
+        let plus = t.path().join("OneDrive").join("Trame-coffre");
+        let forme = plus.to_string_lossy().into_owned();
+        assert!(!l.racine_permise(&c, &plus));
+        assert_eq!(c.reprendre_anciens(&l, &[forme.clone(), "relatif".into()]), 1);
+        assert!(l.racine_permise(&c, &plus), "repris : permis même sans coffre.json");
+        // une seule fois : ni à ce lancement, ni aux suivants (fichier témoin)
+        let autre = t.path().join("Autre");
+        assert_eq!(c.reprendre_anciens(&l, &[autre.to_string_lossy().into_owned()]), 0);
+        let c2 = Choisis::charger(f);
+        assert_eq!(c2.reprendre_anciens(&l, &[autre.to_string_lossy().into_owned()]), 0);
+        assert!(!l.racine_permise(&c2, &autre));
+        assert!(l.racine_permise(&c2, &plus));
     }
 
     #[test]
