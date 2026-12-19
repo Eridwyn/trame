@@ -4,33 +4,25 @@
  * audit 0.3.8 : sorti de create.ts, et chargé à la demande, sans la version allégée (lite.ts, codage des
  * vignettes) ni la fenêtre du lien (QR code) : rien de tout ça ne pèse plus sur le démarrage.
  */
-import * as envelope from '../../crypto/envelope'
 import * as db from '../../store/db'
-import * as media from '../../store/media'
-import * as assets from '../../store/assets'
 import { fromB64, random, utf8 } from '../../crypto/bytes'
 import type { Note } from '../../model'
-import { makePage } from '../render'
 import { loadLinks, isActive } from '../links'
 import { hexOf, aesKey, b64u } from './format'
 import { putServed, delServed, listServed, queueRevoke, pendingRevokes, confirmedRevokes } from './served'
 import { hostIdOf } from '../../../rdv/src/room'
 import { startSharing, flushRevokes, setVaultHalves } from './service'
 import { cleanForShare } from '../collect'
+import { sealFull, forgetSealCache } from './full'
 
-export interface FullDoc { v: 2; title: string; html: string; expires: number | null; pdf: boolean; updated: number }
+export { sealFull }
+export type { FullDoc } from './seal-core'
 
 /** Secret d'hôte du coffre (le même sur tous mes appareils, par la synchro). */
 export async function hostSecret(): Promise<{ secret: string; hostId: string }> {
   let rec = await db.get<{ secret: string }>('meta', 'partage-hote')
   if (!rec?.secret) { rec = { secret: b64u(random(32)) }; await db.put('meta', rec, 'partage-hote') }
   return { secret: rec.secret, hostId: await hostIdOf(rec.secret) }
-}
-
-export async function sealFull(notes: Note[], title: string, expires: number | null, pdf: boolean, full: CryptoKey, inline?: (src: string) => Promise<string>): Promise<Uint8Array> {
-  const html = await makePage(notes, { title }, inline)
-  const doc: FullDoc = { v: 2, title, html, expires, pdf, updated: Math.max(0, ...notes.map((n) => n.updated)) }
-  return envelope.seal(full, utf8.encode(JSON.stringify(doc)))
 }
 
 /** version servie : la dernière modification parmi les notes du lien */
@@ -54,26 +46,6 @@ export async function signature(notes: Note[], title: string, expires: number | 
  */
 export const RESEAL_GAP = 20_000
 const lastSeal = new Map<string, number>()
-
-/**
- * audit 0.3.8 : fichiers joints déjà convertis (data:) gardés d'un scellement à l'autre : seule la note modifiée
- * coûte, plus toutes ses photos à chaque fois. Au plus INLINE_MAX caractères gardés (les plus anciens partent).
- */
-const INLINE_MAX = 48 * 1024 * 1024
-const inlined = new Map<string, string>()
-let inlinedSize = 0
-async function cachedInline(src: string): Promise<string> {
-  if (!assets.isAssetRef(src)) return media.inlineUrl(src)
-  const hit = inlined.get(src)
-  if (hit !== undefined) { inlined.delete(src); inlined.set(src, hit); return hit }
-  const url = await media.inlineUrl(src)
-  if (url && url.length <= INLINE_MAX / 4) {
-    inlined.set(src, url); inlinedSize += url.length
-    for (const [k, v] of inlined) { if (inlinedSize <= INLINE_MAX) break; inlined.delete(k); inlinedSize -= v.length }
-  }
-  return url
-}
-const forgetInlined = () => { inlined.clear(); inlinedSize = 0 }
 
 /**
  * Entretien (coffre ouvert) : remet les partages servis d'accord avec ma liste de liens (synchronisée).
@@ -120,15 +92,16 @@ export async function maintainServed(getNote: (id: string) => Note | undefined, 
     const wait = cur && !opts.now ? RESEAL_GAP - (Date.now() - (lastSeal.get(p.share) ?? 0)) : 0
     if (wait > 0) { due = Math.min(due ?? Infinity, wait); continue }
     const v = versionOf(notes)
-    const sealed = await sealFull(notes.map(cleanForShare), l.title, l.expires, p.pdf, await aesKey(fromB64(p.full)), cachedInline)
+    // audit 0.3.8 : HTML gardé par note, photos en jetons, assemblage et chiffrement dans un Worker (full.ts)
+    const sealed = await sealFull(notes.map(cleanForShare), l.title, l.expires, p.pdf, await aesKey(fromB64(p.full)))
     // révoqué pendant le scellement : on n'écrit pas (sinon le lien serait de nouveau servi)
     const now = (await loadLinks()).list.find((x) => x.id === l.id)
     if (!now || !isActive(now)) continue
     await putServed({ share: p.share, host: p.host, secret: p.secret, auth: fromB64(p.auth), sealed, expires: l.expires, v, sig, live: true, half: p.half })
     lastSeal.set(p.share, Date.now())
   }
-  // plus aucun lien « toujours à jour » : les fichiers convertis ne servent plus à rien
-  if (!live) forgetInlined()
+  // plus aucun lien « toujours à jour » : les fichiers convertis (et le HTML gardé des notes) ne servent plus à rien
+  if (!live) forgetSealCache()
   void flushRevokes()
   await startSharing()
   return due
