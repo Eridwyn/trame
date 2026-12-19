@@ -44,6 +44,7 @@
     "mammoth": "^1.13.1",
     "marked": "^18.4.2",
     "minisearch": "^7.2.0",
+    "pdfjs-dist": "^6.5.438",
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
@@ -52,7 +53,6 @@
     "@types/node": "^22.20.8",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
-    "pdfjs-dist": "^6.5.438",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0",

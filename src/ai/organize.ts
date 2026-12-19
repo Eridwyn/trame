@@ -1,7 +1,7 @@
 /**
  * « ✨ Ranger mes notes » : l'IA propose un plan de dossiers et des déplacements ; rien ne bouge tant que
  * la liste n'est pas cochée et validée. Tout se défait d'un coup (Annuler / Ctrl+Z pendant le message, ou
- * /annuler-rangement pendant la session).
+ * /annuler-rangement, même après un rechargement, pendant 7 jours).
  *
  * Un rangement ne MODIFIE pas les notes : ni version « Avant modification », ni nouvelle date « modifiée »
  * (NoteStore.move). La synchro le propage quand même, et le fusionne avec un texte tapé ailleurs.
@@ -93,7 +93,23 @@ export function parsePlan(raw: string, list: Note[]): Plan {
 /** `stamps` : heure notée dans le journal des dossiers pour chaque dossier créé par ce rangement. */
 interface Undo { moves: Move[]; newFolders: string[]; stamps: Record<string, number>; t: number }
 let last: Undo | null = null
-export const canUndoOrganize = () => !!last
+/**
+ * audit 0.3.8 (reste 0.3.4) : le dernier rangement se défait aussi après un rechargement ou un verrouillage
+ * (gardé 7 jours dans la base locale : numéros de notes et noms de dossiers, sans titre ni texte).
+ */
+const UNDO_KEY = 'ia-rangement-annuler'
+const UNDO_DAYS = 7
+let peeked = false
+async function loadUndo(): Promise<Undo | null> {
+  const u = await db.get<Undo>('meta', UNDO_KEY).catch(() => undefined)
+  if (!u || !Array.isArray(u.moves) || Date.now() - u.t > UNDO_DAYS * 864e5) return null
+  return { ...u, moves: u.moves.map((m) => ({ ...m, title: '' })) }
+}
+const saveUndo = (u: Undo | null) => (u ? db.put('meta', { ...u, moves: u.moves.map(({ id, from, to }) => ({ id, from, to })) }, UNDO_KEY) : db.del('meta', [UNDO_KEY])).catch(() => undefined)
+export const canUndoOrganize = () => {
+  if (!last && !peeked) { peeked = true; void loadUndo().then((u) => { if (u && !last) last = u }) }
+  return !!last
+}
 
 /** Déplace les notes choisies ; rend de quoi défaire (et devient le rangement que /annuler-rangement défait). */
 export async function applyMoves(app: App, moves: Move[]): Promise<Undo> {
@@ -113,15 +129,17 @@ export async function applyMoves(app: App, moves: Move[]): Promise<Undo> {
   const stamps: Record<string, number> = {}
   for (const f of newFolders) { const e = log[f]; if (e && !e.del) stamps[f] = e.t }
   last = { moves: done, newFolders, stamps, t: Date.now() }
+  await saveUndo(last)
   return last
 }
 
 /** Remet chaque note dans son ancien dossier (si personne ne l'a déplacée depuis) et retire les dossiers créés restés vides. */
 export async function undoOrganize(app: App, only?: Undo): Promise<number> {
-  const u = last
+  const u = last ?? (only ? null : await loadUndo())
   if (!u || (only && only !== u)) return 0 // le bouton d'un rangement plus ancien n'annule pas le dernier
   if (app.readOnly || !app.roomToWrite()) return 0
   last = null
+  await saveUndo(null)
   app.commitEditor()
   const back = (await app.store.move(u.moves.filter((m) => {
     const n = app.store.get(m.id)

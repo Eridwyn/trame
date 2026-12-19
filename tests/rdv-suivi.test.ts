@@ -3,15 +3,17 @@ import { Tally, merge, estimate, ORDER, FLUSH_EVERY } from '../rdv/src/stats'
 import { Room, type RoomIO, type Sock, type Stat } from '../rdv/src/room'
 
 describe('suivi du déploiement (compteurs anonymes)', () => {
-  it('Tally : tout part à chaque événement (rien ne reste en mémoire), rien perdu si l’envoi rate', () => {
-    expect(FLUSH_EVERY).toBe(0)
+  it('Tally : un événement part tout de suite, les demandes seules sont groupées, rien perdu si l’envoi rate', () => {
     const t = new Tally()
-    t.add('ouverture'); t.add('ouverture'); t.add('lien_cree', 3)
-    const a = t.take(1)!
-    expect(a).toEqual({ ouverture: 2, lien_cree: 3 })
-    expect(t.take(2)).toBeNull() // plus rien
-    t.add('revoque'); t.putBack(a)
-    expect(t.take(3)).toEqual({ revoque: 1, ouverture: 2, lien_cree: 3 })
+    t.add('req_worker')
+    expect(t.take(FLUSH_EVERY + 1)).toEqual({ req_worker: 1 }) // première fois
+    t.add('req_worker'); t.add('msg_salon', 3)
+    expect(t.take(FLUSH_EVERY + 2)).toBeNull() // que des demandes, trop tôt : groupées
+    t.add('ouverture')
+    const a = t.take(FLUSH_EVERY + 3)!
+    expect(a).toEqual({ req_worker: 1, msg_salon: 3, ouverture: 1 })
+    t.putBack(a)
+    expect(t.take(FLUSH_EVERY + 4)).toEqual(a)
   })
   it('merge ignore ce qui n’est pas un nombre positif', () => {
     expect(merge({ ouverture: 1 }, { ouverture: 2, revoque: -4, complet: NaN } as never)).toEqual({ ouverture: 3 })

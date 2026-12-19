@@ -248,6 +248,8 @@ jobs:
         run: |
           $wv = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
           if (-not (Test-Path $wv) -and -not (Test-Path ($wv -replace 'WOW6432Node\\', ''))) {
+            # audit 0.3.8 : pour une vraie version (tag), pas de publication sans cet essai
+            if ($env:GITHUB_REF -like 'refs/tags/*') { Write-Output "::error::WebView2 absent : Trame.exe n'a pas pu être essayée, version non publiée."; exit 1 }
             Write-Output "::warning::WebView2 absent de la machine de CI : essai de lancement sauté."
             exit 0
           }

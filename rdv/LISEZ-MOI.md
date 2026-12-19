@@ -15,12 +15,20 @@ l'auteur (Trame.exe, ou un onglet Trame ouvert), pour qu'ils se connectent **en 
 
 ## Mise en ligne
 
+Avec le wrangler figé du dépôt (pas « npx wrangler », qui prendrait la dernière version) :
+
 ```
+(cd tools/deploy && npm ci)
 cd rdv
-npx wrangler deploy
-npx wrangler secret put VAPID_PUBLIC        # clé publique VAPID (base64url, 65 octets)
-npx wrangler secret put VAPID_PRIVATE_JWK   # clé privée VAPID (JWK)
+../tools/deploy/node_modules/.bin/wrangler deploy
+../tools/deploy/node_modules/.bin/wrangler secret put VAPID_PUBLIC        # clé publique VAPID (base64url, 65 octets)
+../tools/deploy/node_modules/.bin/wrangler secret put VAPID_PRIVATE_JWK   # clé privée VAPID (JWK)
 ```
+
+Protection du quota (audit 0.3.8) : les limites par adresse tournent DANS le Worker ; elles ne l'empêchent pas
+d'être appelé. Pour qu'une seule machine ne puisse pas vider les 100 000 demandes/jour du compte : servir le
+rendez-vous depuis un domaine à soi (`workers_dev = false` + route) avec une règle de limitation du pare-feu
+Cloudflare devant, ou passer à Workers Paid.
 
 Clés VAPID : `node scripts/vapid.mjs`. La clé publique va aussi dans la variable de fabrication `VITE_VAPID_PUBLIC`,
 l'adresse du Worker dans `VITE_RDV_URL` (ex. `wss://trame-rdv.<compte>.workers.dev`).
@@ -28,7 +36,7 @@ l'adresse du Worker dans `VITE_RDV_URL` (ex. `wss://trame-rdv.<compte>.workers.d
 ## Limites de débit (0.3.8)
 
 `wrangler.toml` déclare deux limites Cloudflare (`LIM_LECTEUR` 60/min, `LIM_HOTE` 10/min, par adresse IP) et
-un objet `Compteur` (plafond de 500 connexions par adresse et par jour, migration `v2`). Sans elles, le Worker
+un objet `Compteur` (plafond de 500 connexions de lecteurs par adresse et par jour, compté par paquets de 25, migration `v2`). Sans elles, le Worker
 garde une limite en mémoire par instance (moins sûre). Chiffres dans `src/limit.ts`.
 
 ## Suivi du déploiement (0.3.8)

@@ -88,7 +88,7 @@ export class ShareHost {
   }
 
   private async onMessage(raw: string) {
-    let m: { t?: string; sid?: string; share?: string; sdp?: string; revoked?: string[]; shares?: string[] }
+    let m: { t?: string; sid?: string; share?: string; sdp?: string; near?: boolean; revoked?: string[]; shares?: string[] }
     try { m = JSON.parse(raw) } catch { return }
     if (m.t === 'ok') {
       this.retry = 2000; this.set('online')
@@ -96,7 +96,7 @@ export class ShareHost {
       void this.o.halves?.().then((list) => { for (let i = 0; i < list.length; i += 100) this.send({ t: 'keys', list: list.slice(i, i + 100) }) }).catch(() => undefined)
       // garde la connexion vivante derrière les box qui coupent les connexions muettes
       this.ping = setInterval(() => this.ws?.readyState === WebSocket.OPEN && this.ws.send(JSON.stringify({ t: 'ping' })), 50_000)
-    } else if (m.t === 'offer' && m.sid && m.share && m.sdp) await this.answer(m.sid, m.share, m.sdp)
+    } else if (m.t === 'offer' && m.sid && m.share && m.sdp) await this.answer(m.sid, m.share, m.sdp, m.near === true)
     else if (m.t === 'revoked' && Array.isArray(m.shares)) this.o.onRevoked?.(m.shares)
     // un autre de mes appareils a une version plus récente : il répond, celui-ci lâche
     else if (m.t === 'drop' && m.sid) this.pcs.get(m.sid)?.()
@@ -106,7 +106,7 @@ export class ShareHost {
 
   private send(m: object) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)) }
 
-  private async answer(sid: string, share: string, sdp: string) {
+  private async answer(sid: string, share: string, sdp: string, near = false) {
     const served = await this.o.lookup(share).catch(() => null)
     const live = !!served && !(served.expires !== null && served.expires < Date.now())
     if (live) this.makeRoom(share) // audit 0.3.8 : place prise aux demandes pas prouvées les plus anciennes
@@ -156,8 +156,8 @@ export class ShareHost {
         out = addCandidates(out, extra.filter((x): x is string => !!x))
       }
       if (!this.pcs.has(sid)) return // lâché entre-temps
-      // adresses locales gardées pour un lecteur de la même maison seulement
-      out = hideLocal(out, offer.cands.map((c) => c.candidate ?? ''))
+      // adresses locales gardées pour un lecteur de la même maison seulement (dit par le point de rendez-vous)
+      out = hideLocal(out, near)
       this.send({ t: 'answer', sid, sdp: out, v: served.v })
       // point de rendez-vous ancien (sans « won ») : on n'attend pas indéfiniment
       setTimeout(addReader, 4000)

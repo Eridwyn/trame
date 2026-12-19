@@ -9,20 +9,33 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### En bref
 
 - **Tu vois enfin ce qui change** : au premier lancement après une mise à jour, une fenêtre « Quoi de neuf » résume les nouveautés en quelques lignes. Elle se rouvre à tout moment (numéro de version à côté de « Trame », `/nouveautes` dans Ctrl+K, ou « À propos »), et toutes les versions sont sur la nouvelle page trame.markcha.fr/nouveautes.
-- **Une nouvelle version t'attend ?** Un badge discret « ⬆ Nouvelle version » reste dans la barre latérale (même après « Plus tard »), dans Trame.exe comme dans la version web, qui vérifie aussi pendant que tu travailles.
+- **Une nouvelle version t'attend ?** Un badge discret « ⬆ Trame x.y.z disponible » reste dans la barre latérale (une pastille sur ⟩⟩ quand elle est repliée) (même après « Plus tard »), dans Trame.exe comme dans la version web, qui vérifie aussi pendant que tu travailles.
 - **Trame se prépare à la 1.0** : un coffre enregistré par une version plus récente de Trame (sur un autre appareil) n'est plus ni ouvert, ni synchronisé par une version plus ancienne. Elle s'arrête sans rien toucher et te demande de la mettre à jour.
+- **Un audit complet, tout corrigé** : « Alléger l'historique » n'efface plus jamais de versions ailleurs, l'assistant IA ne peut plus être piégé par une note pour faire partir tes notes, les adresses IP ne sont plus coupées dans les tableaux et la frappe ne saccade plus dans les notes pleines de tableaux, et après un verrouillage tu retrouves ta note.
 - **Partage par lien plus solide**, après un audit dédié : la box ne garde plus de port ouvert pour quelqu'un qui ne prouve pas qu'il a le lien, et Trame.exe referme ses ports en quittant (et au démarrage s'il en restait d'avant). Les limites sont dites plus franchement à la création du lien.
 
 ### Détails
 
-- Partage : une demande qui ne prouve pas en 30 s qu'elle a le lien est lâchée (avant, 8 fausses demandes bloquaient le partage 10 minutes). Seuls les ports que Windows donne à WebRTC (49152 à 65535) peuvent être ouverts sur la box.
+- Partage : une demande qui ne prouve pas en 15 s qu'elle a le lien est lâchée (avant, 8 fausses demandes bloquaient le partage 10 minutes). Seuls les ports que Windows donne à WebRTC (49152 à 65535) peuvent être ouverts sur la box.
 - Partage : le choix « PDF autorisé » est rangé chiffré dans le lien : retoucher le lien ne le débloque plus. La réception de la version complète est plafonnée, et la page n'attend plus sans fin les aperçus d'images quand le navigateur ne sait pas les décoder.
 - Partage : le point de rendez-vous met dehors les connexions qui ne se présentent pas. Il refuse les messages inconnus, efface les « Prévenez-moi » d'un lien révoqué et dit « expiré » plutôt qu'« introuvable » pour un lien échu.
 - Suivi du déploiement (pour l'auteur de Trame) : le point de rendez-vous tient des compteurs ANONYMES (liens créés, ouverts, révoqués, blocages, demandes consommées), sans aucune adresse ni identifiant, lisibles seulement depuis le compte Cloudflare de l'auteur (aucune page publique). Rien n'est ajouté dans l'appli : aucun mouchard.
-- Point de rendez-vous du partage : limite de débit par adresse (60 ouvertures de lien par minute, 10 connexions par minute pour les appareils de l'auteur, 500 par jour en tout), pour que personne ne puisse l'épuiser en le bombardant. La page du lien dit « attends une minute » au lieu de « injoignable ».
-- Partage : les adresses de ton PC dans ton réseau local ne sont plus envoyées à la personne qui lit, sauf si elle est connectée à la même box (seule l'adresse publique de la box reste visible, comme pour tout échange direct).
+- Point de rendez-vous du partage : limite de débit par adresse (60 ouvertures de lien par minute, 10 connexions par minute pour les appareils de l'auteur, 500 ouvertures par jour ; une connexion IPv6 compte pour tout son réseau), pour que personne ne puisse l'épuiser en le bombardant. La page du lien dit « attends une minute » au lieu de « injoignable ».
+- Partage : les adresses de ton PC dans ton réseau local ne sont plus envoyées à la personne qui lit, sauf si le point de rendez-vous la voit derrière la même box que toi (seule l'adresse publique de la box reste visible, comme pour tout échange direct).
 - Coffre et sécurité : si tu choisis « jamais » pour le verrouillage automatique alors que Trame.exe garde des partages dans la barre des tâches, un avertissement le rappelle (les partages continuent même coffre verrouillé).
 - Création d'un lien : ce que voit la personne est dit plus clairement : adresse réseau de ta box, images venues d'une adresse web, PDF qui gêne la copie sans l'empêcher. Un conseil apparaît si le mot de passe choisi est court.
+- Historique : « Alléger » pendant une synchro n'efface plus jamais ces anciennes versions de ton stockage synchronisé ni de tes autres appareils ; dans un 2ᵉ onglet (lecture seule), « Libérer de la place » ne peut plus rien effacer et te demande de fermer l'autre onglet.
+- Trame.exe : une ancienne version n'est retirée de l'appareil qu'une fois arrivée dans Google Drive, le NAS ou ton dossier en plus, pas seulement dans le coffre local. Un dossier de synchro réglé avant la 0.3.0 reste autorisé.
+- NAS : une modification faite au même moment sur un autre appareil ne peut plus passer inaperçue. Déplacer plusieurs notes ou renommer un dossier n'ajoute plus une version par note.
+- Assistant IA : il ne montre plus et n'insère plus d'image, de vidéo ou d'autre média venu de l'extérieur dans ses réponses (une note piégée ne peut plus faire partir le contenu de tes notes par l'adresse d'une image). Avec l'abonnement Claude, Claude Code n'a plus aucun outil, pas même la lecture de fichiers : les images de la note lui sont envoyées dans la demande.
+- Google Agenda ou Drive : en les déconnectant, Trame te prévient si l'accès n'a pas pu être retiré chez Google et t'explique comment le retirer toi-même.
+- Partage direct : quelqu'un qui n'a qu'un seul lien ne peut plus occuper toutes les places de ton appareil avec de fausses demandes. Le point de rendez-vous s'endort dès qu'il n'a plus rien à faire (moins de consommation chez Cloudflare).
+- Tableaux : les adresses IP et les noms d'interface ne sont plus jamais coupés au milieu ; un tableau trop large défile, avec une ombre sur le bord. Taper dans une note pleine de tableaux ne saccade plus. Sur PC, la barre du tableau affiche tous ses boutons.
+- Lien « toujours à jour » : la page partagée n'est refaite que quand une note du lien change (au plus toutes les 20 s pendant que tu écris, tout de suite quand tu quittes la fenêtre). Créer un lien avec beaucoup de photos ne prend plus des centaines de Mo de mémoire.
+- Démarrage plus léger : la fenêtre de lien, le QR code et l'assistant IA se chargent seulement quand on s'en sert.
+- Pages partagées (lien et page web) : une seule case par tâche, le texte sur la même ligne. Message simple quand l'auteur d'un lien n'est pas connecté.
+- « Créer un lien » est plus court : les explications sont repliées sous « Bon à savoir ». Sur téléphone, les titres longs passent à la ligne au lieu d'être coupés.
+- Textes plus clairs : « Mon NAS ou mon cloud (kDrive, Nextcloud…) » à l'accueil, couleurs du dessin nommées, tableau de bord d'un coffre neuf.
 - Trame.exe est maintenant lancée pour de vrai à chaque fabrication (écran du coffre et module de dessin vérifiés) avant toute publication.
 - Lecteur PDF : pdf.js 6.
 - WebDAV : l'aide du numéro de kDrive est placée sous son champ.

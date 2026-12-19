@@ -78,29 +78,15 @@ function candsOf(lines: string[]): Cand[] {
   }
   return out
 }
-const net24 = (ip: string) => ip.split('.').slice(0, 3).join('.')
-
-/**
- * Même réseau que le lecteur ? Même adresse publique (même box) ou une adresse privée du même /24.
- * Dans ce cas seulement, l'auteur lui montre ses adresses locales (connexion directe dans la maison).
- */
-export function sameNetwork(hostSdp: string, readerCands: string[]): boolean {
-  const mine = candsOf(hostSdp.split(/\r?\n/))
-  const theirs = candsOf(readerCands)
-  const pub = (c: Cand[]) => new Set(c.filter((x) => !isLocalAddr(x.ip) && x.typ !== 'relay').map((x) => x.ip))
-  const myPub = pub(mine)
-  if ([...pub(theirs)].some((ip) => myPub.has(ip))) return true
-  const myNets = new Set(mine.filter((x) => x.typ === 'host' && !x.ip.includes(':') && isLocalAddr(x.ip) && !x.ip.endsWith('.local')).map((x) => net24(x.ip)))
-  return theirs.some((x) => x.typ === 'host' && !x.ip.includes(':') && !x.ip.endsWith('.local') && isLocalAddr(x.ip) && myNets.has(net24(x.ip)))
-}
 
 /**
  * Audit 0.3.8 : retire de la réponse les adresses locales de l'auteur (candidats « hôte » privés et
- * raddr des autres), sauf si le lecteur est sur le même réseau. L'adresse publique reste : sans elle,
- * pas de connexion directe.
+ * raddr des autres), sauf si le point de rendez-vous a vu le lecteur derrière la même adresse publique
+ * (`near`, décidé par lui : le lecteur ne peut pas le faire croire avec de faux candidats).
+ * L'adresse publique reste : sans elle, pas de connexion directe.
  */
-export function hideLocal(sdp: string, readerCands: string[]): string {
-  if (sameNetwork(sdp, readerCands)) return sdp
+export function hideLocal(sdp: string, near: boolean): string {
+  if (near) return sdp
   return sdp.split('\r\n').filter((l) => {
     const c = candsOf([l])[0]
     return !(l.startsWith('a=candidate:') && c && isLocalAddr(c.ip))

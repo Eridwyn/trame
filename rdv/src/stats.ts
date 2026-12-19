@@ -16,10 +16,13 @@ export type Day = { day: string; c: Counts }
  */
 export const ORDER: Stat[] = ['req_worker', 'req_salon', 'msg_salon', 'req_compteur', 'lien_cree', 'ouverture', 'complet', 'auteur_absent', 'sans_reponse', 'revoque', 'notif_demandee', 'appareil_connecte', 'limite_minute', 'limite_jour']
 /**
- * Écart minimal entre deux envois. Analytics Engine ne coûte aucune demande : envoi à la fin de chaque
- * événement (audit 0.3.8 : sinon ce qui restait en mémoire quand le salon s'endormait était perdu).
+ * Envois vers Analytics Engine (gratuit jusqu'à 100 000 points par jour, ne coûte aucune demande) :
+ * un événement (lien créé, ouverture…) part tout de suite (sinon perdu quand le salon s'endort) ; les simples
+ * compteurs de demandes attendent d'être groupés, une minute au plus (audit 0.3.8 : un point par demande
+ * aurait épuisé ce quota avant celui du Worker). Les demandes facturées exactes : API GraphQL du compte.
  */
-export const FLUSH_EVERY = 0
+export const FLUSH_EVERY = 60_000
+const REQ: Stat[] = ['req_worker', 'req_salon', 'msg_salon', 'req_compteur']
 
 export const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
 
@@ -28,10 +31,12 @@ export class Tally {
   private c: Counts = {}
   private last = 0
   add(k: Stat, n = 1) { this.c[k] = (this.c[k] ?? 0) + n }
-  /** les compteurs à envoyer maintenant (et remis à zéro), ou null s'il est trop tôt ou qu'il n'y a rien */
+  /** les compteurs à envoyer maintenant (et remis à zéro), ou null s'il n'y a rien ou que des demandes à grouper */
   take(now = Date.now(), force = false): Counts | null {
-    if (!force && now - this.last < FLUSH_EVERY) return null
-    if (!Object.keys(this.c).length) return null
+    const keys = Object.keys(this.c) as Stat[]
+    if (!keys.length) return null
+    const onlyReq = keys.every((k) => REQ.includes(k))
+    if (!force && onlyReq && now - this.last < FLUSH_EVERY) return null
     const out = this.c
     this.c = {}
     this.last = now

@@ -24,7 +24,7 @@ interface Env {
   VAPID_PUBLIC?: string
   VAPID_PRIVATE_JWK?: string
 }
-type Att = { role: 'host' | 'reader'; hostId: string; at: number; ok?: boolean; closed?: boolean; sid?: string; shares?: string[]; offer?: boolean; notify?: boolean; key?: boolean }
+type Att = { role: 'host' | 'reader'; hostId: string; at: number; ok?: boolean; closed?: boolean; ip?: string; sid?: string; shares?: string[]; offer?: boolean; notify?: boolean; key?: boolean }
 type Half = { k: string; until: number | null }
 
 /** le ping des appareils de l'auteur, répondu sans réveiller le salon (rien à payer) */
@@ -59,7 +59,7 @@ function refused(e: string): Response {
 export class Salon extends DurableObject<Env> {
   private room: Room | null = null
   private tally = new Tally()
-  /** compteurs anonymes envoyés au suivi, une fois par minute au plus */
+  /** compteurs anonymes envoyés au suivi : événements tout de suite, simples demandes groupées (voir stats.ts) */
   private flush() { sendTally(this.env, this.tally) }
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -137,8 +137,10 @@ export class Salon extends DurableObject<Env> {
       },
       push: (endpoint) => vapidPush(endpoint, this.env.VAPID_PUBLIC, this.env.VAPID_PRIVATE_JWK),
       now: () => Date.now(),
-      later: (ms, f) => { setTimeout(f, ms) },
+      later: (ms, f) => { const t = setTimeout(f, ms); return () => clearTimeout(t) },
       count: (k, n) => this.tally.add(k, n),
+      // adresse gardée seulement le temps de la connexion (pièce jointe du WebSocket), jamais enregistrée
+      near: (r, h) => { const a = this.att(r as unknown as WebSocket).ip, b = this.att(h as unknown as WebSocket).ip; return !!a && a === b },
     }
     return (this.room = new Room(hostId, io))
   }
@@ -164,7 +166,8 @@ export class Salon extends DurableObject<Env> {
     const pair = new WebSocketPair()
     const r = role === 'h' ? 'host' : 'reader'
     this.ctx.acceptWebSocket(pair[1], [r])
-    pair[1].serializeAttachment({ role: r, hostId, at: Date.now() } satisfies Att)
+    const ip = req.headers.get('CF-Connecting-IP')
+    pair[1].serializeAttachment({ role: r, hostId, at: Date.now(), ...(ip ? { ip: ipKey(ip) } : {}) } satisfies Att)
     if (r === 'reader') pair[1].send('{"t":"hi"}')
     return new Response(null, { status: 101, webSocket: pair[0] })
   }

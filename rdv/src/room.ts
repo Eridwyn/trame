@@ -36,7 +36,13 @@ export interface RoomIO {
   seen(stamp: string): Promise<boolean>
   push(endpoint: string): Promise<boolean>
   now(): number
-  later(ms: number, f: () => void): void
+  /** minuteur ; rend de quoi l'annuler (audit 0.3.8 : un minuteur en attente empêche le salon de s'endormir) */
+  later(ms: number, f: () => void): (() => void) | void
+  /**
+   * lecteur et appareil de l'auteur derrière la même adresse publique (même box) ? Décidé ici, d'après les
+   * adresses vues par le point de rendez-vous (audit 0.3.8 : le lecteur ne peut plus le faire croire)
+   */
+  near?(reader: Sock, host: Sock): boolean
   /** compteurs anonymes du jour (suivi du déploiement, aucune adresse ni identifiant) */
   count?(k: Stat, n?: number): void
 }
@@ -70,7 +76,7 @@ type Msg = Record<string, unknown> & { t?: string }
 const parse = (s: string): Msg | null => { if (s.length > MAX_MSG) return null; try { const m = JSON.parse(s); return m && typeof m === 'object' ? m as Msg : null } catch { return null } }
 const send = (s: Sock, m: Msg) => { try { s.send(JSON.stringify(m)) } catch { /* fermé */ } }
 
-interface Pending { reader: Sock; expect: number; replies: number; best?: { sdp: string; v: number; from: Sock }; losers: Sock[]; done: boolean; graced: boolean }
+interface Pending { reader: Sock; expect: number; replies: number; best?: { sdp: string; v: number; from: Sock }; losers: Sock[]; done: boolean; graced: boolean; timers: (() => void)[] }
 
 export class Room {
   private pending = new Map<string, Pending>()
@@ -89,7 +95,11 @@ export class Room {
   private hostMsgs = new Window<Sock>(LIMITS.hostMsgs, 60_000, () => this.io.now())
   private readerMsgs = new Window<Sock>(LIMITS.readerMsgs, 60_000, () => this.io.now())
   /** connexion fermée : ses compteurs sont oubliés */
-  closed(s: Sock) { this.hostMsgs.forget(s); this.readerMsgs.forget(s) }
+  closed(s: Sock) {
+    this.hostMsgs.forget(s); this.readerMsgs.forget(s)
+    // lecteur parti avant la réponse : sa demande et ses minuteurs disparaissent (le salon peut s'endormir)
+    for (const [sid, p] of this.pending) if (p.reader === s) { p.done = true; this.pending.delete(sid); for (const c of p.timers.splice(0)) c(); for (const h of p.losers) send(h, { t: 'drop', sid }); if (p.best) send(p.best.from, { t: 'drop', sid }) }
+  }
   private flood(s: Sock) { try { s.send(JSON.stringify({ t: 'error', e: 'limite', now: this.io.now() })) } catch { /* */ } s.close(4029, 'limite') }
 
   async onHostMessage(s: Sock, raw: string) {
@@ -160,7 +170,7 @@ export class Room {
       if (!p.best || v > p.best.v) { if (p.best) p.losers.push(p.best.from); p.best = { sdp: m.sdp, v, from: s } }
       else p.losers.push(s)
       if (p.replies >= p.expect) this.finish(sid)
-      else if (!p.graced) { p.graced = true; this.io.later(ANSWER_GRACE, () => this.finish(sid)) }
+      else if (!p.graced) { p.graced = true; const c = this.io.later(ANSWER_GRACE, () => this.finish(sid)); if (c) p.timers.push(c) }
     } else if (m.t === 'refuse') {
       p.replies++
       if (p.replies >= p.expect) this.finish(sid)
@@ -173,6 +183,7 @@ export class Room {
     if (!p || p.done) return
     p.done = true
     this.pending.delete(sid)
+    for (const c of p.timers.splice(0)) c()
     if (p.best) { this.io.count?.('complet'); send(p.best.from, { t: 'won', sid }); send(p.reader, { t: 'answer', sdp: p.best.sdp, v: p.best.v }) }
     else { this.io.count?.('sans_reponse'); send(p.reader, { t: timedOut ? 'timeout' : 'unknown' }) }
     for (const h of p.losers) send(h, { t: 'drop', sid })
@@ -205,9 +216,11 @@ export class Room {
       if (!hosts.length) { this.io.count?.('auteur_absent'); return send(s, { t: 'absent' }) }
       const sid = `${this.io.now().toString(36)}-${(this.n++).toString(36)}`
       this.io.setReaderSid(s, sid)
-      this.pending.set(sid, { reader: s, expect: hosts.length, replies: 0, losers: [], done: false, graced: false })
-      for (const h of hosts) send(h, { t: 'offer', sid, share, sdp: m.sdp })
-      this.io.later(ANSWER_WAIT, () => this.finish(sid, true))
+      const pend: Pending = { reader: s, expect: hosts.length, replies: 0, losers: [], done: false, graced: false, timers: [] }
+      this.pending.set(sid, pend)
+      for (const h of hosts) send(h, { t: 'offer', sid, share, sdp: m.sdp, near: this.io.near?.(s, h) ?? false })
+      const c = this.io.later(ANSWER_WAIT, () => this.finish(sid, true))
+      if (c) pend.timers.push(c)
     } else if (m.t === 'notify') {
       const endpoint = String(m.endpoint ?? '')
       if (endpoint.length > MAX_ENDPOINT || !pushEndpointOk(endpoint)) return send(s, { t: 'error', e: 'notification' })
