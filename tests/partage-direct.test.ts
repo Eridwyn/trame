@@ -4,7 +4,7 @@ import { encodeLink, decodeLink, shortLink, shareKeys, proof, hexOf, F_PDF, F_LI
 import { powOk, zeroBits, POW_MAX_AGE } from '../src/share/p2p/pow'
 import { solvePow } from '../src/share/p2p/pow-solve'
 import { Room, hostIdOf, pushEndpointOk, MAX_SUBS, type RoomIO, type Sock, type Sub } from '../rdv/src/room'
-import { addCandidates, privateHosts } from '../src/share/p2p/peer'
+import { addCandidates, hideLocal, privateHosts, sameNetwork } from '../src/share/p2p/peer'
 import { packLite, unpackLite, markImages, PLACEHOLDER, linkChars } from '../src/share/p2p/lite'
 import { litePage } from '../src/share/p2p/lite-read'
 import { fitsIn } from '../src/share/p2p/ui-link'
@@ -289,5 +289,23 @@ describe('version allégée', () => {
     expect(page).toContain('data:image/webp;base64,ZZZ')
     expect(page).toContain('Version allégée')
     expect(litePage(back.meta, [], 'x')).toContain('version%20compl')
+  })
+})
+
+describe('adresses locales de l’auteur (audit 0.3.8)', () => {
+  const host = ['v=0', 'a=candidate:1 1 udp 2122260223 192.168.1.20 54321 typ host generation 0',
+    'a=candidate:2 1 udp 2122260223 2a01:e0a::5 54322 typ host generation 0',
+    'a=candidate:3 1 udp 1686052607 81.1.2.3 54321 typ srflx raddr 192.168.1.20 rport 54321 generation 0',
+    'a=candidate:19 1 udp 1677729535 81.1.2.3 54321 typ srflx raddr 192.168.1.20 rport 54321', ''].join('\r\n')
+  it('lecteur d’ailleurs : plus d’adresse privée, l’IPv6 publique et la box restent', () => {
+    const out = hideLocal(host, ['candidate:9 1 udp 1686052607 90.9.9.9 4000 typ srflx raddr 10.0.0.2 rport 4000', 'candidate:8 1 udp 2122260223 abcd.local 4000 typ host'])
+    expect(out).not.toContain('192.168.')
+    expect(out).toContain('2a01:e0a::5')
+    expect(out).toContain('81.1.2.3 54321 typ srflx raddr 0.0.0.0 rport 0')
+  })
+  it('lecteur derrière la même box ou dans le même réseau : tout est gardé', () => {
+    expect(sameNetwork(host, ['candidate:9 1 udp 1686052607 81.1.2.3 4000 typ srflx raddr 192.168.1.30 rport 4000'])).toBe(true)
+    expect(hideLocal(host, ['candidate:8 1 udp 2122260223 192.168.1.30 4000 typ host'])).toBe(host)
+    expect(sameNetwork(host, ['candidate:8 1 udp 2122260223 192.168.2.30 4000 typ host'])).toBe(false)
   })
 })

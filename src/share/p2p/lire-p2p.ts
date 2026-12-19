@@ -79,6 +79,7 @@ const FAIL: Record<string, string> = {
   clock: 'L’horloge de ton appareil semble décalée : règle la date et l’heure (mode automatique), puis réessaie.',
   network: 'Connexion directe impossible entre ton réseau et celui de l’auteur (réseau d’entreprise ou d’école, partage de connexion 4G…). Essaie depuis un autre réseau.',
   rdv: 'Le point de rendez-vous de Trame est injoignable pour l’instant (connexion ?).',
+  limite: 'Trop de demandes sont parties de ta connexion en peu de temps. Attends une minute, puis réessaie.',
   denied: 'L’appareil de l’auteur a refusé ce lien.',
 }
 const GONE = 'L’auteur a retiré ce partage, ou il a expiré : il ne se lit plus. Demande un nouveau lien à la personne qui te l’a envoyé.'
@@ -269,7 +270,7 @@ async function openKey(link: LinkParts, share: string, host: string): Promise<{ 
       const kind = e instanceof P2PError ? e.kind : 'rdv'
       // lien ancien : le point de rendez-vous injoignable n'empêche pas de lire la version allégée
       if (!split) return {}
-      why = kind === 'clock' ? FAIL.clock : 'Le point de rendez-vous de Trame, qui garde la moitié de la clé de ce lien, est injoignable pour l’instant (connexion ?).'
+      why = kind === 'clock' || kind === 'limite' ? FAIL[kind] : 'Le point de rendez-vous de Trame, qui garde la moitié de la clé de ce lien, est injoignable pour l’instant (connexion ?).'
     }
     const again = h('button', { className: 'lp-btn primary', textContent: '↻ Réessayer' })
     await new Promise<void>((res) => { again.onclick = () => res(); message('Partage indisponible', why, again) })

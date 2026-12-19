@@ -24,3 +24,9 @@ npx wrangler secret put VAPID_PRIVATE_JWK   # clé privée VAPID (JWK)
 
 Clés VAPID : `node scripts/vapid.mjs`. La clé publique va aussi dans la variable de fabrication `VITE_VAPID_PUBLIC`,
 l'adresse du Worker dans `VITE_RDV_URL` (ex. `wss://trame-rdv.<compte>.workers.dev`).
+
+## Limites de débit (0.3.8)
+
+`wrangler.toml` déclare deux limites Cloudflare (`LIM_LECTEUR` 60/min, `LIM_HOTE` 10/min, par adresse IP) et
+un objet `Compteur` (plafond de 500 connexions par adresse et par jour, migration `v2`). Sans elles, le Worker
+garde une limite en mémoire par instance (moins sûre). Chiffres dans `src/limit.ts`.

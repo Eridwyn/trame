@@ -7,7 +7,7 @@ import { b64u, fromB64u, proof } from './format'
 import { solvePow } from './pow-solve'
 import { concat } from '../../crypto/bytes'
 
-export type Fail = 'absent' | 'unknown' | 'gone' | 'timeout' | 'network' | 'denied' | 'rdv' | 'clock'
+export type Fail = 'absent' | 'unknown' | 'gone' | 'timeout' | 'network' | 'denied' | 'rdv' | 'clock' | 'limite'
 export class P2PError extends Error { constructor(readonly kind: Fail, msg: string = kind) { super(msg) } }
 export type Step = 'pow' | 'rdv' | 'connect' | 'auth' | 'download'
 
@@ -34,7 +34,7 @@ function connectRdv(rdv: string, host: string, stamp: string): Promise<WebSocket
       else if (m.t === 'error' && m.e === 'pow') {
         if (typeof m.now === 'number') skew = m.now - Date.now()
         rej(new P2PError('clock'))
-      } else rej(new P2PError('rdv'))
+      } else rej(new P2PError(m.t === 'error' && m.e === 'limite' ? 'limite' : 'rdv'))
     }
     ws.onerror = () => { clearTimeout(t); rej(new P2PError('rdv')) }
     ws.onclose = () => { clearTimeout(t); rej(new P2PError('rdv')) }

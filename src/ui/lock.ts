@@ -9,7 +9,7 @@ import { PIN_TRIES, ReauthError } from '../store/vault'
 import { tooNew } from '../crypto/keys'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
-import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
+import { isDesktop, defaultVaultHere, lieux, inTray } from '../platform/desktop'
 import { manualUpdateCheck } from './update'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { bioAvailable, enroll, prfSecret, BioError } from '../crypto/bio'
@@ -465,11 +465,16 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
   const bio = await v.bioInfo()
   const canBio = await bioAvailable()
   const sel = h('select', {}, ...[0, 1, 5, 15, 30, 60, 240].map((n) => h('option', { value: String(n), textContent: n ? `après ${n} min sans activité` : 'jamais', selected: n === autoLockMinutes() })))
-  sel.onchange = () => { localStorage.setItem(AUTOLOCK_KEY, sel.value); toast('Réglage enregistré') }
+  // audit 0.3.8 : Trame.exe reste ouverte dans la barre des tâches pour servir des partages ; sans verrouillage, le coffre reste ouvert
+  const trayWarn = h('p', { class: 'warn-text', textContent: 'Attention : des partages sont en cours, Trame.exe reste ouverte dans la barre des tâches même fenêtre fermée. Avec « jamais », ton coffre reste ouvert sur ce PC tant que Trame tourne. Les partages continuent aussi coffre verrouillé : garde un verrouillage automatique.' })
+  const showWarn = () => { trayWarn.hidden = !(sel.value === '0' && inTray()) }
+  showWarn()
+  sel.onchange = () => { localStorage.setItem(AUTOLOCK_KEY, sel.value); showWarn(); toast('Réglage enregistré') }
   const act = (label: string, f: () => Promise<void>) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { document.querySelector('.overlay')?.remove(); void f() } })
   const body = h('div', { class: 'vault-settings' },
     h('p', { class: 'muted', textContent: `Coffre chiffré (AES-256, mot de passe étiré par Argon2id) créé le ${new Date(v.header!.created).toLocaleDateString('fr-FR')}.` }),
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Verrouillage automatique' }), sel),
+    trayWarn,
     h('div', { class: 'lock-btns left' },
       act('🔒 Verrouiller maintenant', async () => { await lockNow(app, v) }),
       act('Changer le mot de passe', () => changePasswordDialog(v)),

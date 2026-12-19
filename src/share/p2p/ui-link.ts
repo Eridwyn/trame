@@ -21,7 +21,7 @@ export const LIMITS = (live: boolean) => [
   'Certains réseaux (entreprise, école, partage de connexion 4G) bloquent la connexion directe : la personne voit alors la version allégée.',
   'Révocation ou échéance : le lien ne s’ouvre plus du tout, version allégée comprise (la moitié de sa clé, gardée par le point de rendez-vous de Trame, est effacée). Une page déjà ouverte chez quelqu’un garde ce qu’elle affiche jusqu’à ce qu’elle soit rechargée, et une capture d’écran, une copie de la page ou de sa clé faite par quelqu’un d’habile ne s’efface pas.',
   'Pour s’ouvrir, le lien a besoin du point de rendez-vous de Trame (en ligne) : s’il est injoignable, le lien attend qu’il revienne.',
-  'La personne qui a le lien voit les adresses réseau de l’appareil qui le sert (comme pour tout échange direct) : l’adresse publique de ta box, et les adresses de ton PC dans ton réseau local.',
+  'La personne qui a le lien voit les adresses réseau de l’appareil qui le sert (comme pour tout échange direct) : l’adresse publique de ta box. Les adresses de ton PC dans ton réseau local ne sont montrées qu’à quelqu’un connecté à la même box que toi.',
   'Les images insérées depuis une adresse web (pas collées ni importées) sont chargées depuis leur site, qui voit alors passer la personne.',
 ]
 

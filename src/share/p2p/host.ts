@@ -3,7 +3,7 @@
  * quand un lecteur ouvre un lien, il répond à sa demande de connexion (WebRTC), vérifie qu'il a bien le lien
  * (défi), puis envoie la version complète, chiffrée. Rien ne passe par un serveur.
  */
-import { ICE, gathered, addCandidates, privateHosts, sendBytes, splitCandidates, wsUrl } from './peer'
+import { ICE, gathered, addCandidates, hideLocal, privateHosts, sendBytes, splitCandidates, wsUrl } from './peer'
 import { b64u, fromB64u, proof } from './format'
 import { random } from '../../crypto/bytes'
 
@@ -151,6 +151,8 @@ export class ShareHost {
         out = addCandidates(out, extra.filter((x): x is string => !!x))
       }
       if (!this.pcs.has(sid)) return // lâché entre-temps
+      // adresses locales gardées pour un lecteur de la même maison seulement
+      out = hideLocal(out, offer.cands.map((c) => c.candidate ?? ''))
       this.send({ t: 'answer', sid, sdp: out, v: served.v })
       // point de rendez-vous ancien (sans « won ») : on n'attend pas indéfiniment
       setTimeout(addReader, 4000)
@@ -225,8 +227,10 @@ export function storeHalves(rdv: string, hostId: string, secret: string, list: H
     const t = setTimeout(() => { if (!done) { done = true; ws.close(); fail() } }, 15_000)
     ws.onopen = () => ws.send(JSON.stringify({ t: 'hello', secret, shares: [] }))
     ws.onmessage = (e) => {
-      let m: { t?: string; shares?: string[] }
+      let m: { t?: string; e?: string; shares?: string[] }
       try { m = JSON.parse(String(e.data)) } catch { return }
+      // limite de débit du point de rendez-vous (audit 0.3.8)
+      if (m.t === 'error' && m.e === 'limite' && !done) { done = true; clearTimeout(t); rej(new Error('Trop de liens créés ou retirés en une minute depuis ta connexion : attends une minute, puis réessaie.')); return }
       if (m.t === 'ok') ws.send(JSON.stringify({ t: 'keys', list }))
       else if (m.t === 'stored' && !done) { done = true; clearTimeout(t); ws.close(); res(m.shares ?? []) }
     }

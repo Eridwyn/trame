@@ -10,6 +10,7 @@
  * Un salon par auteur (identifiant d'hôte = 16 premiers octets de SHA-256 du secret d'hôte, gardé dans son coffre).
  * Ce fichier ne dépend de rien : le Durable Object Cloudflare (index.ts) et le serveur d'essai (tests) l'enveloppent.
  */
+import { LIMITS, Window } from './limit'
 import { powOk } from '../../src/share/p2p/pow'
 
 export interface Sock { send(s: string): void; close(code?: number, reason?: string): void }
@@ -80,7 +81,15 @@ export class Room {
     return !(await this.io.seen(stamp))
   }
 
+  /** messages par connexion et par minute (audit 0.3.8) */
+  private hostMsgs = new Window<Sock>(LIMITS.hostMsgs, 60_000, () => this.io.now())
+  private readerMsgs = new Window<Sock>(LIMITS.readerMsgs, 60_000, () => this.io.now())
+  /** connexion fermée : ses compteurs sont oubliés */
+  closed(s: Sock) { this.hostMsgs.forget(s); this.readerMsgs.forget(s) }
+  private flood(s: Sock) { try { s.send(JSON.stringify({ t: 'error', e: 'limite', now: this.io.now() })) } catch { /* */ } s.close(4029, 'limite') }
+
   async onHostMessage(s: Sock, raw: string) {
+    if (!this.hostMsgs.hit(s)) return this.flood(s)
     const m = parse(raw)
     if (!m) return s.close(4000, 'message')
     if (!this.io.isHost(s)) {
@@ -162,6 +171,7 @@ export class Room {
   }
 
   async onReaderMessage(s: Sock, raw: string) {
+    if (!this.readerMsgs.hit(s)) return this.flood(s)
     const m = parse(raw)
     if (!m) return s.close(4000, 'message')
     const share = String(m.share ?? '')

@@ -11,3 +11,27 @@ class_name = "Salon"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Salon"]
+
+# Audit 0.3.8 : limites de débit par adresse IP et par minute (voir src/limit.ts, mêmes chiffres)
+[[ratelimits]]
+name = "LIM_LECTEUR"
+namespace_id = "3801"
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
+[[ratelimits]]
+name = "LIM_HOTE"
+namespace_id = "3802"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+# Audit 0.3.8 : plafond de 500 connexions par adresse IP et par jour (un compteur par adresse, effacé le lendemain)
+[[durable_objects.bindings]]
+name = "COMPTEUR"
+class_name = "Compteur"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Compteur"]

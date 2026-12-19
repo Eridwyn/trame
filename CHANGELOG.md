@@ -18,7 +18,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Partage : une demande qui ne prouve pas en 30 s qu'elle a le lien est lâchée (avant, 8 fausses demandes bloquaient le partage 10 minutes). Seuls les ports que Windows donne à WebRTC (49152 à 65535) peuvent être ouverts sur la box.
 - Partage : le choix « PDF autorisé » est rangé chiffré dans le lien : retoucher le lien ne le débloque plus. La réception de la version complète est plafonnée, et la page n'attend plus sans fin les aperçus d'images quand le navigateur ne sait pas les décoder.
 - Partage : le point de rendez-vous met dehors les connexions qui ne se présentent pas. Il refuse les messages inconnus, efface les « Prévenez-moi » d'un lien révoqué et dit « expiré » plutôt qu'« introuvable » pour un lien échu.
-- Création d'un lien : ce que voit la personne est dit plus clairement : adresses réseau de ta box et de ton PC, images venues d'une adresse web, PDF qui gêne la copie sans l'empêcher. Un conseil apparaît si le mot de passe choisi est court.
+- Point de rendez-vous du partage : limite de débit par adresse (60 ouvertures de lien par minute, 10 connexions par minute pour les appareils de l'auteur, 500 par jour en tout), pour que personne ne puisse l'épuiser en le bombardant. La page du lien dit « attends une minute » au lieu de « injoignable ».
+- Partage : les adresses de ton PC dans ton réseau local ne sont plus envoyées à la personne qui lit, sauf si elle est connectée à la même box (seule l'adresse publique de la box reste visible, comme pour tout échange direct).
+- Coffre et sécurité : si tu choisis « jamais » pour le verrouillage automatique alors que Trame.exe garde des partages dans la barre des tâches, un avertissement le rappelle (les partages continuent même coffre verrouillé).
+- Création d'un lien : ce que voit la personne est dit plus clairement : adresse réseau de ta box, images venues d'une adresse web, PDF qui gêne la copie sans l'empêcher. Un conseil apparaît si le mot de passe choisi est court.
 - Trame.exe est maintenant lancée pour de vrai à chaque fabrication (écran du coffre et module de dessin vérifiés) avant toute publication.
 - Lecteur PDF : pdf.js 6.
 - WebDAV : l'aide du numéro de kDrive est placée sous son champ.

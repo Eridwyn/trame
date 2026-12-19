@@ -9,9 +9,15 @@ import { DurableObject } from 'cloudflare:workers'
 import { Room, type RoomIO, type Sock, type Sub } from './room'
 import { powOk } from '../../src/share/p2p/pow'
 import { vapidPush } from './vapid'
+import { LIMITS, Window, countDay } from './limit'
 
+/** limite de débit Cloudflare (wrangler.toml [[ratelimits]]) : partagée entre les instances d'un même lieu */
+interface Limiter { limit(o: { key: string }): Promise<{ success: boolean }> }
 interface Env {
   SALON: DurableObjectNamespace<Salon>
+  COMPTEUR?: DurableObjectNamespace<Compteur>
+  LIM_LECTEUR?: Limiter
+  LIM_HOTE?: Limiter
   VAPID_PUBLIC?: string
   VAPID_PRIVATE_JWK?: string
 }
@@ -155,7 +161,7 @@ export class Salon extends DurableObject<Env> {
     else await room.onReaderMessage(ws as unknown as Sock, msg)
   }
 
-  async webSocketClose(ws: WebSocket, code: number) { try { if (code === 1005 || code === 1006 || code === 1015) ws.close(); else ws.close(code) } catch { /* déjà fermé */ } }
+  async webSocketClose(ws: WebSocket, code: number) { this.room?.closed(ws as unknown as Sock); try { if (code === 1005 || code === 1006 || code === 1015) ws.close(); else ws.close(code) } catch { /* déjà fermé */ } }
 
   /** Ménage : notifications de plus de 7 jours, moitiés de clé et révocations échues, tampons de preuve de travail périmés. */
   async alarm() {
@@ -183,10 +189,52 @@ export class Salon extends DurableObject<Env> {
   }
 }
 
+/**
+ * Plafond du jour par adresse IP (audit 0.3.8) : un petit objet par adresse, qui ne garde qu'un compteur
+ * (jour + nombre), effacé le lendemain. Rien d'autre n'y est rangé.
+ */
+export class Compteur extends DurableObject<Env> {
+  async hit(): Promise<boolean> {
+    const now = Date.now()
+    const c = countDay(await this.ctx.storage.get<{ day: string; n: number }>('c'), now)
+    await this.ctx.storage.put('c', c)
+    if (c.n === 1) await this.ctx.storage.setAlarm(Date.parse(c.day) + 864e5 + 60_000)
+    return c.n <= LIMITS.day
+  }
+  async alarm() { await this.ctx.storage.deleteAll() }
+}
+/** adresses déjà au plafond (par instance) : refusées sans même réveiller leur compteur */
+const overDay = new Map<string, string>()
+
+/** secours en mémoire si la limite Cloudflare n'est pas branchée (par instance seulement) */
+const memReader = new Window<string>(LIMITS.reader)
+const memHost = new Window<string>(LIMITS.host)
+
+/** Audit 0.3.8 : connexions limitées par adresse IP, avant tout travail (quota gratuit protégé). */
+async function allowed(env: Env, role: string, ip: string): Promise<boolean> {
+  const lim = role === 'h' ? env.LIM_HOTE : env.LIM_LECTEUR
+  let ok: boolean | null = null
+  if (lim) { try { ok = (await lim.limit({ key: ip })).success } catch { /* limite indisponible : secours */ } }
+  if (ok === null) ok = (role === 'h' ? memHost : memReader).hit(ip)
+  if (!ok || !env.COMPTEUR) return ok
+  const today = new Date().toISOString().slice(0, 10)
+  if (overDay.get(ip) === today) return false
+  try {
+    if (await env.COMPTEUR.get(env.COMPTEUR.idFromName(ip)).hit()) return true
+    if (overDay.size > 10_000) overDay.clear()
+    overDay.set(ip, today)
+    return false
+  } catch { return true } // compteur indisponible : on ne bloque pas les vrais lecteurs
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const u = new URL(req.url)
     const m = /^\/([hr])\/([0-9a-f]{32})$/.exec(u.pathname)
+    const ip = req.headers.get('CF-Connecting-IP') ?? ''
+    if (m && ip && !(await allowed(env, m[1], ip))) {
+      return req.headers.get('Upgrade')?.toLowerCase() === 'websocket' ? refused('limite') : new Response('trop de demandes', { status: 429, headers: { 'retry-after': '60' } })
+    }
     if (!m) return new Response('Trame Partage : point de rendez-vous. Aucun contenu ne passe ni ne reste ici.\n', { headers: { 'content-type': 'text/plain; charset=utf-8' } })
     if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket attendu', { status: 426 })
     // preuve de travail vérifiée ici, avant de réveiller le salon (une mauvaise preuve ne coûte presque rien)

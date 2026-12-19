@@ -60,3 +60,49 @@ export function splitCandidates(sdp: string): { sdp: string; cands: RTCIceCandid
   })
   return { sdp: lines.join('\r\n'), cands }
 }
+
+const PRIVATE_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.)/
+/** Adresse du réseau local (IPv4 privée, IPv6 locale, nom mDNS) : à ne pas montrer à un lecteur d'ailleurs. */
+export function isLocalAddr(ip: string): boolean {
+  if (ip.endsWith('.local')) return true
+  if (ip.includes(':')) return /^(f[cd]|fe[89ab])/i.test(ip) || ip === '::1'
+  return PRIVATE_V4.test(ip)
+}
+
+type Cand = { ip: string; typ: string }
+function candsOf(lines: string[]): Cand[] {
+  const out: Cand[] = []
+  for (const l of lines) {
+    const m = /candidate:\S+ \d \S+ \d+ (\S+) \d+ typ (\S+)/i.exec(l)
+    if (m) out.push({ ip: m[1].toLowerCase(), typ: m[2].toLowerCase() })
+  }
+  return out
+}
+const net24 = (ip: string) => ip.split('.').slice(0, 3).join('.')
+
+/**
+ * Même réseau que le lecteur ? Même adresse publique (même box) ou une adresse privée du même /24.
+ * Dans ce cas seulement, l'auteur lui montre ses adresses locales (connexion directe dans la maison).
+ */
+export function sameNetwork(hostSdp: string, readerCands: string[]): boolean {
+  const mine = candsOf(hostSdp.split(/\r?\n/))
+  const theirs = candsOf(readerCands)
+  const pub = (c: Cand[]) => new Set(c.filter((x) => !isLocalAddr(x.ip) && x.typ !== 'relay').map((x) => x.ip))
+  const myPub = pub(mine)
+  if ([...pub(theirs)].some((ip) => myPub.has(ip))) return true
+  const myNets = new Set(mine.filter((x) => x.typ === 'host' && !x.ip.includes(':') && isLocalAddr(x.ip) && !x.ip.endsWith('.local')).map((x) => net24(x.ip)))
+  return theirs.some((x) => x.typ === 'host' && !x.ip.includes(':') && !x.ip.endsWith('.local') && isLocalAddr(x.ip) && myNets.has(net24(x.ip)))
+}
+
+/**
+ * Audit 0.3.8 : retire de la réponse les adresses locales de l'auteur (candidats « hôte » privés et
+ * raddr des autres), sauf si le lecteur est sur le même réseau. L'adresse publique reste : sans elle,
+ * pas de connexion directe.
+ */
+export function hideLocal(sdp: string, readerCands: string[]): string {
+  if (sameNetwork(sdp, readerCands)) return sdp
+  return sdp.split('\r\n').filter((l) => {
+    const c = candsOf([l])[0]
+    return !(l.startsWith('a=candidate:') && c && isLocalAddr(c.ip))
+  }).map((l) => l.startsWith('a=candidate:') ? l.replace(/ raddr \S+ rport \d+/, ' raddr 0.0.0.0 rport 0') : l).join('\r\n')
+}
