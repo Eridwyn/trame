@@ -7,6 +7,11 @@ import * as db from '../store/db'
 
 export const INK_ICONS = 'ink:inkIcons'
 export const INK_LIB = 'ink:inkLib'
+/**
+ * Copies de secours des dessins pas encore « Terminés » (audit 0.3.8 v5, données C1) : rangées chiffrées, propres à
+ * l'appareil (jamais synchronisées, voir isLocalOnly), et jamais lues ni écrites par le cadre du dessin lui-même.
+ */
+export const INK_DRAFT = 'ink:brouillon'
 /** Listes fusionnées élément par élément (par `id`) à la synchro et à la restauration. */
 export const INK_LISTS = new Set([INK_ICONS, INK_LIB])
 

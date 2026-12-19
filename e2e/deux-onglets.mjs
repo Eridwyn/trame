@@ -135,6 +135,35 @@ try {
   const garde = await b.evaluate(async (x) => { const t = window.trame; await t.store.load(); return JSON.stringify(t.store.get(x).doc) }, id)
   ok(garde.includes('Tapé juste avant le verrou.'), 'ce qui était en cours d’enregistrement dans l’onglet verrouillé à distance est gardé')
 
+  // 3) audit 0.3.8 v5 (données C1, sécurité n°1, interface I1) : un dessin ouvert dans l'onglet qui écrit, pas encore
+  //    « Terminé », et 🔒 dans l'autre onglet : le dessin est versé dans la note avant que l'onglet se verrouille
+  const dessins = (p) => p.evaluate(async (x) => { const t = window.trame; await t.store.load(); let n = 0; const walk = (d) => { if (d?.type === 'drawing') n++; (d?.content || []).forEach(walk) }; walk(t.store.get(x).doc); return n }, id)
+  await b.evaluate((x) => window.trame.open(x), id)
+  ok(!(await b.evaluate(() => window.trame.readOnly)), 'B écrit')
+  const avantDessin = await dessins(b)
+  let d = await ctx.newPage(); watch(d, 'D')
+  await d.goto(`http://localhost:${PORT}/#note=${encodeURIComponent(id)}`)
+  await ouvrirCoffre(d, { reprendre: false })
+  await d.waitForSelector('#readOnlyTab')
+  await b.bringToFront()
+  await b.click('.editor')
+  await b.click('button[title^="Dessin / schéma"]')
+  await b.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
+  const fb = b.frames().find((fr) => /legacy\/dessin\.html/.test(fr.url()))
+  await fb.waitForSelector('#inkOv.open', { timeout: 10000 })
+  await b.waitForTimeout(400)
+  await b.keyboard.press('r').catch(() => {})
+  await b.mouse.move(400, 300); await b.mouse.down(); await b.mouse.move(600, 420, { steps: 8 }); await b.mouse.up()
+  await b.waitForTimeout(300)
+  ok(await fb.evaluate(() => window.TrameInk.pending()), 'B : dessin ouvert, pas encore « Terminé »')
+  await d.bringToFront()
+  await d.click('#lockBtn')
+  await d.waitForSelector('#lockScreen', { timeout: 5000 })
+  await b.waitForSelector('#lockScreen', { timeout: 8000 })
+  await d.close(); d = null
+  await ouvrirCoffre(b, { reprendre: false })
+  ok(await dessins(b) === avantDessin + 1, 'verrouillage depuis un autre onglet avec un dessin ouvert : le dessin est dans la note')
+
   ok(!errors.length, 'aucune erreur dans les pages' + (errors.length ? ' : ' + errors.join(' | ') : ''))
 } catch (e) {
   console.error(e)

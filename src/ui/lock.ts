@@ -438,7 +438,10 @@ export function takeLockSpot(): LockSpot | null {
   } catch { return null }
 }
 
-export interface Lockable { commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean>; readOnly?: boolean } }
+export interface Lockable {
+  /** audit 0.3.8 v5 (données C1) : verse dans la note le dessin pas encore « Terminé » (voir drawing/bridge.ts finishDrawing) */
+  finishDrawing?(): Promise<'none' | 'done' | 'draft' | 'lost'>
+  commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean>; readOnly?: boolean } }
 
 // audit 0.3.8 v4 (sécurité n°1) : verrouiller un onglet verrouille tous les onglets Trame de ce navigateur
 const LOCK_CHANNEL = 'trame-verrou'
@@ -498,6 +501,14 @@ export async function lockNow(app: Lockable, v: Vault, relay = true, quiet = fal
   if (locking) return false
   locking = true
   try {
+    // audit 0.3.8 v5 (données C1) : le dessin ouvert est d'abord versé dans la note (comme « Terminer »), sinon gardé
+    // en copie de secours ; s'il n'a pu être ni l'un ni l'autre, on ne verrouille pas (on le perdrait sans un mot)
+    const ink = app.finishDrawing ? await app.finishDrawing().catch(() => 'lost' as const) : 'none'
+    if (ink === 'lost') {
+      if (!quiet) toast('Verrouillage reporté : le dessin ouvert n’a pas pu être enregistré. Clique « Terminer » dans le dessin.')
+      return false
+    }
+    if (ink === 'draft') toast('Le dessin ouvert est gardé en copie de secours : il te sera proposé au déverrouillage.')
     app.commitEditor()
     await app.store.flush()
     if (app.store.isDirty() && !(await app.store.writeJournal())) {

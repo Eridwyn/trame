@@ -149,7 +149,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 
 @media (min-width:801px){.inkbar{gap:1px!important}.inkbar button{padding:0 5px!important;min-width:29px!important}.inkbar .sw{width:20px!important;min-width:20px!important;height:20px!important;margin:0!important}.inkbar .sep{margin:0 2px!important}.inkbar input[type=range]{width:70px!important}}
 .ist-mine{margin-top:6px}.ist-mine button{position:relative}.ist-mine button img{width:30px;height:30px;object-fit:contain}.ist-mine button i{position:absolute;top:1px;right:3px;font-style:normal;font-size:10px;color:var(--muted);display:none;cursor:pointer}.ist-mine button:hover i{display:block}.ist-mine button i:hover{color:#dc2626}
-.ist-mine .ist-add{color:var(--accent);font-size:18px}.ist-mine .ist-empty{grid-column:1/-1;color:var(--muted);font-size:11.5px;line-height:1.35}
+.ist-mine .ist-add{color:var(--accent);font-size:18px}.ist-mine .ist-add span{font-size:11px;color:var(--text)}.ist-mine .ist-empty{grid-column:1/-1;color:var(--muted);font-size:11.5px;line-height:1.35}
 .inkprops .ipn{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;color:var(--muted)}.inkprops .ipn select{flex:1;min-width:0;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text)}
 .inkprops .ipn button{border:1px solid var(--border);background:var(--panel);border-radius:6px;padding:3px 8px;color:var(--accent)}
 .inkfind{display:inline-flex;align-items:center;gap:6px}.inkfind input{width:250px;padding:3px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font-size:12.5px;outline:none}.inkfind input:focus{border-color:var(--accent)}
@@ -250,9 +250,9 @@ body.diag #inkDiag,body.diag #inkEvc{display:inline}
     <button data-a="grid" title="Aimanter à la grille (G) — les points bleutés montrent la grille · Alt maintenu : placement libre · flèches du clavier : un cran (Maj : 1 px)">🧲</button>
     <span class="sep"></span>
     <span class="inkpop"><button data-a="grow" title="Agrandir la feuille (ou tire la poignée ◢ en bas à droite)">⤡▾</button><div class="inkmenu" id="inkGrow"><h4>Agrandir la feuille</h4><div class="row"><button data-a="growU">＋ En haut</button><button data-a="growD">＋ En bas</button><button data-a="growL">＋ À gauche</button><button data-a="growR">＋ À droite</button></div><div class="row" style="margin-top:6px"><button data-a="fit">⤢ Tout voir (0)</button></div><small style="display:block;color:var(--muted);margin-top:6px;max-width:250px">Ou tire la poignée ◢ en bas à droite de la feuille. Elle grandit aussi toute seule si tu dessines au-delà du bord.</small></div></span>
-    <span class="inkpop"><button data-a="layers" id="inkLayBtn" title="Calques : physique (câblage) / logique (VLAN, IP) / flux">🗂▾</button><div class="inkmenu right" id="inkLay"></div></span>
-    <span class="inkpop"><button data-a="chk" id="inkChkBtn" title="Vérifier l'adressage (IP en double, hors réseau, passerelle…)">✔</button><div class="inkmenu right" id="inkChk"></div></span>
-    <span class="inkpop"><button data-a="exp" title="Exporter l'image, plan d'adressage">📤▾</button><div class="inkmenu right" id="inkExp">
+    <span class="inkpop"><button data-a="layers" id="inkLayBtn" title="Calques : physique (câblage) / logique (VLAN, IP) / flux">🗂▾</button><div class="inkmenu" id="inkLay"></div></span>
+    <span class="inkpop"><button data-a="chk" id="inkChkBtn" title="Vérifier l'adressage (IP en double, hors réseau, passerelle…)">✔</button><div class="inkmenu" id="inkChk"></div></span>
+    <span class="inkpop"><button data-a="exp" title="Exporter l'image, plan d'adressage">📤▾</button><div class="inkmenu" id="inkExp">
       <h4>Image du schéma</h4><div class="row" style="flex-direction:column;align-items:stretch">
         <button data-a="expCopy">📋 Copier l'image (à coller dans Word, un mail…)</button>
         <button data-a="expPng">🖼 Télécharger en PNG</button>
@@ -1120,7 +1120,16 @@ async function loadMine(){
 }
 /* faux : la liste n'a pas pu être lue, on ne peut ni y ajouter ni en retirer (on écraserait celle rangée) */
 function mineReady(k){if(MINE_OK[k])return true;toast(k==='inkIcons'?'Mes icônes ne sont pas lisibles pour l’instant : rien n’a été changé':'Ta bibliothèque n’est pas lisible pour l’instant : rien n’a été changé');return false}
-const saveMine=()=>{for(const [k,v] of [['inkIcons',CUSTOM],['inkLib',LIB]])if(MINE_OK[k])DB.metaSet(k,v).catch(e=>toast('Pas enregistré : '+(e&&e.message||e)))};
+/* audit 0.3.8 v5 (données M1, code M2) : un ajout ou un retrait relit d'abord la liste rangée (la synchro a pu y
+   apporter une icône depuis l'ouverture du dessin), l'applique, et n'écrit que cette liste-là. */
+async function changeMine(k,f){
+  if(!mineReady(k))return false;
+  const v=await mineGet(k);if(!MINE_OK[k]){mineReady(k);return false}
+  const next=f(v);if(k==='inkIcons')CUSTOM=next;else LIB=next;
+  for(const ic of CUSTOM)if(typeof ic.name==='string'&&!STAMPS['u_'+ic.id])STAMPS['u_'+ic.id]=[ic.name,''];
+  mineRender();
+  try{await DB.metaSet(k,next);return true}catch(e){toast('Pas enregistré : '+(e&&e.message||e));return false}
+}
 function mineRender(){const m=$('#inkMine');if(!m)return;
   m.innerHTML=`<div class="ist-h">Mes icônes</div>`+CUSTOM.map(ic=>`<button type="button" data-stamp="u_${esc(ic.id)}" title="${esc(ic.name)}"><img src="${esc(safeImg(ic.src))}" alt=""><span>${esc(ic.name)}</span><i data-delic="${esc(ic.id)}" title="Retirer de mes icônes">✕</i></button>`).join('')+
     `<button type="button" data-a="icoimp" class="ist-add" title="Importer une icône (SVG, PNG, JPG) : logo Cisco, Proxmox, Microsoft…">＋<span>Importer</span></button>`+
@@ -1134,14 +1143,14 @@ async function importIcon(file){
   const def=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim().slice(0,40)||'Icône';
   const a=await uiDialog({title:'＋ Nouvelle icône',fields:[{label:'Nom de l\'icône',value:def}],buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'Ajouter',primary:true}]});
   if(!a||a.btn!=='ok')return;const name=(a.values[0]||def).trim()||def,id=Math.random().toString(36).slice(2,9);
-  CUSTOM.push({id,name,src:r.src,ar:r.w/r.h});STAMPS['u_'+id]=[name,''];saveMine();mineRender();S.stamp='u_'+id;S.tool='stamp';saveS();updBar();toast('Icône « '+name+' » ajoutée — clique dans le dessin pour la poser');
+  STAMPS['u_'+id]=[name,''];if(!(await changeMine('inkIcons',l=>[...l.filter(q=>q.id!==id),{id,name,src:r.src,ar:r.w/r.h}])))return;S.stamp='u_'+id;S.tool='stamp';saveS();updBar();toast('Icône « '+name+' » ajoutée — clique dans le dessin pour la poser');
 }
 function customStamp(el){const ic=CUSTOM.find(q=>'u_'+q.id===el.k);if(!ic){toast('Icône introuvable');return false}el.ai=assetAdd(ic.src);el.kn=ic.name;el.ar=ic.ar||1;return true}
 async function libAdd(){
   const L=sel.filter(vis);if(!L.length||!mineReady('inkLib'))return;const a=await uiDialog({title:'⭐ Ajouter à ma bibliothèque',fields:[{label:'Nom',placeholder:'ex : Baie type, Site distant…'}],buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'Ajouter',primary:true}]});
   if(!a||a.btn!=='ok')return;const name=(a.values[0]||'').trim()||'Groupe '+(LIB.length+1),b=union(L);
   const els=JSON.parse(JSON.stringify(L,(k,v)=>k[0]==='_'?undefined:v));els.forEach(e=>{moveEl(e,-b.x,-b.y);delete e.lk;delete e.ly});const as={};for(const e of els)if(e.ai&&doc.as[e.ai])as[e.ai]=doc.as[e.ai];
-  LIB.push({id:Math.random().toString(36).slice(2,9),name,u:U1(),w:b.X-b.x,h:b.Y-b.y,els,as});saveMine();mineRender();toast('⭐ « '+name+' » ajouté à ta bibliothèque (menu des icônes)');
+  const it={id:Math.random().toString(36).slice(2,9),name,u:U1(),w:b.X-b.x,h:b.Y-b.y,els,as};if(!(await changeMine('inkLib',l=>[...l,it])))return;toast('⭐ « '+name+' » ajouté à ta bibliothèque (menu des icônes)');
 }
 function placeLib(id,x,y){const l=LIB.find(q=>q.id===id);if(!l)return;const bf=snap(),k=U1()/(l.u||1),els=JSON.parse(JSON.stringify(l.els));window.TrameNet.migrateDoc({els});
   for(const a in l.as||{}){if(!doc.as)doc.as={};doc.as[a]=l.as[a]}reId(els);const g='g'+Math.random().toString(36).slice(2,8);
@@ -1430,6 +1439,23 @@ function updBar(){
 }
 function setTool(t){if(txt)commitText();if(t!=='select'&&t!==S.tool){sel=[];}S.tool=t;saveS();closeMenus();updBar();render()}
 function closeMenus(){ov.querySelectorAll('.inkmenu.open').forEach(m=>m.classList.remove('open'))}
+/* audit 0.3.8 v5 (interface I3) : chaque menu ouvert est recalé dans la fenêtre (barre sur deux lignes, tablette,
+   téléphone) : décalé à gauche ou à droite pour tenir en largeur, et défilant s'il est plus haut que la place. */
+function placeMenu(m){
+  if(!m||!m.classList.contains('open'))return;
+  if(m.classList.contains('right'))m.classList.remove('right');
+  const pad=8,W=document.documentElement.clientWidth||innerWidth,H=innerHeight;
+  m.style.left='';m.style.right='';m.style.maxHeight='';m.style.overflowY='';m.style.maxWidth=(W-2*pad)+'px';
+  let r=m.getBoundingClientRect(),dx=0;
+  if(r.right>W-pad)dx=W-pad-r.right;
+  if(r.left+dx<pad)dx=pad-r.left;
+  if(dx)m.style.left=(m.offsetLeft+dx)+'px';
+  r=m.getBoundingClientRect();
+  if(r.bottom>H-pad){m.style.maxHeight=Math.max(120,H-pad-r.top)+'px';m.style.overflowY='auto'}
+}
+new MutationObserver(ms=>{for(const x of ms){const m=x.target;if(m.classList.contains('inkmenu')&&m.classList.contains('open')&&!/\bopen\b/.test(x.oldValue||''))placeMenu(m)}})
+  .observe(ov,{subtree:true,attributes:true,attributeFilter:['class'],attributeOldValue:true});
+addEventListener('resize',()=>{if(isOpen)ov.querySelectorAll('.inkmenu.open').forEach(placeMenu)});
 function setColor(c){
   if(S.tool==='hl')S.hlColor=c;else S.color=c;saveS();
   if(sel.length){const b=snap();sel.forEach(el=>{el.c=c;inval(el)});pushU(b);render()}
@@ -1440,8 +1466,8 @@ bar.addEventListener('pointerdown',e=>{if(!e.target.closest('input,select,label'
 bar.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){if(b.dataset.t==='stamp'){const m=$('#inkStamps'),o=m.classList.contains('open');setTool('stamp');m.classList.toggle('open',!o);return}setTool(b.dataset.t);return}
-  if(e.target.dataset.delic){if(!mineReady('inkIcons'))return;const id=e.target.dataset.delic;CUSTOM=CUSTOM.filter(q=>q.id!==id);saveMine();mineRender();toast('Icône retirée (les schémas qui l\'utilisent la gardent)');return}
-  if(e.target.dataset.dellib){if(!mineReady('inkLib'))return;const id=e.target.dataset.dellib;LIB=LIB.filter(q=>q.id!==id);saveMine();mineRender();toast('Retiré de la bibliothèque');return}
+  if(e.target.dataset.delic){if(!mineReady('inkIcons'))return;const id=e.target.dataset.delic;void changeMine('inkIcons',l=>l.filter(q=>q.id!==id)).then(k=>{if(k)toast('Icône retirée (les schémas qui l\'utilisent la gardent)')});return}
+  if(e.target.dataset.dellib){if(!mineReady('inkLib'))return;const id=e.target.dataset.dellib;void changeMine('inkLib',l=>l.filter(q=>q.id!==id)).then(k=>{if(k)toast('Retiré de la bibliothèque')});return}
   if(b.dataset.lib){S.stamp='lib:'+b.dataset.lib;S.tool='stamp';saveS();closeMenus();updBar();toast('Clique dans le dessin pour poser « '+((LIB.find(q=>q.id===b.dataset.lib)||{}).name||'')+' »');return}
   if(b.dataset.stamp){S.stamp=b.dataset.stamp;saveS();closeMenus();updBar();toast(`Clique dans le dessin pour poser : ${STAMPS[S.stamp][0]}`);return}
   if(b.dataset.c){setColor(b.dataset.c);return}
@@ -2043,6 +2069,17 @@ function done(){
   }
 }
 window.openInk=openInk;
+/* audit 0.3.8 v5 (données C1) : au verrouillage et à la fermeture, Trame demande s'il y a des traits pas encore
+   versés dans la note (pending), en prend une copie de secours (snapshot : le même SVG que « Terminer ») puis
+   termine le dessin par le même chemin que le bouton (finish). */
+window.__inkHooks={
+  pending:()=>!!(isOpen&&doc&&(dirty||txt)),
+  snapshot:()=>{if(!isOpen||!doc||!(dirty||txt))return null;try{return svgUrl(toSVG())}catch(e){console.warn('Dessin : copie de secours',e);return null}},
+  finish:()=>{if(!isOpen)return false;
+    // une question restée ouverte (« Fermer sans enregistrer ? », nom d'une icône…) est fermée comme par Échap
+    const m=$('#dlg');if(m&&m.classList.contains('open'))m.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    closeMenus();done();return true}
+};
 
 /* ---------------- branchement dans la note ---------------- */
 const tb=$('#toolbar'),vidBtn=tb.querySelector('[data-act=video]');
@@ -2376,7 +2413,13 @@ window.TrameInk={
       mo.observe(ov,{attributes:true,attributeFilter:['class']});
       Promise.resolve(window.openInk(img)).then(()=>{if(!ov.classList.contains('open')){mo.disconnect();res(null)}});
     });
-  }
+  },
+  /* audit 0.3.8 v5 (données C1) : des traits ne sont pas encore dans la note ? */
+  pending(){return window.__inkHooks.pending()},
+  /* copie de secours du dessin en cours (data: URL SVG, comme « Terminer »), ou null s'il n'y a rien à garder */
+  snapshot(){return window.__inkHooks.snapshot()},
+  /* « Terminer » sans clic : la promesse d'open() rend le dessin, qui est versé dans la note. Faux : pas de dessin ouvert */
+  finish(){return window.__inkHooks.finish()}
 };
 /* Import d'un PDF avec le code de l'ancien carnet (pages en images annotables, texte, ou pièce jointe).
    Rend le HTML produit, ou null si l'utilisateur annule. */

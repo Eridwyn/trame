@@ -25,7 +25,8 @@ export const HEADER_FILE = 'coffre.json'
 const DIR: Record<db.StoreName, string> = { notes: 'n', versions: 'v', assets: 'a', meta: 'm' }
 export const STORE: Record<string, db.StoreName> = { n: 'notes', v: 'versions', a: 'assets', m: 'meta' }
 /** Réglages propres à un appareil : ne voyagent pas. */
-const LOCAL_ONLY_KEYS = new Set(['vault', 'pin', 'bio', 'enc:v1'])
+/** ink:brouillon : copie de secours d'un dessin pas encore « Terminé » (audit 0.3.8 v5, données C1), reprise sur cet appareil seulement. */
+const LOCAL_ONLY_KEYS = new Set(['vault', 'pin', 'bio', 'enc:v1', 'ink:brouillon'])
 export const isLocalOnly = (k: string) => LOCAL_ONLY_KEYS.has(k) || k.startsWith('sync:') || k.startsWith('cleanup:')
 
 export const keyString = (k: IDBValidKey) => (Array.isArray(k) ? k.map(String).join('\u0000') : String(k))

@@ -17,7 +17,7 @@ import { FindBar } from './findbar'
 import { $, h, toast, dialog, fold, fmtDate, popMenu } from './dom'
 import { openImport } from './import'
 import { openVersions } from './versions'
-import { openDrawing } from '../drawing/bridge'
+import { openDrawing, drawingPending, finishDrawing, backupDrawing, readDrafts, forgetDrafts, type Draft } from '../drawing/bridge'
 import { sealLooseMeta } from '../drawing/ink-prefs'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
@@ -201,9 +201,16 @@ export class App {
       this.store.writeJournalNow(); void this.store.writeJournal(); void this.store.flush()
       return true
     }
-    addEventListener('beforeunload', (e) => { if (keep()) e.preventDefault() })
-    addEventListener('pagehide', () => keep())
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keep() })
+    // audit 0.3.8 v5 (données C1) : un dessin pas encore « Terminé » : le navigateur demande avant de fermer l'onglet,
+    // et une copie de secours est rangée (proposée à la prochaine ouverture si l'onglet se ferme quand même)
+    addEventListener('beforeunload', (e) => {
+      const ink = drawingPending()
+      if (ink) void backupDrawing()
+      if (keep() || ink) e.preventDefault()
+    })
+    addEventListener('pagehide', () => { if (drawingPending()) void backupDrawing(); keep() })
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (drawingPending()) void backupDrawing(); keep() } })
+    if (!this.readOnly) setTimeout(() => void this.offerDrafts(), 800)
     const clipVis = () => { $('#clipBtn').hidden = !isOn('web') }
     clipVis(); onModules(clipVis)
     if (!this.readOnly) watchClips(this, clip)
@@ -357,7 +364,9 @@ export class App {
       if (this.readOnly) { toast('Lecture seule'); return }
       if (!this.roomToWrite()) return
       this.commitEditor()
-      void openDrawing(src, done, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })))
+      // une copie de secours d'un dessin précédent attend encore : la reproposer (bandeau)
+      if (!document.getElementById('inkDraft')) void this.offerDrafts()
+      void openDrawing(src, done, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), this.current?.id ?? null)
     }
   }
 
@@ -857,6 +866,54 @@ export class App {
       this.applyEditable()
       this.renderTop()
     }
+  }
+
+  /** Verrouillage, fermeture de Trame.exe : le dessin ouvert est versé dans la note (audit 0.3.8 v5, données C1). */
+  finishDrawing() { return finishDrawing() }
+
+  /**
+   * Dessins pas « Terminés » gardés en copie de secours (verrouillage ou fermeture qui n'a pas pu les verser dans la
+   * note) : proposés à l'ouverture du coffre, et remis dans leur note sur demande.
+   */
+  async offerDrafts() {
+    const list = await readDrafts().catch(() => [] as Draft[])
+    if (!list.length || this.readOnly) return
+    const d = list[0]
+    const n = d.note ? this.store.get(d.note) : undefined
+    const when = new Date(d.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+    const where = n && !n.trashed ? `de la note « ${n.title || 'Sans titre'} »` : 'd’une note qui n’existe plus'
+    const more = list.length > 1 ? ` (et ${list.length - 1} autre${list.length > 2 ? 's' : ''})` : ''
+    const b = this.banner(`✏️ Un dessin non terminé ${where}${more}, du ${when}, a été gardé quand Trame s’est verrouillée ou fermée. `, 'warn', 'inkDraft', {
+      label: 'Le remettre dans la note', run: () => { b.remove(); void this.restoreDrafts(list) },
+    })
+    const drop = h('button', { type: 'button', class: 'btn small ghost', textContent: 'Jeter' })
+    drop.onclick = () => { b.remove(); void forgetDrafts(list.map((x) => x.id)).then(() => toast('Dessin non terminé jeté')) }
+    b.append(drop)
+  }
+
+  /** Remet chaque copie de secours dans sa note (à la place du dessin qu'elle modifiait, sinon à la fin). */
+  async restoreDrafts(list: Draft[]) {
+    if (!this.roomToWrite()) return
+    const done: string[] = []
+    for (const d of [...list].reverse()) {
+      let n = d.note ? this.store.get(d.note) : undefined
+      if (!n || n.trashed) n = this.store.create(this.current?.folder ?? 'Général', 'Dessin récupéré')
+      this.open(n.id)
+      const { state } = this.editor
+      let at = -1, size = 0
+      if (d.orig) state.doc.descendants((x, pos) => {
+        if (at < 0 && (x.type.name === 'drawing' || x.type.name === 'image') && x.attrs.src === d.orig) { at = pos; size = x.nodeSize }
+        return at < 0
+      })
+      const node = state.schema.nodes.drawing.create({ src: d.src })
+      const tr = at >= 0 ? state.tr.replaceWith(at, at + size, node) : state.tr.insert(state.doc.content.size, node)
+      this.editor.view.dispatch(tr)
+      this.commitEditor()
+      done.push(d.id)
+    }
+    await this.store.flush()
+    await forgetDrafts(done)
+    toast(done.length > 1 ? `${done.length} dessins remis dans leurs notes ✅` : 'Dessin remis dans la note ✅ — double-clic dessus pour le continuer')
   }
 
   /** Copie le contenu de l'éditeur dans la note (mémoire) ; l'enregistrement suit automatiquement. */

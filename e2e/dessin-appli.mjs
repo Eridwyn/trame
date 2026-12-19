@@ -16,6 +16,20 @@ page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) csp.p
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('✓', m) }
 const ink = () => page.frameLocator('iframe.ink-frame')
 
+/** Trace un rectangle dans le dessin ouvert (sans « Terminer »). */
+async function tracer(x, y) {
+  await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
+  const f = page.frames().find((fr) => /legacy\/dessin\.html/.test(fr.url()))
+  await f.waitForSelector('#inkOv.open', { timeout: 10000 })
+  await page.waitForTimeout(400)
+  await page.keyboard.press('r').catch(() => {})
+  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 180, y + 120, { steps: 8 }); await page.mouse.up()
+  await page.waitForTimeout(300)
+  return f
+}
+/** Dessins de la note telle qu'elle est enregistrée (relue de la base). */
+const dessinsEnBase = (id) => page.evaluate(async (x) => { const t = window.trame; await t.store.load(); const out = []; const walk = (n) => { if (n?.type === 'drawing') out.push(n.attrs.src); (n?.content || []).forEach(walk) }; walk(t.store.get(x).doc); return out.length }, id)
+
 /** Trace un rectangle dans le dessin ouvert puis clique « Terminer ». */
 async function tracerEtTerminer(x, y) {
   await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
@@ -79,9 +93,12 @@ try {
   ok(mine.includes('Icône e2e'), '« Mes icônes » affichées au dessin')
   ok(mine.includes('Sélectionne des éléments'), 'bibliothèque illisible : affichée vide, sans erreur')
   // retirer l'icône enregistre « Mes icônes »… mais pas la bibliothèque, qui n'a pas pu être lue
+  // audit 0.3.8 v5 (données M1) : une icône arrivée par la synchro pendant que le dessin est ouvert n'est pas effacée
+  const venue = { id: 'e2e2', name: 'Venue de la synchro', src: 'data:image/png;base64,iVBORw0KGgo=', ar: 1 }
+  await f.evaluate((v) => DB.metaSet('inkIcons', v), [icone, venue])
   await f.evaluate(() => document.querySelector('#inkMine [data-delic="e2e1"]').click())
   await page.waitForTimeout(400)
-  ok(JSON.stringify(await f.evaluate(() => DB.metaGet('inkIcons'))) === '[]', 'icône retirée et enregistrée')
+  ok(JSON.stringify(await f.evaluate(() => DB.metaGet('inkIcons'))) === JSON.stringify([venue]), 'icône retirée et enregistrée, celle venue de la synchro gardée')
   ok(JSON.stringify(await f.evaluate(() => DB.metaGet('inkLib'))) === JSON.stringify({ __trm: 'illisible' }), 'bibliothèque illisible jamais réécrite')
 
   // 4. audit 0.3.8 v4 (interface M2) : fermé par « Annuler », le focus revient à la note
@@ -95,6 +112,42 @@ try {
 
   const t = await page.evaluate(() => window.__toasts.filter((x) => /Dessin indisponible/.test(x)))
   ok(!t.length, 'aucun « Dessin indisponible » ' + t.join(' | '))
+
+  // 5. audit 0.3.8 v5 (données C1, interface I1) : un dessin ouvert pas encore « Terminé »…
+  const avantVerrou = await dessinsEnBase(id)
+  await page.click('.ProseMirror')
+  await page.click('button[title^="Dessin / schéma"]')
+  const f5 = await tracer(420, 320)
+  ok(await f5.evaluate(() => window.TrameInk.pending()), 'dessin ouvert avec des traits en attente')
+  // …fermer l'onglet : le navigateur demande d'abord (on reste)
+  const question = new Promise((res) => page.once('dialog', (d) => { res(d.type()); void d.dismiss().catch(() => {}) }))
+  await page.close({ runBeforeUnload: true })
+  ok(await Promise.race([question, new Promise((r) => setTimeout(() => r('aucune'), 3000))]) === 'beforeunload', 'fermer l’onglet avec un dessin en cours : le navigateur demande d’abord')
+  ok(!page.isClosed() && await f5.evaluate(() => window.TrameInk.pending()), 'on reste : le dessin est toujours ouvert')
+  // …🔒 (le bouton est sous le dessin plein écran : comme Ctrl+L ou le verrouillage automatique)
+  await page.evaluate(() => document.getElementById('lockBtn').click())
+  await page.waitForSelector('#lockScreen', { timeout: 10000 })
+  await ouvrirCoffre(page, { reprendre: false })
+  ok(await dessinsEnBase(id) === avantVerrou + 1, '🔒 avec un dessin ouvert : le dessin est versé dans la note avant le verrouillage')
+
+  // 6. le dessin ne se termine pas (cadre bloqué) : copie de secours, proposée au déverrouillage
+  await page.evaluate((x) => window.trame.open(x), id)
+  await page.waitForSelector('.ProseMirror[contenteditable="true"]')
+  await page.click('.ProseMirror')
+  await page.click('button[title^="Dessin / schéma"]')
+  const f6 = await tracer(380, 280)
+  await f6.evaluate(() => { window.TrameInk.finish = () => false })
+  await page.evaluate(() => document.getElementById('lockBtn').click())
+  await page.waitForSelector('#lockScreen', { timeout: 10000 })
+  await ouvrirCoffre(page, { reprendre: false })
+  ok(await dessinsEnBase(id) === avantVerrou + 1, 'dessin pas versé (fin bloquée)')
+  await page.waitForSelector('#inkDraft', { timeout: 5000 })
+  ok((await page.textContent('#inkDraft')).includes('Schéma'), 'au déverrouillage : le dessin non terminé est proposé (' + (await page.textContent('#inkDraft')) + ')')
+  await page.click('#inkDraft button:has-text("Le remettre dans la note")')
+  await page.waitForFunction(() => !document.getElementById('inkDraft'))
+  await page.waitForTimeout(500)
+  ok(await dessinsEnBase(id) === avantVerrou + 2, 'copie de secours remise dans la note')
+  ok(await page.evaluate(async () => !(await window.trame.store.flush().then(() => new Promise((res) => { const r = indexedDB.open('trame'); r.onsuccess = () => { const g = r.result.transaction('meta').objectStore('meta').get('ink:brouillon'); g.onsuccess = () => { res(g.result); r.result.close() } } })))), 'copie de secours oubliée une fois reprise')
   ok(!csp.length, 'aucune violation de CSP ' + csp.join(' | '))
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) { console.error(e); console.error(errors, csp); await page.screenshot({ path: 'e2e/out-dessin-appli-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }
