@@ -27,7 +27,9 @@ export function bref(text) {
 }
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
+// typographie (comme releaseNotes dans src/ui/update.ts) : « et » insécables, apostrophe courbe ; pas dans le `code`
+const typo = (s) => s.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»').replace(/(\p{L})'(?=\p{L})/gu, '$1’')
+const inline = (s) => esc(s).split(/(`[^`]+`)/).map((p, i) => (i % 2 ? p : typo(p))).join('').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
 
 /** Markdown très simple (### titres, listes « - », paragraphes, **gras**, `code`) vers HTML échappé. */
 export function toHtml(md) {

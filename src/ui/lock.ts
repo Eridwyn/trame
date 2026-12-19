@@ -473,6 +473,10 @@ let lockRetry: ReturnType<typeof setInterval> | undefined
  */
 export function lockFromOtherTab(app: Lockable, v: Vault) {
   if (!document.getElementById('lockVeil')) {
+    // Le reste de la page devient inerte : ni Tab, ni Entrée, ni frappe ne passent sous le voile.
+    for (const el of Array.from(document.body.children)) (el as HTMLElement).inert = true
+    const active = document.activeElement as HTMLElement | null
+    active?.blur?.()
     document.body.append(h('div', { id: 'lockVeil', class: 'lock-veil', role: 'alert', textContent: '🔒 Trame a été verrouillée dans un autre onglet…' }))
   }
   if (lockRetry) return

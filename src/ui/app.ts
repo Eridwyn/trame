@@ -682,11 +682,12 @@ export class App {
     this.renderSide(); this.renderNav()
   }
 
-  setEditing(on: boolean) {
+  /** focusBody faux : ne pas donner le focus au texte (nouvelle note : c'est le titre qui le reçoit). */
+  setEditing(on: boolean, focusBody = true) {
     if (!on) this.commitEditor()
     this.editing = on
     this.applyEditable()
-    if (on && isPhone()) this.editor.commands.focus()
+    if (on && focusBody && isPhone()) this.editor.commands.focus()
   }
 
   private showNoteView() {
@@ -942,7 +943,7 @@ export class App {
     const n = this.store.create(folder, title)
     this.query = ''; ($('#q') as HTMLInputElement).value = ''
     this.open(n.id)
-    if (isPhone()) { this.setEditing(true); ($('#title') as HTMLTextAreaElement).focus() }
+    if (isPhone()) { this.setEditing(true, false); ($('#title') as HTMLTextAreaElement).focus() }
   }
 
   private async trashCurrent() {

@@ -23,13 +23,19 @@ export function brief(md: string): string {
 }
 
 /** Notes de version (markdown simple : ### titres, listes, **gras**, `code`) en éléments, sans HTML venu d'ailleurs. */
+/**
+ * Typographie des notes : espace insécable après « et avant » (le guillemet ne passe plus seul à la ligne),
+ * apostrophe courbe entre deux lettres (audit 0.3.8 v5, interface M4). Pas dans le `code`.
+ */
+export const typo = (s: string) => s.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»').replace(/(\p{L})'(?=\p{L})/gu, '$1’')
+
 export function releaseNotes(md: string): Node[] {
   const inline = (s: string) => {
     const out: (Node | string)[] = []
     for (const [i, part] of s.split(/(\*\*[^*]+\*\*|`[^`]+`)/).entries()) {
       if (!part) continue
-      if (i % 2 === 0) out.push(part)
-      else out.push(part.startsWith('**') ? h('b', { textContent: part.slice(2, -2) }) : h('code', { textContent: part.slice(1, -1) }))
+      if (i % 2 === 0) out.push(typo(part))
+      else out.push(part.startsWith('**') ? h('b', { textContent: typo(part.slice(2, -2)) }) : h('code', { textContent: part.slice(1, -1) }))
     }
     return out
   }
