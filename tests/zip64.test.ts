@@ -45,3 +45,38 @@ describe('ZIP64', () => {
     expect(() => readZip(cut.buffer)).toThrow()
   })
 })
+
+describe('ZIP64 (relecture)', () => {
+  it('sauvegarde d’une Trame 0.3.7 à plus de 65 535 fichiers (compteur tronqué) : tout est relu', async () => {
+    // une Trame ≤ 0.3.7 écrivait le compteur sur 16 bits sans ZIP64 : on refabrique ce zip à la main
+    const f = files(70_000)
+    const buf = new Uint8Array(await bytes(writeZip(f)))
+    // version ZIP64 → on retire fin ZIP64 + repère et on remet une fin classique « à la 0.3.7 »
+    const dv = new DataView(buf.buffer)
+    const eocd = buf.length - 22
+    const loc = eocd - 20
+    const cdOff = Number(dv.getBigUint64(loc - 56 + 48, true)), cdSize = Number(dv.getBigUint64(loc - 56 + 40, true))
+    const head = buf.slice(0, loc - 56)
+    const end = new Uint8Array(22); const e = new DataView(end.buffer)
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, 70_000 & 0xffff, true); e.setUint16(10, 70_000 & 0xffff, true)
+    e.setUint32(12, cdSize, true); e.setUint32(16, cdOff, true)
+    const old = new Uint8Array(head.length + 22); old.set(head); old.set(end, head.length)
+    expect(readZip(old.buffer).length).toBe(70_000)
+  })
+  it('zip piégé aux fichiers superposés : refusé au lieu de saturer la mémoire', async () => {
+    const buf = new Uint8Array(await bytes(writeZip([{ name: 'a', data: new Uint8Array(1000) }])))
+    // répertoire central dupliqué 50 fois vers le même fichier
+    const dv = new DataView(buf.buffer)
+    const eocd = buf.length - 22
+    const cdOff = dv.getUint32(eocd + 16, true), cdSize = dv.getUint32(eocd + 12, true)
+    const cd = buf.slice(cdOff, cdOff + cdSize)
+    const n = 50
+    const out = new Uint8Array(cdOff + cdSize * n + 22)
+    out.set(buf.slice(0, cdOff))
+    for (let i = 0; i < n; i++) out.set(cd, cdOff + i * cdSize)
+    const end = buf.slice(eocd); const ev = new DataView(end.buffer)
+    ev.setUint16(8, n, true); ev.setUint16(10, n, true); ev.setUint32(12, cdSize * n, true)
+    out.set(end, cdOff + cdSize * n)
+    expect(() => readZip(out.buffer)).toThrow(/superposés/)
+  })
+})

@@ -110,7 +110,10 @@ export function readZip(buf: ArrayBuffer): ZipEntry[] {
     }
   }
   const out: ZipEntry[] = []
-  for (let i = 0; i < count; i++) {
+  let total = 0
+  const z64 = v.getUint32(Math.max(0, eocd - 20), true) === 0x07064b50
+  // zip d'une Trame ≤ 0.3.7 à plus de 65 535 fichiers : compteur tronqué, on lit le répertoire jusqu'à la fin classique
+  for (let i = 0; i < count || (!z64 && p + 46 <= eocd && v.getUint32(p, true) === 0x02014b50); i++) {
     if (p + 46 > b.length || v.getUint32(p, true) !== 0x02014b50) throw new Error('Zip abîmé (répertoire central)')
     const method = v.getUint16(p + 10, true)
     const crc = v.getUint32(p + 16, true)
@@ -121,7 +124,7 @@ export function readZip(buf: ArrayBuffer): ZipEntry[] {
     const name = fromUtf8(b.subarray(p + 46, p + 46 + nlen))
     if (csize === MAX32 || usize === MAX32 || local === MAX32) {
       // champ ZIP64 : dans l'ordre, taille d'origine, taille rangée, position (seulement ceux qui débordent)
-      for (let q = p + 46 + nlen, endX = q + xlen; q + 4 <= endX; ) {
+      for (let q = p + 46 + nlen, endX = Math.min(q + xlen, b.length); q + 4 <= endX; ) {
         const id = v.getUint16(q, true), len = v.getUint16(q + 2, true)
         if (id === 0x0001) {
           let r = q + 4
@@ -139,6 +142,7 @@ export function readZip(buf: ArrayBuffer): ZipEntry[] {
     if (local + 30 > b.length) throw new Error('Zip abîmé (fichier hors du zip)')
     const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true)
     if (start + csize > b.length) throw new Error(`« ${name} » est coupé dans le zip`)
+    if ((total += csize) > b.length) throw new Error('Zip abîmé (fichiers superposés)')
     const data = b.slice(start, start + csize)
     if (crc32(data) !== crc) throw new Error(`« ${name} » est abîmé dans le zip`)
     out.push({ name, data })
