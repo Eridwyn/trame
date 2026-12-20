@@ -962,6 +962,9 @@ body.at-home .topbar>:not(#listBtn):not(#backBtn):not(#fwdBtn):not(.status){disp
 .pal-hint{font-size:11.5px;color:var(--muted);padding:7px 14px;border-top:1px solid var(--border)}
 /* audit 0.3.8 : l'aide clavier ne sert à rien au doigt */
 @media (max-width:760px),(hover:none) and (pointer:coarse){.pal-hint{display:none}}
+/* audit 0.3.8 v4 (interface M3) : raccourcis clavier cachés au doigt, libellé tactile à la place */
+.touch-only{display:none}
+@media (max-width:760px),(hover:none) and (pointer:coarse){.keys-only{display:none!important}.touch-only{display:inline}}
 .search .side-pal{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.18);max-height:50vh}
 .search .side-pal .pal-s{display:none}
 .search .side-pal .pal-item{flex-wrap:wrap}

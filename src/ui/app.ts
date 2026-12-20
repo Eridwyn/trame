@@ -99,6 +99,9 @@ export class App {
   /** La note affichée vient d'une version plus récente de Trame : lecture seule, jamais réenregistrée. */
   /** la note affichée vient d'une version plus récente : jamais modifiée ici */
   newer = false
+  /** Copies de secours de dessin « jetées » dont l'effacement attend encore (« Annuler » possible). */
+  private draftsDropping = new Set<string>()
+  draftDropMs = 8000
   /** Le document tel qu'affiché à l'ouverture (ou au dernier enregistrement) : s'il n'a pas bougé, rien à enregistrer. */
   private shownDoc: PMNode | null = null
   /** Notes ouvertes avant / après celle-ci (précédent / suivant, comme Notion). */
@@ -361,6 +364,7 @@ export class App {
     ctx.codeToCommand = null
     const syncCodeCmd = () => { ctx.codeToCommand = isOn('commandes') ? (code) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }) : null }
     syncCodeCmd(); onModules(syncCodeCmd)
+    ctx.isMainEditor = (e) => e === this.editor
     ctx.editDrawing = (src, done) => {
       if (this.readOnly) { toast('Lecture seule'); return }
       // audit 0.3.8 v6 (données M1) : la note ne serait pas enregistrée (commitEditor l'ignore), le dessin serait perdu
@@ -409,7 +413,7 @@ export class App {
     <button class="maj-badge" id="majBadge" type="button" hidden></button>
     <div class="side-foot">
       <button id="settingsBtn" title="Réglages et outils : synchro, coffre, modules, thème, import, sauvegarde" aria-label="Réglages et outils">⚙<span class="lbl"> Réglages et outils</span></button>
-      <button id="paletteBtn" title="Chercher une note ou lancer une commande (Ctrl+K)" aria-label="Palette de commandes (Ctrl+K)">⌘<span class="lbl"> Ctrl+K</span></button>
+      <button id="paletteBtn" title="Chercher une note ou lancer une commande (Ctrl+K)" aria-label="Chercher une note ou lancer une commande" aria-keyshortcuts="Control+K"><span class="keys-only">⌘<span class="lbl"> Ctrl+K</span></span><span class="touch-only">🔍<span class="lbl"> Chercher</span></span></button>
     </div>
   </div>
   <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)" aria-label="Afficher la barre latérale">⟩⟩</button>
@@ -908,7 +912,7 @@ export class App {
    * note) : proposés à l'ouverture du coffre, et remis dans leur note sur demande.
    */
   async offerDrafts() {
-    const list = await readDrafts().catch(() => [] as Draft[])
+    const list = (await readDrafts().catch(() => [] as Draft[])).filter((x) => !this.draftsDropping.has(x.id))
     if (!list.length || this.readOnly) return
     const d = list[0]
     const n = d.note ? this.store.get(d.note) : undefined
@@ -921,8 +925,17 @@ export class App {
     const drop = h('button', { type: 'button', class: 'btn small ghost', textContent: 'Jeter' })
     drop.onclick = () => {
       b.remove()
-      // audit 0.3.8 v6 (code-perfs M3) : un échec (stockage plein, lecture seule) est dit, pas avalé
-      forgetDrafts(list.map((x) => x.id)).then(() => toast('Dessin non terminé jeté'), (e) => toast('Pas pu jeter le dessin : ' + (e instanceof Error ? e.message : e)))
+      // audit 0.3.8 v6 (interface m2) : « Annuler » pendant quelques secondes ; la copie n'est effacée qu'ensuite (Trame
+      // fermée ou verrouillée avant : elle reste, et sera reproposée)
+      const ids = list.map((x) => x.id)
+      ids.forEach((x) => this.draftsDropping.add(x))
+      const release = () => ids.forEach((x) => this.draftsDropping.delete(x))
+      const timer = setTimeout(() => {
+        if (!this.vault.unlocked) { release(); return }
+        // audit 0.3.8 v6 (code-perfs M3) : un échec (stockage plein, lecture seule) est dit, pas avalé
+        forgetDrafts(ids).then(release, (e) => { release(); toast('Pas pu jeter le dessin : ' + (e instanceof Error ? e.message : e)) })
+      }, this.draftDropMs)
+      toast('Dessin non terminé jeté', this.draftDropMs, { label: 'Annuler', run: () => { clearTimeout(timer); release(); void this.offerDrafts() } })
     }
     b.append(drop)
   }
@@ -943,9 +956,9 @@ export class App {
       this.open(n.id)
       const want = await storedForm(d.src)
       const orig = d.orig ? await storedForm(d.orig) : null
-      const found: { pos: number; size: number; src: string; same?: boolean; orig?: boolean }[] = []
+      const found: { pos: number; size: number; src: string; attrs: Record<string, unknown>; same?: boolean; orig?: boolean }[] = []
       this.editor.state.doc.descendants((x, pos) => {
-        if ((x.type.name === 'drawing' || x.type.name === 'image') && typeof x.attrs.src === 'string') found.push({ pos, size: x.nodeSize, src: x.attrs.src })
+        if ((x.type.name === 'drawing' || x.type.name === 'image') && typeof x.attrs.src === 'string') found.push({ pos, size: x.nodeSize, src: x.attrs.src, attrs: x.attrs })
         return true
       })
       for (const f of found) {
@@ -956,7 +969,9 @@ export class App {
       if (!found.some((f) => f.same)) {
         const { state } = this.editor
         const at = found.find((f) => f.orig)
-        const node = state.schema.nodes.drawing.create({ src: d.src })
+        // audit 0.3.8 v6 (cible M6) : la photo annotée garde sa légende, sa largeur et son alignement (comme au « Terminer »)
+        const keep = at ? { caption: at.attrs.caption, width: at.attrs.width, align: at.attrs.align, alt: at.attrs.alt } : {}
+        const node = state.schema.nodes.drawing.create({ ...keep, src: d.src })
         this.editor.view.dispatch(at ? state.tr.replaceWith(at.pos, at.pos + at.size, node) : state.tr.insert(state.doc.content.size, node))
         this.commitEditor()
       }

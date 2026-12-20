@@ -195,6 +195,18 @@ try {
   ok((await toasts()).some((x) => /version plus récente/.test(x)), 'note plus récente : la raison est dite')
   await page.evaluate(() => { window.trame.newer = false })
 
+  // 8 bis. audit 0.3.8 v6 (cible M4) : double-clic sur un dessin dans l'aperçu « Versions » : pas ouvert (« Terminer »
+  //    viserait l'aperçu détruit et les traits seraient perdus), la raison est dite
+  await page.evaluate(async (x) => { const t = window.trame; t.commitEditor(); await t.store.flush(); await t.store.snapshot(x, 'e2e'); await t.store.flush() }, id)
+  await page.click('#versionsBtn')
+  await page.waitForSelector('.ver-preview img')
+  await page.locator('.ver-preview img').first().dblclick()
+  await page.waitForTimeout(800)
+  ok(await page.evaluate(() => !document.querySelector('iframe.ink-frame:not([hidden])')), 'aperçu « Versions » : le dessin ne s’ouvre pas')
+  ok((await toasts()).some((x) => /restaure d’abord cette version/.test(x)), 'aperçu « Versions » : « restaure d’abord cette version » est dit')
+  await page.click('.dlg.ver button:has-text("Fermer")')
+  await page.waitForSelector('.dlg.ver', { state: 'detached' })
+
   // 9. audit 0.3.8 v6 (données M3, code-perfs M3) : photo annotée, copie de secours gardée, puis note relue de la base
   //    (photo sortie dans le magasin de fichiers) : « Le remettre » remplace la photo, sans l'ajouter à la fin ;
   //    et « Jeter » qui échoue le dit
@@ -204,7 +216,7 @@ try {
   await page.evaluate(() => {
     const c = document.createElement('canvas'); c.width = 120; c.height = 90; const g = c.getContext('2d')
     for (let i = 0; i < 400; i++) { g.fillStyle = `hsl(${i * 37 % 360},70%,50%)`; g.fillRect((i * 13) % 120, (i * 7) % 90, 6, 6) }
-    window.trame.editor.commands.insertContent({ type: 'image', attrs: { src: c.toDataURL('image/png') } })
+    window.trame.editor.commands.insertContent({ type: 'image', attrs: { src: c.toDataURL('image/png'), caption: 'Légende e2e', width: '50%', align: 'center' } })
   })
   await page.evaluate(async () => { window.trame.commitEditor(); await window.trame.store.flush() })
   await page.locator('.ProseMirror img').first().dblclick()
@@ -215,6 +227,15 @@ try {
   await ouvrirCoffre(page, { reprendre: false })
   await suivreToasts()
   await page.waitForSelector('#inkDraft', { timeout: 5000 })
+  // audit 0.3.8 v6 (interface m2) : « Jeter » propose « Annuler » ; la copie n'est effacée qu'après quelques secondes
+  await page.click('#inkDraft button:has-text("Jeter")')
+  await page.waitForSelector('#toast.on .toast-act:has-text("Annuler")', { timeout: 3000 })
+  await page.waitForTimeout(500)
+  ok(await brouillonEnBase(), '« Jeter » : la copie reste le temps de pouvoir annuler (Trame fermée avant : elle reste)')
+  await page.click('#toast .toast-act:has-text("Annuler")')
+  await page.waitForSelector('#inkDraft', { timeout: 5000 })
+  ok(await brouillonEnBase(), '« Annuler » : le dessin non terminé est reproposé, copie toujours là')
+  await page.evaluate(() => { window.trame.draftDropMs = 200 })
   await page.evaluate(() => {
     const k = 'ink:brouillon', put = IDBObjectStore.prototype.put, del = IDBObjectStore.prototype.delete
     window.__idb = { put, del }
@@ -233,6 +254,10 @@ try {
   await page.waitForTimeout(800)
   const photo = await page.evaluate(async (x) => { const t = window.trame; await t.store.flush(); await t.store.load(); const k = { image: 0, drawing: 0 }; const w = (n) => { if (n?.type in k) k[n.type]++; (n?.content || []).forEach(w) }; w(t.store.get(x).doc); return k }, pid)
   ok(photo.drawing === 1 && photo.image === 0, `photo annotée remise à sa place, pas en plus à la fin (${JSON.stringify(photo)})`)
+  // audit 0.3.8 v6 (cible M6) : légende, largeur et alignement gardés
+  const pattrs = await page.evaluate((x) => { let a = null; const w = (n) => { if (n?.type === 'drawing') a = n.attrs; (n?.content || []).forEach(w) }; w(window.trame.store.get(x).doc); return a }, pid)
+  ok(pattrs?.caption === 'Légende e2e' && pattrs.width === '50%' && pattrs.align === 'center', `photo annotée remise : légende, largeur et alignement gardés (${JSON.stringify(pattrs && { caption: pattrs.caption, width: pattrs.width, align: pattrs.align })})`)
+  await page.evaluate(() => { window.trame.draftDropMs = 8000 })
 
   // 10. audit 0.3.8 v6 (données M2) : note mise à la corbeille ailleurs pendant qu'on dessine : le dessin va dans
   //     « Dessin récupéré » au lieu d'être perdu

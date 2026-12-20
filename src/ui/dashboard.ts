@@ -340,7 +340,7 @@ export class Dashboard {
         const list = h('div', { class: 'pal-list w-pal' })
         // rien n'est proposé tant qu'on n'a rien tapé (le widget « Reprendre » montre déjà les récentes)
         const p = attachPalette(app, input, list, { notes: true, limit: 6, recent: false })
-        body.append(input, list, h('p', { class: 'muted small', textContent: 'Ctrl+P depuis n’importe où (Ctrl+K aussi, hors du texte d’une note).' }))
+        body.append(input, list, h('p', { class: 'muted small keys-only', textContent: 'Ctrl+P depuis n’importe où (Ctrl+K aussi, hors du texte d’une note).' }))
         this.cleanups.push(p.destroy)
         break
       }
