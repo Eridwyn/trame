@@ -7,7 +7,7 @@ import { importPackage } from '../share/ui'
 import { isPackage } from '../share/package'
 import { isTrameBackup, restoreBackup, makeZipBackup, readZipBackup, restoreVaultContent, downloadBlob } from '../store/backup'
 
-const tooBig = () => dialog({ title: 'Fichier trop gros pour ce navigateur', body: 'Ce navigateur ne peut pas lire un fichier aussi gros en une fois. Essaie avec Trame.exe, ou un autre navigateur (Chrome, Edge, Firefox récents).', cancel: false })
+const tooBig = () => dialog({ title: 'Fichier trop gros pour ce navigateur', body: 'Ce fichier n’a pas pu être lu : il est peut-être trop gros pour être ouvert en une fois ici, ou il a été déplacé. Vérifie qu’il est toujours là, puis essaie un autre navigateur récent (Firefox par exemple) ou un appareil avec plus de mémoire.', cancel: false })
 
 /** Import de la sauvegarde JSON de l'ancien carnet, avec rapport de contrôle avant d'écrire quoi que ce soit. */
 export async function openImport(app: App) {
