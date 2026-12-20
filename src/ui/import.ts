@@ -7,12 +7,16 @@ import { importPackage } from '../share/ui'
 import { isPackage } from '../share/package'
 import { isTrameBackup, restoreBackup, makeZipBackup, readZipBackup, restoreVaultContent, downloadBlob } from '../store/backup'
 
+const tooBig = () => dialog({ title: 'Fichier trop gros pour ce navigateur', body: 'Ce navigateur ne peut pas lire un fichier aussi gros en une fois. Essaie avec Trame.exe, ou un autre navigateur (Chrome, Edge, Firefox récents).', cancel: false })
+
 /** Import de la sauvegarde JSON de l'ancien carnet, avec rapport de contrôle avant d'écrire quoi que ce soit. */
 export async function openImport(app: App) {
   if (!app.roomToWrite()) return // stockage plein : rien de nouveau n'est écrit
   const [file] = await pickFiles('.json,application/json,.zip,application/zip,.trame', false)
   if (!file) return
-  if (/\.trame$/i.test(file.name) || isPackage(await file.arrayBuffer())) return importPackage(app, file)
+  let all: ArrayBuffer
+  try { all = await file.arrayBuffer() } catch { await tooBig(); return }
+  if (/\.trame$/i.test(file.name) || isPackage(all)) return importPackage(app, file)
   if (/\.zip$/i.test(file.name) || file.type.includes('zip')) return restoreZip(app, file)
   let data: unknown
   try { data = JSON.parse(await file.text()) } catch { await dialog({ title: 'Fichier illisible', body: "Ce fichier n'est pas une sauvegarde JSON valide.", cancel: false }); return }
@@ -77,7 +81,8 @@ function reportList(list: NoteReport[]) {
 export async function exportBackup(app: App) {
   app.commitEditor()
   await app.store.flush()
-  const zip = await makeZipBackup(app.vault)
+  let zip: Blob
+  try { zip = await makeZipBackup(app.vault) } catch (e) { await dialog({ title: 'Sauvegarde impossible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
   downloadBlob(`trame-sauvegarde-${new Date().toISOString().slice(0, 10)}.zip`, zip)
   localStorage.setItem('trame-last-export', String(Date.now()))
   toast(`Sauvegarde chiffrée téléchargée (${(zip.size / 1048576).toFixed(1)} Mo) 💾 Il faudra ton mot de passe pour la rouvrir.`, 6000)
@@ -85,7 +90,8 @@ export async function exportBackup(app: App) {
 
 /** Restaure une sauvegarde .zip (de ce coffre, ou d'un autre avec son mot de passe). */
 async function restoreZip(app: App, file: File) {
-  const bytes = await file.arrayBuffer()
+  let bytes: ArrayBuffer
+  try { bytes = await file.arrayBuffer() } catch { await tooBig(); return }
   let r
   try {
     r = await readZipBackup(bytes, app.vault)
