@@ -104,15 +104,22 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       handle.addEventListener('pointerup', up)
     })
 
+    // audit 0.3.8 v6 (cible M4) : dans un aperçu (« Versions »), le dessin n'est pas ouvert : « Terminer » viserait un
+    // éditeur détruit, et les traits seraient perdus
+    const elsewhere = () => {
+      if (ctx.isMainEditor(p.editor)) return false
+      ctx.toast('Aperçu d’une version : restaure d’abord cette version pour modifier le dessin')
+      return true
+    }
     if (kind === 'drawing') {
-      img.addEventListener('dblclick', () => ctx.editDrawing(node.attrs.src, (src, plan) => {
+      img.addEventListener('dblclick', () => !elsewhere() && ctx.editDrawing(node.attrs.src, (src, plan) => {
         setAttrs(p, { src })
         const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
         if (plan && pos != null) insertPlanAfter(p.editor, pos, plan)
       }))
       img.title = 'Double-clic pour modifier le dessin'
     } else {
-      img.addEventListener('dblclick', () => ctx.editDrawing(node.attrs.src, (src, plan) => {
+      img.addEventListener('dblclick', () => !elsewhere() && ctx.editDrawing(node.attrs.src, (src, plan) => {
         // une image annotée devient un dessin (même comportement que l'ancien carnet)
         const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
         if (pos == null) return

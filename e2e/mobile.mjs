@@ -64,6 +64,13 @@ try {
   await page.reload()
   await ouvrirCoffre(page, { reprendre: false })
   ok(await vis('.side') && !(await vis('.main')), 'au démarrage : la liste')
+  // audit 0.3.8 v4 (interface M3) : pas de raccourcis clavier au doigt
+  const pal = await page.evaluate(() => document.getElementById('paletteBtn').innerText.trim())
+  ok(/Chercher/.test(pal) && !/Ctrl/.test(pal), `bouton de la palette : libellé tactile (« ${pal} »), pas « Ctrl+K »`)
+  await page.evaluate(() => window.trame.showHome())
+  await page.waitForSelector('.w-in', { state: 'attached', timeout: 5000 })
+  const aide = await page.evaluate(() => [...document.querySelectorAll('p')].filter((p) => p.textContent.includes('Ctrl+P depuis')).map((p) => getComputedStyle(p).display))
+  ok(aide.length > 0 && aide.every((d) => d === 'none'), `tableau de bord : la phrase sur Ctrl+P / Ctrl+K est cachée (${aide.join(',')})`)
   await reprendreNote(page)
   // grand écran : rien ne change
   await page.setViewportSize({ width: 1300, height: 800 })

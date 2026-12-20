@@ -12,7 +12,7 @@ import { keywords, parseKeywords, excerpt } from './retrieve'
 import { NotesIndex } from './notes-index'
 import { tagsOf } from '../ui/search'
 import { isSendKey, autoGrow, renderInto, answerHtml, answerFragment, liveRender } from './render'
-import { ask, AiError, AiStopped, config, loadConfig, missing, modelOf, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
+import { ask, AiError, AiStopped, config, loadConfig, missing, modelOf, modelLabel, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
 import { slimNodes, toHtml, legend, parseAnswer, mediaDropped, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
 
 const NOTE_MAX = 120_000
@@ -224,7 +224,10 @@ function build(app: App): Panel {
   async function refresh() {
     cfg = config() ?? await loadConfig()
     const p = ALL_PROVIDERS.find((x) => x.id === cfg!.provider)!
-    who.textContent = `${p.name.replace(/ \(.*$/, '')} · ${modelOf(cfg) || (cfg.provider === 'claudecode' ? 'abonnement' : '?')}`
+    // audit 0.3.8 v4 (interface M7) : nom lisible du modèle, l'identifiant reste dans l'infobulle
+    const id = modelOf(cfg), prov = p.name.replace(/ \(.*$/, ''), label = id ? modelLabel(id) : (cfg.provider === 'claudecode' ? 'abonnement' : '?')
+    who.textContent = cfg.provider === 'claude' && label.startsWith(prov + ' ') ? label : `${prov} · ${label}`
+    who.title = id ? `Modèle : ${id}` : ''
     const why = missing(cfg)
     warn.hidden = !why
     warn.innerHTML = ''
@@ -395,6 +398,8 @@ function build(app: App): Panel {
     ins.onclick = () => {
       if (app.current?.id === undefined) return
       if (!app.canEdit()) { toast('Ouvre une note modifiable'); return }
+      // audit 0.3.8 v4 (code-perfs M2) : comme « Remplacer la sélection », pas dans une autre note (ou une note changée)
+      if (sc === 'sel' && !stillThere()) { toast('La note a changé entre-temps : relance la demande'); return }
       const $t = ed.state.doc.resolve(Math.min(to, ed.state.doc.content.size))
       const at = sc === 'sel' ? ($t.depth >= 1 ? $t.after(1) : to) : ed.state.selection.to
       ed.chain().focus().insertContentAt(Math.min(at, ed.state.doc.content.size), nodes).run()

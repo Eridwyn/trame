@@ -62,7 +62,8 @@ try {
   await page.fill('.ai-set input[type=password]', 'sk-ant-test-123')
   await page.click('.overlay .btn.primary')
   await page.waitForSelector('.ai-warn', { state: 'hidden' })
-  ok((await page.textContent('.ai-who')).includes('claude-opus-5-5'), 'clé enregistrée, modèle par défaut claude-opus-5-5')
+  // audit 0.3.8 v4 (interface M7) : nom lisible, identifiant dans l'infobulle
+  ok((await page.textContent('.ai-who')).trim() === 'Claude Opus 5.5' && (await page.getAttribute('.ai-who', 'title')).includes('claude-opus-5-5'), 'clé enregistrée, modèle par défaut affiché « Claude Opus 5.5 » (identifiant claude-opus-5-5 en infobulle)')
 
   // ---- Améliorer toute la note : l'IA corrige et OUBLIE l'image
   reply = (prompt) => {
@@ -109,6 +110,27 @@ try {
   await page.waitForFunction(() => JSON.stringify(window.trame.editor.getJSON()).includes('"drawing"'))
   ok(true, 'schéma inséré comme vrai dessin')
   await page.screenshot({ path: 'e2e/out-ia-2-schema.png' })
+
+  // ---- audit 0.3.8 v4 (code-perfs M2) : « Insérer après » une sélection, alors qu'une autre note est ouverte : refusé
+  reply = () => '<p>Texte prévu pour la note du serveur.</p>'
+  await page.evaluate(() => {
+    const ed = window.trame.editor; let from = 0, to = 0
+    ed.state.doc.descendants((n, pos) => { if (n.isText && n.text.includes('Ensuite')) { from = pos; to = pos + n.nodeSize } })
+    ed.chain().focus().setTextSelection({ from, to }).run()
+  })
+  await page.click('.ai-chips button[data-a="ameliorer"]')
+  ok(await page.inputValue('.ai-scope') === 'sel', 'sélection : portée « La sélection »')
+  await page.click('.ai-go:has-text("Générer")')
+  await page.waitForSelector('.ai-out .btn:has-text("Insérer après")', { timeout: 30000 })
+  const autre = await page.evaluate(async () => { const t = window.trame; const n = t.store.active.find((x) => x.title === 'Plan d’adressage du labo'); t.open(n.id); return n.id })
+  await page.waitForFunction((x) => window.trame.current?.id === x, autre)
+  const avantAutre = await page.evaluate(() => JSON.stringify(window.trame.editor.getJSON()))
+  await page.click('.ai-out .btn:has-text("Insérer après")')
+  await page.waitForTimeout(300)
+  ok(await page.evaluate((b) => JSON.stringify(window.trame.editor.getJSON()) === b, avantAutre) && (await page.textContent('#toast')).includes('La note a changé'), '« Insérer après » dans une autre note : refusé, et c’est dit')
+  await page.evaluate(() => { const t = window.trame; t.open(t.store.active.find((x) => x.title === 'Installer le serveur').id) })
+  await page.waitForSelector('.editor img')
+  await page.click('.editor p')
 
   // ---- questions à mes notes
   reply = (prompt, body) => {

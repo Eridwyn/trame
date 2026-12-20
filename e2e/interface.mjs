@@ -46,6 +46,8 @@ try {
   await page.waitForSelector('#lockScreen')
   await axe('écran d’accueil du coffre')
   await ouvrirCoffre(page)
+  // audit 0.3.8 v4 (interface M3) : à la souris et au clavier, le raccourci reste affiché
+  ok((await page.evaluate(() => document.getElementById('paletteBtn').innerText)).includes('Ctrl+K'), 'grand écran, souris : bouton « ⌘ Ctrl+K »')
   await page.click('#newNote'); await page.fill('#title', 'Cours VLAN'); await page.click('.editor')
   await page.keyboard.type('Les VLAN séparent les réseaux.')
   await page.waitForTimeout(500)
