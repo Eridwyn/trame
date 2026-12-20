@@ -9,8 +9,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Tu vois enfin ce qui change** : au premier lancement après une mise à jour, une fenêtre « Quoi de neuf » résume les nouveautés en quelques lignes. Elle se rouvre à tout moment (numéro de version à côté de « Trame », `/nouveautes` dans Ctrl+K, ou « À propos »), et toutes les versions sont sur la nouvelle page trame.markcha.fr/nouveautes.
 - **Une nouvelle version t'attend ?** Un badge discret « ⬆ Trame x.y.z disponible » reste dans la barre latérale, même après « Plus tard » (et une pastille sur ⟩⟩ quand elle est repliée), dans Trame.exe comme dans la version web, qui vérifie aussi pendant que tu travailles.
 - **Trame se prépare à la 1.0** : un coffre enregistré par une version plus récente de Trame (sur un autre appareil) n'est plus ni ouvert, ni synchronisé par une version plus ancienne. Elle s'arrête sans rien toucher et te demande de la mettre à jour.
-- **Plus fiable, après plusieurs audits** : tes anciennes versions ne s'effacent plus par erreur, l'assistant IA résiste mieux aux notes piégées, les adresses IP ne sont plus coupées dans les tableaux, l'écran saccade moins, et après un verrouillage tu retrouves ta note et ton dessin en cours.
-- **Partage par lien plus solide**, après un audit dédié : la box ne garde plus de port ouvert pour quelqu'un qui ne prouve pas qu'il a le lien, et Trame.exe referme ses ports en quittant (et au démarrage s'il en restait d'avant). Les limites sont dites plus franchement à la création du lien.
+- **Plus fiable au quotidien** : tes anciennes versions ne s'effacent plus par erreur, l'assistant IA résiste mieux aux notes piégées, les adresses IP ne sont plus coupées dans les tableaux, l'écran saccade moins, et après un verrouillage tu retrouves ta note et ton dessin en cours.
+- **Partage par lien plus solide** : la box ne garde plus de port ouvert pour quelqu'un qui ne prouve pas qu'il a le lien, et Trame.exe referme ses ports en quittant (et au démarrage s'il en restait d'avant). Les limites sont dites plus franchement à la création du lien.
 
 ### Détails
 
@@ -111,7 +111,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Synchro plus légère : une note qui n'a pas changé n'est plus déchiffrée de nouveau à chaque passage.
 - « Questions à mes notes » répond plus vite sur un gros carnet : la recherche se prépare dès l'ouverture du panneau, en même temps que les mots-clés. On voit quelles notes partent à l'IA, et les notes citées s'ouvrent au clavier.
 - Menu Sommaire utilisable au clavier (Échap pour fermer) ; cases des tâches annoncées en français ; boutons de l'astuce du dessin lisibles ; compteur du dossier choisi plus lisible en sombre ; avec l'empreinte, le bouton de déverrouillage a le focus ; « Ranger les notes cochées » grisé quand rien n'est coché.
-- Publication : une version de Trame.exe n'est publiée, et le site mis en ligne, qu'après la réussite de tous les essais (e2e, lint, npm audit, Rust, fabrication Windows) ; la clé de signature des mises à jour n'est plus accessible que depuis main, dans l'environnement GitHub « publication ».
+- Publication : une version de Trame.exe n'est publiée, et le site mis en ligne, qu'après la réussite de tous les essais (e2e, lint, vérification des dépendances, Rust, fabrication Windows) ; la clé de signature des mises à jour n'est plus accessible que depuis main, dans l'environnement GitHub « publication ».
 
 ## 0.3.4
 
@@ -160,7 +160,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Interface : formulaire WebDAV sans champs inutiles, messages qui gardent les noms des services ; liens lisibles dans tous les thèmes ; sur téléphone, la barre des blocs de code ne cache plus la première ligne, les grands tableaux défilent, boutons plus faciles à toucher ; en lecture seule, la barre de mise en forme est désactivée ; notes de version lisibles au clavier.
 - Trame.exe : message clair quand le coffre a disparu d'un dossier de synchro ; déplacer le coffre local vers un dossier qui contient déjà une copie demande confirmation ; bibliothèques internes à jour (zip, sha2).
 - Démarrage un peu plus léger : calendrier, modèles et rangement par l'IA se chargent quand on s'en sert.
-- Fabrication : tous les essais automatiques (modèles, agenda, empreinte, IA, NAS, PDF) tournent avant chaque fusion, audit des dépendances, mise en ligne avec wrangler 4.
+- Fabrication : tous les essais automatiques (modèles, agenda, empreinte, IA, NAS, PDF) tournent avant chaque fusion, vérification des dépendances, mise en ligne avec wrangler 4.
 
 ## 0.3.0
 
@@ -179,7 +179,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Sous-dossiers** et import d'un dossier entier ; vidéos **YouTube** dans la note ; raccourcis clavier (F1).
 - **Synchro** cumulée dans Trame.exe (coffre local + Drive, NAS ou dossier), plus rapide, et même note ouverte dans deux onglets suivie en direct.
 - **Trame.exe** : mise à jour proposée au démarrage, fichiers `.trame` ouverts d'un double-clic, glisser-déposer, PDF et partage par lien réparés.
-- **Deux audits complets** : données protégées (conflits, suppressions en masse, stockage plein, fermeture brutale), sécurité renforcée, accessibilité.
+- **Plus solide** : données protégées (conflits, suppressions en masse, stockage plein, fermeture brutale), sécurité renforcée, accessibilité.
 
 ### Détails
 
@@ -203,7 +203,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## 0.2.21
 
-Points restants de l'audit 0.2.19 :
+Autres corrections :
 
 - **Stockage plein** : alerte bien visible dès 90 % de la place du navigateur ; au-delà de 97 % (ou dès qu'une écriture est refusée faute de place), les notes passent en lecture seule AVANT d'écrire, avec un bandeau ; essayer de taper explique pourquoi. Rien n'est perdu : ce qui n'était pas encore écrit reste en mémoire et dans le journal de secours, et s'enregistre dès que la place revient. « Libérer de la place » : alléger l'historique (garder les N dernières versions de chaque note, place gagnée affichée avant de valider, versions de sauvetage et de conflit toujours gardées), notes les plus lourdes (ouvrir, supprimer), installer Trame.exe. La dernière note ouverte est retenue après l'affichage, sans jamais bloquer l'ouverture.
 - **Fermeture** : le journal de secours chiffré est écrit sans attendre à la fermeture ou à la mise en arrière-plan (pas de journal à chaque frappe) ; l'enregistrement suit la frappe de plus près (environ une demi-seconde, et au moins toutes les 1,5 s pendant une longue frappe) ; Trame.exe écrit aussi le journal en fermant. Essai e2e « fermeture » revu et bloquant : onglet fermé et mise en arrière-plan à 0 ms, arrêt brutal garanti à partir de 700 ms.
@@ -228,7 +228,7 @@ Points restants de l'audit 0.2.19 :
 
 ## 0.2.18
 
-Corrections du 2ᵉ audit (v0.2.17) :
+Corrections :
 
 - **Données** : garde-fou de suppression en masse compté sur les notes (un sous-dossier disparu arrête la synchro) ; horloges décalées sans conflits à répétition ; la version perdante d'un conflit toujours gardée ; frappe pendant une synchro, modification contre suppression ailleurs, synchro interrompue ; journal de secours jamais effacé et écrit à la fermeture ; restauration complète (partages, modules, modèles) ; note d'une version plus récente ouverte en lecture seule ; historique éclairci (tout sur 24 h, 1 par jour sur un mois, 1 par semaine jusqu'à 3 mois, conflits gardés 30 jours).
 - **Synchro plus rapide** : se reconnecter au même endroit ne relit plus tout ; images et versions jamais retéléchargées ; empreintes md5 de Drive ; lectures en parallèle adaptatives ; démarrage sans relire les images.
@@ -244,7 +244,7 @@ Corrections du 2ᵉ audit (v0.2.17) :
 
 ## 0.2.17
 
-Lots de l'audit :
+Corrections :
 
 - **Données** (lot 1) : ne plus perdre de notes : synchro stoppée si le coffre disparaît, suppressions en masse confirmées, conflits et horloges décalées gérés, versions de sauvetage gardées.
 - **Sécurité** (lot 2) : un seul nettoyeur HTML à liste blanche (un lien piégé ne s'exécute plus), CSP stricte (web et Trame.exe), Trame.exe n'écrit que les fichiers du coffre, en-tête du coffre scellé, clipper sans accès au réseau local, PIN sur clé USB durci.
