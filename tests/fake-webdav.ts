@@ -13,6 +13,8 @@ export class FakeDav {
   private n = 0
   user: string
   pass: string
+  /** comme Apache (mod_dav) : ETag rendu au PUT, gardé au renommage (MOVE) ; `weak` : ETag faible « W/ » */
+  apache: false | 'strong' | 'weak' = false
   constructor(user = 'eridwyn', pass = 'nas-pw') { this.user = user; this.pass = pass }
 
   private parent(p: string) { const t = p.replace(/\/$/, ''); return t.slice(0, t.lastIndexOf('/') + 1) || '/' }
@@ -30,7 +32,8 @@ export class FakeDav {
         this.dirs.add(dirKey); this.touch(dirKey); this.touch(this.parent(dirKey)); return { status: 201 }
       case 'PUT':
         if (!this.dirs.has(this.parent(path))) return { status: 409 }
-        this.files.set(path, { data: body.slice(), etag: `"e${++this.n}"`, mtime: new Date() }); this.touch(this.parent(path)); return { status: 201 }
+        this.files.set(path, { data: body.slice(), etag: `${this.apache === 'weak' ? 'W/' : ''}"e${++this.n}"`, mtime: new Date() }); this.touch(this.parent(path))
+        return { status: 201, ...(this.apache ? { headers: { ETag: this.files.get(path)!.etag } } : {}) }
       case 'GET': {
         const f = this.files.get(path); return f ? { status: 200, body: f.data } : { status: 404 }
       }
@@ -42,7 +45,7 @@ export class FakeDav {
         if (!f) return { status: 404 }
         const dest = decodeURIComponent(new URL(headers.destination).pathname)
         if (this.files.has(dest) && headers.overwrite === 'F') return { status: 412 }
-        this.files.delete(path); this.files.set(dest, { ...f, etag: `"e${++this.n}"` }); this.touch(this.parent(path)); this.touch(this.parent(dest)); return { status: 201 }
+        this.files.delete(path); this.files.set(dest, this.apache ? f : { ...f, etag: `"e${++this.n}"` }); this.touch(this.parent(path)); this.touch(this.parent(dest)); return { status: 201, ...(this.apache ? { headers: { ETag: this.files.get(dest)!.etag } } : {}) }
       }
       case 'PROPFIND': {
         const depth = headers.depth ?? 'infinity'

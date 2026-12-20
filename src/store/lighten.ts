@@ -120,19 +120,28 @@ async function usedElsewhere(versions: Version[], memory: unknown[]): Promise<Se
   return used
 }
 
+/** Le magasin de notes (ou ce qui en tient lieu) : en lecture seule, rien n'est effacé. */
+export interface Writable { readOnly: boolean }
+/** audit 0.3.8 : un onglet en lecture seule n'écrit rien dans la base, pas même pour libérer de la place. */
+function assertWritable(w?: Writable) {
+  if (w?.readOnly) throw new Error('Lecture seule : Trame est ouverte dans un autre onglet')
+}
+
 /**
  * Applique un plan : note les versions comme « retirées ici » (la synchro n'y touchera pas ailleurs), les
- * retire, puis retire les fichiers joints que plus rien n'utilise ici (revérifié).
+ * retire, puis retire les fichiers joints que plus rien n'utilise ici (revérifié). `store` en lecture seule : refusé.
  */
-export async function applyLighten(plan: LightenPlan, memory: unknown[] = []): Promise<{ versions: number; assets: number }> {
+export async function applyLighten(plan: LightenPlan, memory: unknown[] = [], store?: Writable): Promise<{ versions: number; assets: number }> {
+  assertWritable(store)
   await addTrimmed(plan.marks)
   for (let i = 0; i < plan.drop.length; i += 500) await db.del('versions', plan.drop.slice(i, i + 500))
-  const assets = await freeAssets(plan.assets, memory)
+  const assets = await freeAssets(plan.assets, memory, store)
   return { versions: plan.drop.length, assets }
 }
 
 /** Supprime ces fichiers joints s'ils ne sont plus utilisés NULLE PART (revérifié maintenant). */
-export async function freeAssets(ids: Iterable<string>, memory: unknown[] = []): Promise<number> {
+export async function freeAssets(ids: Iterable<string>, memory: unknown[] = [], store?: Writable): Promise<number> {
+  assertWritable(store)
   const want = [...new Set(ids)]
   if (!want.length) return 0
   const used = await usedAssets(memory)

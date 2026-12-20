@@ -63,11 +63,33 @@ export function patchChildren(target: Element, frag: DocumentFragment) {
   for (const n of next.slice(i)) target.append(n)
 }
 
-/** Met `text` (HTML ou Markdown de l'IA) en forme dans `target`, avec le nettoyeur de Trame. */
+/** audit 0.3.8 : balises qui chargent quelque chose toutes seules (image, son, vidéo, cadre, SVG…). */
+const AUTOLOAD_TAGS = 'img,picture,source,track,video,audio,iframe,frame,frameset,object,embed,applet,svg,math,image,use,link,meta,input[type="image" i]'
+/** audit 0.3.8 : attributs qui portent une adresse chargée sans clic (href reste : lien cliquable seulement). */
+const AUTOLOAD_ATTR = ['src', 'srcset', 'poster', 'background', 'data', 'lowsrc', 'dynsrc', 'xlink:href', 'imagesrcset']
+
+/**
+ * audit 0.3.8 : HTML d'une réponse de l'IA → nœuds sans RIEN qui se charge tout seul. En plus du nettoyeur
+ * commun (qui garde les images https d'une page clippée), on retire tout média et tout style avec une
+ * adresse : l'adresse d'une image écrite par l'IA pourrait emporter des extraits des notes.
+ * Les marqueurs [img:N] sont affichés en pastilles, donc rien de légitime n'est perdu ici.
+ */
+export function answerFragment(html: string): DocumentFragment {
+  const frag = cleanFragment(html)
+  for (const el of [...frag.querySelectorAll(AUTOLOAD_TAGS)]) el.remove()
+  for (const el of [...frag.querySelectorAll('*')]) {
+    for (const a of AUTOLOAD_ATTR) el.removeAttribute(a)
+    const st = el.getAttribute('style')
+    if (st && /url\s*\(|image-set|image\s*\(|@import|\\/i.test(st)) el.removeAttribute('style')
+  }
+  return frag
+}
+
+/** Met `text` (HTML ou Markdown de l'IA) en forme dans `target`, avec le nettoyeur de Trame (sans média : audit 0.3.8). */
 export function renderInto(target: Element, text: string, toHtml: (blocks: JSONContent[]) => string) {
   let blocks: JSONContent[]
   try { blocks = parseAnswer(settled(text)) } catch { return } // morceau pas encore analysable : on attend le suivant
-  patchChildren(target, cleanFragment(toHtml(blocks)))
+  patchChildren(target, answerFragment(toHtml(blocks)))
 }
 
 /**

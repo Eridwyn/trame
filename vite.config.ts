@@ -6,6 +6,25 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { handleProxy } from './scripts/webdav-proxy.mjs'
 // @ts-expect-error module JS sans types
 import { pdfjs } from './scripts/vite-pdfjs.mjs'
+import { section, bref, readChangelog } from './scripts/notes.mjs'
+
+/**
+ * « Quoi de neuf » : les parties « En bref » des dernières versions de CHANGELOG.md, intégrées à l'appli
+ * (fenêtre affichée au premier lancement après une mise à jour, même hors ligne).
+ */
+const nouveautes = {
+  name: 'trame-nouveautes',
+  resolveId: (id: string) => (id === 'virtual:nouveautes' ? '\0virtual:nouveautes' : undefined),
+  load(id: string) {
+    if (id !== '\0virtual:nouveautes') return undefined
+    const text = readChangelog()
+    const list = [...text.matchAll(/^## (\d+\.\d+\.\d+)\s*$/gm)].slice(0, 15).map((m) => ({
+      v: m[1],
+      md: bref(section(text, m[1])).replace(/^### .*en bref.*$/gim, '').trim(),
+    }))
+    return `export default ${JSON.stringify(list)}`
+  },
+}
 
 /** Le relais WebDAV aussi en développement et en aperçu (vite dev / vite preview). */
 const relais = {
@@ -74,6 +93,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    nouveautes,
     relais,
     csp,
     pdfjs,

@@ -151,9 +151,46 @@ export function resetCaches() {
   urls.clear(); parked.clear(); dying.clear(); recent.clear(); urlBytes = 0; recentBytes = 0
 }
 
+// ---------------------------------------------------------------- fichier absent d'ici
+/**
+ * audit 0.3.8 bis (M2) : un fichier joint retiré de cet appareil (« Alléger l'historique ») reste dans le
+ * stockage synchronisé. Quand une note affichée (ou exportée) en a de nouveau besoin, la synchro le relit
+ * là-bas et le range ici. `true` : il est ici maintenant ; `false` : absent du stockage (pas redemandé avant
+ * RETRY_MISSING) ; `null` : impossible de savoir pour l'instant (pas de synchro réglée, coffre verrouillé…).
+ */
+export type MissingFetcher = (id: string) => Promise<boolean | null>
+let fetcher: MissingFetcher | null = null
+const fetching = new Map<string, Promise<boolean>>()
+/** absent du stockage : heure de la dernière demande (jamais une demande par affichage) */
+const missed = new Map<string, number>()
+export const RETRY_MISSING = 10 * 60_000
+const ASSET_ID = /^[0-9a-f]{40}$/
+
+export function setMissingFetcher(f: MissingFetcher | null) { fetcher = f; fetching.clear(); missed.clear() }
+
+/** Une seule demande à la fois par fichier ; vrai s'il vient d'arriver ici. */
+function fetchMissing(id: string): Promise<boolean> {
+  const f = fetcher
+  if (!f || !ASSET_ID.test(id)) return Promise.resolve(false)
+  const t = missed.get(id)
+  if (t !== undefined && Date.now() - t < RETRY_MISSING) return Promise.resolve(false)
+  let p = fetching.get(id)
+  if (!p) {
+    p = f(id).catch((e) => { console.warn('Trame : fichier joint absent d’ici', e); return null }).then((ok) => {
+      fetching.delete(id)
+      if (ok === false) missed.set(id, Date.now())
+      return ok === true
+    })
+    fetching.set(id, p)
+  }
+  return p
+}
+
 export async function load(ref: string): Promise<Asset | undefined> {
   const id = ref.slice(ASSET_PREFIX.length)
-  return recent.get(id) ?? (await db.get<Asset>('assets', id))
+  const a = recent.get(id) ?? (await db.get<Asset>('assets', id))
+  if (a || !(await fetchMissing(id))) return a
+  return db.get<Asset>('assets', id)
 }
 
 /** URL affichable (blob:) pour une référence asset:…, ou la valeur telle quelle sinon. */

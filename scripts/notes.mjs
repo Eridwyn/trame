@@ -27,7 +27,9 @@ export function bref(text) {
 }
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
+// typographie (comme releaseNotes dans src/ui/update.ts) : « et » insécables, apostrophe courbe ; pas dans le `code`
+const typo = (s) => s.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»').replace(/(\p{L})'(?=[\p{L}«])/gu, '$1’')
+const inline = (s) => esc(s).split(/(`[^`]+`)/).map((p, i) => (i % 2 ? p : typo(p))).join('').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>')
 
 /** Markdown très simple (### titres, listes « - », paragraphes, **gras**, `code`) vers HTML échappé. */
 export function toHtml(md) {
@@ -43,6 +45,23 @@ export function toHtml(md) {
   }
   close()
   return out.join('\n')
+}
+
+/**
+ * Page « Nouveautés » du site : chaque version, ses parties « En bref » en clair, le reste (détails,
+ * limites…) dans un bloc dépliable. HTML échappé (toHtml).
+ */
+export function historique(changelog) {
+  const versions = [...changelog.matchAll(/^## (\d+\.\d+\.\d+)\s*$/gm)].map((m) => m[1])
+  return versions.map((v) => {
+    const text = section(changelog, v)
+    const parts = text.split(/^(?=### )/m).map((p) => p.trim()).filter(Boolean)
+    const main = parts.filter((p) => /^### .*en bref/i.test(p))
+    const rest = parts.filter((p) => !/^### .*en bref/i.test(p))
+    const head = (main.length ? main.join('\n\n') : rest.splice(0).join('\n\n')).replace(/^### .*en bref.*$/gim, '').trim()
+    const more = rest.length ? `\n<details><summary>Détails</summary>\n${toHtml(rest.join('\n\n'))}\n</details>` : ''
+    return `<article id="v${v.replace(/\./g, '-')}">\n<h2>Version ${v}</h2>\n${toHtml(head)}${more}\n</article>`
+  }).join('\n')
 }
 
 export const readChangelog = () => readFileSync(join(root, 'CHANGELOG.md'), 'utf8')

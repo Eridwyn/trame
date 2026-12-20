@@ -7,9 +7,15 @@ export const ctx = {
   searchNotes: (_q: string): NoteHit[] => [],
   createNote: async (_title: string): Promise<NoteHit | null> => null,
   displayUrl: async (src: string): Promise<string> => src,
+  /** L'éditeur de la note ouverte (et pas un aperçu, comme celui des « Versions ») : seul lui modifie un dessin. */
+  isMainEditor: (_editor: unknown): boolean => true,
   editDrawing: (_src: string | null, _done: (newSrc: string, plan: string | null) => void): void => {},
   toast: (_msg: string): void => {},
   openAI: (): void => {},
+  /** Rend le focus à l'éditeur, curseur où il était (après la fermeture du dessin). */
+  focusEditor: (): void => {},
+  /** Onglet en lecture seule (un autre onglet de Trame écrit) : le dessin n'enregistre pas ses réglages. */
+  readOnly: (): boolean => false,
   /** Bloc de code → commande à variables (null : module des commandes coupé) */
   codeToCommand: null as ((code: string) => void) | null,
 }

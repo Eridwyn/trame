@@ -96,6 +96,23 @@ export class Search {
     for (const n of notes) if (this.one(n)) changed = true
     if (this.drop(new Set(notes.map((n) => n.id)))) changed = true
     if (j && (changed || j.changed)) setTimeout(j.done, 0)
+    this.settle()
+  }
+
+  /**
+   * Se résout quand l'index est complet (aucun lot en attente), sans rien indexer d'un coup : à attendre
+   * avant un calcul qui en a besoin et qui n'est pas demandé par la personne (audit 0.3.8 v4 : le mini-graphe
+   * du tableau de bord appelait sync() pendant l'indexation du démarrage et gelait l'écran).
+   */
+  whenReady(): Promise<void> {
+    if (!this.job) return Promise.resolve()
+    return new Promise((resolve) => this.waiting.push(resolve))
+  }
+  private waiting: (() => void)[] = []
+  private settle() {
+    if (this.job || !this.waiting.length) return
+    const w = this.waiting; this.waiting = []
+    for (const f of w) f()
   }
 
   /**
@@ -116,6 +133,7 @@ export class Search {
       if (this.drop(new Set(notes.map((n) => n.id)))) job.changed = true
       this.job = null
       if (job.changed) done()
+      this.settle()
     }
     step()
   }

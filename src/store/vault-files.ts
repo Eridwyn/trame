@@ -25,7 +25,8 @@ export const HEADER_FILE = 'coffre.json'
 const DIR: Record<db.StoreName, string> = { notes: 'n', versions: 'v', assets: 'a', meta: 'm' }
 export const STORE: Record<string, db.StoreName> = { n: 'notes', v: 'versions', a: 'assets', m: 'meta' }
 /** Réglages propres à un appareil : ne voyagent pas. */
-const LOCAL_ONLY_KEYS = new Set(['vault', 'pin', 'bio', 'enc:v1'])
+/** ink:brouillon : copie de secours d'un dessin pas encore « Terminé » (audit 0.3.8 v5, données C1), reprise sur cet appareil seulement. */
+const LOCAL_ONLY_KEYS = new Set(['vault', 'pin', 'bio', 'enc:v1', 'ink:brouillon'])
 export const isLocalOnly = (k: string) => LOCAL_ONLY_KEYS.has(k) || k.startsWith('sync:') || k.startsWith('cleanup:')
 
 export const keyString = (k: IDBValidKey) => (Array.isArray(k) ? k.map(String).join('\u0000') : String(k))
@@ -61,13 +62,15 @@ export interface VaultContent {
   rejected: string[]
 }
 
+/** En-tête d'un coffre en fichiers (null : pas un coffre Trame). Lève VaultTooNew s'il vient d'une Trame plus récente. */
 export function readHeader(files: ZipEntry[]): K.VaultHeader | null {
   const f = files.find((x) => x.name === HEADER_FILE)
   if (!f) return null
-  try {
-    const h = JSON.parse(fromUtf8(f.data)) as K.VaultHeader
-    return h.format === 'trame-vault' ? h : null
-  } catch { return null }
+  let h: K.VaultHeader
+  try { h = JSON.parse(fromUtf8(f.data)) as K.VaultHeader } catch { return null }
+  if (!h || h.format !== 'trame-vault') return null
+  K.assertReadable(h)
+  return h
 }
 
 /** Déchiffre les fichiers d'un coffre avec sa clé maître. */

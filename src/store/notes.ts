@@ -597,6 +597,9 @@ export class NoteStore {
     notes = await Promise.all(notes.map(async (n) => ({ ...n, doc: await externalizeDoc(n.doc, sink) })))
     versions = await Promise.all(versions.map(async (v) => ({ ...v, doc: await externalizeDoc(v.doc, sink) })))
     assets = [...assets, ...sink.values()]
+    // réunie avec la liste de la base : les dossiers créés ici (même vides) ne disparaissent pas
+    const stored = (await db.get<string[]>('meta', 'folders')) ?? this.folders
+    folders = [...new Set([...stored, ...folders])]
     const items = [
       ...assets.map((a) => ({ store: 'assets' as const, value: a })),
       ...notes.map((n) => ({ store: 'notes' as const, value: n })),

@@ -62,6 +62,11 @@ export class NativeFolderStorage implements Storage {
 
 export interface DossierInfo { chemin: string; coffre: boolean; vide: boolean }
 export const dossierInfo = (chemin: string) => invoke<DossierInfo>('dossier_info', { chemin })
+/**
+ * audit 0.3.8 (M5 de 0.3.4) : dossiers rangés dans les réglages (coffre local, dossier en plus), repris par
+ * l'exe comme « choisis » une seule fois par installation (les réglages d'avant 0.3.0 ne l'étaient pas).
+ */
+export const dossiersAnciens = (racines: string[]) => invoke<number>('dossiers_anciens', { racines })
 
 /** Le coffre par défaut (à côté de l'exe) existe-t-il déjà ? */
 export async function defaultVaultHere(): Promise<boolean> {
@@ -80,19 +85,22 @@ export async function pickNativeFolder(): Promise<string | null> {
 }
 
 /** Fermeture de la fenêtre : on laisse le temps d'enregistrer (et de ranger dans le coffre). */
-export async function onClose(save: () => Promise<void>) {
+export async function onClose(save: () => Promise<void>, limit: () => number = () => 6000) {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   // « Quitter » dans la barre des tâches : même chemin que la fermeture (on enregistre), sans se ranger
   const { listen } = await import('@tauri-apps/api/event')
   await listen('trame-quitter', () => { keepInTray = false; void getCurrentWindow().close() })
   await getCurrentWindow().onCloseRequested(async (e) => {
-    await Promise.race([save().catch((e) => console.error('Trame : enregistrement à la fermeture', e)), new Promise((r) => setTimeout(r, 6000))])
+    const ms = limit() // lu avant : un dessin ouvert demande plus de temps
+    await Promise.race([save().catch((e) => console.error('Trame : enregistrement à la fermeture', e)), new Promise((r) => setTimeout(r, ms))])
     // partages en cours : la fenêtre se range dans la barre des tâches, Trame continue de les servir
     if (keepInTray) { e.preventDefault(); await getCurrentWindow().hide() }
   })
 }
 
 let keepInTray = false
+/** Trame.exe garde des partages dans la barre des tâches. */
+export const inTray = () => keepInTray
 /** Trame.exe : icône dans la barre des tâches (zone de notification) tant qu'un partage par lien est en cours. */
 export async function setKeepInTray(on: boolean) {
   if (keepInTray === on) return
@@ -162,3 +170,10 @@ export interface UpdateInfo { actuelle: string; derniere: string; plusRecente: b
 export const checkUpdate = () => invoke<UpdateInfo>('maj_verifier')
 /** Télécharge, remplace Trame.exe sur la clé et relance (ne revient pas si tout va bien). */
 export const installUpdate = (url: string) => invoke<void>('maj_installer', { url })
+
+/**
+ * Essai automatique de Trame.exe (CI) : la page dit ce qu'elle affiche. Sans la variable d'environnement
+ * TRAME_ESSAI (jamais posée chez un utilisateur), la commande ne fait rien et rend false. `etat` vide : simple question
+ * « essai en cours ? ».
+ */
+export const reportSmoke = (etat: string) => invoke<boolean>('essai_rapport', { etat })

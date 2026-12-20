@@ -20,7 +20,11 @@ const ph = (i: number) => `${PLACEHOLDER}#T${i}`
 
 export type LiteNote = Body
 export interface Thumbs { codec: 'av1' | 'webp'; codecString?: string; w: number; h: number; frames: { w: number; h: number }[]; sizes: number[]; keys?: boolean[] }
-export interface LiteMeta { v: 2; title: string; when: number; expires: number | null; notes: LiteNote[]; thumbs?: Thumbs; dropped: number }
+export interface LiteMeta {
+  v: 2; title: string; when: number; expires: number | null; notes: LiteNote[]; thumbs?: Thumbs; dropped: number
+  /** impression / PDF autorisés (0.3.8) : chiffré avec la note, donc impossible à changer en retouchant le lien */
+  pdf?: boolean
+}
 
 /** [longueur du JSON sur 4 octets][JSON][octets des vignettes] */
 export function packLite(meta: LiteMeta, data: Uint8Array = new Uint8Array(0)): Uint8Array {
@@ -71,17 +75,43 @@ function standIn(): ImageBitmap {
   return c.transferToImageBitmap()
 }
 
+/** Taille maximale des vignettes (la plus grande des tailles essayées dans buildLite). */
+const THUMB_W = 683, THUMB_H = 512
+
+/**
+ * audit 0.3.8 : image décodée puis réduite TOUT DE SUITE à la taille des vignettes, l'originale fermée aussitôt
+ * (une photo de 12 Mpx occupe 48 Mo décodée, hors du tas JS : sans close(), Chrome la rend très tard).
+ * Trop long (8 s) : null, et l'image décodée plus tard est fermée dès qu'elle arrive.
+ */
 async function bitmap(src: string): Promise<ImageBitmap | null> {
-  return within(decode(src), 8000).catch(() => null)
+  let late = false
+  const p = decode(src).then((b) => { if (late && b) b.close(); return b })
+  const r = await within(p, 8000).catch(() => null)
+  if (r === null) late = true
+  return r
 }
 async function decode(src: string): Promise<ImageBitmap | null> {
-  try { return await createImageBitmap(await (await fetch(src)).blob()) } catch {
+  const full = await createImageBitmap(await (await fetch(src)).blob()).catch(async () => {
     // SVG : passe par une balise <img>
-    try {
-      const img = new Image(); img.src = src; await img.decode()
-      return await createImageBitmap(img)
-    } catch { return null }
-  }
+    const img = new Image(); img.src = src; await img.decode()
+    return createImageBitmap(img)
+  }).catch(() => null)
+  return full && shrink(full)
+}
+/** Réduit à la taille des vignettes (si besoin) et ferme l'originale. */
+async function shrink(full: ImageBitmap): Promise<ImageBitmap> {
+  const f = fit(full, THUMB_W, THUMB_H)
+  if (f.w >= full.width && f.h >= full.height) return full
+  try {
+    return await createImageBitmap(full, { resizeWidth: f.w, resizeHeight: f.h, resizeQuality: 'high' })
+  } catch {
+    // navigateur sans resizeWidth : dessin réduit
+    const c = new OffscreenCanvas(f.w, f.h)
+    const g = c.getContext('2d')!
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(full, 0, 0, f.w, f.h)
+    return c.transferToImageBitmap()
+  } finally { full.close() }
 }
 
 function fit(b: { width: number; height: number }, maxW: number, maxH: number) {
@@ -144,7 +174,8 @@ export interface LiteResult { bytes: Uint8Array; images: number; thumbs: number;
  * Ordre des sacrifices : qualité des vignettes, taille des vignettes, vignettes, puis les dernières notes
  * (gardées en titre seul : « dans la version complète »).
  */
-export async function buildLite(notes: Note[], opts: { title: string; expires: number | null; maxBytes: number; seal: (plain: Uint8Array) => Promise<Uint8Array>; inline?: (src: string) => Promise<string> }): Promise<LiteResult> {
+export async function buildLite(notes: Note[], opts: { title: string; expires: number | null; pdf?: boolean; maxBytes: number; seal: (plain: Uint8Array) => Promise<Uint8Array>; inline?: (src: string) => Promise<string>; /** abandon demandé (audit 0.3.8 ter) : lève une erreur au prochain arrêt */ check?: () => void }): Promise<LiteResult> {
+  const check = opts.check ?? (() => undefined)
   const shared = new Set(notes.map((n) => n.id))
   const back = backlinks(notes)
   const srcs: string[] = []
@@ -153,28 +184,33 @@ export async function buildLite(notes: Note[], opts: { title: string; expires: n
     const doc = markImages(await inlineDoc(n.doc, opts.inline), srcs)
     bodies.push({ id: n.id, title: n.title || 'Sans titre', folder: n.folder, updated: n.updated, html: noteBody(doc, shared), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })
   }
-  const base = (list: LiteNote[], thumbs?: Thumbs, dropped = 0): LiteMeta => ({ v: 2, title: opts.title, when: Date.now(), expires: opts.expires, notes: list, thumbs, dropped })
+  const base = (list: LiteNote[], thumbs?: Thumbs, dropped = 0): LiteMeta => ({ v: 2, title: opts.title, when: Date.now(), expires: opts.expires, notes: list, thumbs, dropped, pdf: opts.pdf })
   const size = async (m: LiteMeta, d?: Uint8Array) => (await opts.seal(packLite(m, d))).length
   const done = (m: LiteMeta, d: Uint8Array | undefined, codec: Thumbs['codec'] | null) => ({ bytes: packLite(m, d), images: srcs.length, thumbs: m.thumbs?.frames.length ?? 0, dropped: m.dropped, codec })
 
   const textOnly = await size(base(bodies))
   if (srcs.length && textOnly < opts.maxBytes) {
-    const bms = (await Promise.all(srcs.map(bitmap)))
+    // audit 0.3.8 : une image à la fois (avant : toutes décodées en pleine taille en même temps)
+    const bms: (ImageBitmap | null)[] = []
+    for (const src of srcs) { check(); bms.push(await bitmap(src)) }
     const ok = bms.some(Boolean) ? bms.map((b) => b ?? standIn()) : null
-    if (ok) {
+    // toutes les vignettes (et les remplaçantes) sont fermées à la fin, quel que soit le résultat
+    if (ok) try {
       const room = opts.maxBytes - textOnly
       // AV1 : quantificateur (0 = parfait, 63 = très compressé) puis taille
       const tries: [number, number, number][] = [[683, 512, 40], [683, 512, 50], [683, 512, 58], [512, 384, 58], [683, 512, 63], [400, 300, 63]]
       for (const [mw, mh, q] of tries) {
+        check()
         const t = await av1Thumbs(ok, mw, mh, q)
         if (!t) break
         if (t.data.length <= room - 200) return done(base(bodies, t.thumbs), t.data, 'av1')
       }
       for (const [mw, mh, q] of [[683, 512, 0.5], [512, 384, 0.4], [400, 300, 0.3]] as const) {
+        check()
         const t = await webpThumbs(ok, mw, mh, q)
         if (t && t.data.length <= room - 200) return done(base(bodies, t.thumbs), t.data, 'webp')
       }
-    }
+    } finally { for (const b of ok) b.close() }
   }
   if (textOnly <= opts.maxBytes) return done(base(bodies), undefined, null)
   // trop de texte : les premières notes entières, les autres en titre seul

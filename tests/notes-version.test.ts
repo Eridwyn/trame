@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { section, bref, toHtml } from '../scripts/notes.mjs'
-import { brief, releaseNotes } from '../src/ui/update'
+import { brief, releaseNotes, typo } from '../src/ui/update'
 
 const log = readFileSync('CHANGELOG.md', 'utf8')
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version
@@ -34,5 +34,16 @@ describe('notes de version', () => {
     expect(div.querySelector('li b')?.textContent).toBe('A')
     expect(div.querySelector('[onclick]')).toBeNull()
     expect(div.textContent).not.toContain('caché')
+  })
+
+  it('typographie : « et » insécables, apostrophe courbe, le code intact (audit 0.3.8 v5, interface M4)', () => {
+    expect(typo("à côté de « Trame » t'attend")).toBe('à côté de «\u00a0Trame\u00a0» t’attend')
+    expect(typo("plutôt qu'« introuvable »")).toBe('plutôt qu’«\u00a0introuvable\u00a0»')
+    const div = document.createElement('div')
+    div.append(...releaseNotes("### En bref\n\n- **« Quoi »** l'aide `a' « b »`"))
+    expect(div.querySelector('b')?.textContent).toBe('«\u00a0Quoi\u00a0»')
+    expect(div.querySelector('li')?.textContent).toContain('l’aide')
+    expect(div.querySelector('code')?.textContent).toBe("a' « b »")
+    expect(toHtml("- l'aide « A » `l'x`")).toBe('<ul>\n<li>l’aide «\u00a0A\u00a0» <code>l\'x</code></li>\n</ul>')
   })
 })

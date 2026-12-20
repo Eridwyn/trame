@@ -24,6 +24,14 @@ export interface WebDavConfig {
 const DIRS = ['n', 'v', 'a', 'm']
 /** Au-delà de ce nombre d'écritures dans un dossier, leurs empreintes sont relevées d'un seul PROPFIND Depth 1. */
 const GROUPED = 8
+/** notes et réglages : petits, relus pour vérifier l'empreinte relevée après une écriture (voir settle) */
+const SMALL = /^[nm]\//
+/**
+ * `sum` : SHA-256 de ce qui a été écrit (notes et réglages), pour le comparer à la relecture sans en garder une
+ * copie.
+ */
+interface Pending { tmp: string; size: number; sum?: string }
+const digest = async (b: Uint8Array) => new Uint8Array(await crypto.subtle.digest('SHA-256', buf(b))).join(',')
 const PROPS = '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:getlastmodified/><d:getcontentlength/><d:resourcetype/></d:prop></d:propfind>'
 
 /** Adresse du NAS sous une forme stable (hôte en minuscules, port par défaut retiré, sans « / » final). */
@@ -178,8 +186,10 @@ export class WebDavStorage implements Storage {
   }
 
   /** écritures faites pendant la synchro, dont l'empreinte reste à relever (voir settle) */
-  private pending = new Map<string, { tmp: string; size: number }>()
+  private pending = new Map<string, Pending>()
   private seq = 0
+  /** relectures faites par settle (pour les essais et le diagnostic) */
+  rereads = 0
 
   async write(name: string, data: Uint8Array): Promise<string> {
     if (this.watching) this.watching.wrote = true
@@ -194,7 +204,10 @@ export class WebDavStorage implements Storage {
       // pendant une synchro : empreinte provisoire, la vraie est relevée par settle() (un PROPFIND par
       // dossier quand il y a beaucoup d'écritures, au lieu d'un par fichier)
       const t = `?w${++this.seq}:${name}`
-      this.pending.set(name, { tmp: t, size: data.length })
+      // notes et réglages : l'empreinte du contenu écrit est gardée pour être comparée (voir settle).
+      // audit 0.3.8 quater (M2) : on ne se fie à aucun ETag pour éviter la relecture : un ETag « date à la
+      // seconde + taille » serait le même pour une écriture d'ailleurs faite juste après la nôtre
+      this.pending.set(name, { tmp: t, size: data.length, ...(SMALL.test(name) ? { sum: await digest(data) } : {}) })
       return t
     }
     return (await this.stat(name)) ?? `?${Date.now()}`
@@ -210,22 +223,38 @@ export class WebDavStorage implements Storage {
    * Vraies empreintes des fichiers écrits depuis le dernier appel (provisoire → vraie). Un fichier dont
    * la taille n'est pas celle écrite (réécrit entre-temps par un autre appareil) garde la provisoire :
    * il sera réexaminé au passage suivant.
+   * audit 0.3.8 : la taille ne suffit pas pour une note ou un réglage (case cochée, mot de même longueur :
+   * même taille, autre contenu). Il est relu APRÈS le relevé de son empreinte et comparé à ce qui a été écrit :
+   * différent, il garde la provisoire (le passage suivant le compare et traite le vrai conflit). Relu après :
+   * une écriture d'ailleurs faite entre les deux se voit dans le contenu ; faite après, elle change l'empreinte.
+   * Comparé par son SHA-256 (aucune copie du contenu gardée). audit 0.3.8 quater : toujours relu, même avec
+   * un ETag (voir write).
    */
   async settle(): Promise<Map<string, string>> {
     const out = new Map<string, string>()
     const todo = [...this.pending]
     this.pending.clear()
-    const byDir = new Map<string, [string, { tmp: string; size: number }][]>()
+    const same = async (name: string, p: Pending) => {
+      if (!p.sum) return true
+      this.rereads++
+      const now = await this.read(name).catch(() => null)
+      return !!now && now.length === p.size && (await digest(now)) === p.sum
+    }
+    const take = async (name: string, p: Pending, f: { fp: string; size?: number } | undefined) => {
+      if (f && (f.size === undefined || f.size === p.size) && (await same(name, p))) out.set(p.tmp, f.fp)
+    }
+    const byDir = new Map<string, [string, Pending][]>()
     for (const e of todo) { const d = e[0].includes('/') ? e[0].slice(0, e[0].lastIndexOf('/') + 1) : ''; byDir.set(d, [...(byDir.get(d) ?? []), e]) }
     await Promise.all([...byDir].map(async ([dir, items]) => {
       if (items.length >= GROUPED) {
         const files = new Map(((await this.propfind(dir)) ?? []).map((f) => [f.name, f]))
-        for (const [name, p] of items) { const f = files.get(name); if (f && (f.size === undefined || f.size === p.size)) out.set(p.tmp, f.fp) }
+        // quatre relectures à la fois (seules les notes et réglages sont relus)
+        for (let i = 0; i < items.length; i += 4) await Promise.all(items.slice(i, i + 4).map(([name, p]) => take(name, p, files.get(name))))
       } else {
         for (const [name, p] of items) {
           const r = await this.req('PROPFIND', name, { headers: { Depth: '0' } })
           const f = r.status === 207 ? parseMultistatus(await r.text(), '', '', true)[0] : undefined
-          if (f && (f.size === undefined || f.size === p.size)) out.set(p.tmp, f.fp)
+          await take(name, p, f)
         }
       }
     }))

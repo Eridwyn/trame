@@ -36,6 +36,23 @@ export function modelOf(c: AiConfig): string {
   if (c.provider === 'claudecode') return c.model.claudecode || ''
   return c.model.ollama || ''
 }
+/**
+ * Nom lisible d'un modèle (audit 0.3.8 v4, interface M7) : « claude-opus-5-5 » → « Claude Opus 5.5 », « opus » (Claude
+ * Code) → « Claude Opus », « claude-3-5-sonnet-20241022 » → « Claude 3.5 Sonnet ». Les autres (gpt-5, llama3…) restent tels quels.
+ */
+export function modelLabel(id: string): string {
+  const m = id.trim()
+  if (/^(opus|sonnet|haiku|fable)$/i.test(m)) return 'Claude ' + m[0].toUpperCase() + m.slice(1).toLowerCase()
+  if (!/^claude-[a-z0-9-]+$/i.test(m)) return m
+  const parts = m.split('-').filter((x) => !/^\d{8}$/.test(x) && x.toLowerCase() !== 'latest')
+  const out: string[] = []
+  for (const x of parts) {
+    const prev = out[out.length - 1]
+    if (/^\d+$/.test(x) && prev && /^\d+(\.\d+)*$/.test(prev)) out[out.length - 1] = prev + '.' + x
+    else out.push(/^\d+$/.test(x) ? x : x[0].toUpperCase() + x.slice(1).toLowerCase())
+  }
+  return out.join(' ')
+}
 export const ollamaBase = (c: AiConfig) => (c.ollamaUrl || 'http://localhost:11434').replace(/\/+$/, '')
 
 /** prêt à servir ? sinon la raison, à afficher */
@@ -99,7 +116,7 @@ function explain(c: AiConfig, e: unknown): string {
 }
 
 /**
- * Abonnement : Trame.exe lance `claude -p` (lecture seule). La réponse arrive au fil de l'eau par un canal
+ * Abonnement : Trame.exe lance `claude -p` sans aucun outil (audit 0.3.8 : images envoyées dans le message). La réponse arrive au fil de l'eau par un canal
  * (Trame.exe lit le flux JSON de Claude Code) ; ⏹ tue le programme. Ancienne version de Claude Code : d'un bloc.
  */
 async function askClaudeCode(c: AiConfig, o: AskOpts): Promise<string> {

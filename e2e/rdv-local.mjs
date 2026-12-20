@@ -35,7 +35,8 @@ export async function startRdv(port, vite) {
       subs: { list: async () => subs, add: async (x) => { subs = [...subs, x] }, remove: async (ids) => { subs = subs.filter((x) => !ids.includes(x.id)) } },
       push: async (endpoint) => { pushes.push(endpoint); return true },
       now: () => Date.now() + skew.ms,
-      later: (ms, f) => { setTimeout(f, ms) },
+      later: (ms, f) => { const t = setTimeout(f, ms); return () => clearTimeout(t) },
+      near: (a, b) => !!a.ip && a.ip === b.ip,
     }
     const room = { room: new Room(id, io), socks, halves }
     rooms.set(id, room)
@@ -52,14 +53,14 @@ export async function startRdv(port, vite) {
     wss.handleUpgrade(req, sock, head, (ws) => {
       if (refused) { ws.send(JSON.stringify({ t: 'error', e: 'pow', now: Date.now() + skew.ms })); ws.close(4029, 'pow'); return }
       if (m[1] === 'r') ws.send('{"t":"hi"}')
-      const s = { role: m[1] === 'h' ? 'host' : 'reader', send: (t) => ws.send(t), close: (c, why) => ws.close(c, why) }
+      const s = { role: m[1] === 'h' ? 'host' : 'reader', ip: req.socket.remoteAddress, send: (t) => ws.send(t), close: (c, why) => ws.close(c, why) }
       r.socks.add(s)
       ws.on('message', (d, bin) => {
         if (bin) return ws.close(4000, 'texte')
         if (s.role === 'host' && d.toString() === PING) return ws.send('{"t":"pong"}')
         void (s.role === 'host' ? r.room.onHostMessage(s, d.toString()) : r.room.onReaderMessage(s, d.toString()))
       })
-      ws.on('close', () => r.socks.delete(s))
+      ws.on('close', () => { r.socks.delete(s); r.room.closed?.(s) })
     })
   })
   await new Promise((res) => http.listen(port, res))

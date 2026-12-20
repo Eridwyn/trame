@@ -34,12 +34,19 @@ export function privateHosts(sdp: string): { ip: string; port: number; foundatio
   return out
 }
 
-/** Envoi d'un gros bloc par le canal de données, en surveillant la file d'attente. */
-export async function sendBytes(ch: RTCDataChannel, data: Uint8Array) {
+/**
+ * Envoi d'un gros bloc par le canal de données, en surveillant la file d'attente. Audit 0.3.8 ter : un lecteur
+ * qui ne lit plus (file pleine, sans progrès pendant `stall` ms) fait échouer l'envoi au lieu de le bloquer.
+ */
+export async function sendBytes(ch: RTCDataChannel, data: Uint8Array, stall = 20_000) {
   ch.bufferedAmountLowThreshold = 256 * 1024
   for (let i = 0; i < data.length; i += CHUNK) {
     if (ch.readyState !== 'open') throw new Error('canal fermé')
-    if (ch.bufferedAmount > 1024 * 1024) await new Promise<void>((r) => ch.addEventListener('bufferedamountlow', () => r(), { once: true }))
+    if (ch.bufferedAmount > 1024 * 1024) await new Promise<void>((res, rej) => {
+      const on = () => { clearTimeout(t); res() }
+      const t = setTimeout(() => { ch.removeEventListener('bufferedamountlow', on); rej(new Error('lecteur bloqué')) }, stall)
+      ch.addEventListener('bufferedamountlow', on, { once: true })
+    })
     ch.send(data.subarray(i, i + CHUNK) as Uint8Array<ArrayBuffer>)
   }
 }
@@ -59,4 +66,36 @@ export function splitCandidates(sdp: string): { sdp: string; cands: RTCIceCandid
     return l !== 'a=end-of-candidates'
   })
   return { sdp: lines.join('\r\n'), cands }
+}
+
+const PRIVATE_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.)/
+/** Adresse du réseau local (IPv4 privée, IPv6 locale, nom mDNS) : à ne pas montrer à un lecteur d'ailleurs. */
+export function isLocalAddr(ip: string): boolean {
+  if (ip.endsWith('.local')) return true
+  if (ip.includes(':')) return /^(f[cd]|fe[89ab])/i.test(ip) || ip === '::1'
+  return PRIVATE_V4.test(ip)
+}
+
+type Cand = { ip: string; typ: string }
+function candsOf(lines: string[]): Cand[] {
+  const out: Cand[] = []
+  for (const l of lines) {
+    const m = /candidate:\S+ \d \S+ \d+ (\S+) \d+ typ (\S+)/i.exec(l)
+    if (m) out.push({ ip: m[1].toLowerCase(), typ: m[2].toLowerCase() })
+  }
+  return out
+}
+
+/**
+ * Audit 0.3.8 : retire de la réponse les adresses locales de l'auteur (candidats « hôte » privés et
+ * raddr des autres), sauf si le point de rendez-vous a vu le lecteur derrière la même adresse publique
+ * (`near`, décidé par lui : le lecteur ne peut pas le faire croire avec de faux candidats).
+ * L'adresse publique reste : sans elle, pas de connexion directe.
+ */
+export function hideLocal(sdp: string, near: boolean): string {
+  if (near) return sdp
+  return sdp.split('\r\n').filter((l) => {
+    const c = candsOf([l])[0]
+    return !(l.startsWith('a=candidate:') && c && isLocalAddr(c.ip))
+  }).map((l) => l.startsWith('a=candidate:') ? l.replace(/ raddr \S+ rport \d+/, ' raddr 0.0.0.0 rport 0') : l).join('\r\n')
 }

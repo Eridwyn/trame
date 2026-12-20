@@ -6,9 +6,10 @@ import { h, dialog, toast, $ } from './dom'
 import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES, ReauthError } from '../store/vault'
+import { tooNew } from '../crypto/keys'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
-import { isDesktop, defaultVaultHere, lieux } from '../platform/desktop'
+import { isDesktop, defaultVaultHere, lieux, inTray } from '../platform/desktop'
 import { manualUpdateCheck } from './update'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { bioAvailable, enroll, prfSecret, BioError } from '../crypto/bio'
@@ -89,8 +90,9 @@ async function welcomeFlow(v: Vault): Promise<void> {
       screen(
         h('h2', { textContent: 'Bienvenue dans Trame' }),
         h('p', { textContent: 'Tu as déjà un coffre Trame ? Retrouve tes notes là où il est rangé. Elles restent chiffrées : il faudra ton mot de passe.' }),
+        // audit 0.3.8 : « Mon NAS » seul ne disait pas que kDrive ou Nextcloud passent par là
         h('div', { class: 'lock-btns left lock-where' },
-          b('☁ Google Drive', 'drive'), b('🖧 Mon NAS', 'nas'), folderSupported() ? b('📁 Un dossier (clé USB, SynologyDrive…)', 'folder') : null),
+          b('☁ Google Drive', 'drive'), b('🖧 Mon NAS ou mon cloud (kDrive, Nextcloud…)', 'nas'), folderSupported() ? b('📁 Un dossier (clé USB, SynologyDrive…)', 'folder') : null),
         h('p', { class: 'lock-sep', textContent: 'Première fois ?' }),
         h('div', { class: 'lock-btns' }, b('＋ Créer mon coffre', 'new', 'btn primary')),
       )
@@ -173,7 +175,7 @@ function recoveryScreen(code: string, title = 'Ta clé de secours'): Promise<voi
     const pr = h('button', { class: 'btn', type: 'button', textContent: '🖨 Imprimer' })
     screen(
       h('h2', { textContent: title }),
-      h('p', { textContent: 'Si tu oublies ton mot de passe, cette clé est le SEUL moyen de retrouver tes notes. Imprime-la ou range-la ailleurs que sur ce PC (gestionnaire de mots de passe, papier dans un tiroir…).' }),
+      h('p', { textContent: 'Si tu oublies ton mot de passe, cette clé est le SEUL moyen de retrouver tes notes. Imprime-la ou range-la ailleurs que sur cet appareil (gestionnaire de mots de passe, papier dans un tiroir…).' }),
       h('code', { class: 'recovery', textContent: code }),
       h('div', { class: 'lock-btns left' }, copy, dl, pr),
       h('label', { class: 'lock-check' }, ok, ' Je l’ai rangée en lieu sûr'),
@@ -197,7 +199,7 @@ function pinOffer(v: Vault): Promise<void> {
     const go = h('button', { class: 'btn primary', type: 'button', textContent: 'Activer le PIN' })
     const skip = h('button', { class: 'btn', type: 'button', textContent: 'Pas maintenant' })
     screen(
-      h('h2', { textContent: 'Un PIN pour ce PC ?' }),
+      h('h2', { textContent: 'Un PIN pour cet appareil ?' }),
       h('p', { textContent: `Pour rouvrir vite après un verrouillage automatique : 6 chiffres, valables seulement dans ce navigateur. Après ${PIN_TRIES} erreurs, le PIN est effacé et il faut le mot de passe.` }),
       field('PIN (6 chiffres)', p), m, h('div', { class: 'lock-btns' }, skip, go),
     )
@@ -223,6 +225,7 @@ function pinOffer(v: Vault): Promise<void> {
 
 // ------------------------------------------------------------------ ouverture
 async function unlockFlow(v: Vault) {
+  if (v.header && tooNew(v.header)) return tooNewScreen()
   const bio = (await v.bioInfo()) && (await bioAvailable())
   let mode: 'bio' | 'pin' | 'pw' | 'rec' = bio ? 'bio' : (await v.hasPin()) ? 'pin' : 'pw'
   let autoBio = true // la demande d'empreinte part toute seule une fois, pas après un retour en arrière
@@ -332,6 +335,22 @@ async function unlockFlow(v: Vault) {
   })
 }
 
+/** Base écrite par une Trame plus récente (retour à une ancienne version) : on explique, on ne touche à rien. */
+function tooNewScreen(): Promise<void> {
+  const go = h('button', {
+    class: 'btn primary', type: 'button',
+    textContent: isDesktop() ? 'Télécharger la dernière version' : 'Recharger Trame',
+    onclick: () => { if (isDesktop()) openDesktopDownload(); else location.reload() },
+  })
+  screen(
+    h('h2', { textContent: 'Trame doit être mise à jour' }),
+    h('p', { textContent: 'Ce coffre a été enregistré par une version plus récente de Trame. Cette version-ci ne sait pas encore le lire : elle n’y touche pas, pour ne rien abîmer.' }),
+    h('p', { class: 'muted', textContent: 'Installe la dernière version de Trame, puis rouvre-la : tes notes sont intactes.' }),
+    h('div', { class: 'lock-btns' }, go),
+  )
+  return new Promise<void>(() => { /* rien d'autre à faire ici */ })
+}
+
 /** Après une ouverture par clé de secours : on choisit un nouveau mot de passe, sans l'ancien. */
 function newPasswordScreen(v: Vault): Promise<void> {
   return new Promise((done) => {
@@ -400,18 +419,114 @@ export function onReturn(go: () => void, target: Window = window) {
   doc.addEventListener('keydown', onKey, true)
 }
 
-export interface Lockable { commitEditor(): void; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean> } }
+// audit 0.3.8 : la note ouverte et l'endroit où on en était, pour y revenir après le déverrouillage (pas le tableau de bord)
+const LOCK_SPOT = 'trame-verrouillee-ici'
+/** pos : place du curseur dans la note (audit 0.3.8 bis, M8), absente si le curseur n'y était pas */
+export interface LockSpot { note: string; top: number; pos?: number }
 
-/** Verrouille : enregistre tout, oublie la clé, recharge la page (plus rien en mémoire). */
-export async function lockNow(app: Lockable, v: Vault): Promise<boolean> {
-  app.commitEditor()
-  await app.store.flush()
-  if (app.store.isDirty() && !(await app.store.writeJournal())) {
-    toast('Verrouillage reporté : des modifications ne sont pas encore enregistrées.')
-    return false
+/** Lu (et effacé) au démarrage de l'appli : la note à rouvrir si la page vient d'être rechargée par un verrouillage. */
+export function takeLockSpot(): LockSpot | null {
+  try {
+    const raw = sessionStorage.getItem(LOCK_SPOT)
+    sessionStorage.removeItem(LOCK_SPOT)
+    if (!raw) return null
+    const s = JSON.parse(raw) as { at?: unknown; note?: unknown; top?: unknown; pos?: unknown }
+    // même garde-fou que la marque, mais le déverrouillage peut prendre longtemps (personne partie) : 12 h
+    if (typeof s.note !== 'string' || typeof s.at !== 'number' || Date.now() - s.at > 12 * 3600_000) return null
+    const pos = typeof s.pos === 'number' && Number.isInteger(s.pos) && s.pos >= 0 ? s.pos : undefined
+    return { note: s.note, top: typeof s.top === 'number' && s.top > 0 ? s.top : 0, pos }
+  } catch { return null }
+}
+
+export interface Lockable {
+  /** audit 0.3.8 v5 (données C1) : verse dans la note le dessin pas encore « Terminé » (voir drawing/bridge.ts finishDrawing) */
+  finishDrawing?(): Promise<'none' | 'done' | 'draft' | 'lost'>
+  commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean>; readOnly?: boolean } }
+
+// audit 0.3.8 v4 (sécurité n°1) : verrouiller un onglet verrouille tous les onglets Trame de ce navigateur
+const LOCK_CHANNEL = 'trame-verrou'
+/** heure du dernier verrouillage (tous onglets) : un onglet en lecture seule ne reprend pas l'écriture d'un coffre qu'on vient de verrouiller */
+const LOCKED_AT = 'trame-verrou-tous'
+const LOCK_ALL_MS = 15_000
+/** dernière activité de la personne, tous onglets confondus (horodatage) */
+const ACTIVITY = 'trame-activite'
+
+/** Un autre onglet vient-il de verrouiller le coffre ? (lu quand l'onglet qui écrivait lâche la main) */
+export function lockedElsewhere(): boolean {
+  try { const at = Number(localStorage.getItem(LOCKED_AT)); return at > 0 && Math.abs(Date.now() - at) < LOCK_ALL_MS } catch { return false }
+}
+/** Coffre ouvert à nouveau : la marque du dernier verrouillage ne sert plus. */
+export function clearLockedElsewhere() { try { localStorage.removeItem(LOCKED_AT) } catch { /* rien */ } }
+
+/** Prévient les autres onglets (même origine seulement) : ils se verrouillent aussi. */
+function tellOtherTabs() {
+  try { localStorage.setItem(LOCKED_AT, String(Date.now())) } catch { /* navigation privée stricte */ }
+  if (typeof BroadcastChannel === 'undefined') return
+  try { const ch = new BroadcastChannel(LOCK_CHANNEL); ch.postMessage({ t: 'lock' }); ch.close() } catch { /* canal indisponible */ }
+}
+
+let lockRetry: ReturnType<typeof setInterval> | undefined
+/**
+ * Verrouillage demandé par un autre onglet (ou reprise d'écriture refusée) : le contenu est masqué tout de suite,
+ * puis cet onglet se verrouille sans prévenir les autres (pas de boucle). Si des modifications ne sont pas encore
+ * enregistrables, on réessaie toutes les 2 s : rien n'est perdu (lockNow enregistre ou écrit le journal avant).
+ */
+export function lockFromOtherTab(app: Lockable, v: Vault) {
+  if (!document.getElementById('lockVeil')) {
+    // Le reste de la page devient inerte : ni Tab, ni Entrée, ni frappe ne passent sous le voile.
+    for (const el of Array.from(document.body.children)) (el as HTMLElement).inert = true
+    const active = document.activeElement as HTMLElement | null
+    active?.blur?.()
+    document.body.append(h('div', { id: 'lockVeil', class: 'lock-veil', role: 'alert', textContent: '🔒 Trame a été verrouillée dans un autre onglet…' }))
   }
+  if (lockRetry) return
+  const tryLock = async () => {
+    if (await lockNow(app, v, false, true)) { clearInterval(lockRetry); lockRetry = undefined }
+  }
+  lockRetry = setInterval(() => void tryLock(), 2000)
+  void tryLock()
+}
+
+/** Écoute les verrouillages faits dans les autres onglets (appelé une fois, coffre ouvert). */
+export function listenOtherTabsLock(app: Lockable, v: Vault) {
+  if (typeof BroadcastChannel === 'undefined') return
+  try {
+    const ch = new BroadcastChannel(LOCK_CHANNEL)
+    ch.onmessage = (e: MessageEvent) => { if ((e.data as { t?: unknown } | null)?.t === 'lock' && v.unlocked) lockFromOtherTab(app, v) }
+  } catch { /* canal indisponible : l'autre onglet se verrouillera tout seul (verrouillage automatique) */ }
+}
+
+let locking = false
+/**
+ * Verrouille : enregistre tout, oublie la clé, recharge la page (plus rien en mémoire).
+ * relay : prévenir les autres onglets (faux quand la demande vient d'eux). quiet : pas de toast si c'est reporté.
+ */
+export async function lockNow(app: Lockable, v: Vault, relay = true, quiet = false): Promise<boolean> {
+  if (locking) return false
+  locking = true
+  try {
+    // audit 0.3.8 v5 (données C1) : le dessin ouvert est d'abord versé dans la note (comme « Terminer »), sinon gardé
+    // en copie de secours ; s'il n'a pu être ni l'un ni l'autre, on ne verrouille pas (on le perdrait sans un mot)
+    const ink = app.finishDrawing ? await app.finishDrawing().catch(() => 'lost' as const) : 'none'
+    if (ink === 'lost') {
+      if (!quiet) toast('Verrouillage reporté : le dessin ouvert n’a pas pu être enregistré. Clique « Terminer » dans le dessin.')
+      return false
+    }
+    if (ink === 'draft') toast('Le dessin ouvert est gardé en copie de secours : il te sera proposé au déverrouillage.')
+    app.commitEditor()
+    await app.store.flush()
+    if (app.store.isDirty() && !(await app.store.writeJournal())) {
+      if (!quiet) toast('Verrouillage reporté : des modifications ne sont pas encore enregistrées.')
+      return false
+    }
+  } finally { locking = false }
+  if (relay) tellOtherTabs()
   v.lock()
   try { sessionStorage.setItem(LOCK_MARK, String(Date.now())) } catch { /* navigation privée stricte : Windows Hello partira tout de suite */ }
+  try {
+    const spot = app.lockSpot?.()
+    if (spot) sessionStorage.setItem(LOCK_SPOT, JSON.stringify({ at: Date.now(), ...spot }))
+  } catch { /* tant pis : on rouvrira comme au démarrage */ }
   document.body.innerHTML = ''
   location.reload()
   return true
@@ -419,8 +534,12 @@ export async function lockNow(app: Lockable, v: Vault): Promise<boolean> {
 
 /** Verrouillage après X minutes sans clavier ni souris (y compris dans la fenêtre de dessin). */
 export function startAutoLock(app: Lockable, v: Vault) {
-  let last = Date.now()
-  const bump = () => { last = Date.now() }
+  // audit 0.3.8 v4 : verrouiller un onglet les verrouille tous, donc l'inactivité est celle de la personne,
+  // tous onglets confondus (sinon un onglet oublié derrière verrouillerait celui où l'on tape)
+  let last = Date.now(), shared = 0
+  const share = () => { if (last - shared > 5000) { shared = last; try { localStorage.setItem(ACTIVITY, String(last)) } catch { /* rien */ } } }
+  const bump = () => { last = Date.now(); share() }
+  share()
   const evs = ['pointerdown', 'keydown', 'wheel', 'pointermove']
   const watch = (w: Window) => evs.forEach((e) => w.addEventListener(e, bump, { capture: true, passive: true }))
   watch(window)
@@ -430,14 +549,18 @@ export function startAutoLock(app: Lockable, v: Vault) {
       try { const w = f.contentWindow; if (w && !seen.has(w)) { seen.add(w); watch(w) } } catch { /* autre origine */ }
     }
     const min = autoLockMinutes()
-    if (min > 0 && v.unlocked && Date.now() - last > min * 60_000) void lockNow(app, v)
+    let elsewhere = 0
+    try { elsewhere = Number(localStorage.getItem(ACTIVITY)) || 0 } catch { /* rien */ }
+    const seenLast = Math.max(last, elsewhere <= Date.now() ? elsewhere : 0)
+    if (min > 0 && v.unlocked && Date.now() - seenLast > min * 60_000) void lockNow(app, v)
   }, 15_000)
 }
 
 // ------------------------------------------------------------------ réglages
 /** Nouvelle clé de secours (mot de passe redemandé), montrée une fois. Aussi proposée après une synchro qui l'a annulée. */
 export async function newRecoveryDialog(v: Vault): Promise<void> {
-  if (!(await reauth(v, 'Nouvelle clé de secours', 'L’ancienne clé ne marchera plus.', 'Créer une nouvelle clé'))) return
+  if (v.isReadOnly()) { toast('Lecture seule : ferme l’autre onglet de Trame pour créer une nouvelle clé de secours.'); return }
+  if (!(await reauth(v, 'Nouvelle clé de secours', 'L’ancienne clé n’ouvrira plus ce coffre. Mais une copie du coffre faite avant (sauvegarde, ancienne version gardée par Drive ou le NAS) s’ouvre encore avec elle : si elle a pu être vue, garde ces anciennes copies à l’abri.', 'Créer une nouvelle clé'))) return
   const code = await v.newRecovery()
   await showRecoveryDialog(code)
 }
@@ -447,19 +570,33 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
   const bio = await v.bioInfo()
   const canBio = await bioAvailable()
   const sel = h('select', {}, ...[0, 1, 5, 15, 30, 60, 240].map((n) => h('option', { value: String(n), textContent: n ? `après ${n} min sans activité` : 'jamais', selected: n === autoLockMinutes() })))
-  sel.onchange = () => { localStorage.setItem(AUTOLOCK_KEY, sel.value); toast('Réglage enregistré') }
+  // audit 0.3.8 : Trame.exe reste ouverte dans la barre des tâches pour servir des partages ; sans verrouillage, le coffre reste ouvert
+  const trayWarn = h('p', { class: 'warn-text', textContent: 'Attention : des partages sont en cours, Trame.exe reste ouverte dans la barre des tâches même fenêtre fermée. Avec « jamais », ton coffre reste ouvert sur ce PC tant que Trame tourne. Les partages continuent aussi coffre verrouillé : garde un verrouillage automatique.' })
+  const showWarn = () => { trayWarn.hidden = !(sel.value === '0' && inTray()) }
+  showWarn()
+  sel.onchange = () => { localStorage.setItem(AUTOLOCK_KEY, sel.value); showWarn(); toast('Réglage enregistré') }
   const act = (label: string, f: () => Promise<void>) => h('button', { class: 'btn', type: 'button', textContent: label, onclick: () => { document.querySelector('.overlay')?.remove(); void f() } })
+  // audit 0.3.8 : onglet en lecture seule : mot de passe, PIN, empreinte et clé de secours ne changent pas ici
+  // (ils écrivent l'en-tête du coffre, que l'autre onglet garde en mémoire et renverrait tel quel). Le coffre refuse aussi.
+  const ro = !!app.store.readOnly || v.isReadOnly()
+  const write = (label: string, f: () => Promise<void>) => {
+    const b = act(label, f)
+    if (ro) { b.disabled = true; b.title = 'Lecture seule : ferme l’autre onglet de Trame pour changer ce réglage' }
+    return b
+  }
   const body = h('div', { class: 'vault-settings' },
     h('p', { class: 'muted', textContent: `Coffre chiffré (AES-256, mot de passe étiré par Argon2id) créé le ${new Date(v.header!.created).toLocaleDateString('fr-FR')}.` }),
+    ro ? h('p', { class: 'warn-text', textContent: 'Trame est ouverte dans un autre onglet : ferme-le pour changer le mot de passe, le PIN, l’empreinte ou la clé de secours.' }) : null,
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Verrouillage automatique' }), sel),
+    trayWarn,
     h('div', { class: 'lock-btns left' },
       act('🔒 Verrouiller maintenant', async () => { await lockNow(app, v) }),
-      act('Changer le mot de passe', () => changePasswordDialog(v)),
-      act(hasPin ? 'Changer le PIN' : 'Activer un PIN', () => pinDialog(v)),
-      hasPin ? act('Supprimer le PIN', async () => { await v.removePin(); toast('PIN supprimé') }) : null,
-      bio ? act('Retirer l’empreinte / passkey', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') })
-        : canBio ? act('🔐 Activer l’empreinte / Windows Hello / passkey', () => bioDialog(v)) : null,
-      act('Nouvelle clé de secours', () => newRecoveryDialog(v)),
+      write('Changer le mot de passe', () => changePasswordDialog(v)),
+      write(hasPin ? 'Changer le PIN' : 'Activer un PIN', () => pinDialog(v)),
+      hasPin ? write('Supprimer le PIN', async () => { await v.removePin(); toast('PIN supprimé') }) : null,
+      bio ? write('Retirer l’empreinte / passkey', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') })
+        : canBio ? write('🔐 Activer l’empreinte / Windows Hello / passkey', () => bioDialog(v)) : null,
+      write('Nouvelle clé de secours', () => newRecoveryDialog(v)),
     ),
   )
   if (isDesktop()) {
@@ -493,6 +630,7 @@ async function reauth(v: Vault, title: string, intro: string | Node, ok: string,
 
 /** Enregistre une passkey pour ce coffre, sur cet appareil seulement (comme le PIN). */
 async function bioDialog(v: Vault) {
+  if (v.isReadOnly()) { toast('Lecture seule : ferme l’autre onglet de Trame pour régler l’empreinte.'); return }
   const kind = h('select', {},
     h('option', { value: 'any', textContent: 'Au choix (Windows Hello, empreinte, Bitwarden, clé de sécurité, téléphone)' }),
     h('option', { value: 'platform', textContent: 'Cet appareil seulement (empreinte, visage, Windows Hello)' }))
@@ -527,8 +665,11 @@ async function showRecoveryDialog(code: string) {
 }
 
 async function changePasswordDialog(v: Vault) {
+  if (v.isReadOnly()) { toast('Lecture seule : ferme l’autre onglet de Trame pour changer le mot de passe.'); return }
   const old = pwInput(), p1 = pwInput('', 'new-password'), p2 = pwInput('', 'new-password'), m = msg()
-  const body = h('div', {}, field('Mot de passe actuel', old), field('Nouveau mot de passe', p1), field('Encore une fois', p2), diceButton(p1, p2), m)
+  // audit 0.3.8 v4 (sécurité n°5) : la clé maître ne change pas, seul l'en-tête du coffre est refait
+  const note = h('p', { class: 'muted small', textContent: 'L’ancien mot de passe n’ouvrira plus ce coffre. Mais une copie du coffre faite avant (sauvegarde, ancienne version gardée par Drive ou le NAS) s’ouvre encore avec lui.' })
+  const body = h('div', {}, field('Mot de passe actuel', old), field('Nouveau mot de passe', p1), field('Encore une fois', p2), diceButton(p1, p2), note, m)
   for (;;) {
     const ok = await dialog({ title: 'Changer le mot de passe', body, ok: 'Changer' })
     if (!ok) return
@@ -540,6 +681,7 @@ async function changePasswordDialog(v: Vault) {
 }
 
 async function pinDialog(v: Vault) {
+  if (v.isReadOnly()) { toast('Lecture seule : ferme l’autre onglet de Trame pour régler le PIN.'); return }
   const p = pinInput()
   const warn = await portablePin(v)
   const intro = h('div', {}, h('p', { textContent: 'Valable seulement dans ce navigateur.' }), warn ? h('p', { class: 'muted small', textContent: warn }) : null)

@@ -10,6 +10,7 @@
  * Un salon par auteur (identifiant d'hôte = 16 premiers octets de SHA-256 du secret d'hôte, gardé dans son coffre).
  * Ce fichier ne dépend de rien : le Durable Object Cloudflare (index.ts) et le serveur d'essai (tests) l'enveloppent.
  */
+import { LIMITS, Window } from './limit'
 import { powOk } from '../../src/share/p2p/pow'
 
 export interface Sock { send(s: string): void; close(code?: number, reason?: string): void }
@@ -35,11 +36,23 @@ export interface RoomIO {
   seen(stamp: string): Promise<boolean>
   push(endpoint: string): Promise<boolean>
   now(): number
-  later(ms: number, f: () => void): void
+  /** minuteur ; rend de quoi l'annuler (audit 0.3.8 : un minuteur en attente empêche le salon de s'endormir) */
+  later(ms: number, f: () => void): (() => void) | void
+  /**
+   * lecteur et appareil de l'auteur derrière la même adresse publique (même box) ? Décidé ici, d'après les
+   * adresses vues par le point de rendez-vous (audit 0.3.8 : le lecteur ne peut plus le faire croire)
+   */
+  near?(reader: Sock, host: Sock): boolean
+  /** compteurs anonymes du jour (suivi du déploiement, aucune adresse ni identifiant) */
+  count?(k: Stat, n?: number): void
 }
+/** ce que le suivi compte, par jour et en tout (voir stats.ts) */
+export type Stat = 'lien_cree' | 'revoque' | 'ouverture' | 'complet' | 'auteur_absent' | 'sans_reponse' | 'notif_demandee' | 'limite_minute' | 'limite_jour' | 'req_worker' | 'req_salon' | 'msg_salon' | 'req_compteur' | 'appareil_connecte'
 
 export const MAX_MSG = 24_000
 export const MAX_SUBS = 200
+/** adresse de notification : quelques centaines de caractères en vrai */
+export const MAX_ENDPOINT = 1024
 export const SUBS_PER_SHARE = 20
 export const SUB_TTL = 7 * 864e5
 export const ANSWER_WAIT = 20_000
@@ -63,7 +76,7 @@ type Msg = Record<string, unknown> & { t?: string }
 const parse = (s: string): Msg | null => { if (s.length > MAX_MSG) return null; try { const m = JSON.parse(s); return m && typeof m === 'object' ? m as Msg : null } catch { return null } }
 const send = (s: Sock, m: Msg) => { try { s.send(JSON.stringify(m)) } catch { /* fermé */ } }
 
-interface Pending { reader: Sock; expect: number; replies: number; best?: { sdp: string; v: number; from: Sock }; losers: Sock[]; done: boolean; graced: boolean }
+interface Pending { reader: Sock; expect: number; replies: number; best?: { sdp: string; v: number; from: Sock }; losers: Sock[]; done: boolean; graced: boolean; timers: (() => void)[]; busy?: boolean }
 
 export class Room {
   private pending = new Map<string, Pending>()
@@ -78,13 +91,26 @@ export class Room {
     return !(await this.io.seen(stamp))
   }
 
+  /** messages par connexion et par minute (audit 0.3.8) */
+  private hostMsgs = new Window<Sock>(LIMITS.hostMsgs, 60_000, () => this.io.now())
+  private readerMsgs = new Window<Sock>(LIMITS.readerMsgs, 60_000, () => this.io.now())
+  /** connexion fermée : ses compteurs sont oubliés */
+  closed(s: Sock) {
+    this.hostMsgs.forget(s); this.readerMsgs.forget(s)
+    // lecteur parti avant la réponse : sa demande et ses minuteurs disparaissent (le salon peut s'endormir)
+    for (const [sid, p] of this.pending) if (p.reader === s) { p.done = true; this.pending.delete(sid); for (const c of p.timers.splice(0)) c(); for (const h of p.losers) send(h, { t: 'drop', sid }); if (p.best) send(p.best.from, { t: 'drop', sid }) }
+  }
+  private flood(s: Sock) { try { s.send(JSON.stringify({ t: 'error', e: 'limite', now: this.io.now() })) } catch { /* */ } s.close(4029, 'limite') }
+
   async onHostMessage(s: Sock, raw: string) {
+    if (!this.hostMsgs.hit(s)) return this.flood(s)
     const m = parse(raw)
     if (!m) return s.close(4000, 'message')
     if (!this.io.isHost(s)) {
       if (m.t !== 'hello' || typeof m.secret !== 'string' || (await hostIdOf(m.secret).catch(() => '')) !== this.hostId) return s.close(4003, 'hote')
       const shares = Array.isArray(m.shares) ? m.shares.filter((x): x is string => typeof x === 'string' && ID.test(x)).slice(0, 500) : undefined
       this.io.setHost(s, shares)
+      this.io.count?.('appareil_connecte')
       // les révocations faites ailleurs : cet appareil (peut-être resté verrouillé) cesse de les servir
       send(s, { t: 'ok', revoked: await this.io.revoked.list() })
       await this.wake(shares)
@@ -102,8 +128,13 @@ export class Room {
       })
       if (!list.length) return
       await this.io.revoked.add(list)
+      this.io.count?.('revoque', list.length)
       // la moitié de clé disparaît : le lien ne s'ouvre plus du tout, version allégée comprise
       await this.io.halves.del(list.map((x) => x.share))
+      // les « Prévenez-moi » de ces liens ne serviront plus : effacés tout de suite (pas au bout de 7 jours)
+      const ids = new Set(list.map((x) => x.share))
+      const subs = (await this.io.subs.list()).filter((x) => ids.has(x.share))
+      if (subs.length) await this.io.subs.remove(subs.map((x) => x.id))
       for (const h of this.io.hosts()) send(h, { t: 'revoked', shares: list.map((x) => x.share) })
       return
     }
@@ -126,6 +157,8 @@ export class Room {
       const ok = asked.filter((x) => !gone.has(x.share))
       const write = ok.filter((x) => { const h = have.get(x.share); return !h || h.k !== x.k || h.until !== x.until })
       if (write.length) await this.io.halves.put(write)
+      const fresh = ok.filter((x) => !have.has(x.share)).length
+      if (fresh) this.io.count?.('lien_cree', fresh)
       return send(s, { t: 'stored', shares: ok.map((x) => x.share) })
     }
     const sid = String(m.sid ?? '')
@@ -137,9 +170,11 @@ export class Room {
       if (!p.best || v > p.best.v) { if (p.best) p.losers.push(p.best.from); p.best = { sdp: m.sdp, v, from: s } }
       else p.losers.push(s)
       if (p.replies >= p.expect) this.finish(sid)
-      else if (!p.graced) { p.graced = true; this.io.later(ANSWER_GRACE, () => this.finish(sid)) }
+      else if (!p.graced) { p.graced = true; const c = this.io.later(ANSWER_GRACE, () => this.finish(sid)); if (c) p.timers.push(c) }
     } else if (m.t === 'refuse') {
       p.replies++
+      // audit 0.3.8 ter : lien déjà lu par trop de monde, ou place reprise : le lecteur saura qu'il faut réessayer
+      if (m.why === 'busy') p.busy = true
       if (p.replies >= p.expect) this.finish(sid)
     }
   }
@@ -150,12 +185,14 @@ export class Room {
     if (!p || p.done) return
     p.done = true
     this.pending.delete(sid)
-    if (p.best) { send(p.best.from, { t: 'won', sid }); send(p.reader, { t: 'answer', sdp: p.best.sdp, v: p.best.v }) }
-    else send(p.reader, { t: timedOut ? 'timeout' : 'unknown' })
+    for (const c of p.timers.splice(0)) c()
+    if (p.best) { this.io.count?.('complet'); send(p.best.from, { t: 'won', sid }); send(p.reader, { t: 'answer', sdp: p.best.sdp, v: p.best.v }) }
+    else { this.io.count?.('sans_reponse'); send(p.reader, p.busy ? { t: timedOut ? 'timeout' : 'unknown', why: 'busy' } : { t: timedOut ? 'timeout' : 'unknown' }) }
     for (const h of p.losers) send(h, { t: 'drop', sid })
   }
 
   async onReaderMessage(s: Sock, raw: string) {
+    if (!this.readerMsgs.hit(s)) return this.flood(s)
     const m = parse(raw)
     if (!m) return s.close(4000, 'message')
     const share = String(m.share ?? '')
@@ -165,9 +202,12 @@ export class Room {
       if (this.io.flag(s, 'key')) return s.close(4000, 'une seule demande')
       if (await this.io.revoked.has(share)) return send(s, { t: 'gone', why: 'revoked' })
       const h = await this.io.halves.get(share)
+      // (le ménage garde quelques semaines une trace sans clé des liens échus : « expiré » plutôt que « introuvable »)
       if (h && h.until !== null && h.until <= this.io.now()) return send(s, { t: 'gone', why: 'expired' })
+      if (h && !h.k) return send(s, { t: 'gone', why: 'expired' })
       // ni révoqué ni échu, mais pas de moitié ici (perdue, ou lien d'avant la clé coupée) : à l'appareil de l'auteur de la redonner
       if (!h) return send(s, { t: 'missing' })
+      this.io.count?.('ouverture')
       return send(s, { t: 'key', k: h.k })
     }
     if (m.t === 'offer' && typeof m.sdp === 'string') {
@@ -175,15 +215,17 @@ export class Room {
       if (this.io.flag(s, 'offer')) return s.close(4000, 'une seule demande')
       if (await this.io.revoked.has(share)) return send(s, { t: 'gone' })
       const hosts = this.io.hosts()
-      if (!hosts.length) return send(s, { t: 'absent' })
+      if (!hosts.length) { this.io.count?.('auteur_absent'); return send(s, { t: 'absent' }) }
       const sid = `${this.io.now().toString(36)}-${(this.n++).toString(36)}`
       this.io.setReaderSid(s, sid)
-      this.pending.set(sid, { reader: s, expect: hosts.length, replies: 0, losers: [], done: false, graced: false })
-      for (const h of hosts) send(h, { t: 'offer', sid, share, sdp: m.sdp })
-      this.io.later(ANSWER_WAIT, () => this.finish(sid, true))
+      const pend: Pending = { reader: s, expect: hosts.length, replies: 0, losers: [], done: false, graced: false, timers: [] }
+      this.pending.set(sid, pend)
+      for (const h of hosts) send(h, { t: 'offer', sid, share, sdp: m.sdp, near: this.io.near?.(s, h) ?? false })
+      const c = this.io.later(ANSWER_WAIT, () => this.finish(sid, true))
+      if (c) pend.timers.push(c)
     } else if (m.t === 'notify') {
       const endpoint = String(m.endpoint ?? '')
-      if (!pushEndpointOk(endpoint)) return send(s, { t: 'error', e: 'notification' })
+      if (endpoint.length > MAX_ENDPOINT || !pushEndpointOk(endpoint)) return send(s, { t: 'error', e: 'notification' })
       if (this.io.flag(s, 'notify')) return s.close(4000, 'une seule demande')
       const list = await this.io.subs.list()
       const now = this.io.now()
@@ -192,10 +234,11 @@ export class Room {
       const left = list.filter((x) => !old.includes(x))
       if (left.length >= MAX_SUBS || left.filter((x) => x.share === share).length >= SUBS_PER_SHARE) return send(s, { t: 'error', e: 'plein' })
       await this.io.subs.add({ id: `${now.toString(36)}-${(this.n++).toString(36)}`, share, endpoint, at: now })
+      this.io.count?.('notif_demandee')
       send(s, { t: 'notified' })
       // l'auteur est peut-être déjà là
       if (this.io.hosts().length) await this.wake()
-    }
+    } else s.close(4000, 'type') // audit 0.3.8 : une preuve de travail ne paie pas une suite de messages inconnus
   }
 
   /**

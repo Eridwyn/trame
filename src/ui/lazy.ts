@@ -4,6 +4,7 @@
  */
 import type { App } from './app'
 import { isTemplateFolder } from '../templates/templates'
+import { undoAvailable } from '../ai/organize-undo'
 
 type Organize = typeof import('../ai/organize')
 let organize: Organize | null = null
@@ -11,8 +12,8 @@ const loadOrganize = async () => (organize ??= await import('../ai/organize'))
 
 export async function openOrganize(...a: Parameters<Organize['openOrganize']>) { return (await loadOrganize()).openOrganize(...a) }
 export async function undoOrganize(...a: Parameters<Organize['undoOrganize']>) { return (await loadOrganize()).undoOrganize(...a) }
-/** Rien n'a pu être rangé tant que le module n'a pas été chargé : rien à annuler. */
-export const canUndoOrganize = () => !!organize?.canUndoOrganize()
+/** audit 0.3.8 bis : rangement gardé ici (lu au démarrage, organize-undo.ts) ou fait depuis que le module est chargé. */
+export const canUndoOrganize = () => undoAvailable() || !!organize?.canUndoOrganize()
 
 type TemplatesUi = typeof import('../templates/ui')
 const templatesUi = () => import('../templates/ui')
@@ -25,3 +26,11 @@ export function renderTemplateBar(app: App, bar: HTMLElement) {
   if (!n || n.trashed || !isTemplateFolder(n.folder)) { bar.replaceChildren(); bar.hidden = true; return }
   void templatesUi().then((m) => m.renderTemplateBar(app, bar))
 }
+
+/** audit 0.3.8 : panneau IA (≈ 34 ko : panneau, repères, recherche, consignes) chargé à la première ouverture. */
+type AIPanel = typeof import('../ai/panel')
+let aiPanel: AIPanel | null = null
+const loadAI = async () => (aiPanel ??= await import('../ai/panel'))
+export function openAI(...a: Parameters<AIPanel['openAI']>) { void loadAI().then((m) => m.openAI(...a)) }
+/** Jamais ouvert : rien à fermer. */
+export function closeAI() { aiPanel?.closeAI() }

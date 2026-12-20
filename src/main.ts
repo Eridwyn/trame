@@ -1,10 +1,11 @@
 import './styles.css'
 import { App } from './ui/app'
-import { preloadDrawing } from './drawing/bridge'
+import { preloadDrawing, drawingReady, drawingPending } from './drawing/bridge'
 import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
-import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks } from './platform/desktop'
+import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks, reportSmoke } from './platform/desktop'
 import { watchUpdates } from './ui/update'
+import { updateBadge } from './ui/whatsnew'
 import { askPersist } from './store/persist'
 import { wireFileOpening } from './share/open-file'
 import { installErrorNet } from './ui/errors'
@@ -42,15 +43,25 @@ else {
 }
 // l'appli entière (coffre compris) n'est exposée sur window que pour le développement et les essais e2e
 // (fabrication avec VITE_E2E=1, voir e2e/run.mjs) : jamais dans la version publiée
-if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') (window as unknown as { trame: App }).trame = app
+// Trame.exe : à la fermeture on enregistre et on range dans le coffre (attente bornée, voir desktop.ts onClose)
+// audit 0.3.8 v5 (données C1) : le dessin ouvert est d'abord versé dans la note (ou gardé en copie de secours) ;
+// v6 (code-perfs I1) : versé, on attend que la note soit enregistrée (une photo lourde sur un PC lent prend du
+// temps) : la fenêtre attend alors jusqu'à 20 s au lieu de 6
+const saveOnClose = async () => { await app.finishDrawing(4000, 15_000).catch(() => undefined); app.commitEditor(); app.store.writeJournalNow(); await app.store.flush(); await app.sync.syncNow() }
+const closeLimit = () => drawingPending() ? 20_000 : 6000
+// essais e2e : la fermeture de Trame.exe est rejouée dans le navigateur (e2e/dessin-fermeture.mjs)
+if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') Object.assign(window, { trame: app, trameClose: { save: saveOnClose, limit: closeLimit } })
 
 if (isDesktop()) {
-  // Trame.exe : l'appli est dans l'exe (pas de service worker) ; à la fermeture on enregistre et on range dans le coffre
-  void onClose(async () => { app.commitEditor(); app.store.writeJournalNow(); await app.store.flush(); await app.sync.syncNow() })
+  // Trame.exe : l'appli est dans l'exe (pas de service worker)
+  void onClose(saveOnClose, closeLimit)
   watchUpdates(app)
 } else {
   const updateSW = registerSW({
+    // nouvelle version cherchée aussi pendant qu'on travaille (pas seulement au chargement de la page)
+    onRegisteredSW(_url, r) { if (r) setInterval(() => { if (navigator.onLine) void r.update().catch(() => undefined) }, 3600_000) },
     onNeedRefresh() {
+      updateBadge('', async () => { app.commitEditor(); await app.store.flush(); void updateSW(true) })
       const b = app.banner('Une nouvelle version de Trame est prête. ', 'warn')
       const btn = document.createElement('button')
       btn.className = 'btn small'
@@ -59,4 +70,26 @@ if (isDesktop()) {
       b.append(btn)
     },
   })
+}
+
+// Essai de Trame.exe en CI (bureau.yml) : l'écran d'accueil s'affiche-t-il, et le module de dessin démarre-t-il ?
+// La commande ne fait rien chez un utilisateur (pas de variable TRAME_ESSAI).
+if (isDesktop()) {
+  const errors: string[] = []
+  addEventListener('error', (e) => errors.push(String(e.message)))
+  addEventListener('unhandledrejection', (e) => errors.push(String((e.reason as Error)?.message ?? e.reason)))
+  void (async () => {
+    // pas en essai (cas normal) : on s'arrête là, rien n'est chargé en plus
+    if (!(await reportSmoke('').catch(() => false))) return
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      const fatal = document.querySelector('.fatal')
+      if (fatal) return void reportSmoke('erreur : ' + fatal.textContent).catch(() => undefined)
+      if (document.getElementById('lockScreen') || document.querySelector('.app')) {
+        const dessin = await drawingReady().then(() => 'dessin ok', (e) => 'dessin en échec : ' + (e instanceof Error ? e.message : e))
+        return void reportSmoke(`ok : ${document.getElementById('lockScreen') ? 'écran du coffre' : 'appli'} ; ${dessin}${errors.length ? ' ; erreurs : ' + errors.join(' | ') : ''}`).catch(() => undefined)
+      }
+    }
+    void reportSmoke('erreur : rien affiché au bout de 30 s').catch(() => undefined)
+  })()
 }

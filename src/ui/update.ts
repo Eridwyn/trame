@@ -4,6 +4,7 @@
  */
 import { h, dialog, toast } from './dom'
 import { checkUpdate, installUpdate, type UpdateInfo } from '../platform/desktop'
+import { updateBadge } from './whatsnew'
 
 const LAST = 'trame:maj:last'
 
@@ -22,13 +23,19 @@ export function brief(md: string): string {
 }
 
 /** Notes de version (markdown simple : ### titres, listes, **gras**, `code`) en éléments, sans HTML venu d'ailleurs. */
+/**
+ * Typographie des notes : espace insécable après « et avant » (le guillemet ne passe plus seul à la ligne),
+ * apostrophe courbe entre deux lettres (audit 0.3.8 v5, interface M4). Pas dans le `code`.
+ */
+export const typo = (s: string) => s.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»').replace(/(\p{L})'(?=[\p{L}«])/gu, '$1’')
+
 export function releaseNotes(md: string): Node[] {
   const inline = (s: string) => {
     const out: (Node | string)[] = []
     for (const [i, part] of s.split(/(\*\*[^*]+\*\*|`[^`]+`)/).entries()) {
       if (!part) continue
-      if (i % 2 === 0) out.push(part)
-      else out.push(part.startsWith('**') ? h('b', { textContent: part.slice(2, -2) }) : h('code', { textContent: part.slice(1, -1) }))
+      if (i % 2 === 0) out.push(typo(part))
+      else out.push(part.startsWith('**') ? h('b', { textContent: typo(part.slice(2, -2)) }) : h('code', { textContent: part.slice(1, -1) }))
     }
     return out
   }
@@ -98,7 +105,10 @@ export async function updateCheck(app: Host) {
   try {
     const info = await checkUpdate()
     localStorage.setItem(LAST, String(Date.now()))
-    if (!info.plusRecente || !info.url || info.derniere === shown) return
+    if (!info.plusRecente || !info.url) return
+    // badge discret : reste tant que la mise à jour n'est pas faite (même après « Plus tard »)
+    updateBadge(info.derniere, () => void install(app, info))
+    if (info.derniere === shown) return
     shown = info.derniere
     const b = app.banner(`Trame ${info.derniere} est disponible (tu as la ${info.actuelle}). `, 'warn', 'majBanner')
     b.append(

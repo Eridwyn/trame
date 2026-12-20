@@ -10,6 +10,7 @@
   --code-bg:#1e2130; --code-text:#e6e8f2; --info:#e7f0ff; --info-b:#4c8bf5;
   --warn:#fff4e0; --warn-b:#f0a020; --ok:#e6f8ee; --ok-b:#2fb36b; --danger:#e5484d;
   --shadow:0 2px 10px rgba(20,25,60,.06);
+  --accent-fill:#5b5bd6; /* fond des boutons pleins, texte blanc : 5,4:1 */
 }
 [data-theme="dark"]{
   --bg:#14161f; --panel:#1b1e2a; --side:#171a25; --text:#e4e6f0; --muted:#8a8fa8;
@@ -17,6 +18,7 @@
   --code-bg:#0e1017; --code-text:#e6e8f2; --info:#1b2a44; --info-b:#4c8bf5;
   --warn:#3a2e17; --warn-b:#f0a020; --ok:#173226; --ok-b:#2fb36b;
   --shadow:0 2px 10px rgba(0,0,0,.3);
+  --accent-fill:#5b5bd6; /* audit 0.3.8 bis (M4) : #8b8bf5 avec du texte blanc : 2,95:1 */
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
@@ -40,7 +42,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .minput.small{width:auto;display:inline-block;margin:0 4px;padding:6px 8px;font-size:14px}
 .minput.small[type=number]{width:80px}
 .mfoot{display:flex;justify-content:flex-end;margin-top:14px}
-.mbtn{border:none;border-radius:9px;padding:9px 16px;background:var(--accent);color:#fff;font-weight:600}
+.mbtn{border:none;border-radius:9px;padding:9px 16px;background:var(--accent-fill);color:#fff;font-weight:600}
 .dlgbox{width:min(480px,94vw)}
 .dlgtext{margin:0 0 12px;font-size:14px;line-height:1.5}
 .dlglab{display:block;font-size:13px;color:var(--muted)}
@@ -61,8 +63,8 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 .inkbar button{border:1px solid transparent;background:none;border-radius:8px;padding:0 8px;min-width:34px;height:34px;font-size:15px;color:var(--text);white-space:nowrap}
 .inkbar button:hover{background:var(--hover)}
 .inkbar button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
-.inkbar button.primary{background:var(--accent);color:#fff;font-weight:600}
-.inkbar button.primary:hover{filter:brightness(1.08);background:var(--accent)}
+.inkbar button.primary{background:var(--accent-fill);border-color:var(--accent-fill);color:#fff;font-weight:600}
+.inkbar button.primary:hover{filter:brightness(1.08);background:var(--accent-fill)}
 .inkbar button.dim{opacity:.35}
 .inkbar .sep{width:1px;height:24px;background:var(--border);margin:0 4px}
 .inkbar .grow{flex:1}
@@ -118,7 +120,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 #ltPanel .lth b{flex:1;font-size:15px}
 #ltPanel .lth button,#ltPanel .ltopt button{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:7px;padding:4px 9px;cursor:pointer;font-size:12.5px}
 #ltPanel .lth button:hover,#ltPanel .ltopt button:hover{border-color:var(--accent)}
-#ltPanel .ltgo{background:var(--accent)!important;color:#fff!important;border-color:var(--accent)!important}
+#ltPanel .ltgo{background:var(--accent-fill)!important;color:#fff!important;border-color:var(--accent-fill)!important}
 #ltPanel .ltopt{padding:8px 14px;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
 #ltPanel .ltopt label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
 #ltPanel .ltopt details{width:100%}#ltPanel .ltopt summary{cursor:pointer}
@@ -147,7 +149,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 
 @media (min-width:801px){.inkbar{gap:1px!important}.inkbar button{padding:0 5px!important;min-width:29px!important}.inkbar .sw{width:20px!important;min-width:20px!important;height:20px!important;margin:0!important}.inkbar .sep{margin:0 2px!important}.inkbar input[type=range]{width:70px!important}}
 .ist-mine{margin-top:6px}.ist-mine button{position:relative}.ist-mine button img{width:30px;height:30px;object-fit:contain}.ist-mine button i{position:absolute;top:1px;right:3px;font-style:normal;font-size:10px;color:var(--muted);display:none;cursor:pointer}.ist-mine button:hover i{display:block}.ist-mine button i:hover{color:#dc2626}
-.ist-mine .ist-add{color:var(--accent);font-size:18px}.ist-mine .ist-empty{grid-column:1/-1;color:var(--muted);font-size:11.5px;line-height:1.35}
+.ist-mine .ist-add{color:var(--accent);font-size:18px}.ist-mine .ist-add span{font-size:11px;color:var(--text)}.ist-mine .ist-empty{grid-column:1/-1;color:var(--muted);font-size:11.5px;line-height:1.35}
 .inkprops .ipn{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;color:var(--muted)}.inkprops .ipn select{flex:1;min-width:0;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text)}
 .inkprops .ipn button{border:1px solid var(--border);background:var(--panel);border-radius:6px;padding:3px 8px;color:var(--accent)}
 .inkfind{display:inline-flex;align-items:center;gap:6px}.inkfind input{width:250px;padding:3px 8px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);font-size:12.5px;outline:none}.inkfind input:focus{border-color:var(--accent)}
@@ -168,7 +170,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 .inkprops .ipi:focus{border-color:var(--accent)}.inkprops .ipi:disabled{opacity:.45}
 .inkprops .ipf{display:flex;align-items:center;gap:6px;margin-top:8px}.inkprops .ipf small{flex:1;color:var(--muted);font-size:11px;line-height:1.3}
 .inkprops .ipf button{border:1px solid var(--border);background:var(--panel);border-radius:7px;padding:5px 12px;color:var(--text)}
-.inkprops .ipf button.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.inkprops .ipf button.pri{background:var(--accent-fill);border-color:var(--accent-fill);color:#fff}
 .editor table.inkplan td[rowspan]{vertical-align:middle}
 .inkalpop{display:none;gap:1px;padding:0 4px;margin:0 3px;border-left:1px solid var(--border);border-right:1px solid var(--border)}
 .inkalpop.open{display:inline-flex}
@@ -177,9 +179,13 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 .inkstat{display:flex;gap:14px;align-items:center;padding:4px 12px;font-size:12.5px;color:var(--muted);background:var(--panel);border-top:1px solid var(--border);flex-wrap:wrap}
 .inkstat b{color:var(--text);font-weight:600}
 .inkstat .warn{color:var(--warn-b)}
+/* audit 0.3.8 bis (M7) : journal des appuis (mise au point du stylet) seulement en mode diagnostic : dessin.html?diag,
+   ou localStorage « trame-diag » = 1 */
+#inkDiag,#inkEvc{display:none}
+body.diag #inkDiag,body.diag #inkEvc{display:inline}
 .inkstat .grow{flex:1}
 .editor img.pdfpg{border:1px solid var(--border);border-radius:4px}
-.pdfannot{position:absolute;z-index:5;display:none;align-items:center;gap:6px;padding:7px 13px;border:none;border-radius:999px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
+.pdfannot{position:absolute;z-index:5;display:none;align-items:center;gap:6px;padding:7px 13px;border:none;border-radius:999px;background:var(--accent-fill);color:#fff;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer}
 .pdfannot:hover{filter:brightness(1.1)}
 @media print{.pdfannot{display:none!important}}
 .editor a.pdfatt{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border:1px solid var(--border);border-radius:999px;background:var(--side);text-decoration:none!important;color:var(--text);font-size:14px;cursor:pointer}
@@ -244,9 +250,9 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
     <button data-a="grid" title="Aimanter à la grille (G) — les points bleutés montrent la grille · Alt maintenu : placement libre · flèches du clavier : un cran (Maj : 1 px)">🧲</button>
     <span class="sep"></span>
     <span class="inkpop"><button data-a="grow" title="Agrandir la feuille (ou tire la poignée ◢ en bas à droite)">⤡▾</button><div class="inkmenu" id="inkGrow"><h4>Agrandir la feuille</h4><div class="row"><button data-a="growU">＋ En haut</button><button data-a="growD">＋ En bas</button><button data-a="growL">＋ À gauche</button><button data-a="growR">＋ À droite</button></div><div class="row" style="margin-top:6px"><button data-a="fit">⤢ Tout voir (0)</button></div><small style="display:block;color:var(--muted);margin-top:6px;max-width:250px">Ou tire la poignée ◢ en bas à droite de la feuille. Elle grandit aussi toute seule si tu dessines au-delà du bord.</small></div></span>
-    <span class="inkpop"><button data-a="layers" id="inkLayBtn" title="Calques : physique (câblage) / logique (VLAN, IP) / flux">🗂▾</button><div class="inkmenu right" id="inkLay"></div></span>
-    <span class="inkpop"><button data-a="chk" id="inkChkBtn" title="Vérifier l'adressage (IP en double, hors réseau, passerelle…)">✔</button><div class="inkmenu right" id="inkChk"></div></span>
-    <span class="inkpop"><button data-a="exp" title="Exporter l'image, plan d'adressage">📤▾</button><div class="inkmenu right" id="inkExp">
+    <span class="inkpop"><button data-a="layers" id="inkLayBtn" title="Calques : physique (câblage) / logique (VLAN, IP) / flux">🗂▾</button><div class="inkmenu" id="inkLay"></div></span>
+    <span class="inkpop"><button data-a="chk" id="inkChkBtn" title="Vérifier l'adressage (IP en double, hors réseau, passerelle…)">✔</button><div class="inkmenu" id="inkChk"></div></span>
+    <span class="inkpop"><button data-a="exp" title="Exporter l'image, plan d'adressage">📤▾</button><div class="inkmenu" id="inkExp">
       <h4>Image du schéma</h4><div class="row" style="flex-direction:column;align-items:stretch">
         <button data-a="expCopy">📋 Copier l'image (à coller dans Word, un mail…)</button>
         <button data-a="expPng">🖼 Télécharger en PNG</button>
@@ -281,7 +287,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
   <div class="inkstage t-draw" id="inkStage"><canvas id="inkBase"></canvas><canvas id="inkLive"></canvas>
     <div class="inkselbar" id="inkSelBar"><button data-s="align" id="inkSelAlign" title="Aligner / répartir les éléments sélectionnés">⊞</button><span class="inkalpop" id="inkAlPop"><button data-al="l" title="Aligner à gauche"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 2v16"/><rect x="5" y="4" width="10" height="4"/><rect x="5" y="12" width="6" height="4"/></svg></button><button data-al="c" title="Centrer verticalement (même axe)"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 2v16"/><rect x="4" y="4" width="12" height="4"/><rect x="6" y="12" width="8" height="4"/></svg></button><button data-al="r" title="Aligner à droite"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M17 2v16"/><rect x="5" y="4" width="10" height="4"/><rect x="9" y="12" width="6" height="4"/></svg></button><button data-al="t" title="Aligner en haut"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 3h16"/><rect x="4" y="5" width="4" height="10"/><rect x="12" y="5" width="4" height="6"/></svg></button><button data-al="m" title="Aligner sur la même ligne (milieux)"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 10h16"/><rect x="4" y="4" width="4" height="12"/><rect x="12" y="6" width="4" height="8"/></svg></button><button data-al="b" title="Aligner en bas"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 17h16"/><rect x="4" y="5" width="4" height="10"/><rect x="12" y="9" width="4" height="6"/></svg></button><button data-al="dh" title="Répartir horizontalement (espaces égaux)"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 3v14M18 3v14"/><rect x="8" y="6" width="4" height="8"/></svg></button><button data-al="dv" title="Répartir verticalement (espaces égaux)"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 2h14M3 18h14"/><rect x="6" y="8" width="8" height="4"/></svg></button></span><button data-s="edit" id="inkSelEdit" title="Modifier : fiche de l'icône (nom, IP…), texte, interfaces d'une liaison (F2 ou double-clic)">✏️</button><button data-s="similar" id="inkSelSim" title="Sélectionner tous les éléments du même type (mêmes icônes, même câble…)">≡</button><button data-s="stcopy" title="Copier le style (Ctrl+Maj+C)">🖌</button><button data-s="stpaste" id="inkSelStP" title="Appliquer le style copié (Ctrl+Maj+V)">🪣</button><button data-s="lib" title="⭐ Garder dans ma bibliothèque pour le réutiliser">⭐</button><button data-s="note" id="inkSelNote" title="Ouvrir la note liée à cette icône">↗</button><button data-s="rot" id="inkSelRot" title="Pivoter l'icône de 90°">⟳</button><button data-s="group" id="inkSelGroup" title="Grouper : se déplacent ensemble (Ctrl+G)">⊡</button><button data-s="ungroup" id="inkSelUngroup" title="Dégrouper (Ctrl+Maj+G)">⊟</button><button data-s="lock" id="inkSelLock" title="Verrouiller : ne bouge plus quand on clique dessus (Alt+clic pour le resélectionner)">🔒</button><button data-s="unlock" id="inkSelUnlock" title="Déverrouiller">🔓</button><button data-s="del" title="Supprimer (Suppr)">🗑</button><button data-s="dup" title="Dupliquer (Ctrl+D)">⧉</button><button data-s="front" title="Premier plan">⤒</button><button data-s="back" title="Arrière-plan">⤓</button></div>
   </div>
-  <div class="inkstat"><span class="inkfind"><input id="inkFind" placeholder="🔎 Chercher un équipement, une IP… (Ctrl+F)" spellcheck="false"><b id="inkFindN"></b></span><span>Outil : <b id="inkToolN"></b></span><span id="inkDev">🖱 Souris</span><span id="inkDiag"></span><span id="inkEvc"></span><span id="inkZoom"></span><span class="grow"></span><span class="inkhint">Molette : défiler · Ctrl+molette ou pincer : zoom · Espace / clic droit : déplacer · Ctrl+Z : annuler · Ctrl+Entrée : terminer</span></div>
+  <div class="inkstat"><span class="inkfind"><input id="inkFind" placeholder="🔎 Équipement, IP…" title="Chercher un équipement, une IP… (Ctrl+F)" aria-label="Chercher un équipement, une IP (Ctrl+F)" spellcheck="false"><b id="inkFindN"></b></span><span>Outil : <b id="inkToolN"></b></span><span id="inkDev">🖱 Souris</span><span id="inkDiag"></span><span id="inkEvc"></span><span id="inkZoom"></span><span class="grow"></span><span class="inkhint">Molette : défiler · Ctrl+molette ou pincer : zoom · Espace / clic droit : déplacer · Ctrl+Z : annuler · Ctrl+Entrée : terminer</span></div>
 </div>
 <input type="file" id="filePdf" accept="application/pdf,.pdf" hidden>
 
@@ -338,18 +344,31 @@ function saveSel(){} function restoreSel(){} function selInEditor(){return false
 function buildObjTools(){}
 function insertFiles(){toast('Glisse plutôt le fichier dans la note')}
 function openNote(id){try{parent.postMessage({trame:'openNote',id},location.origin)}catch(_){}}
-/* réglages du dessin (bibliothèque d'icônes perso…) : rangés dans la base de Trame, magasin « meta », clé « ink:… » */
+/* réglages du dessin (bibliothèque d'icônes perso…) : rangés dans la base de Trame, magasin « meta », clé « ink:… ».
+   audit 0.3.8 v4 (données I1) : demandés à la page Trame (drawing/bridge.ts), qui les chiffre, les signale à la
+   synchro et refuse d'écrire en lecture seule. Le dessin n'ouvre plus la base lui-même.
+   metaGet rend la valeur (undefined : jamais enregistrée) ou échoue (illisible, Trame absente) ; metaSet peut échouer. */
 const DB=(()=>{
-  let p=null;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open('trame');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
-  const st=async m=>{const d=await open();if(!d.objectStoreNames.contains('meta'))throw new Error('base Trame absente');return d.transaction('meta',m).objectStore('meta')};
-  return {
-    metaGet:k=>st('readonly').then(s=>new Promise(res=>{const r=s.get('ink:'+k);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)})).catch(()=>null),
-    metaSet:(k,v)=>st('readwrite').then(s=>new Promise(res=>{const r=s.put(v,'ink:'+k);r.onsuccess=()=>res();r.onerror=()=>res()})).catch(()=>{}),
-  };
+  let n=0;const wait=new Map();
+  addEventListener('message',e=>{
+    if(e.origin!==location.origin||e.source!==parent)return;
+    const d=e.data;if(!d||d.trame!=='inkMetaRes')return;
+    const w=wait.get(d.n);if(!w)return;wait.delete(d.n);clearTimeout(w.t);
+    d.ok?w.res(d.v):w.rej(new Error(d.err||'réglage refusé'));
+  });
+  const ask=(op,k,v)=>new Promise((res,rej)=>{
+    if(parent===window){rej(new Error('Trame absente'));return}
+    const id=++n,t=setTimeout(()=>{if(wait.delete(id))rej(new Error('Trame ne répond pas'))},15000);
+    wait.set(id,{res,rej,t});
+    try{parent.postMessage({trame:'inkMeta',n:id,op,k,v},location.origin)}catch(x){wait.delete(id);clearTimeout(t);rej(x)}
+  });
+  return {metaGet:k=>ask('get',k),metaSet:(k,v)=>ask('set',k,v)};
 })();
 
 </script>
 <script id="inkjs">
+// audit 0.3.8 bis (M7) : journal des appuis affiché seulement en mode diagnostic (?diag ou localStorage trame-diag = 1)
+try{if(/[?&]diag\b/.test(location.search)||localStorage.getItem('trame-diag')==='1')document.body.classList.add('diag')}catch(e){}
 /* =========================================================================
    ✏️ DESSIN AU STYLET (tablette graphique, écran tactile, souris) + 📄 PDF
    - Un dessin est une image SVG (vectorielle, nette à toute taille) stockée dans la note.
@@ -365,6 +384,8 @@ const DB=(()=>{
 const FONT='"Segoe UI",system-ui,-apple-system,Roboto,sans-serif';
 const INK_COLORS=['#1d2033','#dc2626','#ea580c','#16a34a','#2563eb','#9333ea','#0891b2','#ffffff'];
 const HL_COLORS2=['#facc15','#4ade80','#60a5fa','#f472b6','#fb923c'];
+// audit 0.3.8 : les pastilles ont un nom lu et une bulle (« Rouge »), plus « #dc2626 »
+const COLOR_NAMES={'#1d2033':'Noir','#dc2626':'Rouge','#ea580c':'Orange','#16a34a':'Vert','#2563eb':'Bleu','#9333ea':'Violet','#0891b2':'Cyan','#ffffff':'Blanc','#facc15':'Jaune','#4ade80':'Vert','#60a5fa':'Bleu','#f472b6':'Rose','#fb923c':'Orange'};
 const STAMPS={
   pc:['PC','M8 8h48v34H8z M26 42l-2 10 M38 42l2 10 M18 54h28'],
   laptop:['Portable','M14 12h36v26H14z M6 46h52l-5 6H11z'],
@@ -1082,9 +1103,33 @@ async function insertImageFile(file,at){
 }
 function drawImg(c,el){const im=assetImg(el.ai);if(im)c.drawImage(im,el.x,el.y,el.iw,el.ih);else{c.strokeStyle='#94a3b8';c.setLineDash([6,4]);c.strokeRect(el.x,el.y,el.iw,el.ih)}}
 let CUSTOM=[],LIB=[];
-async function loadMine(){try{CUSTOM=(await DB.metaGet('inkIcons'))||[];LIB=(await DB.metaGet('inkLib'))||[]}catch(_){CUSTOM=CUSTOM||[];LIB=LIB||[]}
-  for(const ic of CUSTOM)STAMPS['u_'+ic.id]=[ic.name,''];mineRender()}
-const saveMine=()=>{DB.metaSet('inkIcons',CUSTOM);DB.metaSet('inkLib',LIB)};
+/* audit 0.3.8 v4 (données I1) : une liste illisible (coffre, autre format…) ne fait jamais planter le dessin, et
+   n'est jamais réécrite : MINE_OK dit lesquelles ont été lues, et seules celles-là sont enregistrées. */
+const MINE_OK={inkIcons:false,inkLib:false};
+const mineItem=x=>!!x&&typeof x==='object'&&typeof x.id==='string';
+async function mineGet(k){
+  try{const v=await DB.metaGet(k);if(v==null){MINE_OK[k]=true;return []}
+    if(Array.isArray(v)){MINE_OK[k]=true;return v.filter(mineItem)}
+    console.warn('Dessin : réglage '+k+' illisible',v)}catch(e){console.warn('Dessin : réglage '+k+' illisible',e)}
+  MINE_OK[k]=false;return [];
+}
+async function loadMine(){
+  try{const [a,b]=await Promise.all([mineGet('inkIcons'),mineGet('inkLib')]);CUSTOM=a;LIB=b;
+    for(const ic of CUSTOM)if(typeof ic.name==='string')STAMPS['u_'+ic.id]=[ic.name,''];mineRender()}
+  catch(e){console.warn('Dessin : mes icônes',e)}
+}
+/* faux : la liste n'a pas pu être lue, on ne peut ni y ajouter ni en retirer (on écraserait celle rangée) */
+function mineReady(k){if(MINE_OK[k])return true;toast(k==='inkIcons'?'Mes icônes ne sont pas lisibles pour l’instant : rien n’a été changé':'Ta bibliothèque n’est pas lisible pour l’instant : rien n’a été changé');return false}
+/* audit 0.3.8 v5 (données M1, code M2) : un ajout ou un retrait relit d'abord la liste rangée (la synchro a pu y
+   apporter une icône depuis l'ouverture du dessin), l'applique, et n'écrit que cette liste-là. */
+async function changeMine(k,f){
+  if(!mineReady(k))return false;
+  const v=await mineGet(k);if(!MINE_OK[k]){mineReady(k);return false}
+  const next=f(v);if(k==='inkIcons')CUSTOM=next;else LIB=next;
+  for(const ic of CUSTOM)if(typeof ic.name==='string'&&!STAMPS['u_'+ic.id])STAMPS['u_'+ic.id]=[ic.name,''];
+  mineRender();
+  try{await DB.metaSet(k,next);return true}catch(e){toast('Pas enregistré : '+(e&&e.message||e));return false}
+}
 function mineRender(){const m=$('#inkMine');if(!m)return;
   m.innerHTML=`<div class="ist-h">Mes icônes</div>`+CUSTOM.map(ic=>`<button type="button" data-stamp="u_${esc(ic.id)}" title="${esc(ic.name)}"><img src="${esc(safeImg(ic.src))}" alt=""><span>${esc(ic.name)}</span><i data-delic="${esc(ic.id)}" title="Retirer de mes icônes">✕</i></button>`).join('')+
     `<button type="button" data-a="icoimp" class="ist-add" title="Importer une icône (SVG, PNG, JPG) : logo Cisco, Proxmox, Microsoft…">＋<span>Importer</span></button>`+
@@ -1093,18 +1138,19 @@ function mineRender(){const m=$('#inkMine');if(!m)return;
   updBar();
 }
 async function importIcon(file){
+  if(!mineReady('inkIcons'))return;
   const r=await shrinkImage(file,256,true);if(!r){toast('Image illisible');return}
   const def=file.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim().slice(0,40)||'Icône';
   const a=await uiDialog({title:'＋ Nouvelle icône',fields:[{label:'Nom de l\'icône',value:def}],buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'Ajouter',primary:true}]});
   if(!a||a.btn!=='ok')return;const name=(a.values[0]||def).trim()||def,id=Math.random().toString(36).slice(2,9);
-  CUSTOM.push({id,name,src:r.src,ar:r.w/r.h});STAMPS['u_'+id]=[name,''];saveMine();mineRender();S.stamp='u_'+id;S.tool='stamp';saveS();updBar();toast('Icône « '+name+' » ajoutée — clique dans le dessin pour la poser');
+  STAMPS['u_'+id]=[name,''];if(!(await changeMine('inkIcons',l=>[...l.filter(q=>q.id!==id),{id,name,src:r.src,ar:r.w/r.h}])))return;S.stamp='u_'+id;S.tool='stamp';saveS();updBar();toast('Icône « '+name+' » ajoutée — clique dans le dessin pour la poser');
 }
 function customStamp(el){const ic=CUSTOM.find(q=>'u_'+q.id===el.k);if(!ic){toast('Icône introuvable');return false}el.ai=assetAdd(ic.src);el.kn=ic.name;el.ar=ic.ar||1;return true}
 async function libAdd(){
-  const L=sel.filter(vis);if(!L.length)return;const a=await uiDialog({title:'⭐ Ajouter à ma bibliothèque',fields:[{label:'Nom',placeholder:'ex : Baie type, Site distant…'}],buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'Ajouter',primary:true}]});
+  const L=sel.filter(vis);if(!L.length||!mineReady('inkLib'))return;const a=await uiDialog({title:'⭐ Ajouter à ma bibliothèque',fields:[{label:'Nom',placeholder:'ex : Baie type, Site distant…'}],buttons:[{id:'no',label:'Annuler',kind:'ghost'},{id:'ok',label:'Ajouter',primary:true}]});
   if(!a||a.btn!=='ok')return;const name=(a.values[0]||'').trim()||'Groupe '+(LIB.length+1),b=union(L);
   const els=JSON.parse(JSON.stringify(L,(k,v)=>k[0]==='_'?undefined:v));els.forEach(e=>{moveEl(e,-b.x,-b.y);delete e.lk;delete e.ly});const as={};for(const e of els)if(e.ai&&doc.as[e.ai])as[e.ai]=doc.as[e.ai];
-  LIB.push({id:Math.random().toString(36).slice(2,9),name,u:U1(),w:b.X-b.x,h:b.Y-b.y,els,as});saveMine();mineRender();toast('⭐ « '+name+' » ajouté à ta bibliothèque (menu des icônes)');
+  const it={id:Math.random().toString(36).slice(2,9),name,u:U1(),w:b.X-b.x,h:b.Y-b.y,els,as};if(!(await changeMine('inkLib',l=>[...l,it])))return;toast('⭐ « '+name+' » ajouté à ta bibliothèque (menu des icônes)');
 }
 function placeLib(id,x,y){const l=LIB.find(q=>q.id===id);if(!l)return;const bf=snap(),k=U1()/(l.u||1),els=JSON.parse(JSON.stringify(l.els));window.TrameNet.migrateDoc({els});
   for(const a in l.as||{}){if(!doc.as)doc.as={};doc.as[a]=l.as[a]}reId(els);const g='g'+Math.random().toString(36).slice(2,8);
@@ -1375,7 +1421,7 @@ function updBar(){
   bar.querySelector('[data-o=fill]').classList.toggle('on',!!S.fill);bar.querySelector('[data-a=grid]').classList.toggle('on',!!S.grid);{const lb=document.getElementById('inkLayBtn');if(lb&&doc){const a=doc.la&&doc.la!=='base';lb.classList.toggle('on',!!(a||(doc.lh&&doc.lh.length)));lb.textContent='🗂'+(a?' '+(LAYERS.find(l=>l[0]===doc.la)||['',''])[1].split(' ')[0]:'')+'▾'}}
   ov.querySelectorAll('[data-gsz]').forEach(x=>x.classList.toggle('on',+x.dataset.gsz===(S.gsz||20)));{const jb=document.getElementById('inkJmp');if(jb)jb.classList.toggle('on',!!doc&&doc.jmp!==0)}{const vb=document.getElementById('inkVlanC');if(vb)vb.classList.toggle('on',!!(doc&&doc.vc))}{const pi=document.getElementById('inkPlanIns');if(pi){pi.classList.toggle('on',!!wantPlan);pi.textContent=wantPlan?'✅ Le tableau sera ajouté sous le schéma':'📋 Ajouter le tableau sous le schéma'}}bar.querySelector('[data-o=dash]').classList.toggle('on',!!S.dash);
   const pal=S.tool==='hl'?HL_COLORS2:INK_COLORS,cc=curColor();
-  $('#inkSw').innerHTML=pal.map(c=>`<button type="button" class="sw${c===cc?' on':''}" data-c="${esc(c)}" style="background:${esc(c)}" title="${esc(c)}"></button>`).join('');
+  $('#inkSw').innerHTML=pal.map(c=>`<button type="button" class="sw${c===cc?' on':''}" data-c="${esc(c)}" style="background:${esc(c)}" title="${esc(COLOR_NAMES[c]||c)}" aria-label="${esc(COLOR_NAMES[c]||c)}" aria-pressed="${c===cc}"></button>`).join('');
   $('#inkCustom').value=/^#[0-9a-f]{6}$/i.test(cc)?cc:'#000000';
   const g=grp(S.tool),sz=$('#inkSize');sz.value=S.size[g]||3;$('#inkSizeV').textContent=g==='eraser'?sz.value+'px':sz.value;
   sz.disabled=S.tool==='hand';
@@ -1393,6 +1439,23 @@ function updBar(){
 }
 function setTool(t){if(txt)commitText();if(t!=='select'&&t!==S.tool){sel=[];}S.tool=t;saveS();closeMenus();updBar();render()}
 function closeMenus(){ov.querySelectorAll('.inkmenu.open').forEach(m=>m.classList.remove('open'))}
+/* audit 0.3.8 v5 (interface I3) : chaque menu ouvert est recalé dans la fenêtre (barre sur deux lignes, tablette,
+   téléphone) : décalé à gauche ou à droite pour tenir en largeur, et défilant s'il est plus haut que la place. */
+function placeMenu(m){
+  if(!m||!m.classList.contains('open'))return;
+  if(m.classList.contains('right'))m.classList.remove('right');
+  const pad=8,W=document.documentElement.clientWidth||innerWidth,H=innerHeight;
+  m.style.left='';m.style.right='';m.style.maxHeight='';m.style.overflowY='';m.style.maxWidth=(W-2*pad)+'px';
+  let r=m.getBoundingClientRect(),dx=0;
+  if(r.right>W-pad)dx=W-pad-r.right;
+  if(r.left+dx<pad)dx=pad-r.left;
+  if(dx)m.style.left=(m.offsetLeft+dx)+'px';
+  r=m.getBoundingClientRect();
+  if(r.bottom>H-pad){m.style.maxHeight=Math.max(120,H-pad-r.top)+'px';m.style.overflowY='auto'}
+}
+new MutationObserver(ms=>{for(const x of ms){const m=x.target;if(m.classList.contains('inkmenu')&&m.classList.contains('open')&&!/\bopen\b/.test(x.oldValue||''))placeMenu(m)}})
+  .observe(ov,{subtree:true,attributes:true,attributeFilter:['class'],attributeOldValue:true});
+addEventListener('resize',()=>{if(isOpen)ov.querySelectorAll('.inkmenu.open').forEach(placeMenu)});
 function setColor(c){
   if(S.tool==='hl')S.hlColor=c;else S.color=c;saveS();
   if(sel.length){const b=snap();sel.forEach(el=>{el.c=c;inval(el)});pushU(b);render()}
@@ -1403,8 +1466,8 @@ bar.addEventListener('pointerdown',e=>{if(!e.target.closest('input,select,label'
 bar.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.t){if(b.dataset.t==='stamp'){const m=$('#inkStamps'),o=m.classList.contains('open');setTool('stamp');m.classList.toggle('open',!o);return}setTool(b.dataset.t);return}
-  if(e.target.dataset.delic){const id=e.target.dataset.delic;CUSTOM=CUSTOM.filter(q=>q.id!==id);saveMine();mineRender();toast('Icône retirée (les schémas qui l\'utilisent la gardent)');return}
-  if(e.target.dataset.dellib){const id=e.target.dataset.dellib;LIB=LIB.filter(q=>q.id!==id);saveMine();mineRender();toast('Retiré de la bibliothèque');return}
+  if(e.target.dataset.delic){if(!mineReady('inkIcons'))return;const id=e.target.dataset.delic;void changeMine('inkIcons',l=>l.filter(q=>q.id!==id)).then(k=>{if(k)toast('Icône retirée (les schémas qui l\'utilisent la gardent)')});return}
+  if(e.target.dataset.dellib){if(!mineReady('inkLib'))return;const id=e.target.dataset.dellib;void changeMine('inkLib',l=>l.filter(q=>q.id!==id)).then(k=>{if(k)toast('Retiré de la bibliothèque')});return}
   if(b.dataset.lib){S.stamp='lib:'+b.dataset.lib;S.tool='stamp';saveS();closeMenus();updBar();toast('Clique dans le dessin pour poser « '+((LIB.find(q=>q.id===b.dataset.lib)||{}).name||'')+' »');return}
   if(b.dataset.stamp){S.stamp=b.dataset.stamp;saveS();closeMenus();updBar();toast(`Clique dans le dessin pour poser : ${STAMPS[S.stamp][0]}`);return}
   if(b.dataset.c){setColor(b.dataset.c);return}
@@ -1660,7 +1723,7 @@ function diag(e,tool){
 }
 function diagNote(s){const l=diagLog[diagLog.length-1];if(l)l.note=s;const d=document.getElementById('inkDiag');if(d)setTimeout(()=>{d.innerHTML+=' · <span class="warn">'+s+'</span>'},0)}
 function devLabel(e){
-  if(e.pointerType==='pen'){penSeen=true;const p=e.pressure;
+  if(e.pointerType==='pen'){if(!penSeen)penTip();penSeen=true;const p=e.pressure;
     $('#inkDev').innerHTML=`✒️ <b>Stylet</b> · pression <b>${p.toFixed(2)}</b>${e.tiltX||e.tiltY?` · inclinaison ${e.tiltX}°/${e.tiltY}°`:''}${(e.buttons&32)||e.button===5?' · <b>bout gomme</b>':(e.buttons&2)||e.button===2?' · <b>bouton latéral (clic droit)</b>':''}${spaceDown?' · ✋ déplacement (Espace)':''}`;
   }else $('#inkDev').innerHTML=e.pointerType==='touch'?(penSeen||S.palm?'☝ Doigt : déplace la vue (le stylet dessine)':'☝ Doigt'):'🖱 Souris';
 }
@@ -1969,8 +2032,11 @@ async function openInk(img){
   U=[];R=[];dirty=false;sel=[];act=null;txt=null;pointers.clear();warned=false;penEraseWarned=false;barrelWarned=false;pressStats={n:0,real:0};
   isOpen=true;ov.classList.add('open');document.body.style.overflow='hidden';
   updBar();resize();fit();
-  if(!img&&!localStorage.getItem('tssr_ink_seen')){try{localStorage.setItem('tssr_ink_seen','1')}catch(_){}
-    toastAct('✏️ Stylet : appuie plus fort pour un trait plus épais · bout gomme = gomme · garde le stylet immobile en fin de trait pour une forme parfaite · le doigt déplace la vue.','OK',null,12000)}
+}
+// audit 0.3.8 : l'astuce du stylet attend le premier vrai stylet (elle s'affichait aussi à la souris, sur la barre d'état)
+function penTip(){
+  try{if(localStorage.getItem('tssr_ink_seen'))return;localStorage.setItem('tssr_ink_seen','1')}catch(_){return}
+  toastAct('✏️ Stylet : appuie plus fort pour un trait plus épais · bout gomme = gomme · garde le stylet immobile en fin de trait pour une forme parfaite · le doigt déplace la vue.','OK',null,12000)
 }
 function closeInk(){isOpen=false;ov.classList.remove('open');document.body.style.overflow='';if(txt){ta.remove();txt=null}doc=null;bgImg=null;target=null;act=null;hover=null;spaceDown=false}
 async function cancel(){
@@ -2003,6 +2069,17 @@ function done(){
   }
 }
 window.openInk=openInk;
+/* audit 0.3.8 v5 (données C1) : au verrouillage et à la fermeture, Trame demande s'il y a des traits pas encore
+   versés dans la note (pending), en prend une copie de secours (snapshot : le même SVG que « Terminer ») puis
+   termine le dessin par le même chemin que le bouton (finish). */
+window.__inkHooks={
+  pending:()=>!!(isOpen&&doc&&(dirty||txt)),
+  snapshot:()=>{if(!isOpen||!doc||!(dirty||txt))return null;try{return svgUrl(toSVG())}catch(e){console.warn('Dessin : copie de secours',e);return null}},
+  finish:()=>{if(!isOpen)return false;
+    // une question restée ouverte (« Fermer sans enregistrer ? », nom d'une icône…) est fermée comme par Échap
+    const m=$('#dlg');if(m&&m.classList.contains('open'))m.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    closeMenus();done();return true}
+};
 
 /* ---------------- branchement dans la note ---------------- */
 const tb=$('#toolbar'),vidBtn=tb.querySelector('[data-act=video]');
@@ -2336,7 +2413,13 @@ window.TrameInk={
       mo.observe(ov,{attributes:true,attributeFilter:['class']});
       Promise.resolve(window.openInk(img)).then(()=>{if(!ov.classList.contains('open')){mo.disconnect();res(null)}});
     });
-  }
+  },
+  /* audit 0.3.8 v5 (données C1) : des traits ne sont pas encore dans la note ? */
+  pending(){return window.__inkHooks.pending()},
+  /* copie de secours du dessin en cours (data: URL SVG, comme « Terminer »), ou null s'il n'y a rien à garder */
+  snapshot(){return window.__inkHooks.snapshot()},
+  /* « Terminer » sans clic : la promesse d'open() rend le dessin, qui est versé dans la note. Faux : pas de dessin ouvert */
+  finish(){return window.__inkHooks.finish()}
 };
 /* Import d'un PDF avec le code de l'ancien carnet (pages en images annotables, texte, ou pièce jointe).
    Rend le HTML produit, ou null si l'utilisateur annule. */

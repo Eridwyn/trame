@@ -62,7 +62,8 @@ pub fn run() {
     let lieux = lieux::Lieux::detecter();
     let donnees = lieux.donnees.clone();
     // dossiers choisis dans la fenêtre « Choisir un dossier » : seuls permis au coffre (avec @cle)
-    let choisis = lieux::Choisis::charger(donnees.join("dossiers-choisis.json"));
+    // audit 0.3.8 bis : témoin de reprise des anciens réglages écrit dès le démarrage (premier lancement seulement)
+    let choisis = lieux::Choisis::au_demarrage(donnees.join("dossiers-choisis.json"));
     // Trame.exe lancé par un double-clic sur un .trame (ou « Ouvrir avec ») : le paquet attend le coffre
     let au_lancement = ouvrir::AOuvrir::default();
     let args: Vec<String> = std::env::args().collect();
@@ -90,6 +91,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             coffre::trame_lieux,
             coffre::dossier_info,
+            coffre::dossiers_anciens,
             coffre::choisir_dossier,
             coffre::coffre_lister,
             coffre::coffre_lire,
@@ -109,6 +111,7 @@ pub fn run() {
             partage::barre_taches,
             partage::upnp_ouvrir,
             partage::upnp_fermer,
+            essai_rapport,
         ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
@@ -140,10 +143,32 @@ pub fn run() {
                     NewWindowResponse::Deny
                 })
                 .build()?;
+            // ports de la box laissés ouverts par une session précédente (plantage…) : refermés
+            tauri::async_runtime::spawn(partage::menage_au_lancement());
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Trame n'a pas pu démarrer");
+        .build(tauri::generate_context!())
+        .expect("Trame n'a pas pu démarrer")
+        .run(|_, ev| {
+            // en quittant (fenêtre, « Quitter » de la barre des tâches, mise à jour) : ports de la box refermés
+            if let tauri::RunEvent::Exit = ev {
+                tauri::async_runtime::block_on(partage::fermer_tout());
+            }
+        });
+}
+
+/// Essai automatique de Trame.exe (CI, bureau.yml) : la page écrit ce qu'elle affiche dans le fichier nommé par
+/// la variable d'environnement TRAME_ESSAI, puis Trame se ferme (en refermant ce qu'elle a ouvert). Sans cette
+/// variable (chez un utilisateur), rien n'est écrit et la commande rend false.
+#[tauri::command]
+fn essai_rapport<R: tauri::Runtime>(app: tauri::AppHandle<R>, etat: String) -> bool {
+    let Some(fichier) = std::env::var_os("TRAME_ESSAI") else { return false };
+    if etat.is_empty() {
+        return true;
+    }
+    let _ = std::fs::write(fichier, etat.chars().take(4000).collect::<String>());
+    app.exit(0);
+    true
 }
 
 #[cfg(test)]

@@ -35,6 +35,7 @@ import type { Storage } from './storage'
 import type { Note, Version } from '../model'
 import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modules'
 import { KEY as GRAPH_KEY, mergeGraphPrefs, type GraphPrefs } from '../graph/prefs'
+import { INK_LISTS, mergeInkList } from '../drawing/ink-prefs'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
@@ -233,9 +234,14 @@ async function sealedEnv(store: db.StoreName, key: IDBValidKey, rec: unknown): P
  * Une synchro complète avec un endroit. `stateKey` : où garder la « base » de CET endroit. Trame.exe
  * synchronise plusieurs endroits l'un après l'autre (coffre local + Drive ou NAS), chacun avec la sienne.
  */
+/** dernier relevé des fichiers joints utilisés, par endroit (voir keptUsed) */
+const keptCache = new Map<string, { sig: string; ids: Set<string> }>()
+
 export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stateKey = STATE_KEY): Promise<SyncReport> {
   const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false, headerLost: [], quick: false }
   if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  // audit 0.3.8 : l'onglet en lecture seule ne synchronise jamais (la synchro écrit dans la base sans passer par NoteStore)
+  if (vault.isReadOnly()) throw new db.ReadOnlyError()
   // notes synchronisées avant la 0.3.2 : leur base n'a pas d'empreinte des parties (fusion impossible) → complétée
   // (un échec ici n'empêche pas la synchro : la fusion se rabat sur « la plus récente gagne », comme avant)
   await fillPartPrints(vault, stateKey).catch((e) => console.warn('Trame : empreintes des notes non complétées', e))
@@ -244,16 +250,20 @@ export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stat
   // ---------- passage éclair : rien n'a bougé ici (marque de la base) ni là-bas (une requête au plus)
   const before = await readState(vault.header.id, stateKey)
   let at = fulls.get(stateKey)
-  if (at === undefined && before.full && before.mark === db.changeMark()) {
+  const quiet = !!before.mark && before.mark === db.changeMark()
+  // audit 0.3.8 : endroit lu seulement s'il peut servir (passage éclair possible), pour ne rien coûter sinon
+  const place = quiet && st.placeId ? await st.placeId().catch(() => '') : ''
+  // audit 0.3.8 : une base rangée pour un AUTRE endroit ne permet jamais le passage éclair (voir oneRound)
+  const otherPlace = !!before.place && !!place && before.place !== place
+  if (at === undefined && before.full && quiet) {
     // premier passage depuis le lancement : on reprend le dernier passage complet rangé dans l'état,
     // s'il concerne bien cet endroit (sinon passage complet, comme avant)
-    const place = st.placeId ? await st.placeId().catch(() => '') : ''
     if (before.place && place === before.place) {
       at = before.full
       if (before.clean) st.resumeFrom?.(before.clean)
     }
   }
-  if (before.mark && before.mark === db.changeMark() && at && Date.now() - at < FULL_EVERY && Date.now() >= at && (await remoteUnchanged(st, before))) {
+  if (quiet && !otherPlace && at && Date.now() - at < FULL_EVERY && Date.now() >= at && (await remoteUnchanged(st, before))) {
     fulls.set(stateKey, at)
     rep.quick = true
     await db.put('meta', Date.now(), 'sync:last')
@@ -379,25 +389,26 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
   const master = vault.masterCopy()
   try {
     const dataKey = await K.dataKey(master), names = await K.nameKey(master)
-    const state = await readState(vault.header.id, stateKey)
+    let state = await readState(vault.header.id, stateKey)
     // relevée AVANT de lire la base : une écriture faite pendant la synchro la change, et sera vue au tour suivant
     const mark = db.changeMark()
     const remoteList = await st.list()
     const rinfo = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f]))
     const remote = new Map([...rinfo].map(([n, f]) => [n, f.fp]))
     let again = false
-    // versions retirées d'ici seulement (et leurs fichiers joints) : laissées telles quelles dans le stockage
-    const kept = new Set<string>()
-    for (const [noteId, list] of Object.entries(await readTrimmed())) {
-      for (const v of list) {
-        kept.add(await memoName(vault.header.id, names, 'versions', `${noteId}\u0000${v.t}`))
-        for (const a of v.a ?? []) kept.add(await memoName(vault.header.id, names, 'assets', a))
-      }
+    // audit 0.3.8 : une base rangée pour un AUTRE endroit (autre onglet, ou endroit changé ailleurs) n'est pas
+    // utilisée : un fichier présent ici et absent de cet endroit y passerait pour « supprimé là-bas », et serait
+    // effacé d'ici. On repart d'une base vide, qui ne supprime jamais rien (tout est rapproché ou copié).
+    // Une base sans marque d'endroit (Trame d'avant) reste celle de l'endroit réglé.
+    const place = st.placeId ? await st.placeId().catch(() => undefined) : undefined
+    if (state.place && place && state.place !== place) {
+      console.warn('Trame : base de synchro d’un autre endroit, ignorée', { base: state.place, ici: place })
+      state = { vault: state.vault, files: {} }
     }
+    if (place) state.place = place
     // un sous-dossier ABSENT (pas vide) alors que la base en attendait des fichiers : stockage incomplet
     // (NAS à moitié monté, dossier déplacé) → on ne touche à rien, jamais une « liste vide »
     for (const d of st.missing ?? []) if (Object.keys(state.files).some((n) => n.startsWith(d + '/'))) throw new StorageEmptied(d)
-    if (st.placeId) state.place = await st.placeId().catch(() => state.place)
 
     // ---------- en-tête du coffre (scellé avec la clé maître ; un ancien coffre l'est ici, une fois)
     await vault.ensureSealed()
@@ -417,6 +428,9 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       let rh: K.VaultHeader | null = null
       try { rh = JSON.parse(fromUtf8(raw!)) } catch { /* illisible */ }
       if (!rh || rh.format !== 'trame-vault') throw new Error('coffre.json illisible dans le stockage')
+      // coffre passé à un format plus récent (par une Trame plus récente, ailleurs) : on s'arrête AVANT
+      // de lire ou d'écrire quoi que ce soit d'autre
+      K.assertReadable(rh)
       if (rh.id !== vault.header.id) throw new VaultMismatch(rh)
       const rfp = remote.get(HEADER_FILE)!
       const when = (x: K.VaultHeader) => x.changed ?? x.created
@@ -481,6 +495,30 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       }
       cache.set(store, { mark: smark, entries })
     }
+    // versions retirées d'ici seulement (et leurs fichiers joints) : laissées telles quelles dans le stockage.
+    // audit 0.3.8 : liste lue APRÈS le relevé de l'état d'ici. « Alléger » note ses versions (addTrimmed) AVANT
+    // de les effacer : une version absente du relevé est donc soit dans cette liste, soit vraiment supprimée.
+    // Lue avant (comme jusqu'en 0.3.8), un allègement fait pendant l'en-tête effaçait ces versions partout.
+    /** nom dans le stockage → identifiant en clair, pour les fichiers joints de ces versions */
+    const keptAssets = new Map<string, string>()
+    const trimmedNames = async (): Promise<Set<string>> => {
+      const out = new Set<string>()
+      for (const [noteId, list] of Object.entries(await readTrimmed())) {
+        for (const v of list) {
+          out.add(await memoName(vault.header!.id, names, 'versions', `${noteId}\u0000${v.t}`))
+          for (const a of v.a ?? []) {
+            const n = await memoName(vault.header!.id, names, 'assets', a)
+            out.add(n); keptAssets.set(n, a)
+          }
+        }
+      }
+      return out
+    }
+    const kept = await trimmedNames()
+    /** relue une fois par passage, juste avant d'effacer du stockage une version ou un fichier joint */
+    let keptNow: Promise<Set<string>> | null = null
+    const keptLater = async (name: string) => kept.has(name) || (await (keptNow ??= trimmedNames())).has(name)
+
     /** L'enveloppe à envoyer : celle lue tout à l'heure, sinon relue dans la base (null : effacée entre-temps). */
     const envOf = async (L: Local): Promise<{ env: Uint8Array; hash: string } | null> => {
       if (L.env) return { env: L.env, hash: L.hash }
@@ -577,6 +615,25 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       return true
     }
     let used: Set<string> | null = null
+    /**
+     * audit 0.3.8 quater (I1) : fichiers joints retirés d'ici gardés dans le stockage. Les revoir à chaque
+     * passage déchiffrerait tout le coffre (usedAssets) : le résultat est gardé tant que rien d'autre que
+     * les fichiers joints n'a changé ici (empreintes des notes, versions, réglages).
+     */
+    let keptIds: Set<string> | null = null
+    const keptUsed = async (): Promise<Set<string>> => {
+      // le relevé gardé ne sert qu'à retélécharger, jamais à supprimer (il ignore les notes en mémoire
+      // pas encore écrites) : il reste à part de `used`, celui des branches qui suppriment
+      if (used) return used
+      if (keptIds) return keptIds
+      let sig = ''
+      for (const [n, l] of local) if (l.store !== 'assets') sig += n + ':' + l.hash + ';'
+      const c = keptCache.get(stateKey)
+      if (c && c.sig === sig) return (keptIds = c.ids)
+      used ??= await hooks.usedAssets()
+      keptCache.set(stateKey, { sig, ids: used })
+      return used
+    }
     /** Une heure de version libre ici ET dans le stockage (une version d'un autre appareil n'est jamais écrasée). */
     const freeVersionT = async (noteId: string, t: number): Promise<number> => {
       const taken = new Set((await db.getAllByIndex<Version>('versions', 'byNote', noteId)).map((v) => v.t))
@@ -643,11 +700,21 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         } else await upload(name, L)
       } else if (!L && R) {
         if (kept.has(name)) {
+          // audit 0.3.8 bis (M2) : un fichier joint retiré d'ici qu'une note d'ici utilise de nouveau (version
+          // restaurée, même image recollée ailleurs) revient. Seulement ceux-là : l'identifiant est connu par la
+          // liste des versions retirées, rien n'est lu pour les autres. Une fois ici, il n'est plus « absent ».
+          const id = keptAssets.get(name)
+          if (id && name.startsWith('a/')) {
+            if ((await keptUsed()).has(id)) { hooks.busy?.(); await download(name); return }
+            keptUnused.push(name)
+          }
           // retiré d'ici seulement : le stockage le garde, on ne le retélécharge pas (base gardée à jour)
           if (!B || B.r !== R) state.files[name] = { l: B?.l ?? '', r: R }
           return
         }
         if (B && R === B.r) {
+          // audit 0.3.8 : retirée d'ici seulement pendant ce passage (« Alléger ») : le stockage la garde
+          if ((name.startsWith('v/') || name.startsWith('a/')) && (await keptLater(name))) { state.files[name] = { l: B.l, r: R }; return }
           // supprimé ici, inchangé là-bas → supprimé là-bas… sauf un fichier joint qu'une note d'ici utilise encore
           if (name.startsWith('a/')) {
             used ??= await hooks.usedAssets()
@@ -691,6 +758,9 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       if (m?.size) for (const b of Object.values(state.files)) { const f = m.get(b.r); if (f) b.r = f }
     }
     // famille par famille (images avant notes), plusieurs transferts à la fois dans chaque famille
+    /** fichiers joints retirés d'ici, inutilisés au moment de les examiner (revus si des notes arrivent ensuite) */
+    const keptUnused: string[] = []
+    const changedBefore = rep.changedNotes.length
     let done = 0
     hooks.progress?.(0, sorted.length)
     for (const store of ORDER) {
@@ -706,6 +776,13 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       }
       try { await Promise.all(Array.from({ length: st.parallel ?? PARALLEL }, worker)) } finally { await settle().catch(() => {}) }
       await hooks.storeDone?.(store, rep)
+    }
+    // audit 0.3.8 bis (M2) : les images passent avant les notes. Une note arrivée dans ce passage (version
+    // restaurée ailleurs, image recollée) peut utiliser de nouveau un fichier joint retiré d'ici : il revient
+    // maintenant, sans attendre le passage suivant (seulement ceux-là, revus une fois)
+    if (keptUnused.length && rep.changedNotes.length > changedBefore) {
+      const now = await hooks.usedAssets()
+      for (const name of keptUnused) if (now.has(keptAssets.get(name)!)) await download(name)
     }
 
     // ---------- copies « en conflit » laissées par un outil de synchro
@@ -767,11 +844,12 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
           await upload(name, L)
           return false
         }
-        if (rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === LINKS_KEY || rec.k === GRAPH_KEY) {
-          // réglages modifiés des deux côtés : fusion (le plus récent gagne, modèle par modèle)
+        if (rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === LINKS_KEY || rec.k === GRAPH_KEY || INK_LISTS.has(rec.k)) {
+          // réglages modifiés des deux côtés : fusion (le plus récent gagne, modèle par modèle ; icônes et
+          // schémas du dessin réunis par id, audit 0.3.8 v4 données I1)
           const mine = await db.get<never>('meta', rec.k)
           const merged = rec.k === MOD_KEY ? mergeModules(mine, rec.v as ModuleState) : rec.k === TPL_KEY ? mergeTemplates(mine, rec.v as TemplateStore)
-            : rec.k === GRAPH_KEY ? mergeGraphPrefs(mine, rec.v as GraphPrefs) : mergeLinks(mine, rec.v as LinkStore)
+            : rec.k === GRAPH_KEY ? mergeGraphPrefs(mine, rec.v as GraphPrefs) : INK_LISTS.has(rec.k) ? mergeInkList(mine, rec.v) : mergeLinks(mine, rec.v as LinkStore)
           if (JSON.stringify(merged) === JSON.stringify(rec.v)) {
             if ((await stillHere(L)) !== true) { rep.postponed++; return false }
             await storeRaw('meta', rec.k, data, rec.v); state.files[name] = { l: await sha(data), r: remote.get(name)! }; rep.changedNotes.push(''); return false
@@ -873,6 +951,33 @@ export async function freeT(noteId: string, t: number): Promise<number> {
   return t
 }
 
+/** Un fichier du stockage, déchiffré et vérifié (bon nom, bon magasin). null : absent. */
+async function openRemote(dataKey: CryptoKey, names: CryptoKey, st: Storage, store: db.StoreName, k: string): Promise<{ data: Uint8Array; v: unknown } | null> {
+  const name = await fileName(names, store, k)
+  const data = await st.read(name)
+  if (!data) return null
+  const r = decode(await envelope.open(dataKey, data))
+  if (r.s !== store || r.k !== k) throw new Error('fichier du stockage abîmé ou déplacé')
+  return { data, v: r.v }
+}
+
+/**
+ * audit 0.3.8 bis (M2) : relit dans un stockage synchronisé un fichier joint absent d'ici (retiré par « Alléger
+ * l'historique ») qu'une note affichée utilise de nouveau, et le range ici. Rend vrai s'il est ici après coup,
+ * faux s'il n'est pas dans ce stockage.
+ */
+export async function fetchAsset(vault: Vault, st: Storage, id: string): Promise<boolean> {
+  if (!vault.header || !vault.unlocked) throw new db.LockedError()
+  if ((await db.rawGet('assets', id).catch(() => undefined)) !== undefined) return true
+  const master = vault.masterCopy()
+  try {
+    const a = await openRemote(await K.dataKey(master), await K.nameKey(master), st, 'assets', id)
+    if (!a) return false
+    await db.putRaw('assets', [{ key: id, rec: { id, [db.ENC]: a.data } }])
+    return true
+  } finally { master.fill(0) }
+}
+
 /**
  * Relit dans un stockage synchronisé une version retirée de cet appareil (« Alléger l'historique »), avec
  * les fichiers joints qui manquent ici pour l'afficher (rangés ici, toujours protégés côté stockage).
@@ -883,14 +988,7 @@ export async function fetchVersion(vault: Vault, st: Storage, noteId: string, t:
   const master = vault.masterCopy()
   try {
     const dataKey = await K.dataKey(master), names = await K.nameKey(master)
-    const open = async (store: db.StoreName, k: string) => {
-      const name = await fileName(names, store, k)
-      const data = await st.read(name)
-      if (!data) return null
-      const r = decode(await envelope.open(dataKey, data))
-      if (r.s !== store || r.k !== k) throw new Error('fichier du stockage abîmé ou déplacé')
-      return { data, v: r.v }
-    }
+    const open = (store: db.StoreName, k: string) => openRemote(dataKey, names, st, store, k)
     const got = await open('versions', `${noteId}\u0000${t}`)
     if (!got) return null
     const v = got.v as Version

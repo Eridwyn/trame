@@ -6,7 +6,7 @@ import { docxToDoc } from './docs'
 import { clipHtml } from './web'
 import {
   planImport, Resolver, mdToHtml, htmlToDoc, textToDoc, codeToDoc, groupDoc, groupTitle, makeNote,
-  folderName, originOf, baseName, sizeLabel, type Entry, type InFile, type Plan,
+  folderName, originOf, baseName, sizeLabel, knownFrom, partOf, firstStep, notesToCreate, unsureLabel, type Entry, type InFile, type Plan,
 } from './folder'
 import { pdfToDoc, type PdfMode } from './pdf'
 
@@ -31,13 +31,23 @@ export async function openFolderImport(app: App) {
   if (app.readOnly) { toast('Lecture seule'); return }
   const files = await pickFolder()
   if (!files.length) return
-  const existing = new Set([...app.store.notes.values()].filter((n) => !n.trashed && n.origin).map((n) => n.origin!))
-  const plan = planImport(files, existing)
-  const nNotes = plan.singles.length + plan.groups.length
-  if (!nNotes) {
-    await dialog({ title: '📁 Importer un dossier', body: plan.already ? `Tout ce dossier est déjà importé (${plan.already} fichier(s)). Rien de nouveau.` : 'Je ne trouve aucun fichier à importer dans ce dossier.', cancel: false })
+  const known = knownFrom(app.store.notes.values())
+  let plan = planImport(files, known)
+  let withChanged = false
+  const first = firstStep(plan)
+  if (first.kind === 'close') {
+    await dialog({ title: '📁 Importer un dossier', body: first.body, ok: 'Fermer', cancel: false })
     return
   }
+  if (first.kind === 'changed') {
+    // seulement des fichiers déjà importés mais modifiés depuis (ou d'un autre dossier du même nom)
+    const again = await dialog({ title: '📁 Importer un dossier', body: first.body, ok: 'Réimporter' })
+    if (!again) return
+    withChanged = true
+    plan = planImport(files, known, { withChanged })
+  }
+  // les images montrées par un .md vont dans sa note : sa note « Images » n'est pas créée
+  const nNotes = await notesToCreate(plan)
 
   // ---- résumé avant import
   const counts = KIND_LABEL.filter(([k]) => plan.counts[k]).map(([k, l]) => `${plan.counts[k]} ${l}${plan.counts[k] > 1 && !l.includes('/') ? 's' : ''}`)
@@ -46,6 +56,8 @@ export async function openFolderImport(app: App) {
     h('option', { value: 'text', textContent: 'Texte modifiable (plus léger)' }),
     h('option', { value: 'attach', textContent: 'Pièce jointe seulement (le plus rapide)' }))
   const orig = h('input', { type: 'checkbox' })
+  const changedBox = h('input', { type: 'checkbox' })
+  const unsureBox = h('input', { type: 'checkbox' })
   const big = plan.singles.filter((e) => e.kind === 'pdf').reduce((a, e) => a + e.file.size, 0)
   const body = h('div', { class: 'imp-report' },
     h('p', { innerHTML: '' }, h('b', { textContent: plan.root || 'Dossier' }), ` : ${plan.singles.length + plan.groups.reduce((a, g) => a + g.entries.length, 0)} fichier(s) (${sizeLabel(plan.bytes)}), ${plan.folders.length} dossier(s).`),
@@ -58,12 +70,15 @@ export async function openFolderImport(app: App) {
     plan.counts.pdf ? h('div', {}, h('div', { class: 'section-label', textContent: `PDF (${plan.counts.pdf}, ${sizeLabel(big)})` }), mode,
       h('label', { class: 'cm-opt' }, orig, ' Joindre aussi le PDF d’origine (ouvrable d’un clic, prend plus de place)')) : null,
     plan.already ? h('p', { class: 'muted', textContent: `${plan.already} fichier(s) déjà importé(s) : ignorés (pas de doublon).` }) : null,
+    plan.changed ? h('label', { class: 'cm-opt' }, changedBox, ` Réimporter aussi ${plan.changed} fichier(s) déjà importé(s) mais modifié(s) depuis, ou d'un autre dossier du même nom (nouvelles notes ; les anciennes sont gardées)`) : null,
+    plan.unsure ? h('label', { class: 'cm-opt' }, unsureBox, unsureLabel(plan.unsure)) : null,
     plan.skipped.length ? h('div', {}, h('p', { class: 'warn', textContent: `⚠ ${plan.skipped.length} fichier(s) ignoré(s) :` }),
       h('ul', { class: 'imp-list' }, ...plan.skipped.slice(0, 50).map((s) => h('li', { textContent: `${s.rel} — ${s.why}` })), plan.skipped.length > 50 ? h('li', { textContent: '…' }) : null)) : null,
     h('p', { class: 'muted', textContent: 'Tes fichiers ne sont pas modifiés. Tu peux continuer à utiliser Trame pendant l’import, et l’arrêter à tout moment (ce qui est déjà importé reste).' }),
   )
   const ok = await dialog({ title: '📁 Importer un dossier', body, ok: `Importer ${nNotes} note(s)`, wide: true })
   if (!ok) return
+  if (changedBox.checked || unsureBox.checked) plan = planImport(files, known, { withChanged: withChanged || changedBox.checked, withUnsure: unsureBox.checked })
   await runImport(app, plan, { mode: (mode.value as PdfMode) || 'pages', withOriginal: orig.checked })
 }
 
@@ -104,7 +119,7 @@ async function runImport(app: App, plan: Plan, pdf: { mode: PdfMode; withOrigina
       try {
         const folder = folderName(e.dir)
         let title = baseName(e.name)
-        let doc
+        let doc, shown: Entry[] = []
         if (e.kind === 'pdf') {
           const res = await pdfToDoc(e.file, { ...pdf, stopped: () => stop, onPage: (i, n) => { what.textContent = `${e.rel} — page ${i} / ${n}` } })
           if (stop) break // PDF à moitié converti : pas de note (il sera repris au prochain import)
@@ -112,8 +127,9 @@ async function runImport(app: App, plan: Plan, pdf: { mode: PdfMode; withOrigina
         } else if (e.kind === 'word') {
           doc = (await docxToDoc(e.file, e.name)).doc
         } else if (e.kind === 'md') {
-          const m = await mdToHtml(await e.file.text(), e, r, used)
+          const m = await mdToHtml(await e.file.text(), e, r)
           doc = await htmlToDoc(m.html, m.images)
+          shown = [...m.images.values()]
         } else if (e.kind === 'html') {
           const c = await clipHtml(await e.file.text(), 'about:blank', {})
           c.doc.content = c.doc.content!.slice(1) // pas d'adresse d'origine : pas d'encadré « Source »
@@ -121,7 +137,9 @@ async function runImport(app: App, plan: Plan, pdf: { mode: PdfMode; withOrigina
           if (c.title && c.title !== 'about:blank') title = c.title.slice(0, 200)
         } else if (e.kind === 'code') doc = codeToDoc(await e.file.text(), e.name)
         else doc = textToDoc(await e.file.text())
-        batch.push(makeNote(e.id, title, folder, doc, originOf(e.rel)))
+        batch.push(makeNote(e.id, title, folder, doc, originOf(e.rel), Date.now(), [e, ...shown].map(partOf)))
+        // images montrées : sorties de la note « Images » seulement une fois la note du .md faite
+        for (const x of shown) used.set(x.rel, x)
       } catch (err) {
         errors.push({ rel: e.rel, why: err instanceof Error ? err.message : String(err) })
       }
@@ -138,7 +156,7 @@ async function runImport(app: App, plan: Plan, pdf: { mode: PdfMode; withOrigina
       try {
         const gg = { ...g, entries: rest }
         const doc = await groupDoc(gg, () => {})
-        batch.push(makeNote(g.id, groupTitle(gg), folderName(g.dir), doc, g.origin))
+        batch.push(makeNote(g.id, groupTitle(gg), folderName(g.dir), doc, g.origin, Date.now(), rest.map(partOf)))
       } catch (err) { errors.push({ rel: folderName(g.dir), why: err instanceof Error ? err.message : String(err) }) }
       for (const e of rest) step(e.file.size)
       if (batch.length >= 10) await write()

@@ -4,9 +4,9 @@ import { encodeLink, decodeLink, shortLink, shareKeys, proof, hexOf, F_PDF, F_LI
 import { powOk, zeroBits, POW_MAX_AGE } from '../src/share/p2p/pow'
 import { solvePow } from '../src/share/p2p/pow-solve'
 import { Room, hostIdOf, pushEndpointOk, MAX_SUBS, type RoomIO, type Sock, type Sub } from '../rdv/src/room'
-import { addCandidates, privateHosts } from '../src/share/p2p/peer'
+import { addCandidates, hideLocal, privateHosts } from '../src/share/p2p/peer'
 import { packLite, unpackLite, markImages, PLACEHOLDER, linkChars } from '../src/share/p2p/lite'
-import { litePage } from '../src/share/p2p/lite-read'
+import { litePage, loadNoteCss } from '../src/share/p2p/lite-read'
 import { fitsIn } from '../src/share/p2p/ui-link'
 import * as envelope from '../src/crypto/envelope'
 import { random } from '../src/crypto/bytes'
@@ -219,6 +219,33 @@ describe('point de rendez-vous', () => {
     expect(pushEndpointOk('http://fcm.googleapis.com/x')).toBe(false)
     expect(MAX_SUBS).toBeGreaterThan(10)
   })
+  it('audit 0.3.8 : message de type inconnu = connexion coupée ; adresse trop longue refusée', async () => {
+    const { room } = fakeRoom('aa'.repeat(16))
+    const r = new FakeSock()
+    await room.onReaderMessage(r, JSON.stringify({ t: 'bavard', share: 'ab'.repeat(16) }))
+    expect(r.closed).toBe(4000)
+    const r2 = new FakeSock()
+    await room.onReaderMessage(r2, JSON.stringify({ t: 'notify', share: 'ab'.repeat(16), endpoint: 'https://fcm.googleapis.com/' + 'x'.repeat(2000) }))
+    expect(r2.got.at(-1)).toEqual({ t: 'error', e: 'notification' })
+  })
+  it('audit 0.3.8 : révoquer efface aussi les « Prévenez-moi » du lien ; trace d’un lien échu = « expiré »', async () => {
+    const secret = b64u(random(32))
+    const { room, subs, halves } = fakeRoom(await hostIdOf(secret))
+    const share = 'ef'.repeat(16), other = 'cd'.repeat(16)
+    for (const sh of [share, other]) await room.onReaderMessage(new FakeSock(), JSON.stringify({ t: 'notify', share: sh, endpoint: 'https://fcm.googleapis.com/fcm/send/' + sh }))
+    expect(subs.length).toBe(2)
+    const a = new FakeSock()
+    // l'hôte arrive sans servir ces liens : personne n'est réveillé
+    await room.onHostMessage(a, JSON.stringify({ t: 'hello', secret, shares: [] }))
+    expect(subs.length).toBe(2)
+    await room.onHostMessage(a, JSON.stringify({ t: 'revoke', shares: [{ share, until: null }] }))
+    expect(subs.map((x) => x.share)).toEqual([other])
+    // trace laissée par le ménage (clé effacée) : la page dit « expiré »
+    halves.set(other, { k: '', until: null })
+    const r = new FakeSock()
+    await room.onReaderMessage(r, JSON.stringify({ t: 'key', share: other }))
+    expect(r.got.at(-1)).toEqual({ t: 'gone', why: 'expired' })
+  })
   it('message trop gros ou illisible : connexion coupée', async () => {
     const { room } = fakeRoom('aa'.repeat(16))
     const r = new FakeSock()
@@ -253,7 +280,8 @@ describe('version allégée', () => {
     expect(JSON.stringify(doc)).toContain('svg')
     expect(JSON.stringify(doc)).toContain('Vidéo')
   })
-  it('emballage et page reconstruite', () => {
+  it('emballage et page reconstruite', async () => {
+    await loadNoteCss()
     const meta = { v: 2 as const, title: 'Tuto AD', when: Date.now(), expires: null, dropped: 0, notes: [{ id: 'a', title: 'Étape 1', folder: 'AD', updated: 1, html: `<p>Ouvre</p><img src="${PLACEHOLDER}#T0">` }] }
     const back = unpackLite(packLite(meta, Uint8Array.of(1, 2, 3)))
     expect(back.meta.title).toBe('Tuto AD')
@@ -262,5 +290,21 @@ describe('version allégée', () => {
     expect(page).toContain('data:image/webp;base64,ZZZ')
     expect(page).toContain('Version allégée')
     expect(litePage(back.meta, [], 'x')).toContain('version%20compl')
+  })
+})
+
+describe('adresses locales de l’auteur (audit 0.3.8)', () => {
+  const host = ['v=0', 'a=candidate:1 1 udp 2122260223 192.168.1.20 54321 typ host generation 0',
+    'a=candidate:2 1 udp 2122260223 2a01:e0a::5 54322 typ host generation 0',
+    'a=candidate:3 1 udp 1686052607 81.1.2.3 54321 typ srflx raddr 192.168.1.20 rport 54321 generation 0',
+    'a=candidate:19 1 udp 1677729535 81.1.2.3 54321 typ srflx raddr 192.168.1.20 rport 54321', ''].join('\r\n')
+  it('lecteur d’ailleurs : plus d’adresse privée, l’IPv6 publique et la box restent', () => {
+    const out = hideLocal(host, false)
+    expect(out).not.toContain('192.168.')
+    expect(out).toContain('2a01:e0a::5')
+    expect(out).toContain('81.1.2.3 54321 typ srflx raddr 0.0.0.0 rport 0')
+  })
+  it('lecteur derrière la même box (vu par le point de rendez-vous) : tout est gardé', () => {
+    expect(hideLocal(host, true)).toBe(host)
   })
 })

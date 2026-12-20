@@ -10,8 +10,8 @@ import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
 import type { Note } from '../model'
 import { backlinks } from './collect'
-import { anchor, pageFromBodies, type PageOpts } from './page'
-export { anchor, noteCss, type PageOpts } from './page'
+import { anchor, pageFromBodies, loadNoteCss, type PageOpts } from './page'
+export { anchor, noteCss, loadNoteCss, type PageOpts } from './page'
 
 
 /** Remplace les références internes (asset:…, dessins dont les images sont à part) par des data: autonomes. */
@@ -96,11 +96,39 @@ export function noteBodyNode(doc: JSONContent, shared: Set<string>): HTMLElement
   for (const a of box.querySelectorAll<HTMLAnchorElement>('a.yt')) { a.target = '_blank'; a.rel = 'noopener noreferrer' }
   for (const t of box.querySelectorAll('table')) { const w = box.ownerDocument.createElement('div'); w.className = 'tableWrapper'; t.replaceWith(w); w.append(t) }
   sanitize(box)
+  // audit 0.3.8 : chez le lecteur, la case d'une tâche montre l'état mais ne se coche pas (elle n'aurait aucun effet)
+  for (const c of box.querySelectorAll<HTMLInputElement>('li[data-checked] input[type="checkbox"]')) c.setAttribute('disabled', '')
   colorCode(box)
+  keepHyphenated(box)
   // rien ne déborde d'un bloc brut (lien géant posé sur la page)
   for (const raw of box.querySelectorAll<HTMLElement>('div.raw')) raw.style.contain = 'paint'
   return box
 }
+
+/**
+ * Audit 0.3.8 ter : dans un tableau, un nom à tirets (« RTR-EDGE-01 ») ne passe plus à la ligne après un tiret
+ * (la page partagée n'a pas le calcul des largeurs de l'appli) : le tableau défile plutôt que de couper le nom.
+ * Seulement les mots courts (moins de 24 caractères), pour qu'une longue phrase à tirets puisse encore se couper.
+ */
+export function keepHyphenated(box: HTMLElement) {
+  const doc = box.ownerDocument
+  const walk = doc.createTreeWalker(box, NodeFilter.SHOW_TEXT)
+  const texts: Text[] = []
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const t = n as Text
+    if (t.parentElement?.closest('td,th') && !t.parentElement.closest('.nw') && /\S-\S/.test(t.data)) texts.push(t)
+  }
+  for (const t of texts) {
+    const parts = t.data.split(/(\s+)/)
+    if (!parts.some((w) => isHyphenName(w))) continue
+    const frag = doc.createDocumentFragment()
+    for (const w of parts) {
+      if (isHyphenName(w)) { const s = doc.createElement('span'); s.className = 'nw'; s.textContent = w; frag.append(s) } else if (w) frag.append(w)
+    }
+    t.replaceWith(frag)
+  }
+}
+const isHyphenName = (w: string) => w.length < 24 && /\S-\S/.test(w) && !/\s/.test(w)
 
 /** Construit la page complète. Les notes doivent déjà avoir leurs fichiers intégrés (inlineDoc). */
 export function buildPage(notes: Note[], opts: PageOpts): string {
@@ -109,9 +137,10 @@ export function buildPage(notes: Note[], opts: PageOpts): string {
   return pageFromBodies(notes.map((n) => ({ id: n.id, title: n.title, folder: n.folder, updated: n.updated, html: noteBody(n.doc, shared), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })), opts)
 }
 
-/** Tout en un : intègre les fichiers puis construit la page. */
-export async function makePage(notes: Note[], opts: PageOpts): Promise<string> {
+/** Tout en un : intègre les fichiers puis construit la page (inline : conversion des fichiers, gardée en mémoire par l'entretien des liens). */
+export async function makePage(notes: Note[], opts: PageOpts, inline?: (src: string) => Promise<string>): Promise<string> {
   await loadCodeColors() // chargées à la demande : la page partagée a ses couleurs dès la première fois
-  const ready = await Promise.all(notes.map(async (n) => ({ ...n, doc: await inlineDoc(n.doc) })))
+  await loadNoteCss() // styles des notes, chargés à la demande aussi
+  const ready = await Promise.all(notes.map(async (n) => ({ ...n, doc: await inlineDoc(n.doc, inline) })))
   return buildPage(ready, opts)
 }

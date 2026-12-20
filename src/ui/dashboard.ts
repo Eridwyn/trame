@@ -70,6 +70,11 @@ const clamp = (v: unknown, a: number, b: number) => Math.min(b, Math.max(a, Math
 
 /** Tâches non cochées d'un document : texte et chemin (indices) de chaque case. */
 const tasksMemo = new WeakMap<JSONContent, { text: string; path: number[] }[]>()
+/** Vrai si la note contient au moins une case à cocher (faite ou non). */
+function hasTask(n: JSONContent | undefined): boolean {
+  return !!n && (n.type === 'taskItem' || !!n.content?.some(hasTask))
+}
+
 export function openTasks(doc: JSONContent | undefined): { text: string; path: number[] }[] {
   if (doc) { const m = tasksMemo.get(doc); if (m) return m }
   const out: { text: string; path: number[] }[] = []
@@ -335,7 +340,7 @@ export class Dashboard {
         const list = h('div', { class: 'pal-list w-pal' })
         // rien n'est proposé tant qu'on n'a rien tapé (le widget « Reprendre » montre déjà les récentes)
         const p = attachPalette(app, input, list, { notes: true, limit: 6, recent: false })
-        body.append(input, list, h('p', { class: 'muted small', textContent: 'Ctrl+K depuis n’importe où.' }))
+        body.append(input, list, h('p', { class: 'muted small keys-only', textContent: 'Ctrl+P depuis n’importe où (Ctrl+K aussi, hors du texte d’une note).' }))
         this.cleanups.push(p.destroy)
         break
       }
@@ -487,7 +492,10 @@ function tasksWidget(app: App, body: HTMLElement, box: HTMLElement, rerender: ()
     const row = h('div', { class: 'w-task' }, cb, h('div', {}, go, sub))
     rows.push(row)
   }
-  if (!total) body.append(emptyMsg('Rien à faire : toutes les cases sont cochées. « [] » en début de ligne crée une case, « 📅 2026-12-20 » lui donne une échéance.'))
+  // audit 0.3.8 : « toutes les cases sont cochées » seulement s'il y a des cases ; coffre sans tâche : on explique comment en créer
+  if (!total) body.append(emptyMsg(app.store.active.some((n) => hasTask(n.doc))
+    ? 'Rien à faire : toutes les cases sont cochées. « [] » en début de ligne crée une case, « 📅 2026-12-20 » lui donne une échéance.'
+    : 'Aucune tâche pour l’instant. Écris-en une ci-dessus, ou tape « [] » en début de ligne dans une note (« 📅 2026-12-20 » lui donne une échéance).'))
   else { body.append(...rows); if (total > rows.length) body.append(emptyMsg(`… et ${total - rows.length} autres`)) }
   box.querySelector('.w-title')?.append(total ? h('span', { class: 'w-badge', textContent: String(total) }) : '')
 }
@@ -523,7 +531,8 @@ function stateWidget(app: App, body: HTMLElement) {
   row('Enregistré', st.kind === 'error' ? '⚠ en échec' : st.kind === 'saving' ? 'en cours…' : '✓ à jour', st.kind === 'error' ? 'bad' : 'ok')
   const sync = app.sync.summary()
   row('Synchro', sync.text, sync.warn ? 'bad' : '')
-  row('Notes', `${app.store.active.length} · ${app.allFolders().length} dossiers`)
+  const nN = app.store.active.length, nF = app.allFolders().length
+  row('Notes', `${nN} · ${nF} dossier${nF > 1 ? 's' : ''}`)
   const last = Number(localStorage.getItem('trame-last-export') || 0)
   row('Sauvegarde', last ? fmtDate(last) : 'jamais (💾)')
   const place = h('dd', { textContent: '…' })

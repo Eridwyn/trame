@@ -1,0 +1,165 @@
+{
+ "Vault": [
+  {
+   "id": "mxuq9op1ahixv1",
+   "title": "Cours",
+   "folder": "Vault",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "heading",
+      "attrs": {
+       "textAlign": null,
+       "level": 1
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "Cours"
+       }
+      ]
+     },
+     {
+      "type": "paragraph",
+      "attrs": {
+       "textAlign": null
+      }
+     },
+     {
+      "type": "image",
+      "attrs": {
+       "src": "asset:fbeae7c18667b6987518f3ae61ed8b19038e5961",
+       "alt": "schema",
+       "width": null,
+       "align": null,
+       "caption": null,
+       "small": false,
+       "cls": null,
+       "text": null
+      }
+     },
+     {
+      "type": "paragraph",
+      "attrs": {
+       "textAlign": null
+      }
+     },
+     {
+      "type": "image",
+      "attrs": {
+       "src": "asset:acbbb742c7524cecdec7557d60e4a19af0623463",
+       "alt": "vlan",
+       "width": null,
+       "align": null,
+       "caption": null,
+       "small": false,
+       "cls": null,
+       "text": null
+      }
+     }
+    ]
+   },
+   "created": 1700000060000,
+   "updated": 1700000060000,
+   "pinned": false,
+   "origin": "dossier:Vault/Cours.md",
+   "imported": 1700000060000
+  },
+  {
+   "id": "mxuq9op147r4mo",
+   "title": "TP",
+   "folder": "Vault",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "attrs": {
+       "textAlign": null
+      },
+      "content": [
+       {
+        "type": "text",
+        "text": "voir"
+       }
+      ]
+     },
+     {
+      "type": "image",
+      "attrs": {
+       "src": "asset:9f9853b3f13444197bd1c8eedb085b4c030a02ed",
+       "alt": "capture 1",
+       "width": null,
+       "align": null,
+       "caption": null,
+       "small": false,
+       "cls": null,
+       "text": null
+      }
+     }
+    ]
+   },
+   "created": 1700000060000,
+   "updated": 1700000060000,
+   "pinned": false,
+   "origin": "dossier:Vault/TP.md",
+   "imported": 1700000060000
+  }
+ ],
+ "Vault2": [
+  {
+   "id": "mxuq9or2pmpo4i",
+   "title": "Reseau",
+   "folder": "Vault2",
+   "doc": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "attrs": {
+       "textAlign": null
+      }
+     },
+     {
+      "type": "image",
+      "attrs": {
+       "src": "asset:1f93603db53bfad5c92390f735d0cbb8617b4ab8",
+       "alt": "mon schéma",
+       "width": null,
+       "align": null,
+       "caption": null,
+       "small": false,
+       "cls": null,
+       "text": null
+      }
+     },
+     {
+      "type": "paragraph",
+      "attrs": {
+       "textAlign": null
+      }
+     },
+     {
+      "type": "image",
+      "attrs": {
+       "src": "asset:0f617ba98e6a0f426517e51aff86858da592399a",
+       "alt": "plan",
+       "width": null,
+       "align": null,
+       "caption": null,
+       "small": false,
+       "cls": null,
+       "text": null
+      }
+     }
+    ]
+   },
+   "created": 1700000060000,
+   "updated": 1700000060000,
+   "pinned": false,
+   "origin": "dossier:Vault2/Reseau.md",
+   "imported": 1700000060000
+  }
+ ]
+}

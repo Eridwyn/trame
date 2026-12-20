@@ -2,6 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trame · le carnet de notes chiffré qui reste chez toi</title>
 <meta name="description" content="Trame : carnet de notes chiffré et local-first. Notes reliées, schémas réseau avec adresses IP, tableau de bord, calendrier, modèles et assistant IA. Synchro sur ton Drive, ton NAS ou kDrive. Sans compte, gratuit et open source.">
@@ -10,135 +11,8 @@
 <meta property="og:title" content="Trame · le carnet de notes chiffré qui reste chez toi">
 <meta property="og:description" content="Notes reliées, schémas réseau, calendrier, IA avec ta clé. Chiffré, sans compte, gratuit et open source.">
 <meta property="og:image" content="captures/accueil-clair.webp">
-<script>
-/* Ceux qui utilisent déjà Trame dans ce navigateur vont directement à l'appli (/?accueil pour voir cette page). */
-(function () {
-  var q = location.search
-  if (/[?&]accueil\b/.test(q)) return
-  var d = document.documentElement
-  d.className += ' verif'
-  var go = function () { location.replace('app/' + q + location.hash) }
-  var show = function () { d.className = d.className.replace(' verif', '') }
-  try { for (var i = 0; i < localStorage.length; i++) if (/^trame-/.test(localStorage.key(i) || '')) return go() } catch (e) {}
-  if (window.indexedDB && indexedDB.databases) {
-    var t = setTimeout(show, 800)
-    indexedDB.databases().then(function (l) { clearTimeout(t); if (l.some(function (x) { return x.name === 'trame' })) go(); else show() }, function () { clearTimeout(t); show() })
-  } else show()
-})()
-</script>
-<style>
-:root{--indigo:#4343bf;--indigo2:#7474ec;--nuit:#16183f;--fil:#ff7a3d;--bg:#f8f7f4;--card:#fff;--text:#1d2033;--muted:#5d6280;--border:#e4e3ee;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--bg:#111326;--card:#1a1d35;--text:#e8e9f4;--muted:#a3a7c4;--border:#2a2e4d}}
-.verif body{visibility:hidden}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
-a{color:inherit}
-.wrap{max-width:1160px;margin:0 auto;padding:0 24px}
-h1,h2,h3{font-family:"Space Grotesk",Inter,"Segoe UI",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.15;margin:0}
-/* en-tête */
-.top{position:sticky;top:0;z-index:5;background:rgba(22,24,63,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fff}
-.top .wrap{display:flex;align-items:center;gap:22px;height:62px}
-.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;text-decoration:none}
-.logo img{width:30px;height:30px}
-.top nav{display:flex;gap:20px;margin-left:auto;font-size:15px}
-.top nav a{text-decoration:none;opacity:.82}.top nav a:hover{opacity:1}
-.btn{display:inline-flex;align-items:center;gap:10px;border-radius:12px;padding:13px 22px;font-weight:650;font-size:16px;text-decoration:none;border:1.5px solid transparent;transition:transform .12s,box-shadow .12s,background .12s;cursor:pointer}
-.btn:hover{transform:translateY(-1px)}
-.btn.main{background:var(--fil);color:#1b1206;box-shadow:0 8px 24px -8px rgba(255,122,61,.7)}
-.btn.main:hover{background:#ff8b55}
-.btn.ghost{border-color:rgba(255,255,255,.35);color:#fff}
-.btn.ghost:hover{border-color:#fff;background:rgba(255,255,255,.06)}
-.btn.small{padding:8px 14px;font-size:14px;border-radius:10px}
-.btn svg{width:20px;height:20px;flex:none}
-/* haut de page */
-.hero{background:radial-gradient(1100px 520px at 78% -10%,rgba(116,116,236,.55),transparent 60%),radial-gradient(700px 400px at 0% 30%,rgba(255,122,61,.16),transparent 60%),var(--nuit);color:#fff;padding:72px 0 0;overflow:hidden}
-.hero .wrap{display:grid;grid-template-columns:1fr;gap:48px}
-.hero h1{font-size:clamp(36px,5.4vw,62px);max-width:15ch}
-.hero h1 em{font-style:normal;color:var(--fil)}
-.lead{font-size:clamp(17px,1.6vw,20px);color:#c9cbee;max-width:640px;margin:20px 0 30px}
-.ctas{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.small-print{margin-top:16px;font-size:14px;color:#a9acd8}
-.small-print a{color:#fff}
-.shot{position:relative;margin:0 auto -1px;width:100%;max-width:1080px;border-radius:14px 14px 0 0;overflow:hidden;box-shadow:0 -10px 60px -10px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.14);border-bottom:0;background:#20233f}
-.shot .bar{display:flex;gap:7px;padding:11px 14px;background:#262a4a}
-.shot .bar i{width:11px;height:11px;border-radius:50%;background:#474c78}
-.shot img{display:block;width:100%;height:auto;max-height:560px;object-fit:cover;object-position:top}
-/* sections */
-section{padding:90px 0}
-.kicker{font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--indigo)}
-@media (prefers-color-scheme:dark){.kicker{color:var(--indigo2)}}
-.sec-h{max-width:720px;margin-bottom:44px}
-.sec-h h2{font-size:clamp(28px,3.4vw,40px);margin:10px 0 12px}
-.sec-h p{color:var(--muted);margin:0}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
-.feat{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px}
-.feat .ic{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;background:rgba(67,67,191,.1);font-size:21px;margin-bottom:14px}
-.feat h3{font-size:19px;margin-bottom:6px}
-.feat p{margin:0;color:var(--muted);font-size:15.5px}
-/* captures */
-.duo{display:grid;grid-template-columns:1.1fr .9fr;gap:48px;align-items:center;margin-top:30px}
-.duo + .duo{margin-top:80px}
-.duo.flip{grid-template-columns:.9fr 1.1fr}
-.duo.flip .pic{order:2}
-.pic{border-radius:14px;overflow:hidden;border:1px solid var(--border);box-shadow:0 24px 60px -28px rgba(22,24,63,.45);background:var(--card)}
-.pic img{display:block;width:100%;height:auto}
-.duo h3{font-size:clamp(22px,2.4vw,28px);margin:8px 0 12px}
-.duo p{color:var(--muted);margin:0 0 10px}
-.duo ul{margin:12px 0 0;padding:0;list-style:none}
-.duo li{padding-left:26px;position:relative;margin:7px 0}
-.duo li::before{content:"";position:absolute;left:4px;top:.62em;width:12px;height:3px;border-radius:2px;background:var(--fil)}
-/* téléchargement */
-.news{display:grid;grid-template-columns:1fr 1fr;gap:18px 40px}
-.news h3{grid-column:1/-1;font-size:20px;margin:8px 0 0}
-.news ul{margin:0;padding:0;list-style:none;display:contents}
-.news li{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;color:var(--muted);font-size:15.5px}
-.news li b{color:var(--text)}
-.news code{font-size:.9em}
-@media (max-width:760px){.news{grid-template-columns:1fr}}
-.dl{background:var(--card);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
-.ways{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
-.way{border:1px solid var(--border);border-radius:16px;padding:26px;display:flex;flex-direction:column;gap:10px;background:var(--bg)}
-.way.best{border:2px solid var(--indigo);position:relative}
-.way.best::after{content:"Recommandé";position:absolute;top:-12px;left:22px;background:var(--indigo);color:#fff;font-size:12px;font-weight:700;padding:3px 10px;border-radius:20px}
-.way h3{font-size:21px}
-.way p{margin:0;color:var(--muted);font-size:15.5px;flex:1}
-.way .btn{align-self:flex-start;margin-top:8px}
-.way .btn.primary{background:var(--indigo);color:#fff}
-.way .btn.primary:hover{background:#5252d0}
-.way .btn.line{border-color:var(--border);color:var(--text)}
-.way .btn.line:hover{border-color:var(--indigo)}
-.note{margin-top:22px;font-size:14.5px;color:var(--muted)}
-/* bas */
-.closing{text-align:center}
-.closing h2{font-size:clamp(28px,3.4vw,40px);margin-bottom:14px}
-.closing p{color:var(--muted);max-width:620px;margin:0 auto 28px}
-.closing .btn.main{color:#1b1206}
-footer{border-top:1px solid var(--border);padding:30px 0 40px;font-size:14.5px;color:var(--muted)}
-footer .wrap{display:flex;flex-wrap:wrap;gap:12px 26px;align-items:center}
-footer .logo{font-size:16px;color:var(--text)}footer .logo img{width:22px;height:22px}
-footer a{text-decoration:none}footer a:hover{color:var(--text)}
-footer .sp{flex:1}
-@media (max-width:900px){.grid,.ways{grid-template-columns:1fr 1fr}.duo,.duo.flip{grid-template-columns:1fr;gap:24px}.duo.flip .pic{order:0}}
-@media (max-width:640px){.grid,.ways{grid-template-columns:1fr}.top nav a:not(.btn){display:none}section{padding:64px 0}.hero{padding-top:48px}}
-/* captures clair / sombre */
-.pic picture,.pic img{display:block;width:100%;height:auto}
-.duo .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-.duo .tags span{font-size:13.5px;border:1px solid var(--border);border-radius:20px;padding:3px 11px;color:var(--muted);background:var(--card)}
-kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--border);border-bottom-width:2px;border-radius:6px;padding:2px 6px;background:var(--card);color:var(--text)}
-/* vie privée */
-.privee{background:var(--nuit);color:#fff}
-.privee .kicker{color:var(--fil)}
-.privee .sec-h p{color:#c9cbee}
-.privee .grid .feat{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.12)}
-.privee .feat .ic{background:rgba(255,122,61,.16)}
-.privee .feat p{color:#c9cbee}
-.privee .feat a{color:#fff}
-/* téléchargement : version */
-.ver{display:inline-flex;align-items:center;gap:8px;margin-top:14px;font-size:14.5px;color:var(--muted)}
-.ver b{color:var(--text);background:rgba(67,67,191,.1);border-radius:8px;padding:2px 9px}
-.way .req{font-size:13.5px;color:var(--muted);flex:none}
-</style>
+<script src="accueil.js"></script>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
 <header class="top"><div class="wrap">
@@ -146,7 +20,7 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
   <nav>
     <a href="#fonctions">Fonctions</a>
     <a href="#vie-privee">Vie privée</a>
-    <a href="#nouveautes">Nouveautés</a>
+    <a href="nouveautes">Nouveautés</a>
     <a href="#telecharger">Télécharger</a>
     <a href="https://github.com/Eridwyn/trame" rel="noopener">Code source</a>
     <a class="btn small ghost" href="app/">Ouvrir Trame</a>
@@ -190,11 +64,11 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
     <div class="feat"><div class="ic">✨</div><h3>IA avec ta clé</h3><p>Pose des questions à tes notes, résume, fais un tuto depuis tes captures, et « Ranger mes notes » propose un plan de dossiers. Claude, OpenAI ou Ollama en local.</p></div>
     <div class="feat"><div class="ic">🔒</div><h3>Chiffré, déverrouillé en un geste</h3><p>Mot de passe et clé de secours, puis code PIN, empreinte ou Windows Hello sur tes appareils. Verrouillage automatique.</p></div>
     <div class="feat"><div class="ic">☁️</div><h3>Synchro sur ton stockage</h3><p>Google Drive, ton NAS (Synology), un simple dossier, et avec Trame.exe kDrive, Nextcloud et les autres WebDAV. Le même carnet sur tous tes appareils.</p></div>
-    <div class="feat"><div class="ic">📥</div><h3>Import et partage</h3><p>Pages web, Word, PDF annotables, exports Notion et Obsidian. Partage une note ou un dossier, liens compris, en page chiffrée ou en PDF.</p></div>
+    <div class="feat"><div class="ic">📥</div><h3>Import et partage</h3><p>Pages web, Word, PDF annotables, coffres Obsidian. Partage une note ou un dossier, liens compris, en page chiffrée ou en PDF.</p></div>
   </div>
 </div></section>
 
-<section style="padding-top:20px"><div class="wrap">
+<section class="pt-20"><div class="wrap">
   <div class="duo">
     <div class="pic"><picture><source srcset="captures/schema-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/schema-clair.webp" width="2280" height="1800" loading="lazy" alt="Une note de Trame avec un schéma réseau : pare-feu, switch de cœur, serveur, poste et borne Wi-Fi, avec leurs interfaces et adresses"></picture></div>
     <div>
@@ -286,7 +160,7 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
   <div class="news">
 {{NOUVEAUTES}}
   </div>
-  <p class="note"><a href="https://github.com/Eridwyn/trame/blob/main/CHANGELOG.md">Journal complet des changements</a></p>
+  <p class="note"><a href="nouveautes">Toutes les nouveautés, version par version</a></p>
 </div></section>
 
 <section id="telecharger" class="dl"><div class="wrap">
@@ -322,9 +196,9 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
 <section class="closing"><div class="wrap">
   <h2>Libre, gratuit, et à toi</h2>
   <p>Trame est open source (licence AGPL-3.0). Pas de compte, pas de publicité, pas de pistage : tes notes ne passent jamais par nos serveurs.</p>
-  <div class="ctas" style="justify-content:center">
+  <div class="ctas center">
     <a class="btn main" href="https://github.com/Eridwyn/trame/releases/latest/download/Trame-setup.exe">Télécharger pour Windows</a>
-    <a class="btn line" style="border-color:var(--border)" href="app/">Ouvrir dans le navigateur</a>
+    <a class="btn line soft" href="app/">Ouvrir dans le navigateur</a>
   </div>
 </div></section>
 

@@ -14,7 +14,7 @@ import { isOn, onModules, type ModuleId } from '../modules/modules'
 import { openCommandes } from '../modules/ui'
 import { letter, ctrlKey, headingKey } from './keys'
 import { openShortcuts } from './shortcuts'
-import { closeAI } from '../ai/panel'
+import { closeAI } from './lazy'
 
 export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
 export const FG_COLORS = ['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']

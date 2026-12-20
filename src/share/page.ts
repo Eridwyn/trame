@@ -2,13 +2,25 @@
  * Assemblage de la page partagée à partir du HTML déjà prêt de chaque note (sans l'éditeur) :
  * sert à la page complète (render.ts) et à la version allégée d'un lien, reconstruite par la page de lecture.
  */
-import appCss from '../styles.css?raw'
+
+/**
+ * audit 0.3.8 bis (perfs M1) : la feuille de l'appli en texte (≈ 86 ko, 20 ko gzip) n'est plus dans le morceau
+ * chargé au démarrage : elle est lue à la demande, au moment de fabriquer une page (loadNoteCss, attendue par
+ * makePage, sealFull et la page de lecture avant pageFromBodies).
+ */
+let appCss: string | null = null
+let loading: Promise<string> | null = null
+/** La page de lecture, qui l'a déjà dans son propre morceau (rien à charger après coup, même réseau coupé). */
+export function setNoteCss(css: string) { appCss = css; loading = Promise.resolve(css) }
+export function loadNoteCss(): Promise<string> {
+  return (loading ??= import('../styles.css?raw').then((m) => (appCss = m.default), (e) => { loading = null; throw e }))
+}
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 export const anchor = (id: string) => 'n-' + id.replace(/[^\w-]/g, '_')
 
 /** Les règles de mise en forme des notes, reprises de l'appli (le thème sombre suit celui de l'appareil). */
-export function noteCss(css = appCss): string {
+export function noteCss(css = appCss ?? ''): string {
   const out: string[] = []
   const re = /([^{}]+)\{([^{}]*)\}/g
   for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '').matchAll(re)) {
@@ -46,12 +58,29 @@ main .editor{min-height:0}
 .editor .notelink{background:var(--accent-soft);border-radius:5px;padding:0 5px;text-decoration:none}
 .editor .notelink.off{color:var(--muted);background:var(--hover);cursor:help}
 .editor .pdfatt,.editor .yt{display:inline-block;border:1px solid var(--border);border-radius:9px;padding:6px 12px;text-decoration:none;margin:4px 0}
-.editor li[data-checked]{list-style:none}.editor li[data-checked]::before{content:"☐ ";margin-left:-20px}.editor li[data-checked="true"]::before{content:"☑ "}
+/* audit 0.3.8 : une seule case par tâche (celle de Tiptap), texte sur la même ligne, case en lecture seule */
+.editor ul[data-type="taskList"]{list-style:none;padding-left:4px}
+.editor li[data-checked]{list-style:none;display:flex;gap:8px;align-items:flex-start}
+.editor li[data-checked]>label{flex:none;margin-top:4px}
+.editor li[data-checked]>label input{width:16px;height:16px;accent-color:var(--accent);pointer-events:none}
+/* audit 0.3.8 ter : la case désactivée ignore accent-color (cochée = gris pâle) : dessinée à la main */
+.editor li[data-checked]>label input{appearance:none;-webkit-appearance:none;margin:0;border:2px solid var(--muted);border-radius:4px;background:var(--panel);display:grid;place-content:center;opacity:1}
+.editor li[data-checked]>label input:checked{background:var(--accent);border-color:var(--accent)}
+.editor li[data-checked]>label input:checked::after{content:"";width:9px;height:5px;border:solid #fff;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+/* audit 0.3.8 ter : nom à tirets gardé d'un bloc dans un tableau (voir keepHyphenated) */
+.editor td .nw,.editor th .nw{white-space:nowrap}
+/* audit 0.3.8 ter : ombre au bord du tableau qui défile, sur le fond de la carte (et non celui de l'appli : bande grise) */
+.editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}
+.editor li[data-checked]>div{flex:1;min-width:0}
+.editor li[data-checked="true"]>div{color:var(--muted);text-decoration:line-through}
 .editor .callout{border-radius:10px;padding:8px 14px;margin:10px 0}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
 .banner{background:var(--accent-soft);border-radius:9px;padding:7px 12px;font-size:13px;margin:0 0 14px}
 .cut{color:var(--muted);font-style:italic}
-@media (max-width:760px){.wrap{display:block}nav{position:static;width:auto;height:auto;border-right:none;border-bottom:1px solid var(--border)}main{padding:14px 8px 60px}main>section{border-radius:10px}}
+@media (max-width:760px){.wrap{display:block}nav{position:static;width:auto;height:auto;border-right:none;border-bottom:1px solid var(--border)}main{padding:14px 8px 60px}main>section{border-radius:10px}
+  /* audit 0.3.8 : comme dans l'appli, colonnes moins écrasées et ombre au bord du tableau qui défile */
+  .editor table{table-layout:auto;width:auto;min-width:100%}
+  .editor td,.editor th{overflow-wrap:normal;min-width:7em}}
 @media print{
   nav{position:static;height:auto;width:auto;border:none;background:none;break-after:page}
   .wrap{display:block} main{padding:0} .foot{display:none}
@@ -64,6 +93,7 @@ export interface Body { id: string; title: string; folder: string; updated: numb
 
 /** La page complète à partir des corps de notes déjà nettoyés. */
 export function pageFromBodies(notes: Body[], opts: PageOpts): string {
+  if (appCss === null) console.warn('Trame : page fabriquée sans les styles des notes (loadNoteCss non attendu)')
   const when = (opts.when ?? new Date()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
   const byFolder = new Map<string, Body[]>()
   for (const n of notes) byFolder.set(n.folder, [...(byFolder.get(n.folder) ?? []), n])

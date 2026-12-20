@@ -1,11 +1,13 @@
 /**
  * LE nettoyeur HTML de Trame (audit du 16/12) : tout HTML venu d'ailleurs (page clippée, import Word,
- * Markdown, Notion, bloc « HTML brut », note partagée) passe par ici avant d'être affiché.
+ * Markdown, bloc « HTML brut », note partagée) passe par ici avant d'être affiché.
  *
  * Les adresses sont jugées sur une LISTE BLANCHE de schémas, après avoir retiré ce que le navigateur ignore
  * (avant, `java&#9;script:` passait). Les animations SVG (qui peuvent réécrire un lien) sont retirées.
  * Adresses permises : http(s), mailto, tel, blob:, asset: (fichiers du coffre), images en data:, et les
  * adresses relatives (#ancre, /chemin). Jamais javascript:, vbscript:, data:text/html…
+ * audit 0.3.8 : les images https restent permises ici (pages clippées) ; les réponses de l’IA passent en plus par
+ * `answerFragment` (src/ai/render.ts), qui retire tout ce qui se charge sans clic.
  */
 
 /** Adresses autorisées dans href / src / xlink:href… (testées après retrait des espaces et caractères de contrôle). */

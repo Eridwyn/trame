@@ -2,7 +2,59 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
-## Non publié
+## 0.3.8
+
+### En bref
+
+- **Tu vois enfin ce qui change** : au premier lancement après une mise à jour, une fenêtre « Quoi de neuf » résume les nouveautés en quelques lignes. Elle se rouvre à tout moment (numéro de version à côté de « Trame », `/nouveautes` dans Ctrl+K, ou « À propos »), et toutes les versions sont sur la nouvelle page trame.markcha.fr/nouveautes.
+- **Une nouvelle version t'attend ?** Un badge discret « ⬆ Trame x.y.z disponible » reste dans la barre latérale, même après « Plus tard » (et une pastille sur ⟩⟩ quand elle est repliée), dans Trame.exe comme dans la version web, qui vérifie aussi pendant que tu travailles.
+- **Trame se prépare à la 1.0** : un coffre enregistré par une version plus récente de Trame (sur un autre appareil) n'est plus ni ouvert, ni synchronisé par une version plus ancienne. Elle s'arrête sans rien toucher et te demande de la mettre à jour.
+- **Plus fiable au quotidien** : tes anciennes versions ne s'effacent plus par erreur, l'assistant IA résiste mieux aux notes piégées, les adresses IP ne sont plus coupées dans les tableaux, l'écran saccade moins, et après un verrouillage tu retrouves ta note et ton dessin en cours.
+- **Partage par lien plus solide** : la box ne garde plus de port ouvert pour quelqu'un qui ne prouve pas qu'il a le lien, et Trame.exe referme ses ports en quittant (et au démarrage s'il en restait d'avant). Les limites sont dites plus franchement à la création du lien.
+
+### Détails
+
+- Sauvegarde .zip : plus de limite à 65 535 fichiers, et le format accepte plus de 4 Go (avant, une très grosse sauvegarde pouvait être incomplète sans le dire). Une sauvegarde trop grosse pour être relue par le navigateur est signalée clairement.
+- Petits soins : « Insérer après » de l'assistant vérifie que tu es toujours sur la même note ; « Jeter » un dessin récupéré peut s'annuler quelques secondes ; un dessin remis garde sa légende, sa largeur et son alignement ; sur téléphone, moins de raccourcis clavier affichés ; le panneau de l'assistant affiche le nom lisible du modèle.
+- Dessin : « Mes icônes » et « Ma bibliothèque » sont maintenant chiffrées comme le reste du coffre, partent à la synchro dès qu'elles changent et se lisent sur tes autres appareils (elles y restaient vides). Ajoutées des deux côtés, ou reprises d'une sauvegarde, elles sont réunies au lieu de se remplacer. Un onglet en lecture seule n'y écrit plus. Celles déjà enregistrées sont chiffrées au démarrage, sans rien perdre. Fermer le dessin sans rien changer rend la main à la note.
+- Dessin : un dessin pas encore terminé est enregistré dans la note avant que Trame se verrouille ou que tu fermes Trame.exe. Dans le navigateur, fermer l'onglet te le demande d'abord, et une copie de secours t'est reproposée. Ses menus restent toujours dans l'écran, même au bord.
+- Verrouillage : verrouiller Trame dans un onglet (🔒, Ctrl+L ou verrouillage automatique) verrouille maintenant tous tes onglets Trame ouverts, et le temps d'inactivité compte pour tous les onglets.
+- Import d'un dossier : les [[ ]] écrits dans un bloc de code restent tels quels. L'en-tête d'une note Obsidian (tags, alias) est gardé en tête de note, dans un bloc de code. Réimporter un dossier ajoute ce qui est nouveau (notes, images, fichiers) sans rien créer en double, et te signale ce qui a changé.
+- Tableau de bord : le petit graphe ne fige plus l'écran au démarrage, même avec beaucoup de notes.
+- Sur téléphone, le titre d'une nouvelle note reçoit bien ce que tu tapes (le texte partait dans la note).
+- Partage : au plus 4 personnes reçoivent en même temps la version complète d'un même lien, et l'envoi est borné dans le temps : quelqu'un qui ouvre le lien sans rien lire ne garde plus la place 10 minutes. La 5ᵉ personne lit un message clair (« réessaie dans quelques minutes ») au lieu d'attendre.
+- Partage : la fenêtre de création d'un lien et la page Confidentialité disent que l'adresse IPv6 publique du PC n'est pas masquée, et que le repérage « même box » peut se tromper.
+- Page d'un lien : ⓘ ouvre l'explication dès le premier clic, un seul bandeau quand l'auteur est hors ligne, « 🔔 Me prévenir », pastilles plus contrastées, case cochée bien visible, noms à tirets (RTR-EDGE-01) qui ne sont plus coupés en deux dans les tableaux, plus de bande grise au bord des tableaux.
+- Une création de lien abandonnée s'arrête vraiment ; le rangement des anciens partages ne fige plus l'écran au premier lancement.
+- Synchro : une image retirée de cet appareil par « Alléger » revient toute seule dès qu'une note d'ici en a de nouveau besoin (elle était restée dans ton stockage). L'annulation de « Ranger mes notes » reste proposée après un rechargement, et elle est propre à chaque appareil.
+- Démarrage un peu plus léger : la mise en page des liens partagés n'est chargée que quand tu crées un lien.
+- Après un déverrouillage, le curseur revient dans la note, à sa place. La barre du haut tient sur une ligne entre 761 et 900 px de large, avec un menu des dossiers lisible.
+- Petits défauts : ombre des tableaux visible en sombre, « 🚫 Image retirée » affiché dans le panneau de l'IA et plus dans la note, meilleurs contrastes (puce IA, « ✓ Terminer » du dessin), journal de diagnostic caché dans le dessin, l'aide du tableau de bord dit le bon raccourci (Ctrl+P partout, Ctrl+K hors du texte d'une note), tailles en Ko sous 1 Mo.
+- Partage : une demande qui ne prouve pas en 15 s qu'elle a le lien est lâchée (avant, 8 fausses demandes bloquaient le partage 10 minutes). Seuls les ports que Windows donne à WebRTC (49152 à 65535) peuvent être ouverts sur la box.
+- Partage : le choix « PDF autorisé » est rangé chiffré dans le lien : retoucher le lien ne le débloque plus. La réception de la version complète est plafonnée, et la page n'attend plus sans fin les aperçus d'images quand le navigateur ne sait pas les décoder.
+- Partage : le point de rendez-vous met dehors les connexions qui ne se présentent pas. Il refuse les messages inconnus, efface les « Prévenez-moi » d'un lien révoqué et dit « expiré » plutôt qu'« introuvable » pour un lien échu.
+- Suivi du déploiement (pour l'auteur de Trame) : le point de rendez-vous tient des compteurs ANONYMES (liens créés, ouverts, révoqués, blocages, demandes consommées), sans aucune adresse ni identifiant, lisibles seulement depuis le compte Cloudflare de l'auteur (aucune page publique). Rien n'est ajouté dans l'appli : aucun mouchard.
+- Point de rendez-vous du partage : limite de débit par adresse (60 connexions de lecteurs par minute, 10 pour les appareils de l'auteur, 500 connexions de lecteurs par jour ; une connexion IPv6 compte pour tout son réseau), pour que personne ne puisse l'épuiser en le bombardant. La page du lien dit « attends une minute » au lieu de « injoignable ».
+- Partage : les adresses de ton PC dans ton réseau local ne sont plus envoyées à la personne qui lit, sauf si le point de rendez-vous la voit derrière la même box que toi (l'adresse publique de la box reste visible, comme pour tout échange direct, et, si ta connexion a l'IPv6, l'adresse IPv6 publique du PC, qui sert à la connexion directe). Ce repérage de « la même box » peut se tromper (4G, certains fournisseurs) : la page Confidentialité le détaille.
+- Coffre et sécurité : si tu choisis « jamais » pour le verrouillage automatique alors que Trame.exe garde des partages dans la barre des tâches, un avertissement le rappelle (les partages continuent même coffre verrouillé).
+- Création d'un lien : ce que voit la personne est dit plus clairement : adresse réseau de ta box, images venues d'une adresse web, PDF qui gêne la copie sans l'empêcher. Un conseil apparaît si le mot de passe choisi est court.
+- Historique : « Alléger » pendant une synchro n'efface plus jamais ces anciennes versions de ton stockage synchronisé ni de tes autres appareils ; dans un 2ᵉ onglet (lecture seule), « Libérer de la place » ne peut plus rien effacer et te demande de fermer l'autre onglet.
+- Trame.exe : une ancienne version n'est retirée de l'appareil qu'une fois arrivée dans Google Drive, le NAS ou ton dossier en plus, pas seulement dans le coffre local. Un dossier de synchro réglé avant la 0.3.0 reste autorisé, s'il contient bien ton coffre.
+- NAS : une modification faite au même moment sur un autre appareil ne peut plus passer inaperçue. Déplacer plusieurs notes ou renommer un dossier n'ajoute plus une version par note.
+- Assistant IA : il ne montre plus et n'insère plus d'image, de vidéo ou d'autre média venu de l'extérieur dans ses réponses (une note piégée ne peut plus faire partir le contenu de tes notes par l'adresse d'une image). Avec l'abonnement Claude, Claude Code n'a plus aucun outil, pas même la lecture de fichiers : les images de la note lui sont envoyées dans la demande.
+- Un 2ᵉ onglet de Trame (en lecture seule) ne peut plus changer ni lancer la synchro, ni le mot de passe, le PIN ou la clé de secours : le panneau ☁ dit que la synchro tourne dans l'autre onglet. La synchro ne réutilise plus jamais la base d'un autre endroit : une note pas encore envoyée ne peut plus disparaître de l'appareil.
+- Google Agenda ou Drive : en les déconnectant, Trame te prévient si l'accès n'a pas pu être retiré chez Google et t'explique comment le retirer toi-même.
+- Partage direct : quelqu'un qui n'a qu'un seul lien ne peut plus occuper toutes les places de ton appareil avec de fausses demandes. Le point de rendez-vous s'endort dès qu'il n'a plus rien à faire (moins de consommation chez Cloudflare).
+- Tableaux : les adresses IP et les noms d'interface ne sont plus jamais coupés au milieu ; un tableau trop large défile, avec une ombre sur le bord. Taper dans une note pleine de tableaux ne saccade plus. Sur PC, la barre du tableau affiche tous ses boutons, et un dossier au nom long ne cache plus les boutons du haut de la note.
+- Lien « toujours à jour » : la page partagée n'est refaite que quand une note du lien change (au plus toutes les 20 s pendant que tu écris, tout de suite quand tu quittes la fenêtre). L'écran ne se fige plus pendant que tu écris dans une note partagée avec des photos : seule la note modifiée est refaite, en arrière-plan. Créer un lien avec beaucoup de photos ne prend plus des centaines de Mo de mémoire.
+- Démarrage plus léger : la fenêtre de lien, le QR code et l'assistant IA se chargent seulement quand on s'en sert.
+- Pages partagées (lien et page web) : une seule case par tâche, le texte sur la même ligne. Message simple quand l'auteur d'un lien n'est pas connecté.
+- « Créer un lien » est plus court : les explications sont repliées sous « Bon à savoir ». Sur téléphone, les titres longs passent à la ligne au lieu d'être coupés.
+- Textes plus clairs : « Mon NAS ou mon cloud (kDrive, Nextcloud…) » à l'accueil, couleurs du dessin nommées, tableau de bord d'un coffre neuf.
+- Trame.exe est maintenant lancée pour de vrai à chaque fabrication (écran du coffre et module de dessin vérifiés) avant toute publication.
+- Lecteur PDF : pdf.js 6.
+- WebDAV : l'aide du numéro de kDrive est placée sous son champ.
+- Page d'accueil du site sous protection CSP (styles et script sortis de la page). Les vieux aperçus des PR fermées sont nettoyés automatiquement.
 
 ## 0.3.7
 
@@ -61,7 +113,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Synchro plus légère : une note qui n'a pas changé n'est plus déchiffrée de nouveau à chaque passage.
 - « Questions à mes notes » répond plus vite sur un gros carnet : la recherche se prépare dès l'ouverture du panneau, en même temps que les mots-clés. On voit quelles notes partent à l'IA, et les notes citées s'ouvrent au clavier.
 - Menu Sommaire utilisable au clavier (Échap pour fermer) ; cases des tâches annoncées en français ; boutons de l'astuce du dessin lisibles ; compteur du dossier choisi plus lisible en sombre ; avec l'empreinte, le bouton de déverrouillage a le focus ; « Ranger les notes cochées » grisé quand rien n'est coché.
-- Publication : une version de Trame.exe n'est publiée, et le site mis en ligne, qu'après la réussite de tous les essais (e2e, lint, npm audit, Rust, fabrication Windows) ; la clé de signature des mises à jour n'est plus accessible que depuis main, dans l'environnement GitHub « publication ».
+- Publication : une version de Trame.exe n'est publiée, et le site mis en ligne, qu'après la réussite de tous les essais (e2e, lint, vérification des dépendances, Rust, fabrication Windows) ; la clé de signature des mises à jour n'est plus accessible que depuis main, dans l'environnement GitHub « publication ».
 
 ## 0.3.4
 
@@ -110,7 +162,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Interface : formulaire WebDAV sans champs inutiles, messages qui gardent les noms des services ; liens lisibles dans tous les thèmes ; sur téléphone, la barre des blocs de code ne cache plus la première ligne, les grands tableaux défilent, boutons plus faciles à toucher ; en lecture seule, la barre de mise en forme est désactivée ; notes de version lisibles au clavier.
 - Trame.exe : message clair quand le coffre a disparu d'un dossier de synchro ; déplacer le coffre local vers un dossier qui contient déjà une copie demande confirmation ; bibliothèques internes à jour (zip, sha2).
 - Démarrage un peu plus léger : calendrier, modèles et rangement par l'IA se chargent quand on s'en sert.
-- Fabrication : tous les essais automatiques (modèles, agenda, empreinte, IA, NAS, PDF) tournent avant chaque fusion, audit des dépendances, mise en ligne avec wrangler 4.
+- Fabrication : tous les essais automatiques (modèles, agenda, empreinte, IA, NAS, PDF) tournent avant chaque fusion, vérification des dépendances, mise en ligne avec wrangler 4.
 
 ## 0.3.0
 
@@ -126,10 +178,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### Depuis la 0.2.0, en bref
 
 - **Tableau de bord** personnalisable, **palette Ctrl+K**, **graphe des liens**, **thèmes de couleur**, **blocs de code colorés**, **sommaire** de la note.
-- **Sous-dossiers** et import d'un dossier entier ou d'un export **Notion** ; vidéos **YouTube** dans la note ; raccourcis clavier (F1).
+- **Sous-dossiers** et import d'un dossier entier ; vidéos **YouTube** dans la note ; raccourcis clavier (F1).
 - **Synchro** cumulée dans Trame.exe (coffre local + Drive, NAS ou dossier), plus rapide, et même note ouverte dans deux onglets suivie en direct.
 - **Trame.exe** : mise à jour proposée au démarrage, fichiers `.trame` ouverts d'un double-clic, glisser-déposer, PDF et partage par lien réparés.
-- **Deux audits complets** : données protégées (conflits, suppressions en masse, stockage plein, fermeture brutale), sécurité renforcée, accessibilité.
+- **Plus solide** : données protégées (conflits, suppressions en masse, stockage plein, fermeture brutale), sécurité renforcée, accessibilité.
 
 ### Détails
 
@@ -153,7 +205,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ## 0.2.21
 
-Points restants de l'audit 0.2.19 :
+Autres corrections :
 
 - **Stockage plein** : alerte bien visible dès 90 % de la place du navigateur ; au-delà de 97 % (ou dès qu'une écriture est refusée faute de place), les notes passent en lecture seule AVANT d'écrire, avec un bandeau ; essayer de taper explique pourquoi. Rien n'est perdu : ce qui n'était pas encore écrit reste en mémoire et dans le journal de secours, et s'enregistre dès que la place revient. « Libérer de la place » : alléger l'historique (garder les N dernières versions de chaque note, place gagnée affichée avant de valider, versions de sauvetage et de conflit toujours gardées), notes les plus lourdes (ouvrir, supprimer), installer Trame.exe. La dernière note ouverte est retenue après l'affichage, sans jamais bloquer l'ouverture.
 - **Fermeture** : le journal de secours chiffré est écrit sans attendre à la fermeture ou à la mise en arrière-plan (pas de journal à chaque frappe) ; l'enregistrement suit la frappe de plus près (environ une demi-seconde, et au moins toutes les 1,5 s pendant une longue frappe) ; Trame.exe écrit aussi le journal en fermant. Essai e2e « fermeture » revu et bloquant : onglet fermé et mise en arrière-plan à 0 ms, arrêt brutal garanti à partir de 700 ms.
@@ -178,7 +230,7 @@ Points restants de l'audit 0.2.19 :
 
 ## 0.2.18
 
-Corrections du 2ᵉ audit (v0.2.17) :
+Corrections :
 
 - **Données** : garde-fou de suppression en masse compté sur les notes (un sous-dossier disparu arrête la synchro) ; horloges décalées sans conflits à répétition ; la version perdante d'un conflit toujours gardée ; frappe pendant une synchro, modification contre suppression ailleurs, synchro interrompue ; journal de secours jamais effacé et écrit à la fermeture ; restauration complète (partages, modules, modèles) ; note d'une version plus récente ouverte en lecture seule ; historique éclairci (tout sur 24 h, 1 par jour sur un mois, 1 par semaine jusqu'à 3 mois, conflits gardés 30 jours).
 - **Synchro plus rapide** : se reconnecter au même endroit ne relit plus tout ; images et versions jamais retéléchargées ; empreintes md5 de Drive ; lectures en parallèle adaptatives ; démarrage sans relire les images.
@@ -194,7 +246,7 @@ Corrections du 2ᵉ audit (v0.2.17) :
 
 ## 0.2.17
 
-Lots de l'audit :
+Corrections :
 
 - **Données** (lot 1) : ne plus perdre de notes : synchro stoppée si le coffre disparaît, suppressions en masse confirmées, conflits et horloges décalées gérés, versions de sauvetage gardées.
 - **Sécurité** (lot 2) : un seul nettoyeur HTML à liste blanche (un lien piégé ne s'exécute plus), CSP stricte (web et Trame.exe), Trame.exe n'écrit que les fichiers du coffre, en-tête du coffre scellé, clipper sans accès au réseau local, PIN sur clé USB durci.

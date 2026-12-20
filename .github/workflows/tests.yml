@@ -27,6 +27,23 @@ jobs:
       - name: Failles des dépendances (npm audit)
         run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
+      # Audit 0.3.8 ter : le point de rendez-vous (rdv/, Worker Cloudflare) compilé et empaqueté à chaque
+      # essai, avec le wrangler figé de tools/deploy (types Cloudflare compris). Sans jeton : --dry-run ne
+      # contacte pas le compte. Les 5 bindings de wrangler.toml doivent être vus (un nom changé casserait
+      # le Worker en ligne sans autre signe).
+      - name: Point de rendez-vous (types, empaquetage, bindings)
+        env:
+          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          set -o pipefail
+          npm ci --prefix tools/deploy --no-audit --no-fund
+          npx tsc -p rdv
+          cd rdv
+          ../tools/deploy/node_modules/.bin/wrangler deploy --dry-run --outdir "$RUNNER_TEMP/rdv" | tee "$RUNNER_TEMP/rdv.log"
+          for b in 'env.SALON (Salon)' 'env.COMPTEUR (Compteur)' 'env.SUIVI (trame_suivi)' 'env.LIM_LECTEUR' 'env.LIM_HOTE'; do
+            grep -qF "$b" "$RUNNER_TEMP/rdv.log" || { echo "::error::binding manquant dans le dry-run : $b"; exit 1; }
+          done
       - run: npm test
       - run: npx vite build
       # l'appli (coffre compris) n'est exposée sur window que dans la fabrication e2e (VITE_E2E=1)

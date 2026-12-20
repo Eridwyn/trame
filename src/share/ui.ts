@@ -12,7 +12,8 @@ import { printTarget, printHtml } from '../ui/print'
 import { isDesktop } from '../platform/desktop'
 import { DesktopGoogleAuth, DESKTOP_CLIENT, desktopGoogleAvailable } from '../platform/desktop-google'
 import { loadLinks, addLink, revoke, forget, purgeExpired, isActive } from './links'
-import { askLinkOptions, createAndShow, qrSvg } from './p2p/ui-link'
+// audit 0.3.8 : fenêtre du lien, QR code et création (version allégée) chargés à l'ouverture de « Partager »
+const linkUi = () => import('./p2p/ui-link')
 import { sharingStatus, onSharing } from './p2p/service'
 import { pendingRevokes } from './p2p/served'
 
@@ -22,6 +23,7 @@ const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g
 export function openShare(app: App) {
   const cur = app.current
   if (!cur) { toast('Ouvre d’abord une note'); return }
+  void linkUi().catch(() => undefined) // chargé pendant qu'on choisit
   app.commitEditor()
   const all = app.store.notes as Map<string, Note>
   const folderIds = app.store.active.filter((n) => n.folder === cur.folder).map((n) => n.id)
@@ -61,14 +63,17 @@ export function openShare(app: App) {
   const chosen = () => sets[mode].filter((n) => !excluded.has(n.id)).map(cleanForShare)
   function render() {
     modes.innerHTML = ''
+    // audit 0.3.8 : on compte les notes EN PLUS de celle-ci (« (1) » faisait croire à une note liée) ;
+    // aucune autre note : le choix est grisé
+    const more = (n: number) => n > 1 ? `+ ${n - 1} note${n > 2 ? 's' : ''}` : 'aucune autre note'
     const opts: [Mode, string][] = [
       ['note', `Cette note seule`],
-      ['cited', `Cette note et les notes qu’elle cite (${sets.cited.length})`],
-      ['linked', `Cette note et tout ce qui y est relié, de lien en lien (${sets.linked.length})`],
-      ['folder', `Tout le dossier « ${cur!.folder} » (${sets.folder.length})`],
+      ['cited', `Cette note et les notes qu’elle cite (${more(sets.cited.length)})`],
+      ['linked', `Cette note et tout ce qui y est relié, de lien en lien (${more(sets.linked.length)})`],
+      ['folder', `Tout le dossier « ${cur!.folder} » (${sets.folder.length} note${sets.folder.length > 1 ? 's' : ''})`],
     ]
     for (const [m, label] of opts) {
-      const r = h('input', { type: 'radio', name: 'shm', checked: mode === m })
+      const r = h('input', { type: 'radio', name: 'shm', checked: mode === m, disabled: (m === 'cited' || m === 'linked') && sets[m].length <= 1 })
       r.onchange = () => { mode = m; excluded.clear(); if (m === 'folder') title.value = cur!.folder; else if (title.value === cur!.folder) title.value = cur!.title || 'Partage'; render() }
       modes.append(h('label', {}, r, ' ', label))
     }
@@ -111,11 +116,13 @@ export function openShare(app: App) {
         h('span', { class: 'sh-link-txt' }, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · ${kind} · créé le ${fmt(l.created)} · ${state}` })))
       if (on) {
         const cp = h('button', { class: 'btn small', textContent: '📋', title: 'Copier le lien' })
+        cp.setAttribute('aria-label', 'Copier le lien') // audit 0.3.8 : nom lu clair, pas l'emoji
         cp.onclick = async () => { await navigator.clipboard.writeText(l.url); toast('Lien copié') }
         row.append(cp)
         if (l.p2p) {
           const qr = h('button', { class: 'btn small', textContent: '▦', title: 'QR code (lien court)' })
-          qr.onclick = () => void dialog({ title: '▦ ' + l.title, cancel: false, ok: 'Fermer', body: h('div', {}, h('div', { class: 'p2p-qr', innerHTML: qrSvg(l.p2p!.short) }), h('p', { class: 'muted small', textContent: 'Lien court : il ne s’ouvre que si ton appareil est allumé (pas de version allégée dedans).' })) })
+          qr.setAttribute('aria-label', 'QR code (lien court)')
+          qr.onclick = async () => void dialog({ title: '▦ ' + l.title, cancel: false, ok: 'Fermer', body: h('div', {}, h('div', { class: 'p2p-qr', innerHTML: (await linkUi()).qrSvg(l.p2p!.short) }), h('p', { class: 'muted small', textContent: 'Lien court : il ne s’ouvre que si ton appareil est allumé (pas de version allégée dedans).' })) })
           row.append(qr)
         }
         const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: l.p2p ? 'Le lien ne s’ouvrira plus, version allégée comprise' : 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
@@ -146,10 +153,12 @@ export function openShare(app: App) {
       if ((document.activeElement === document.body || !document.activeElement) && b.isConnected) b.focus()
     }
   }
+  // audit 0.3.8 bis (M11) : « 30 Ko » plutôt que « 0.0 Mo », virgule décimale
+  const taille = (n: number) => n < 1048576 ? `${Math.max(1, Math.ceil(n / 1024))} Ko` : `${(n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
   bHtml.onclick = () => busy(bHtml, async () => {
     const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
     downloadBlob(fileName(title.value) + '.html', new Blob([html], { type: 'text/html' }))
-    toast(`Page téléchargée (${(html.length / 1048576).toFixed(1)} Mo) : envoie-la par mail, clé USB… Elle s’ouvre dans n’importe quel navigateur.`, 6000)
+    toast(`Page téléchargée (${taille(html.length)}) : envoie-la par mail, clé USB… Elle s’ouvre dans n’importe quel navigateur.`, 6000)
   })
   bLink.onclick = () => busy(bLink, async () => {
     const base = publicBase()
@@ -158,6 +167,7 @@ export function openShare(app: App) {
       return
     }
     const drive = linkHosts.find((x) => x.ready()) ?? null
+    const { askLinkOptions, createAndShow } = await linkUi()
     const choice = await askLinkOptions(drive ? drive.name : null)
     if (!choice) return
     const t = title.value.trim() || 'Partage'

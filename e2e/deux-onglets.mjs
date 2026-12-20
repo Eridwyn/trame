@@ -68,6 +68,24 @@ try {
   const enBase = await b.evaluate((x) => window.trame.store.get(x).updated, id)
   ok(enBase === depuisA && enBase > majAvant, "l'onglet en lecture seule a la même version que l'onglet qui écrit")
 
+  // audit 0.3.8 : dans l'onglet en lecture seule, le panneau ☁ est en simple lecture (la synchro est à l'autre onglet)
+  await b.bringToFront()
+  await b.click('#syncBtn')
+  await b.waitForSelector('.dlg')
+  const panneau = await b.evaluate(() => ({ txt: document.querySelector('.dlg').textContent, btns: [...document.querySelectorAll('.dlg button')].map((x) => x.textContent) }))
+  ok(panneau.txt.includes('La synchro tourne dans l’autre onglet de Trame') && !panneau.txt.includes('Pas de synchro'), 'le panneau ☁ dit que la synchro tourne dans l’autre onglet')
+  ok(panneau.btns.length === 1 && panneau.btns[0] === 'Fermer', 'le panneau ☁ n’a aucun bouton qui écrit (' + panneau.btns.join(', ') + ')')
+  await b.click('.dlg-btns .btn')
+  const refus = await b.evaluate(async () => {
+    const t = window.trame
+    await t.sync.chooseDrive()
+    const fenetre = !!document.querySelector('.overlay .dlg')
+    const cle = await t.vault.newRecovery().then(() => 'écrit', (e) => e.name)
+    return { fenetre, cle }
+  })
+  ok(!refus.fenetre, 'choisir un endroit est refusé dans l’onglet en lecture seule')
+  ok(refus.cle === 'ReadOnlyError', 'le coffre refuse une nouvelle clé de secours dans l’onglet en lecture seule')
+
   // A se ferme : B prend le relais et peut modifier
   await a.close()
   await b.waitForFunction(() => !window.trame.readOnly, null, { timeout: 5000 })
@@ -81,6 +99,71 @@ try {
   const fin = await b.evaluate(async (x) => { const t = window.trame; await t.store.load(); return { txt: JSON.stringify(t.store.get(x).doc), v: (await t.store.versions(x)).length } }, id)
   ok(fin.txt.includes('Ajout depuis A.') && fin.txt.includes('Puis B.'), 'la note enregistrée contient la modif de A puis celle de B')
   ok(fin.v >= versionsAvant, "l'historique est gardé")
+
+  // audit 0.3.8 v4 (sécurité n°1) : verrouiller un onglet verrouille tous les onglets Trame du navigateur
+  const verrouille = (p) => p.evaluate(() => !!document.querySelector('#lockScreen') && !(window.trame && window.trame.vault && window.trame.vault.unlocked))
+  let c = await ctx.newPage(); watch(c, 'C')
+  await c.goto(`http://localhost:${PORT}/#note=${encodeURIComponent(id)}`)
+  await ouvrirCoffre(c, { reprendre: false })
+  await c.waitForSelector('#readOnlyTab')
+  // 1) 🔒 dans l'onglet qui écrit (B) : l'onglet en lecture seule (C) se verrouille, sans reprendre l'écriture
+  await b.bringToFront()
+  await b.click('#lockBtn')
+  await b.waitForSelector('#lockScreen', { timeout: 5000 })
+  await c.waitForSelector('#lockScreen', { timeout: 5000 })
+  await c.waitForTimeout(1500)
+  ok(await verrouille(c), "🔒 dans l'onglet qui écrit verrouille aussi l'onglet en lecture seule")
+  ok(!(await c.evaluate(() => document.body.textContent.includes('peut maintenant modifier'))), "l'onglet en lecture seule ne reprend pas l'écriture d'un coffre verrouillé")
+  // 2) Ctrl+L dans l'onglet en lecture seule : l'onglet qui écrit se verrouille, et ce qu'il venait de taper est enregistré
+  await ouvrirCoffre(b, { reprendre: false })
+  await b.evaluate((x) => window.trame.open(x), id)
+  ok(!(await b.evaluate(() => window.trame.readOnly)), 'B rouvert écrit de nouveau')
+  await ouvrirCoffre(c, { reprendre: false })
+  await c.waitForSelector('#readOnlyTab')
+  await b.bringToFront()
+  await b.click('.editor')
+  await b.keyboard.press('Control+End')
+  await b.keyboard.type(' Tapé juste avant le verrou.')
+  await c.bringToFront()
+  await c.click('.editor')
+  await c.keyboard.press('Control+l')
+  await c.waitForSelector('#lockScreen', { timeout: 5000 })
+  await b.waitForSelector('#lockScreen', { timeout: 5000 })
+  ok(await verrouille(b), "Ctrl+L dans l'onglet en lecture seule verrouille aussi l'onglet qui écrit")
+  await c.close(); c = null
+  await ouvrirCoffre(b, { reprendre: false })
+  const garde = await b.evaluate(async (x) => { const t = window.trame; await t.store.load(); return JSON.stringify(t.store.get(x).doc) }, id)
+  ok(garde.includes('Tapé juste avant le verrou.'), 'ce qui était en cours d’enregistrement dans l’onglet verrouillé à distance est gardé')
+
+  // 3) audit 0.3.8 v5 (données C1, sécurité n°1, interface I1) : un dessin ouvert dans l'onglet qui écrit, pas encore
+  //    « Terminé », et 🔒 dans l'autre onglet : le dessin est versé dans la note avant que l'onglet se verrouille
+  const dessins = (p) => p.evaluate(async (x) => { const t = window.trame; await t.store.load(); let n = 0; const walk = (d) => { if (d?.type === 'drawing') n++; (d?.content || []).forEach(walk) }; walk(t.store.get(x).doc); return n }, id)
+  await b.evaluate((x) => window.trame.open(x), id)
+  ok(!(await b.evaluate(() => window.trame.readOnly)), 'B écrit')
+  const avantDessin = await dessins(b)
+  let d = await ctx.newPage(); watch(d, 'D')
+  await d.goto(`http://localhost:${PORT}/#note=${encodeURIComponent(id)}`)
+  await ouvrirCoffre(d, { reprendre: false })
+  await d.waitForSelector('#readOnlyTab')
+  await b.bringToFront()
+  await b.click('.editor')
+  await b.click('button[title^="Dessin / schéma"]')
+  await b.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
+  const fb = b.frames().find((fr) => /legacy\/dessin\.html/.test(fr.url()))
+  await fb.waitForSelector('#inkOv.open', { timeout: 10000 })
+  await b.waitForTimeout(400)
+  await b.keyboard.press('r').catch(() => {})
+  await b.mouse.move(400, 300); await b.mouse.down(); await b.mouse.move(600, 420, { steps: 8 }); await b.mouse.up()
+  await b.waitForTimeout(300)
+  ok(await fb.evaluate(() => window.TrameInk.pending()), 'B : dessin ouvert, pas encore « Terminé »')
+  await d.bringToFront()
+  await d.click('#lockBtn')
+  await d.waitForSelector('#lockScreen', { timeout: 5000 })
+  await b.waitForSelector('#lockScreen', { timeout: 8000 })
+  await d.close(); d = null
+  await ouvrirCoffre(b, { reprendre: false })
+  ok(await dessins(b) === avantDessin + 1, 'verrouillage depuis un autre onglet avec un dessin ouvert : le dessin est dans la note')
+
   ok(!errors.length, 'aucune erreur dans les pages' + (errors.length ? ' : ' + errors.join(' | ') : ''))
 } catch (e) {
   console.error(e)

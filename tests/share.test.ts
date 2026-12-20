@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { Note } from '../src/model'
 import { collect, linksOf, backlinks, cleanForShare } from '../src/share/collect'
-import { buildPage, noteBody, anchor, inlineDoc, noteCss } from '../src/share/render'
+import { buildPage, noteBody, anchor, inlineDoc, noteCss, loadNoteCss } from '../src/share/render'
 import { makePackage, readPackage, withNewIds, assetIds, isPackage } from '../src/share/package'
 import { prepare, type Asset } from '../src/store/assets'
 import { readZip } from '../src/store/zip'
@@ -52,13 +52,15 @@ describe('page web autonome', () => {
     expect(html).toContain('<p>ok</p>')
     expect(html).not.toMatch(/script|onerror|javascript:/i)
   })
-  it('page complète : sommaire, une section par note, liens retour, verrou CSP', () => {
+  it('page complète : sommaire, une section par note, liens retour, verrou CSP', async () => {
+    await loadNoteCss() // audit 0.3.8 bis : styles chargés à la demande (plus au démarrage)
     const page = buildPage([A, B, C].map(cleanForShare), { title: 'Cours <réseau>' })
     expect(page).toContain('<title>Cours &lt;réseau&gt;</title>')
     for (const id of ['a', 'b', 'c']) expect(page).toContain(`<section id="${anchor(id)}">`)
     expect(page).toContain('Notes qui renvoient ici')
     expect(page).toContain("default-src 'none'")
     expect(page).not.toMatch(/<script/i)
+    expect(page).toMatch(/\.editor[^{]*\{/) // les styles des notes sont bien là
   })
   it('les fichiers internes sont intégrés (asset: → data:)', async () => {
     const doc = { type: 'doc', content: [{ type: 'image', attrs: { src: 'asset:' + 'f'.repeat(40) } }, { type: 'youtube', attrs: { href: 'https://youtu.be/x' } }] }

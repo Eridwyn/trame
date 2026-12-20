@@ -10,8 +10,7 @@ import { openThemes, saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENT
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
-import { openAI } from '../ai/panel'
-import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate } from './lazy'
+import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate, openAI } from './lazy'
 import { openTools } from '../tools/panel'
 import { calendarWidget, addTask, TODO_TITLE, gcalTrial, setGcalTrial } from '../calendar/ui'
 
@@ -28,6 +27,7 @@ import { isPhone } from './phone'
 import { isDesktop } from '../platform/desktop'
 import { fold } from './dom'
 import { version } from '../../package.json'
+import { showWhatsNew } from './whatsnew'
 
 const BG_ARGS: Record<string, Bg> = { systeme: 'auto', auto: 'auto', clair: 'light', sombre: 'dark', papier: 'sepia', nuit: 'black' }
 const note = (app: App) => !!app.current && !app.atHome
@@ -88,7 +88,7 @@ export function appCommands(): Command[] {
         openThemes()
       },
     },
-    { name: 'importer', icon: '⇪', label: 'Importer : sauvegarde, Notion, Obsidian, dossier', also: ['restaurer'], when: (a) => !a.readOnly, run: (a) => void openImport(a) },
+    { name: 'importer', icon: '⇪', label: 'Importer : sauvegarde, Obsidian, dossier', also: ['restaurer'], when: (a) => !a.readOnly, run: (a) => void openImport(a) },
     { name: 'sauvegarder', icon: '💾', label: 'Télécharger une sauvegarde chiffrée (.zip)', also: ['export', 'backup'], run: (a) => void exportBackup(a) },
     { name: 'capturer', icon: '📥', label: 'Capturer une page web, un Word ou un PDF', also: ['web', 'clip'], mod: 'web', when: (a) => !a.readOnly, run: (a) => void openClipper(a) },
     {
@@ -99,7 +99,11 @@ export function appCommands(): Command[] {
     { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
     { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
     { name: 'ranger', icon: '✨', label: 'Ranger mes notes avec l’IA (plan de dossiers à cocher)', also: ['organiser', 'trier', 'classer'], mod: 'ia', when: (a) => !a.readOnly, run: (a) => void openOrganize(a) },
-    { name: 'annuler-rangement', icon: '↶', label: 'Annuler le dernier rangement par l’IA', mod: 'ia', when: () => canUndoOrganize(), run: (a) => void undoOrganize(a).then((k) => toast(`Rangement annulé : ${k} note(s) remise(s) en place`)) },
+    { name: 'annuler-rangement', icon: '↶', label: 'Annuler le dernier rangement par l’IA', mod: 'ia', when: () => canUndoOrganize(), run: (a) => {
+      // audit 0.3.8 bis : en lecture seule, dit pourquoi au lieu de « 0 note remise en place »
+      if (a.readOnly) { toast('Lecture seule : Trame est déjà ouverte dans un autre onglet'); return }
+      void undoOrganize(a).then((k) => toast(`Rangement annulé : ${k} note(s) remise(s) en place`))
+    } },
     { name: 'ia', icon: '✨', label: 'Assistant IA (Alt+I)', also: ['assistant', 'claude'], mod: 'ia', run: (a) => openAI(a) },
     { name: 'dossier', icon: '📁', label: 'Nouveau dossier', when: (a) => !a.readOnly, run: (a, arg) => void a.addFolder(undefined, arg || undefined) },
     { name: 'epingler', icon: '📌', label: 'Épingler / désépingler la note', when: note, run: click('#pinBtn') },
@@ -110,13 +114,14 @@ export function appCommands(): Command[] {
     { name: 'raccourcis', icon: '⌨', label: 'Raccourcis clavier (F1)', also: ['aide', 'clavier'], run: () => openShortcuts() },
     { name: 'reglages', icon: '⚙', label: 'Réglages et outils', also: ['parametres', 'options'], run: (a) => a.openSettings() },
     { name: 'version-bureau', icon: '🖥', label: 'Télécharger Trame pour Windows', also: ['windows', 'exe'], run: () => openDesktopDownload() },
+    { name: 'nouveautes', icon: '✨', label: 'Quoi de neuf dans Trame', also: ['mise-a-jour', 'changements'], run: () => void showWhatsNew() },
     { name: 'a-propos', icon: 'ℹ', label: 'À propos de Trame', also: ['version', 'licence'], run: () => openAbout() },
   ])
 }
 
 export function openAbout() {
   const body = h('div', { class: 'about' },
-    h('p', {}, h('b', { textContent: `Trame ${version}` }), isDesktop() ? ' · version bureau' : ' · version web'),
+    h('p', {}, h('b', { textContent: `Trame ${version}` }), isDesktop() ? ' · version bureau' : ' · version web', ' · ', h('button', { class: 'link', type: 'button', textContent: '✨ Quoi de neuf', onclick: () => void showWhatsNew() })),
     h('p', { textContent: 'Carnet de notes chiffré, local d’abord : tes notes restent chez toi (ce navigateur, ton PC, ton Drive ou ton NAS), personne d’autre ne peut les lire.' }),
     h('p', {}, 'Logiciel libre sous licence AGPL-3.0. Code source : ', h('a', { href: REPO, target: '_blank', rel: 'noopener noreferrer', textContent: 'github.com/Eridwyn/trame' })),
   )

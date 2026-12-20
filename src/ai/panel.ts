@@ -11,9 +11,9 @@ import { ACTIONS, SYSTEM, SYSTEM_ASK, SYSTEM_KEYWORDS, type Scope } from './prom
 import { keywords, parseKeywords, excerpt } from './retrieve'
 import { NotesIndex } from './notes-index'
 import { tagsOf } from '../ui/search'
-import { isSendKey, autoGrow, renderInto, answerHtml, liveRender } from './render'
-import { ask, AiError, AiStopped, config, loadConfig, missing, modelOf, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
-import { slimNodes, toHtml, legend, parseAnswer, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
+import { isSendKey, autoGrow, renderInto, answerHtml, answerFragment, liveRender } from './render'
+import { ask, AiError, AiStopped, config, loadConfig, missing, modelOf, modelLabel, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
+import { slimNodes, toHtml, legend, parseAnswer, mediaDropped, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
 
 const NOTE_MAX = 120_000
 /** pose des attributs (aria-*, role) : plus sûr que les propriétés ariaX, pas reflétées partout */
@@ -224,7 +224,10 @@ function build(app: App): Panel {
   async function refresh() {
     cfg = config() ?? await loadConfig()
     const p = ALL_PROVIDERS.find((x) => x.id === cfg!.provider)!
-    who.textContent = `${p.name.replace(/ \(.*$/, '')} · ${modelOf(cfg) || (cfg.provider === 'claudecode' ? 'abonnement' : '?')}`
+    // audit 0.3.8 v4 (interface M7) : nom lisible du modèle, l'identifiant reste dans l'infobulle
+    const id = modelOf(cfg), prov = p.name.replace(/ \(.*$/, ''), label = id ? modelLabel(id) : (cfg.provider === 'claudecode' ? 'abonnement' : '?')
+    who.textContent = cfg.provider === 'claude' && label.startsWith(prov + ' ') ? label : `${prov} · ${label}`
+    who.title = id ? `Modèle : ${id}` : ''
     const why = missing(cfg)
     warn.hidden = !why
     warn.innerHTML = ''
@@ -310,7 +313,9 @@ function build(app: App): Panel {
       const replaced = new Set<number>()
       const built = await buildSchemas(text, target, replaced)
       if (built.errors.length) toast(built.errors.join(' · '))
-      const answer = parseAnswer(built.text)
+      const stats = { dropped: 0 }
+      const answer = parseAnswer(built.text, stats)
+      if (stats.dropped) out.append(dropWarn(stats.dropped))
       if (!answer.length) { out.append(h('p', { class: 'muted', textContent: 'Réponse vide.' })); return }
       const stillThere = () => app.current?.id === noteId && app.editor.state.doc.eq(snap)
       if (sc === 'note') showHunks(diff(slimAll, answer, objs, cut).map((hk) => ({ ...hk, lost: hk.lost.filter((o) => !replacedObj(o, objs, replaced)) })), full, slimAll, objs, stillThere)
@@ -322,6 +327,9 @@ function build(app: App): Panel {
     } finally { busy(false, go); ctrl = null }
   }
 
+  /** audit 0.3.8 bis (M3) : médias retirés de la réponse, signalés dans le panneau (jamais dans la note) */
+  const dropWarn = (n: number) => at(h('p', { class: 'ai-warn ai-dropped', textContent: mediaDropped(n) }), { role: 'status' })
+
   const replacedObj = (o: JSONContent, objs: Objs, rep: Set<number>) => [...rep].some((n) => JSON.stringify(objs.list[n - 1]) === JSON.stringify(o))
 
   function showHunks(hunks: Hunk[], full: JSONContent[], slim: JSONContent[], objs: Objs, stillThere: () => boolean) {
@@ -332,15 +340,15 @@ function build(app: App): Panel {
     const all = h('button', { class: 'btn small', textContent: 'Tout cocher' })
     const none = h('button', { class: 'btn small', textContent: 'Tout décocher' })
     const boxes: HTMLInputElement[] = []
-    out.append(h('div', { class: 'ai-sum' }, h('b', { textContent: `${hunks.length} changement${hunks.length > 1 ? 's' : ''} proposé${hunks.length > 1 ? 's' : ''}` }), '. Coche ceux à garder : le reste de la note ne bouge pas. ', all, none))
+    out.append(h('div', { class: 'ai-sum' }, h('span', {}, h('b', { textContent: `${hunks.length} changement${hunks.length > 1 ? 's' : ''} proposé${hunks.length > 1 ? 's' : ''}` }), `. Coche ${hunks.length > 1 ? 'ceux' : 'celui'} à garder : le reste de la note ne bouge pas.`), all, none))
     if (nLost) out.append(h('label', { class: 'ai-check' }, keep, ` Garder les ${nLost} image(s) ou objet(s) que l’IA a oubliés (remis à la fin du passage)`))
     hunks.forEach((hk, k) => {
       const cb = h('input', { type: 'checkbox', checked: hk.on })
       boxes.push(cb)
       const kind = hk.old.length && hk.nw.length ? '✏ Modifié' : hk.nw.length ? '＋ Ajouté' : '✕ Supprimé'
       const box = h('div', { class: 'ai-hunk' + (hk.on ? ' on' : '') }, h('label', { class: 'ai-hh' }, cb, ` ${kind}`, hk.lost.length ? h('small', { textContent: ` · 🖼 ${hk.lost.length} objet(s) absent(s) de la réponse` }) : ''))
-      if (hk.old.length) box.append(h('div', { class: 'ai-old', innerHTML: previewHtml(hk.old.map((i) => slim[i]), objs) }))
-      if (hk.nw.length) box.append(h('div', { class: 'ai-new', innerHTML: previewHtml(hk.nwSlim, objs) }))
+      if (hk.old.length) box.append(h('div', { class: 'ai-old' }, answerFragment(previewHtml(hk.old.map((i) => slim[i]), objs))))
+      if (hk.nw.length) box.append(h('div', { class: 'ai-new' }, answerFragment(previewHtml(hk.nwSlim, objs)))) // audit 0.3.8 : nettoyé, sans média
       cb.onchange = () => { hk.on = cb.checked; box.classList.toggle('on', cb.checked) }
       out.append(box)
       void k
@@ -363,7 +371,7 @@ function build(app: App): Panel {
   }
 
   function showInsert(answer: JSONContent[], objs: Objs, sc: Scope, from: number, to: number, stillThere: () => boolean, replaced: Set<number>) {
-    out.append(h('div', { class: 'ai-new ai-prev', innerHTML: previewHtml(answer, objs) }))
+    out.append(h('div', { class: 'ai-new ai-prev' }, answerFragment(previewHtml(answer, objs)))) // audit 0.3.8 : nettoyé, sans média
     const used = new Set<number>()
     const nodes = restore(answer, objs, used)
     // sélection : les objets oubliés sont remis à la fin
@@ -390,6 +398,8 @@ function build(app: App): Panel {
     ins.onclick = () => {
       if (app.current?.id === undefined) return
       if (!app.canEdit()) { toast('Ouvre une note modifiable'); return }
+      // audit 0.3.8 v4 (code-perfs M2) : comme « Remplacer la sélection », pas dans une autre note (ou une note changée)
+      if (sc === 'sel' && !stillThere()) { toast('La note a changé entre-temps : relance la demande'); return }
       const $t = ed.state.doc.resolve(Math.min(to, ed.state.doc.content.size))
       const at = sc === 'sel' ? ($t.depth >= 1 ? $t.after(1) : to) : ed.state.selection.to
       ed.chain().focus().insertContentAt(Math.min(at, ed.state.doc.content.size), nodes).run()
@@ -489,8 +499,10 @@ function build(app: App): Panel {
       const text = await ask(cfg, { system: SYSTEM_ASK, messages: [...convo, { role: 'user', text: userText }], signal: mine.signal, onText: (s) => view.push(s) })
       view.cancel()
       convo.push({ role: 'user', text: userText }, { role: 'assistant', text })
-      const blocks = parseAnswer(text)
+      const stats = { dropped: 0 }
+      const blocks = parseAnswer(text, stats)
       renderInto(ans, text, (b) => answerHtml(b, refs))
+      if (stats.dropped) ans.prepend(dropWarn(stats.dropped))
       const insert = h('button', { class: 'btn small', type: 'button', textContent: 'Insérer dans la note' })
       insert.onclick = () => {
         if (!app.current || !app.canEdit()) { toast('Ouvre une note modifiable'); return }

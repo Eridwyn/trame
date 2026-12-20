@@ -6,6 +6,7 @@ import type { App } from '../ui/app'
 import { h, toast, dialog } from '../ui/dom'
 import * as db from '../store/db'
 import { NeedsLogin } from '../sync/google-auth'
+import { tellForgot } from '../ui/google-forgot'
 import { GCalError, type GCalendar, type GEvent, type EventInput } from './gcal'
 import { isoDay, parseDay, addDays, longDay, daysBetween } from './dates'
 import { gcalApi, allCalendars, calendarChanged, calendarOn, disconnectCalendar, eventsOn, allTasks, addTask, dot, TODO_TITLE, CALS_SELECTED_KEY } from './ui'
@@ -93,7 +94,10 @@ export async function pickCalendars() {
   })
   const disc = h('button', { type: 'button', class: 'btn small', textContent: 'Déconnecter Google Agenda' })
   let gone = false
-  disc.onclick = async () => { await disconnectCalendar(); gone = true; (disc.closest('.dlg')?.querySelector('.dlg-btns .btn:not(.primary)') as HTMLButtonElement | null)?.click() }
+  disc.onclick = async () => {
+    const f = await disconnectCalendar(); gone = true; (disc.closest('.dlg')?.querySelector('.dlg-btns .btn:not(.primary)') as HTMLButtonElement | null)?.click()
+    void tellForgot(f, 'agenda') // audit 0.3.8 : dit si l'accès reste ouvert chez Google, et comment le retirer
+  }
   const ok = await dialog({ title: '📆 Agendas affichés', body: h('div', {}, ...rows, h('p', { class: 'muted small', textContent: 'Trame lit et modifie tes rendez-vous directement dans Google Agenda ; rien n’est copié dans ton coffre.' }), disc), ok: 'Enregistrer' })
   if (gone || !ok) return
   await db.put('meta', [...sel], CALS_SELECTED_KEY)

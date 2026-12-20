@@ -239,6 +239,34 @@ jobs:
           Compress-Archive -Path out/Trame -DestinationPath livraison/Trame-windows.zip -Force
           # installeur (sans droits administrateur), à côté de la version portable
           Copy-Item (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName livraison/Trame-setup.exe
+      # Trame.exe lancée pour de vrai (audit 0.3.4 : « l'exe n'est jamais lancé en CI ») : version portable
+      # dans un dossier vide, comme sur une clé. La page dit ce qu'elle affiche (écran du coffre) et si le
+      # module de dessin démarre (CSP, fins de ligne : bug de la 0.2.21), puis Trame se ferme d'elle-même.
+      - name: "Essai : Trame.exe démarre"
+        shell: pwsh
+        timeout-minutes: 3
+        env:
+          MODE: ${{ needs.version.outputs.mode }}
+        run: |
+          $wv = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          if (-not (Test-Path $wv) -and -not (Test-Path ($wv -replace 'WOW6432Node\\', ''))) {
+            # audit 0.3.8 : pour une vraie version (publiée depuis main), pas de publication sans cet essai
+            if ($env:MODE -eq 'release') { Write-Output "::error::WebView2 absent : Trame.exe n'a pas pu être essayée, version non publiée."; exit 1 }
+            Write-Output "::warning::WebView2 absent de la machine de CI : essai de lancement sauté."
+            exit 0
+          }
+          $dir = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'essai-exe')
+          Copy-Item out/Trame/Trame.exe $dir
+          $rapport = Join-Path $dir 'rapport.txt'
+          $env:TRAME_ESSAI = $rapport
+          $p = Start-Process -FilePath (Join-Path $dir 'Trame.exe') -WorkingDirectory $dir -PassThru
+          for ($i = 0; $i -lt 90 -and -not (Test-Path $rapport) -and -not $p.HasExited; $i++) { Start-Sleep -Seconds 1 }
+          if (-not $p.WaitForExit(15000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Write-Output "::error::Trame.exe ne s'est pas fermée après l'essai." ; exit 1 }
+          if (-not (Test-Path $rapport)) { Write-Output "::error::Trame.exe n'a rien affiché en 90 s (code de sortie $($p.ExitCode))."; exit 1 }
+          $r = Get-Content -Raw $rapport
+          Write-Output "Rapport de Trame.exe : $r"
+          if ($r -notmatch '^ok : ' -or $r -notmatch 'dessin ok') { Write-Output "::error::Essai de Trame.exe en échec : $r"; exit 1 }
+          if ($r -match 'erreurs : ') { Write-Output "::warning::Erreurs dans la page pendant l'essai : $r" }
       - name: Empreintes
         id: empreintes
         shell: pwsh

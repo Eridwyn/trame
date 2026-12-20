@@ -11,9 +11,9 @@ import { ROOT } from './env.mjs'
 
 /** Tous les essais, dans l'ordre de « npm run e2e ». */
 export const TOUS = [
-  'coffre', 'synchro', 'nas', 'drive', 'smoke', 'fermeture', 'dessin', 'dessin-appli', 'interfaces', 'pdf', 'modules', 'partage',
+  'coffre', 'synchro', 'nas', 'drive', 'smoke', 'fermeture', 'dessin', 'dessin-appli', 'dessin-fermeture', 'interfaces', 'pdf', 'modules', 'partage',
   'lien', 'clipper', 'mobile', 'telephone-nas', 'explorateur', 'recherche', 'recherche-vitesse', 'ia', 'youtube',
-  'dossier', 'sous-dossiers', 'barre-etroite', 'sommaire', 'raccourcis', 'stockage', 'plein', 'interface', 'securite', 'accueil', 'ouverture', 'deux-onglets', 'modeles', 'agenda', 'empreinte', 'partage-direct',
+  'dossier', 'sous-dossiers', 'barre-etroite', 'sommaire', 'raccourcis', 'stockage', 'plein', 'interface', 'securite', 'accueil', 'ouverture', 'deux-onglets', 'modeles', 'agenda', 'empreinte', 'partage-direct', 'nouveautes', 'tableaux',
 ]
 
 const args = process.argv.slice(2)
