@@ -1,0 +1,7 @@
+# Trame · https://trame.markcha.fr
+# Moteurs de recherche et assistants IA bienvenus sur les pages publiques.
+# L'appli (/app/) n'a rien à indexer : elle est marquée « noindex » par ses en-têtes.
+User-agent: *
+Allow: /
+
+Sitemap: https://trame.markcha.fr/sitemap.xml
