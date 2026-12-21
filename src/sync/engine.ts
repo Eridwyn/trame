@@ -111,6 +111,8 @@ export interface SyncReport {
    * plus ; `password` : le mot de passe choisi ici non plus (c'est celui de l'autre appareil qui compte).
    */
   headerLost: ('recovery' | 'password')[]
+  /** l'ancien coffre (avant « Changer toutes les clés ») a été effacé de cet endroit et remplacé */
+  replaced?: boolean
   /** rien n'avait changé, ni ici ni là-bas : rien n'a été relu */
   quick: boolean
 }
@@ -431,7 +433,23 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       // coffre passé à un format plus récent (par une Trame plus récente, ailleurs) : on s'arrête AVANT
       // de lire ou d'écrire quoi que ce soit d'autre
       K.assertReadable(rh)
-      if (rh.id !== vault.header.id) throw new VaultMismatch(rh)
+      if (rh.id !== vault.header.id) {
+        // 0.3.10 « Changer toutes les clés » : l'endroit contient encore l'ANCIEN coffre (celui que ce coffre
+        // remplace). Tout ce qu'il contenait est ici (synchronisé juste avant, ou ajouté en rejoignant) : ses
+        // fichiers, illisibles désormais, sont effacés, puis le tour suivant y range le nouveau coffre.
+        if (vault.header.from && rh.id === vault.header.from) {
+          hooks.busy?.()
+          const old = remoteList.filter((f) => f.name !== HEADER_FILE && VAULT_FILE(f.name)).map((f) => f.name)
+          let i = 0
+          const worker = async () => { while (i < old.length) { const n = old[i++]; await st.remove(n) } }
+          await Promise.all(Array.from({ length: Math.min(st.parallel ?? 6, old.length) }, worker))
+          await st.remove(HEADER_FILE) // en dernier : coupé avant, le prochain passage reprend l'effacement
+          await forgetState(stateKey)
+          rep.replaced = true
+          return true
+        }
+        throw new VaultMismatch(rh)
+      }
       const rfp = remote.get(HEADER_FILE)!
       const when = (x: K.VaultHeader) => x.changed ?? x.created
       if (JSON.stringify(rh) === JSON.stringify(vault.header)) state.files[HEADER_FILE] = { l: lh, r: rfp, k: headerMark(rh) }

@@ -2,7 +2,7 @@
  * Écrans du coffre : création (mot de passe + clé de secours + PIN), ouverture, verrouillage
  * automatique, réglages.
  */
-import { h, dialog, toast, $ } from './dom'
+import { h, dialog, toast, hideToast, $ } from './dom'
 import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES, ReauthError } from '../store/vault'
@@ -441,7 +441,10 @@ export function takeLockSpot(): LockSpot | null {
 export interface Lockable {
   /** audit 0.3.8 v5 (données C1) : verse dans la note le dessin pas encore « Terminé » (voir drawing/bridge.ts finishDrawing) */
   finishDrawing?(): Promise<'none' | 'done' | 'draft' | 'lost'>
-  commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean>; readOnly?: boolean } }
+  commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean>; readOnly?: boolean }
+  /** « Changer toutes les clés » : synchro avant / pendant / après (voir SyncManager.rotate) */
+  sync?: { rotatePlaces(): string[]; rotate<T>(fn: () => Promise<T>): Promise<{ error: string } | { value: T; replaced: string[]; failed: string[] }> }
+}
 
 // audit 0.3.8 v4 (sécurité n°1) : verrouiller un onglet verrouille tous les onglets Trame de ce navigateur
 const LOCK_CHANNEL = 'trame-verrou'
@@ -597,6 +600,7 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
       bio ? write('Retirer l’empreinte / passkey', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') })
         : canBio ? write('🔐 Activer l’empreinte / Windows Hello / passkey', () => bioDialog(v)) : null,
       write('Nouvelle clé de secours', () => newRecoveryDialog(v)),
+      write('🔑 Changer toutes les clés…', () => rotateKeysDialog(app, v)),
     ),
   )
   if (isDesktop()) {
@@ -658,6 +662,72 @@ async function bioDialog(v: Vault) {
     if (saved) await v.removeBio() // jamais de fiche non vérifiée (l'écran de verrouillage la proposerait pour rien)
     await dialog({ title: 'Empreinte non activée', body: bioErr(e), ok: 'OK', cancel: false })
   }
+}
+
+/**
+ * « Changer toutes les clés » (0.3.10) : à faire si le mot de passe, la clé de secours ou un appareil ont pu
+ * tomber entre de mauvaises mains. Tout le coffre est rechiffré avec une nouvelle clé maître ; les endroits de
+ * synchro sont vidés puis remplis à nouveau ; les autres appareils devront retaper le mot de passe.
+ */
+export async function rotateKeysDialog(app: Lockable, v: Vault) {
+  if (v.isReadOnly() || app.store.readOnly) { toast('Lecture seule : ferme l’autre onglet de Trame pour changer les clés.'); return }
+  const old = pwInput(), p1 = pwInput('', 'new-password'), p2 = pwInput('', 'new-password'), m = msg()
+  const places = app.sync?.rotatePlaces() ?? []
+  const keep = h('input', { type: 'checkbox', checked: true } as Partial<HTMLInputElement>)
+  const newPw = h('div', { hidden: true }, field('Nouveau mot de passe', p1), field('Encore une fois', p2), diceButton(p1, p2))
+  keep.onchange = () => { newPw.hidden = keep.checked }
+  const body = h('div', { class: 'rotate-keys' },
+    h('p', { textContent: 'À faire si ton mot de passe, ta clé de secours ou un appareil ont pu tomber entre de mauvaises mains. Trame fabrique une toute nouvelle clé et rechiffre tout ton coffre avec : l’ancienne clé, l’ancien mot de passe et l’ancienne clé de secours n’ouvriront plus ce qui sera rangé ensuite.' }),
+    h('ul', {},
+      h('li', { textContent: places.length ? `Trame synchronise d’abord, puis remplace ton coffre dans : ${places.join(', ')}.` : 'Aucune synchro n’est réglée : seul ce navigateur est concerné.' }),
+      h('li', { textContent: 'Une nouvelle clé de secours s’affiche à la fin : range-la à la place de l’ancienne.' }),
+      h('li', { textContent: 'Le PIN et l’empreinte de cet appareil sont retirés (à refaire). Tes autres appareils te demanderont le mot de passe à leur prochaine synchro.' }),
+      h('li', { textContent: 'Restent lisibles avec l’ancienne clé : les sauvegardes .zip faites avant, et les copies que Drive ou le NAS gardent dans leur corbeille ou leurs anciennes versions. Vide-les si besoin.' }),
+    ),
+    field('Mot de passe actuel', old),
+    h('label', { class: 'check-line' }, keep, ' Garder le même mot de passe'),
+    newPw, m)
+  for (;;) {
+    const ok = await dialog({ title: 'Changer toutes les clés', body, ok: 'Changer toutes les clés', wide: true })
+    if (!ok) return
+    if (!keep.checked) {
+      if (!strength(p1.value).ok) { m.textContent = 'Nouveau mot de passe : au moins 8 caractères.'; continue }
+      if (p1.value !== p2.value) { m.textContent = 'Les deux nouveaux mots de passe sont différents.'; continue }
+    }
+    if (!(await v.confirmPassword(old.value))) { v.dropReauth(); m.textContent = 'Mot de passe actuel incorrect.'; old.value = ''; continue }
+    v.dropReauth()
+    break
+  }
+  const ink = app.finishDrawing ? await app.finishDrawing().catch(() => 'lost' as const) : 'none'
+  if (ink === 'lost') { toast('Le dessin ouvert n’a pas pu être enregistré : clique « Terminer » dans le dessin, puis recommence.'); return }
+  app.commitEditor()
+  await app.store.flush()
+  const WAIT = '🔑 Changement des clés… ne ferme pas Trame.'
+  toast(WAIT, 600_000)
+  const run = () => v.rotate(old.value, keep.checked ? undefined : p1.value)
+  let r: { error: string } | { value: string | null; replaced: string[]; failed: string[] }
+  try {
+    r = app.sync ? await app.sync.rotate(run) : { value: await run(), replaced: [], failed: [] }
+  } catch (e) {
+    hideToast(WAIT)
+    await dialog({ title: 'Clés non changées', body: h('p', { textContent: 'Rien n’a été changé : ' + (e instanceof Error ? e.message : String(e)) }), ok: 'OK', cancel: false })
+    return
+  } finally { old.value = p1.value = p2.value = '' }
+  hideToast(WAIT)
+  if ('error' in r) {
+    await dialog({ title: 'Clés non changées', body: h('p', { textContent: `La synchro a échoué (${r.error}). Rien n’a été changé : sans elle, des notes écrites sur un autre appareil seraient perdues avec l’ancien coffre. Règle la synchro puis recommence.` }), ok: 'OK', cancel: false })
+    return
+  }
+  if (!r.value) { toast('Mot de passe incorrect : rien n’a été changé.'); return }
+  // les autres onglets gardent l'ancienne clé en mémoire : ils se verrouillent
+  tellOtherTabs()
+  await dialog({ title: 'Clés changées ✅ Ta nouvelle clé de secours', body: h('div', {},
+    h('p', { textContent: 'Range-la en lieu sûr, à la place de l’ancienne (qui ne marche plus) : elle ne sera plus affichée.' }),
+    h('code', { class: 'recovery', textContent: r.value }),
+    r.replaced.length ? h('p', { textContent: `Coffre remplacé dans : ${r.replaced.join(', ')}.` }) : null,
+    r.failed.length ? h('p', { class: 'warn-text', textContent: `Pas encore remplacé dans : ${r.failed.join(', ')}. Trame le fera à la prochaine synchro réussie.` }) : null,
+    h('p', { class: 'muted small', textContent: 'Sur tes autres appareils, Trame demandera le mot de passe (ou cette nouvelle clé de secours) à la prochaine synchro ; leurs notes seront ajoutées.' }),
+  ), ok: 'Je l’ai rangée', cancel: false })
 }
 
 async function showRecoveryDialog(code: string) {

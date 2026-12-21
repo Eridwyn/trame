@@ -6,7 +6,7 @@
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
 import { storageInfo, askPersist, nearFull, describe as describeStorage } from '../store/persist'
-import { syncOnce, fetchVersion, fetchAsset, sentTest, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
+import { syncOnce, forgetMemory, fetchVersion, fetchAsset, sentTest, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
 import { PRESETS, presetOf, serverOf, presetError, presetProblem, TRAME_DIR } from '../sync/webdav-presets'
@@ -321,6 +321,36 @@ export class SyncManager {
       if (this.again) { const a = this.againAuto; this.again = false; this.againAuto = true; void this.syncNow(a) }
     })
     return this.running
+  }
+
+  /** Endroits réglés (coffre local de Trame.exe, endroit en plus) : leurs noms, pour « Changer toutes les clés ». */
+  rotatePlaces(): string[] {
+    const out: string[] = []
+    if (this.local) out.push(`coffre local « ${this.local.label} »`)
+    if (this.storage) out.push(this.placeName())
+    return out
+  }
+
+  /**
+   * « Changer toutes les clés » : synchronise d'abord avec l'ancienne clé (les notes écrites ailleurs arrivent
+   * ici, sinon elles seraient perdues avec l'ancien coffre), puis, synchro en pause, lance `fn` (le
+   * rechiffrement), puis synchronise avec la nouvelle clé (chaque endroit est vidé puis rempli à nouveau).
+   * Rend un message d'erreur si la première synchro a échoué (rien n'est alors changé).
+   */
+  async rotate<T>(fn: () => Promise<T>): Promise<{ error: string } | { value: T; replaced: string[]; failed: string[] }> {
+    const err = (x: Status) => (x.kind === 'error' ? x.msg : x.kind === 'reconnect' ? 'accès à réautoriser' : null)
+    if (this.local || this.storage) {
+      await this.syncNow()
+      const e = (this.local ? err(this.localStatus) : null) ?? (this.storage ? err(this.status) : null)
+      if (e) return { error: e }
+    }
+    const value = await this.paused(async () => { forgetMemory(); return fn() })
+    if (!this.local && !this.storage) return { value, replaced: [], failed: [] }
+    await this.syncNow()
+    const replaced: string[] = [], failed: string[] = []
+    if (this.local) (err(this.localStatus) ? failed : replaced).push(`coffre local « ${this.local.label} »`)
+    if (this.storage) (err(this.status) ? failed : replaced).push(this.placeName())
+    return { value, replaced, failed }
   }
 
   private held: Promise<void> | null = null
@@ -737,13 +767,19 @@ export class SyncManager {
   /** Le dossier contient un autre coffre : on propose de le rejoindre (les notes d'ici y sont ajoutées). */
   async offerJoin(remote: VaultHeader) {
     if (this.refuse()) return
-    const body = h('div', {},
-      h('p', { textContent: `${this.storage instanceof WebDavStorage ? 'Le NAS' : this.storage instanceof DriveStorage ? 'Ton Google Drive' : 'Ce dossier'} contient un autre coffre Trame (créé le ${new Date(remote.created).toLocaleDateString('fr-FR')}, sans doute sur un autre PC).` }),
+    const where = this.storage instanceof WebDavStorage ? 'Le NAS' : this.storage instanceof DriveStorage ? 'Ton Google Drive' : 'Ce dossier'
+    // 0.3.10 : le coffre d'ici a été remplacé ailleurs par « Changer toutes les clés »
+    const rotated = !!remote.from && remote.from === this.app.vault.header?.id
+    const body = rotated ? h('div', {},
+      h('p', { textContent: `Les clés de ton coffre ont été changées sur un autre appareil (« Changer toutes les clés »). ${where} contient maintenant le coffre avec les nouvelles clés.` }),
+      h('p', { textContent: 'Tape le mot de passe du coffre (le nouveau, s’il a été changé en même temps) ou la NOUVELLE clé de secours : les notes d’ici y seront ajoutées (rien n’est perdu). Le PIN et l’empreinte de cet appareil seront à refaire.' }),
+    ) : h('div', {},
+      h('p', { textContent: `${where} contient un autre coffre Trame (créé le ${new Date(remote.created).toLocaleDateString('fr-FR')}, sans doute sur un autre PC).` }),
       h('p', { textContent: 'Pour synchroniser, ce navigateur doit le rejoindre : tes notes d’ici y seront ajoutées (rien n’est perdu), et Trame s’ouvrira ensuite ici avec le mot de passe de ce coffre. Le PIN de ce PC sera à refaire.' }),
     )
     let label = 'Mot de passe de ce coffre (ou sa clé de secours)'
     for (;;) {
-      const pw = await dialog({ title: 'Rejoindre ce coffre', body, input: '', placeholder: label, password: true, ok: 'Rejoindre' })
+      const pw = await dialog({ title: rotated ? 'Nouvelles clés du coffre' : 'Rejoindre ce coffre', body, input: '', placeholder: label, password: true, ok: 'Rejoindre' })
       if (pw === null) { await this.disconnect(); return }
       this.app.commitEditor(); await this.app.store.flush()
       if (await this.app.vault.join(remote, pw)) break

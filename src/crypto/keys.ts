@@ -52,6 +52,12 @@ export interface VaultHeader {
   pw: Wrapped
   rec: Wrapped
   /**
+   * « Changer toutes les clés » (0.3.10) : identifiant du coffre que celui-ci remplace. Un stockage qui
+   * contient encore l'ancien est vidé puis rempli avec le nouveau ; un autre appareil resté sur l'ancien
+   * est invité à rejoindre le nouveau (ses notes d'ici y sont ajoutées).
+   */
+  from?: string
+  /**
    * Sceau de l'en-tête (HMAC, clé dérivée de la clé maître) : un en-tête posé dans le stockage par
    * quelqu'un qui n'a pas la clé maître est refusé (il rendrait le coffre impossible à ouvrir).
    */
