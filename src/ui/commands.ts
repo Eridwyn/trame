@@ -6,6 +6,7 @@ import { openImport, exportBackup } from './import'
 import { openVaultSettings, lockNow } from './lock'
 import { openModules, openCommandes } from '../modules/ui'
 import { openDesktopDownload, REPO } from './desktop-download'
+import { FONTS, TEXT_SIZES, saveFonts, savedFont, savedSize } from './fonts'
 import { openThemes, saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENTS, TEXT_WIDTHS, type Bg } from './themes'
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
@@ -85,6 +86,18 @@ export function appCommands(): Command[] {
         const k = fold(arg)
         const w = TEXT_WIDTHS.find(([id, l]) => id === k || fold(l) === k)
         if (w) { saveTextWidth(w[0]); toast('Largeur du texte : ' + w[1]); return }
+        openThemes()
+      },
+    },
+    {
+      name: 'taille', icon: '🔠', label: 'Taille du texte des notes : petite, normale, grande, très grande', also: ['police', 'zoom', 'agrandir', 'texte'],
+      args: [...TEXT_SIZES.map(([id, l]) => ({ name: id, label: 'Taille : ' + l })), ...FONTS.map(([id, l]) => ({ name: id, label: 'Police : ' + l }))],
+      run: (_a, arg) => {
+        const k = fold(arg)
+        const s = TEXT_SIZES.find(([id, l]) => id === k || fold(l) === k)
+        if (s) { saveFonts(savedFont(), s[0]); toast('Taille du texte : ' + s[1]); return }
+        const f = FONTS.find(([id, l]) => id === k || fold(l) === k)
+        if (f) { saveFonts(f[0], savedSize()); toast('Police des notes : ' + f[1]); return }
         openThemes()
       },
     },

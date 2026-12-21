@@ -557,14 +557,14 @@ export function settingsBlock(app: App, onPick?: () => void): HTMLElement {
   item('syncBtn2', '☁', 'Synchronisation', 'Où ton coffre est rangé : Drive, NAS, dossier…', () => app.run('synchro'))
   item('vaultBtn', '🛡', 'Coffre et sécurité', 'Mot de passe, PIN, empreinte, clé de secours, verrouillage automatique', () => app.run('coffre'))
   item('modulesBtn', '🧩', 'Modules', 'Choisir les outils affichés (profils)', () => app.run('modules'))
-  item('themeBtn', '🎨', 'Thème', 'Fond et couleur des boutons', () => app.run('theme'))
+  item('themeBtn', '🎨', 'Apparence', 'Couleurs, taille et police du texte', () => app.run('theme'))
   item('importBtn', '⇪', 'Importer', 'Restaurer une sauvegarde Trame (.zip ou .json), importer des notes', () => app.run('importer'))
   item('exportBtn', '💾', 'Sauvegarder', 'Télécharger une sauvegarde complète et chiffrée de Trame (.zip)', () => app.run('sauvegarder'))
   if (!isDesktop()) item('desktopBtn', '🖥', 'Version bureau', 'Télécharger Trame pour Windows', () => app.run('version-bureau'))
   item('keysBtn', '⌨', 'Raccourcis', 'Tous les raccourcis clavier (F1)', () => app.run('raccourcis'))
   item('aboutBtn', 'ℹ', 'À propos', 'Version, licence, code source', () => app.run('a-propos'))
   const wrap = h('div', {}, g)
-  if (!onPick) wrap.append(h('details', { class: 'w-theme' }, h('summary', { textContent: '🎨 Thème rapide' }), themePicker()))
+  if (!onPick) wrap.append(h('details', { class: 'w-theme' }, h('summary', { textContent: '🎨 Apparence rapide' }), themePicker()))
   return wrap
 }
 

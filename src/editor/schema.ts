@@ -4,6 +4,7 @@
  * Chaque élément de l'ancien carnet a ici une règle de lecture ; ce qui n'en a pas finit dans un
  * bloc « HTML brut » (rawHtml) plutôt que d'être perdu.
  */
+import { FONT_IDS } from '../ui/fonts'
 import { Extension, Mark, Node, mergeAttributes, type AnyExtension } from '@tiptap/core'
 import { cleanStyle, safeCssValue, safeUrl } from '../sanitize'
 import StarterKit from '@tiptap/starter-kit'
@@ -348,6 +349,23 @@ const withCleanStyle = (attrs: Record<string, unknown>) => {
   return { ...attrs, style: style || null }
 }
 const TrameTextStyle = TextStyle.extend({
+  // police d'un passage (menu « Aa ») : un nom de la liste de Trame dans data-font, jamais une police venue d'ailleurs
+  // (une page web ou un Word collés gardent ainsi la police de la note)
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      font: {
+        default: null,
+        parseHTML: (el: HTMLElement) => { const f = el.getAttribute('data-font'); return f && FONT_IDS.has(f) ? f : null },
+        renderHTML: (a: Record<string, unknown>) => (typeof a.font === 'string' && FONT_IDS.has(a.font) ? { 'data-font': a.font } : {}),
+      },
+    }
+  },
+  parseHTML() {
+    // règle d'origine (span avec style, styles imbriqués fusionnés) + span qui n'a qu'une police de Trame
+    const base = this.parent?.() ?? []
+    return [...base, { tag: 'span[data-font]', consuming: false }]
+  },
   renderHTML({ HTMLAttributes }) {
     return ['span', withCleanStyle(mergeAttributes(this.options.HTMLAttributes, HTMLAttributes)), 0]
   },

@@ -15,6 +15,7 @@ import { openCommandes } from '../modules/ui'
 import { letter, ctrlKey, headingKey } from './keys'
 import { openShortcuts } from './shortcuts'
 import { closeAI } from './lazy'
+import { textMenu } from './textmenu'
 
 export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
 export const FG_COLORS = ['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
@@ -193,6 +194,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: '<code>&lt;/&gt;</code>', title: 'Code dans le texte (Ctrl+E)', run: (e) => c(e).toggleCode().run(), active: (e) => e.isActive('code') },
     { label: 'x²', title: 'Exposant', run: (e) => c(e).toggleSuperscript().run(), active: (e) => e.isActive('superscript') },
     { label: 'x₂', title: 'Indice', run: (e) => c(e).toggleSubscript().run(), active: (e) => e.isActive('subscript') },
+    textMenu(editor),
     palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => (col ? c(editor).setColor(col).run() : c(editor).unsetColor().run()), 'fgpal', true),
     { label: '💬', title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
     palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => (col ? c(editor).setHighlight({ color: col }).run() : c(editor).unsetHighlight().run()), 'hlpal', true),
