@@ -837,6 +837,7 @@ button.toc-tw:hover{color:var(--accent)}
 .fold-btn{position:absolute;left:-1.35em;top:50%;transform:translateY(-50%);width:1.2em;height:1.2em;display:flex;align-items:center;justify-content:center;border:none;background:none;color:var(--muted);font-size:max(14px,.65em);line-height:1;padding:0;border-radius:5px;cursor:pointer;opacity:0;transition:opacity .12s;user-select:none}
 .ProseMirror>:hover>.fold-btn,.fold-btn:focus-visible,.fold-btn.folded{opacity:1}
 .fold-btn:hover{background:var(--hover);color:var(--text)}
+.fold-btn::before{content:"▾"}.fold-btn.folded::before{content:"▸"}
 @media (hover:none){.fold-btn{opacity:.6}}
 .ProseMirror [data-folded]::after{content:" ⋯";color:var(--muted);font-weight:400}
 .tr-toggle{position:relative;padding-left:1.6em;margin:.35em 0}

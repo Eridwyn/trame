@@ -101,7 +101,7 @@ function foldButton(view: EditorView, getPos: () => number | undefined, folded: 
   b.type = 'button'
   b.className = 'fold-btn' + (folded ? ' folded' : '')
   b.contentEditable = 'false'
-  b.textContent = folded ? '▸' : '▾'
+  // la flèche est dessinée en CSS (::before) : le texte du titre dans la page reste exactement le titre
   b.title = folded ? 'Déplier cette partie' : 'Plier cette partie (cacher jusqu’au titre suivant)'
   b.setAttribute('aria-label', b.title)
   b.setAttribute('aria-expanded', String(!folded))
