@@ -34,7 +34,9 @@ async function fetchSource(src: Source): Promise<Uint8Array> {
     : src.url
   // Drive : on donne seulement l'origine (une clé d'API peut être limitée à l'adresse de Trame) ; la clé du partage, après le #, ne part jamais
   const r = await fetch(url, { credentials: 'omit', referrerPolicy: src.kind === 'drive' ? 'strict-origin' : 'no-referrer' })
-  if (r.status === 404 || r.status === 403) throw new Error('introuvable')
+  if (r.status === 404) throw new Error('introuvable')
+  // Drive : 403 = clé d'API absente ou refusée pour cette adresse de Trame (ce n'est pas un partage retiré)
+  if (r.status === 403) throw new Error(src.kind === 'drive' && !(await r.text().catch(() => '')).includes('notFound') ? 'refusé' : 'introuvable')
   if (!r.ok) throw new Error('HTTP ' + r.status)
   return new Uint8Array(await r.arrayBuffer())
 }
@@ -45,7 +47,12 @@ async function mainDrive() {
   message('Ouverture du partage…', 'Déchiffrement dans ton navigateur. Rien n’est envoyé à personne.')
   let data: Uint8Array
   try { data = await fetchSource(link.src) } catch (e) {
-    message('Partage introuvable', String(e instanceof Error ? e.message : e) === 'introuvable'
+    const why = String(e instanceof Error ? e.message : e)
+    if (why === 'refusé') {
+      message('Google Drive refuse la lecture ici', 'Cette page de Trame n’a pas le droit de lire les fichiers de Google Drive (clé d’accès absente ou limitée à une autre adresse). Le partage n’est pas en cause : ouvre le même lien sur trame.markcha.fr, ou préviens la personne qui te l’a envoyé.')
+      return
+    }
+    message('Partage introuvable', why === 'introuvable'
       ? 'Ce partage a été retiré par la personne qui l’a créé, ou le lien n’est plus valable.'
       : 'Impossible de télécharger le partage pour l’instant (connexion ?). Réessaie dans un moment.')
     return
