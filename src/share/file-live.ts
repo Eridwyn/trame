@@ -6,7 +6,8 @@
  */
 import type { Note } from '../model'
 import { utf8 } from '../crypto/bytes'
-import { loadLinks, isActive, setFileSig } from './links'
+import { loadLinks, isActive, setFileSig, setFileErr } from './links'
+import { NeedsLogin } from '../sync/google-auth'
 import { sealPage, type LinkHost } from './link'
 import { makePage } from './render'
 import { cleanForShare } from './collect'
@@ -27,16 +28,16 @@ export async function fileSig(notes: Note[], title: string, expires: number | nu
  * Stockage pas connecté (ou connexion Google à refaire) : réessayé au prochain passage, sans fenêtre.
  * Rend le délai (ms) au bout duquel repasser pour un dépôt repoussé, ou null.
  */
-export async function maintainFileLinks(getNote: (id: string) => Note | undefined, hosts: LinkHost[], opts: { now?: boolean } = {}): Promise<number | null> {
+export async function maintainFileLinks(getNote: (id: string) => Note | undefined, hosts: LinkHost[], opts: { now?: boolean; force?: string } = {}): Promise<number | null> {
   let due: number | null = null
   for (const l of (await loadLinks()).list) {
     if (!l.file?.live || !l.src || !isActive(l)) continue
     const host = hosts.find((h) => h.id === l.host)
-    if (!host?.ready() || !host.update) continue
+    if (!host?.ready() || !host.update) { await setFileErr(l.id, 'Google Drive n’est pas connecté sur cet appareil'); continue }
     const notes = l.file.noteIds.map(getNote).filter((n): n is Note => !!n && !n.trashed)
     if (!notes.length) continue
     const sig = await fileSig(notes, l.title, l.expires, l.file.pdf)
-    if (sig === l.file.sig) continue
+    if (sig === l.file.sig && opts.force !== l.id) continue
     const wait = opts.now ? 0 : GAP - (Date.now() - (last.get(l.id) ?? 0))
     if (wait > 0) { due = Math.min(due ?? Infinity, wait); continue }
     last.set(l.id, Date.now())
@@ -50,6 +51,7 @@ export async function maintainFileLinks(getNote: (id: string) => Note | undefine
       await setFileSig(l.id, sig)
     } catch (e) {
       console.warn('Trame : lien Drive « toujours à jour »', e)
+      await setFileErr(l.id, e instanceof NeedsLogin ? 'connexion Google à refaire (bouton ↻)' : String(e instanceof Error ? e.message : e))
     }
   }
   return due

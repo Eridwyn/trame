@@ -56,6 +56,10 @@ export interface FileLinkInfo {
   noteIds: string[]
   /** empreinte de ce qui a été déposé en dernier (notes, dates, titre…) */
   sig?: string
+  /** date du dernier redépôt réussi */
+  at?: number
+  /** dernier redépôt raté : pourquoi (affiché dans « Mes liens de partage ») */
+  err?: string
 }
 export const P2P_HOST = 'p2p'
 
@@ -112,7 +116,16 @@ export async function setFileSig(id: string, sig: string): Promise<void> {
   const s = await loadLinks()
   const l = s.list.find((x) => x.id === id)
   if (!l?.file || !isActive(l)) return
-  await save({ list: s.list.map((x) => (x.id === id ? { ...x, file: { ...x.file!, sig }, updated: Date.now() } : x)) })
+  const now = Date.now()
+  await save({ list: s.list.map((x) => (x.id === id ? { ...x, file: { ...x.file!, sig, at: now, err: undefined }, updated: now } : x)) })
+}
+
+/** Note l'échec d'un redépôt (ou l'efface avec null) : la liste des liens le montre. */
+export async function setFileErr(id: string, err: string | null): Promise<void> {
+  const s = await loadLinks()
+  const l = s.list.find((x) => x.id === id)
+  if (!l?.file || (l.file.err ?? null) === err) return
+  await save({ list: s.list.map((x) => (x.id === id ? { ...x, file: { ...x.file!, err: err ?? undefined }, updated: Date.now() } : x)) })
 }
 
 async function mark(id: string, removed: number) {
