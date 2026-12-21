@@ -38,8 +38,25 @@ async function fetchSource(src: Source): Promise<Uint8Array> {
   if (r.status === 404) throw new Error('introuvable')
   // Drive : 403 = clé d'API absente ou refusée pour cette adresse de Trame (ce n'est pas un partage retiré)
   if (r.status === 403) throw new Error(src.kind === 'drive' && !(await r.text().catch(() => '')).includes('notFound') ? 'refusé' : 'introuvable')
-  if (!r.ok) throw new Error('HTTP ' + r.status)
+  if (!r.ok) {
+    // motif donné par Google (ex. downloadQuotaExceeded), pour savoir quoi faire au lieu d'un vague « connexion ? »
+    const reason = /"reason"\s*:\s*"([^"]+)"/.exec(await r.text().catch(() => ''))?.[1]
+    throw new Error('HTTP ' + r.status + (reason ? ' (' + reason + ')' : ''))
+  }
   return new Uint8Array(await r.arrayBuffer())
+}
+
+/** Un essai, puis un second après une courte pause : un raté passager du réseau ou de Drive ne doit pas suffire à afficher une erreur. */
+async function fetchRetry(src: Source): Promise<Uint8Array> {
+  try { return await fetchSource(src) } catch (e) {
+    const why = String(e instanceof Error ? e.message : e)
+    if (why === 'introuvable' || why === 'refusé') throw e
+    await new Promise((ok) => setTimeout(ok, 1500))
+    try { return await fetchSource(src) } catch (e2) {
+      // fetch qui échoue sans réponse = réseau coupé ou réponse bloquée par le navigateur
+      throw e2 instanceof TypeError ? new Error('réseau : ' + e2.message) : e2
+    }
+  }
 }
 
 async function mainDrive() {
@@ -47,7 +64,7 @@ async function mainDrive() {
   if (!link) { message('Lien incomplet', 'Ce lien de partage Trame est incomplet ou abîmé. Vérifie que tu l’as copié en entier, y compris la fin après le « # ».'); return }
   message('Ouverture du partage…', 'Déchiffrement dans ton navigateur. Rien n’est envoyé à personne.')
   let data: Uint8Array
-  try { data = await fetchSource(link.src) } catch (e) {
+  try { data = await fetchRetry(link.src) } catch (e) {
     const why = String(e instanceof Error ? e.message : e)
     if (why === 'refusé') {
       message('Google Drive refuse la lecture ici', 'Cette page de Trame n’a pas le droit de lire les fichiers de Google Drive (clé d’accès absente ou limitée à une autre adresse). Le partage n’est pas en cause : ouvre le même lien sur trame.markcha.fr, ou préviens la personne qui te l’a envoyé.')
@@ -55,7 +72,7 @@ async function mainDrive() {
     }
     message('Partage introuvable', why === 'introuvable'
       ? 'Ce partage a été retiré par la personne qui l’a créé, ou le lien n’est plus valable.'
-      : 'Impossible de télécharger le partage pour l’instant (connexion ?). Réessaie dans un moment.')
+      : `Impossible de télécharger le partage pour l’instant. Réessaie dans un moment. (Détail : ${why})`)
     return
   }
   let html: string, expires: number | null, pdf: boolean
