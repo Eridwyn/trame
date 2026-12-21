@@ -244,6 +244,8 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 /* largeur des colonnes selon leur contenu : on coupe aux espaces, jamais au milieu d'un mot ou d'une adresse IP
    (« 192.168.20.0/2 | 4 ») ; si le tableau ne tient vraiment pas, voir cut-N plus bas */
 .editor table{border-collapse:collapse;width:100%;table-layout:auto;margin:0}
+/* 0.3.10 : tableau centré (bouton « ⇔ Centrer ») : largeur ajustée au contenu, au milieu de la page, à l'écran comme au PDF */
+.editor table[data-align="center"]{width:auto;min-width:0;margin-left:auto;margin-right:auto}
 .editor td,.editor th{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top;position:relative;min-width:48px;overflow-wrap:break-word}
 /* tableau trop large même coupé aux espaces (beaucoup de colonnes, panneau IA ouvert) : tablefit.ts marque les
    colonnes les plus larges (cut-N), qui passent à la ligne à n'importe quel endroit, mais jamais plus étroites que

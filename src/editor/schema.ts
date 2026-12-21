@@ -307,6 +307,8 @@ const TrameTable = Table.extend({
     return {
       ...this.parent?.(),
       cls: { default: null, parseHTML: (el) => el.getAttribute('class') || null, renderHTML: (a) => (a.cls ? { class: a.cls } : {}) },
+      // 0.3.10 : tableau centré dans la page (largeur ajustée au contenu), gardé dans le PDF et le partage
+      align: { default: null, parseHTML: (el) => (el.getAttribute('data-align') === 'center' ? 'center' : null), renderHTML: (a) => (a.align === 'center' ? { 'data-align': 'center' } : {}) },
     }
   },
 })

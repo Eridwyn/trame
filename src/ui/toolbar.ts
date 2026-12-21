@@ -248,6 +248,8 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: 'En-tête col.', title: 'Première colonne en en-tête', run: (e) => c(e).toggleHeaderColumn().run() },
     palette('🎨', 'Couleur de fond des cellules', CELL_COLORS, (col) => c(editor).setCellAttribute('background', col).run(), 'cellpal'),
     '|',
+    { label: '⇔ Centrer', title: 'Centrer le tableau dans la page (sa largeur s’ajuste au contenu ; gardé dans le PDF)', run: (e) => c(e).updateAttributes('table', { align: e.getAttributes('table').align === 'center' ? null : 'center' }).run(), active: (e) => e.getAttributes('table').align === 'center' },
+    '|',
     { label: alignIcon('left'), title: 'Contenu des cellules à gauche', run: (e) => alignCells(e, null), active: (e) => cellsAlign(e) === null },
     { label: alignIcon('center'), title: 'Contenu des cellules centré horizontalement', run: (e) => alignCells(e, 'center'), active: (e) => cellsAlign(e) === 'center' },
     { label: alignIcon('right'), title: 'Contenu des cellules à droite', run: (e) => alignCells(e, 'right'), active: (e) => cellsAlign(e) === 'right' },
