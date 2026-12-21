@@ -6,6 +6,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { section, bref, toHtml, historique } from './notes.mjs'
 
+const SITE = 'https://trame.markcha.fr'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(root, 'dist'), tmp = join(root, 'dist-app')
 if (!existsSync(join(dist, 'index.html'))) { console.error('dist/ absent : lance « vite build » avant.'); process.exit(1) }
@@ -34,7 +35,14 @@ const news = join(dist, 'nouveautes.html')
 writeFileSync(news, readFileSync(news, 'utf8').replaceAll('{{HISTORIQUE}}', historique(changelog)).replaceAll('{{VERSION}}', version))
 
 const headers = join(dist, '_headers')
-writeFileSync(headers, readFileSync(headers, 'utf8').trimEnd() + '\n/app/sw.js\n  Cache-Control: no-cache\n')
+// l'appli (et les liens de partage /app/lire) reste hors des moteurs de recherche : seules les pages publiques y vont
+writeFileSync(headers, readFileSync(headers, 'utf8').trimEnd() + '\n/app/sw.js\n  Cache-Control: no-cache\n/app/*\n  X-Robots-Tag: noindex\n')
+
+// plan du site pour les moteurs de recherche (déclaré dans robots.txt)
+const pages = ['', 'nouveautes', 'soutenir', 'confidentialite', 'conditions']
+const today = new Date().toISOString().slice(0, 10)
+writeFileSync(join(dist, 'sitemap.xml'), '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+  + pages.map((p) => `  <url><loc>${SITE}/${p}</loc><lastmod>${today}</lastmod></url>`).join('\n') + '\n</urlset>\n')
 console.log(`Site prêt dans dist/ : accueil à la racine, appli ${version} sous /app/`)
 
 /** « En bref » de `version` et des versions d'avant, chacune sous « ### Version X.Y.Z », jusqu'à `min` points. */
