@@ -17,6 +17,7 @@ import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
 import { CodeBlock } from '@tiptap/extension-code-block'
 import { codeColors, codeBlockView } from './code'
+import { FoldAttrs, FoldBlock } from './fold'
 import { ctx } from './context'
 import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView, ytUrl } from './views'
 
@@ -112,6 +113,8 @@ export const Image = Node.create({
     return {
       ...mediaAttrs,
       small: { default: false },
+      /** réduite à une ligne dans la note (pliage) */
+      folded: { default: false },
       /** classes d'origine à conserver (ex. pdfpg = page de PDF importée) */
       cls: { default: null as string | null },
       /** texte d'une page de PDF importée (pour la recherche) */
@@ -157,7 +160,7 @@ export const Drawing = Node.create({
   group: 'block',
   atom: true,
   draggable: true,
-  addAttributes: () => ({ ...mediaAttrs }),
+  addAttributes: () => ({ ...mediaAttrs, folded: { default: false } }),
   parseHTML: () => [
     {
       tag: 'figure',
@@ -418,6 +421,8 @@ export function schemaExtensions(): AnyExtension[] {
     TrameHeader,
     TrameCell,
     Callout,
+    FoldAttrs,
+    FoldBlock,
     Image,
     Drawing,
     ImageRow,

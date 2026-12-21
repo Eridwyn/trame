@@ -101,6 +101,9 @@ export function appCommands(): Command[] {
         openThemes()
       },
     },
+    { name: 'tout-replier', icon: '▸', label: 'Tout replier : titres, blocs dépliants, images de la note', also: ['plier', 'replier', 'fold'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().foldAll(true).run() } },
+    { name: 'tout-deplier', icon: '▾', label: 'Tout déplier dans la note', also: ['deplier', 'deplie', 'unfold'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().foldAll(false).run() } },
+    { name: 'bloc-depliant', icon: '▸', label: 'Bloc dépliant (repliable) à l’endroit du curseur', also: ['toggle', 'repliable'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().focus().toggleFoldBlock().run() } },
     { name: 'importer', icon: '⇪', label: 'Importer : sauvegarde, Obsidian, dossier', also: ['restaurer'], when: (a) => !a.readOnly, run: (a) => void openImport(a) },
     { name: 'sauvegarder', icon: '💾', label: 'Télécharger une sauvegarde chiffrée (.zip)', also: ['export', 'backup'], run: (a) => void exportBackup(a) },
     { name: 'capturer', icon: '📥', label: 'Capturer une page web, un Word ou un PDF', also: ['web', 'clip'], mod: 'web', when: (a) => !a.readOnly, run: (a) => void openClipper(a) },

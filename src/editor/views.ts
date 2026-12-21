@@ -62,13 +62,27 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
     const cap = el('figcaption', 'tr-cap', dom)
     cap.contentEditable = 'true'
     cap.dataset.placeholder = 'Légende…'
+    // pliage : l'image est réduite à une ligne (et pas chargée tant qu'elle est pliée)
+    const fold = el('button', 'tr-fold', dom)
+    fold.type = 'button'
+    fold.textContent = '▴'
+    fold.title = kind === 'image' ? 'Replier l’image (une seule ligne)' : 'Replier le dessin (une seule ligne)'
+    fold.setAttribute('aria-label', fold.title)
+    const bar = el('button', 'tr-folded-bar', dom)
+    bar.type = 'button'
 
     let shownSrc = ''
     let near = false
     const load = () => { const s = shownSrc; void ctx.displayUrl(s || '').then((u) => { if (shownSrc === s) img.src = u }) }
     const paint = () => {
       const a = node.attrs
-      if (a.src !== shownSrc) {
+      const folded = !!a.folded
+      dom.classList.toggle('folded', folded)
+      const what = kind === 'image' ? 'Image' : 'Dessin'
+      bar.textContent = `▸ ${kind === 'image' ? '🖼' : '✏️'} ${a.caption || a.alt || what + ' repliée'}`.replace('Dessin repliée', 'Dessin replié')
+      bar.title = 'Cliquer pour afficher ' + (kind === 'image' ? 'l’image' : 'le dessin')
+      bar.setAttribute('aria-label', bar.title)
+      if (!folded && a.src !== shownSrc) {
         shownSrc = a.src
         if (near) load()
         else whenNear(dom, () => { near = true; load() })
@@ -81,6 +95,10 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       if (kind === 'image') dom.classList.toggle('small', !!a.small)
     }
     paint()
+
+    for (const b of [fold, bar]) b.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
+    fold.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setAttrs(p, { folded: true }) })
+    bar.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setAttrs(p, { folded: false }) })
 
     cap.addEventListener('blur', () => {
       const t = cap.textContent?.trim() || null
@@ -135,7 +153,7 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       update: (n) => { if (n.type !== node.type) return false; node = n as PMNode; paint(); return true },
       selectNode: () => dom.classList.add('sel'),
       deselectNode: () => dom.classList.remove('sel'),
-      stopEvent: (e) => cap.contains(e.target as Node) || (e.target === handle),
+      stopEvent: (e) => cap.contains(e.target as Node) || e.target === handle || e.target === fold || e.target === bar,
       ignoreMutation: () => true,
       destroy: () => forget(dom),
     }

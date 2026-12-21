@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core'
 import { headings, depths, headingEl, flashHeading, type TocItem } from '../editor/toc'
+import { reveal } from '../editor/fold'
 import { isPhone } from './phone'
 import { $, h } from './dom'
 
@@ -212,6 +213,8 @@ export class Toc {
   go(i: number) {
     const ed = this.editor()
     if (!ed || !this.items[i]) return
+    // titre dans une partie pliée : on la déplie d'abord
+    reveal(ed, this.items[i].pos)
     const el = this.el(i)
     if (!el) return
     this.stopFollow()

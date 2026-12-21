@@ -827,6 +827,31 @@ button.toc-tw:hover{color:var(--accent)}
 .toc-pop .toc-t{margin-left:6px}
 .toc-pop .toc-list{border-left:none;overflow:visible}
 .editor h1,.editor h2,.editor h3{scroll-margin-top:14px}
+/* pliage (src/editor/fold.ts) : seulement à l'écran de l'éditeur ; impression, PDF et pages partagées montrent tout */
+@media screen{
+.ProseMirror .fold-hidden{display:none!important}
+.ProseMirror .tr-toggle[data-closed]>.tr-toggle-c>:not(:first-child){display:none!important}
+.ProseMirror .tr-media.folded>:not(.tr-folded-bar){display:none!important}
+}
+.ProseMirror>h1,.ProseMirror>h2,.ProseMirror>h3,.ProseMirror>h4{position:relative}
+.fold-btn{position:absolute;left:-1.35em;top:50%;transform:translateY(-50%);width:1.2em;height:1.2em;display:flex;align-items:center;justify-content:center;border:none;background:none;color:var(--muted);font-size:max(14px,.65em);line-height:1;padding:0;border-radius:5px;cursor:pointer;opacity:0;transition:opacity .12s;user-select:none}
+.ProseMirror>:hover>.fold-btn,.fold-btn:focus-visible,.fold-btn.folded{opacity:1}
+.fold-btn:hover{background:var(--hover);color:var(--text)}
+@media (hover:none){.fold-btn{opacity:.6}}
+.ProseMirror [data-folded]::after{content:" ⋯";color:var(--muted);font-weight:400}
+.tr-toggle{position:relative;padding-left:1.6em;margin:.35em 0}
+.tr-toggle-btn{position:absolute;left:0;top:.2em;width:1.3em;height:1.3em;display:flex;align-items:center;justify-content:center;border:none;background:none;color:var(--muted);border-radius:5px;padding:0;cursor:pointer;font-size:14px;line-height:1}
+.tr-toggle-btn:hover{background:var(--hover);color:var(--text)}
+.tr-toggle-c>:first-child{margin-top:0}
+.tr-toggle[data-closed] .tr-toggle-c>:first-child{margin-bottom:0}
+.tr-media .tr-fold{position:absolute;top:6px;right:6px;width:26px;height:26px;border-radius:7px;border:1px solid var(--border);background:var(--panel);color:var(--text);opacity:0;transition:opacity .12s;cursor:pointer;font-size:12px;padding:0;z-index:1}
+.tr-media:hover .tr-fold,.tr-media .tr-fold:focus-visible{opacity:.9}
+@media (hover:none){.tr-media .tr-fold{opacity:.7}}
+.tr-folded-bar{display:none}
+.tr-media.folded .tr-folded-bar{display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--border);background:var(--bg);color:var(--muted);border-radius:8px;padding:5px 10px;font:inherit;font-size:13.5px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr-media.folded .tr-folded-bar:hover{color:var(--text);border-color:var(--accent)}
+.tr-media.folded{width:auto!important}
+@media print{.fold-btn,.tr-toggle-btn,.tr-fold,.tr-folded-bar{display:none!important}}
 /* police d'un passage (menu « Aa ») : mêmes familles que src/ui/fonts.ts */
 [data-font="livre"]{font-family:Georgia, Cambria, "Times New Roman", serif}
 [data-font="lisible"]{font-family:Verdana, Tahoma, "DejaVu Sans", sans-serif}

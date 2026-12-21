@@ -215,6 +215,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: '💡', title: 'Encadré info', run: (e) => c(e).toggleCallout('info').run(), active: (e) => e.isActive('callout', { kind: 'info' }) },
     { label: '⚠️', title: 'Encadré attention', run: (e) => c(e).toggleCallout('warn').run(), active: (e) => e.isActive('callout', { kind: 'warn' }) },
     { label: '✅', title: 'Encadré validé', run: (e) => c(e).toggleCallout('ok').run(), active: (e) => e.isActive('callout', { kind: 'ok' }) },
+    { label: '▸', title: 'Bloc dépliant : la première ligne reste visible, le reste se replie (sur la sélection : la met dedans)', run: (e) => c(e).toggleFoldBlock().run(), active: (e) => e.isActive('foldBlock') },
     { label: '―', title: 'Séparateur', run: (e) => c(e).setHorizontalRule().run() },
     '|',
     { label: '▦', title: 'Insérer un tableau (3 × 3 avec en-tête)', run: (e) => c(e).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
@@ -278,6 +279,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: alignIcon('center'), title: 'Centrée', run: () => setMedia({ align: 'center' }), active: () => selectedMedia(editor)?.attrs.align === 'center' },
     { label: alignIcon('right'), title: 'À droite', run: () => setMedia({ align: 'right' }), active: () => selectedMedia(editor)?.attrs.align === 'right' },
     '|',
+    { label: '▴ Replier', title: 'Replier l’image : une seule ligne dans la note (cliquer dessus pour la réafficher)', run: () => setMedia({ folded: !selectedMedia(editor)?.attrs.folded }), active: () => !!selectedMedia(editor)?.attrs.folded, enabled: () => ['image', 'drawing'].includes(selectedMedia(editor)?.type.name ?? '') },
     { label: '💬 Légende', title: 'Ajouter / modifier la légende', run: async () => { const n = selectedMedia(editor); if (!n) return; const t = await dialog({ title: 'Légende', input: n.attrs.caption || '', ok: 'OK' }); if (t !== null) setMedia({ caption: t.trim() || null }) } },
     { mod: 'dessin', label: '✏️ Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
   ]
