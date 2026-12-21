@@ -109,7 +109,8 @@ try {
   await reader.goto(url2)
   await reader.frameLocator('iframe').locator('section h1').first().waitFor()
   ok((await reader.textContent('.bar')).includes('valable jusqu’au'), 'la page de lecture affiche la date limite')
-  ok(!(await reader.$('.bar button')), 'PDF non autorisé : pas de bouton PDF')
+  ok(!(await reader.$('.bar button:has-text("PDF")')), 'PDF non autorisé : pas de bouton PDF')
+  ok(!!(await reader.$('.bar button:has-text("Actualiser")')), 'bouton « Actualiser » sur la page de lecture')
   // « toujours à jour » : une modification de la note est redéposée sur le stockage, au même lien
   await page.keyboard.press('Escape')
   await page.click('.editor'); await page.keyboard.press('Control+End'); await page.keyboard.type(' et ajout OSPF')
@@ -117,11 +118,14 @@ try {
   let seen = false
   for (let i = 0; i < 20 && !seen; i++) {
     await page.waitForTimeout(500)
-    await reader.reload()
+    // ↻ Actualiser : la nouvelle version arrive sans recharger la page
+    await reader.click('.bar button:has-text("Actualiser")')
+    await reader.waitForFunction(() => !/Actualisation…/.test(document.querySelector('.bar')?.textContent ?? ''))
+    await reader.waitForTimeout(200)
     await reader.frameLocator('iframe').locator('section h1').first().waitFor()
     seen = ((await reader.frameLocator('iframe').locator('section').first().textContent()) ?? '').includes('ajout OSPF')
   }
-  ok(seen, 'toujours à jour : la modification arrive dans le lien Drive (même lien)')
+  ok(seen, 'toujours à jour : la modification arrive dans le lien Drive (même lien), par ↻ Actualiser')
   await reader.clock.install({ time: new Date(Date.now() + 2 * 864e5) })
   await reader.reload()
   await reader.waitForSelector('h1:has-text("expiré")')

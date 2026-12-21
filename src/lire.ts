@@ -75,30 +75,66 @@ async function mainDrive() {
       : `Impossible de télécharger le partage pour l’instant. Réessaie dans un moment. (Détail : ${why})`)
     return
   }
-  let html: string, expires: number | null, pdf: boolean
-  try { ({ html, expires, pdf } = await openPage(data, link.key)) } catch {
+  let page: { html: string; expires: number | null; pdf: boolean }
+  try { page = await openPage(data, link.key) } catch {
     message('Lien incorrect', 'Le partage existe, mais la clé du lien ne permet pas de l’ouvrir. Vérifie que tu as copié le lien en entier.')
     return
   }
+  const { expires, pdf } = page
   if (expires !== null && Date.now() > expires) {
     message('Partage expiré', `Ce lien n’est plus valable depuis le ${new Date(expires).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })}. Demande un nouveau lien à la personne qui te l’a envoyé.`)
     return
   }
   // n'importe qui peut chiffrer sa propre page et forger un lien : elle passe par le nettoyeur (sans meta refresh…)
-  html = cleanPage(html)
-  // PDF non autorisé par l'auteur : pas de bouton, et l'impression du navigateur donne une page vide
-  if (!pdf) html = html.replace('</head>', '<style>@media print{body{display:none}}</style></head>')
-  document.title = /<title>([^<]*)<\/title>/.exec(html)?.[1]?.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&') || 'Partage Trame'
+  const prepare = (raw: string) => {
+    const html = cleanPage(raw)
+    // PDF non autorisé par l'auteur : l'impression du navigateur donne une page vide
+    return pdf ? html : html.replace('</head>', '<style>@media print{body{display:none}}</style></head>')
+  }
+  const titleOf = (html: string) => /<title>([^<]*)<\/title>/.exec(html)?.[1]?.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&') || 'Partage Trame'
+  let html = prepare(page.html)
+  document.title = titleOf(html)
   document.body.innerHTML = `<div class="bar"><img src="icon.svg" alt="">Partage Trame chiffré, déchiffré dans ton navigateur${expires ? ' · valable jusqu’au ' + new Date(expires).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}<span class="sp"></span></div>`
   if (!pdf) document.body.insertAdjacentHTML('beforeend', '<style>@media print{body{display:none}}</style>')
+  const bar = document.querySelector('.bar')!
   const f = document.createElement('iframe')
+  // un lien « toujours à jour » est redéposé au même endroit : ↻ va chercher la dernière version, sans quitter l'endroit où on lit
+  const again = document.createElement('button')
+  again.type = 'button'
+  again.textContent = '↻ Actualiser'
+  again.title = 'Récupérer la dernière version de l’auteur'
+  again.onclick = async () => {
+    again.disabled = true
+    again.textContent = '↻ Actualisation…'
+    try {
+      const next = await openPage(await fetchRetry(link.src), link.key)
+      const fresh = prepare(next.html)
+      if (fresh === html) { again.textContent = '✓ Déjà à jour'; return }
+      html = fresh
+      document.title = f.title = titleOf(html)
+      const y = f.contentWindow?.scrollY ?? 0
+      f.addEventListener('load', () => f.contentWindow?.scrollTo(0, y), { once: true })
+      const old = f.src
+      f.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
+      URL.revokeObjectURL(old)
+      again.textContent = '✓ Mis à jour'
+    } catch (e) {
+      const why = String(e instanceof Error ? e.message : e)
+      again.textContent = why === 'introuvable' ? '✕ Partage retiré' : '⚠ Échec, réessayer'
+      again.title = 'Tu lis toujours la version déjà reçue. ' + (why === 'introuvable' ? 'Le partage a été retiré.' : 'Détail : ' + why)
+    } finally {
+      again.disabled = false
+      setTimeout(() => { if (!again.disabled) again.textContent = '↻ Actualiser' }, 4000)
+    }
+  }
+  bar.append(again)
   if (pdf) {
     const print = document.createElement('button')
     print.type = 'button'
     print.textContent = '📄 PDF'
     print.title = 'Imprimer ou enregistrer en PDF'
     print.onclick = () => f.contentWindow?.print()
-    document.querySelector('.bar')!.append(print)
+    bar.append(print)
   }
   // isolé : aucun script ne peut s'y exécuter (pas de allow-scripts, et la page partagée a sa propre CSP) ;
   // allow-same-origin ne sert qu'à faire marcher les ancres # des liens [[ ]] (sans script, il ne donne accès à rien) ;

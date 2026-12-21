@@ -21,7 +21,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Liens Drive « toujours à jour » : Trame redépose le partage chiffré au même endroit (même lien) quelques secondes après une modification, au plus toutes les 30 s pendant que tu écris, quand elle est ouverte sur un de tes appareils connecté au Drive. La personne qui lit recharge la page pour voir la nouvelle version. « PDF autorisé » est rangé dans le partage chiffré ; décoché, l'impression du navigateur donne une page vide.
 - PDF et impression : plus de bandes colorées sur le bord des tableaux (c'était l'ombre qui, à l'écran, montre qu'un tableau trop large peut défiler).
 - Trame.exe : les pastilles de couleur du dessin (crayon, surligneur, fond des formes) étaient vides. Elles retrouvent leurs couleurs.
-- Lien Drive : si la lecture échoue, la page réessaie seule puis donne la cause exacte au lieu d'un vague « connexion ? ».
+- Lien Drive : la page de lecture a son bouton « ↻ Actualiser », comme les liens en direct (la dernière version arrive sans perdre l'endroit où tu lis). Si la lecture échoue, la page réessaie seule puis donne la cause exacte au lieu d'un vague « connexion ? ».
 
 ## 0.3.8
 
