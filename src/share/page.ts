@@ -71,6 +71,7 @@ main .editor{min-height:0}
 .editor td .nw,.editor th .nw{white-space:nowrap}
 /* audit 0.3.8 ter : ombre au bord du tableau qui défile, sur le fond de la carte (et non celui de l'appli : bande grise) */
 .editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}
+@media print{.editor .tableWrapper{background:none!important;overflow:visible}}
 .editor li[data-checked]>div{flex:1;min-width:0}
 .editor li[data-checked="true"]>div{color:var(--muted);text-decoration:line-through}
 .editor .callout{border-radius:10px;padding:8px 14px;margin:10px 0}

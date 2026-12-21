@@ -17,6 +17,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Pliage : si le curseur arrive dans une partie pliée (flèches, recherche, lien), elle se déplie au lieu de laisser écrire à l'aveugle. Ctrl+K propose « Tout replier » et « Tout déplier ». Ctrl+Z annule un pliage.
 - Taille d'un passage : Petit, Grand, Très grand, Énorme, relatives au texte autour (elles suivent la taille générale). « Effacer la mise en forme » les retire. La police d'une page web ou d'un Word collés n'entre pas dans la note (seules les polices de Trame sont gardées, par exemple d'une note à l'autre).
 - Les polices sont celles déjà présentes sur ton ordinateur ou ton téléphone : rien n'est téléchargé, Trame reste utilisable hors ligne.
+- PDF et impression : plus de bandes colorées sur le bord des tableaux (c'était l'ombre qui, à l'écran, montre qu'un tableau trop large peut défiler).
 
 ## 0.3.8
 

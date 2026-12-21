@@ -415,6 +415,8 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 }
 @media print{
   .side,.topbar,.toolbar,#banners,.toc,.toc-pop{display:none!important}
+  /* l'ombre « le tableau défile » est un repère d'écran : pas de bandes sur le papier ni dans le PDF */
+  .editor .tableWrapper{background:none!important;overflow:visible}
   .scroll{overflow:visible}
 }
 
