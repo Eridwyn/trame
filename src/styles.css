@@ -185,6 +185,8 @@ a.btn{color:var(--text);text-decoration:none}
 .paper .title{color:var(--note-text,var(--text))}
 [data-note-ink="light"] .scroll{--muted:#a9adc2;--border:rgba(255,255,255,.16)}
 [data-note-ink="dark"] .scroll{--muted:#5d6283;--border:rgba(0,0,0,.13)}
+/* l'ombre « le tableau défile » est peinte avec la couleur du thème : sur un fond choisi, elle ferait une bande pâle */
+[data-note-bg] .editor .tableWrapper{background:none}
 .bd-pick{display:flex;flex-direction:column;gap:8px;margin-top:6px;padding-top:10px;border-top:1px solid var(--border)}
 .bd-own{align-items:center}
 .bd-dot{box-shadow:inset 0 0 0 1px rgba(0,0,0,.18)}

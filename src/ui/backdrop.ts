@@ -88,6 +88,7 @@ export function applyBackdrop(b: Backdrop = savedBackdrop()) {
   const root = document.documentElement
   const bg = backgroundCss(b)
   if (bg) root.style.setProperty('--note-bg', bg); else root.style.removeProperty('--note-bg')
+  if (bg) root.dataset.noteBg = b.kind; else delete root.dataset.noteBg
   const bgs = backColors(b)
   const text = b.text !== 'auto' ? b.text : bgs.length ? autoText(bgs) : null
   if (text) root.style.setProperty('--note-text', text); else root.style.removeProperty('--note-text')
