@@ -4,6 +4,7 @@
  * L'accent par défaut (indigo) garde exactement les couleurs d'origine : rien n'est forcé tant qu'on n'a rien choisi.
  */
 import { h, dialog } from './dom'
+import { FONTS, TEXT_SIZES, applyFonts, saveFonts, savedFont, savedSize, fontStack } from './fonts'
 
 export type Bg = 'auto' | 'light' | 'dark' | 'sepia' | 'black'
 export const BGS: [Bg, string][] = [
@@ -133,6 +134,7 @@ let watching = false
 export function startThemes() {
   applyTheme()
   applyTextWidth()
+  applyFonts()
   if (watching) return
   watching = true
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (savedBg() === 'auto') applyTheme() })
@@ -192,7 +194,34 @@ export function themePicker(): HTMLElement {
       b.onclick = () => { saveTextWidth(w); render() }
       twRow.append(b)
     }
+    // taille et police de tout le texte des notes (sur cet appareil)
+    const fs = savedSize(), ff = savedFont()
+    const sizeRow = h('div', { class: 'tp-row tp-fs', role: 'radiogroup' })
+    sizeRow.setAttribute('aria-label', 'Taille du texte des notes')
+    for (const [id, label, scale] of TEXT_SIZES) {
+      const b = h('button', { type: 'button', class: 'tp-bg tp-w' + (id === fs ? ' on' : ''), title: 'Texte des notes : ' + label.toLowerCase() })
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(id === fs))
+      const ico = h('span', { class: 'tp-fsico', textContent: 'Aa' }); ico.setAttribute('aria-hidden', 'true')
+      ico.style.fontSize = Math.round(15 * scale * scale) + 'px'
+      b.append(ico, h('span', { textContent: label }))
+      b.onclick = () => { saveFonts(ff, id); render() }
+      sizeRow.append(b)
+    }
+    const fontRow = h('div', { class: 'tp-row tp-ff', role: 'radiogroup' })
+    fontRow.setAttribute('aria-label', 'Police du texte des notes')
+    for (const [id, label] of FONTS) {
+      const b = h('button', { type: 'button', class: 'tp-bg tp-w' + (id === ff ? ' on' : ''), title: 'Police des notes : ' + label })
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(id === ff))
+      const ico = h('span', { class: 'tp-fsico', textContent: 'Aa' }); ico.setAttribute('aria-hidden', 'true')
+      ico.style.fontFamily = fontStack(id)
+      b.append(ico, h('span', { textContent: label }))
+      b.onclick = () => { saveFonts(id, fs); render() }
+      fontRow.append(b)
+    }
     box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow,
+      h('div', { class: 'tp-label', textContent: 'Taille du texte des notes' }), sizeRow,
+      h('div', { class: 'tp-label', textContent: 'Police du texte des notes' }), fontRow,
+      h('p', { class: 'tp-hint', textContent: 'Pour un seul passage : sélectionne-le, puis le bouton Aa de la barre. Ce réglage-ci vaut pour cet appareil.' }),
       h('div', { class: 'tp-label', textContent: 'Largeur du texte des notes' }), twRow,
       h('p', { class: 'tp-hint', textContent: 'Si le sommaire n’a plus la place à côté du texte, il passe dans le bouton 📑 Sommaire.' }))
     if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
@@ -205,5 +234,5 @@ export function themePicker(): HTMLElement {
 export function openThemes() {
   // une seule fenêtre « Thème » (le sélecteur replié du tableau de bord, lui, ne compte pas)
   if (document.querySelector('.dlg .theme-pick')) return
-  void dialog({ title: '🎨 Thème', body: themePicker(), ok: 'Fermer', cancel: false })
+  void dialog({ title: '🎨 Apparence : couleurs et texte', body: themePicker(), ok: 'Fermer', cancel: false })
 }

@@ -7,11 +7,12 @@ import { collect, linksOf, cleanForShare } from './collect'
 import { makePage } from './render'
 import { makePackage, readPackage, withNewIds } from './package'
 import { sealPage, makeLink, linkHosts, publicBase } from './link'
+import { fileSig, maintainFileLinks } from './file-live'
 import { DriveLinkHost } from './drive-host'
 import { printTarget, printHtml } from '../ui/print'
 import { isDesktop } from '../platform/desktop'
 import { DesktopGoogleAuth, DESKTOP_CLIENT, desktopGoogleAvailable } from '../platform/desktop-google'
-import { loadLinks, addLink, revoke, forget, purgeExpired, isActive } from './links'
+import { loadLinks, addLink, revoke, forget, purgeExpired, isActive, setFileErr } from './links'
 // audit 0.3.8 : fenêtre du lien, QR code et création (version allégée) chargés à l'ouverture de « Partager »
 const linkUi = () => import('./p2p/ui-link')
 import { sharingStatus, onSharing } from './p2p/service'
@@ -111,14 +112,32 @@ export function openShare(app: App) {
       const on = isActive(l)
       const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}` + (l.p2p && waiting.has(l.p2p.share) ? ' (révocation en attente de connexion)' : ''))
         : !on ? 'expiré, en attente de purge' : l.expires ? `jusqu’au ${fmt(l.expires)}` : 'sans limite'
-      const kind = l.p2p ? (l.p2p.live ? 'direct, à jour' : 'direct, figé') + (l.p2p.password ? ', 🔒' : '') + (l.p2p.pdf ? ', PDF' : '') : 'Drive'
+      const kind = l.p2p ? (l.p2p.live ? 'direct, à jour' : 'direct, figé') + (l.p2p.password ? ', 🔒' : '') + (l.p2p.pdf ? ', PDF' : '')
+        : l.file ? (l.file.live ? 'Drive, à jour' : 'Drive, figé') + (l.file.pdf ? ', PDF' : '') + (l.file.live && l.file.at ? `, redéposé le ${fmt(l.file.at)}` : '')
+        : 'Drive, figé (créé avant 0.3.9)'
       const row = h('div', { class: 'sh-link' + (on ? '' : ' off') },
-        h('span', { class: 'sh-link-txt' }, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · ${kind} · créé le ${fmt(l.created)} · ${state}` })))
+        h('span', { class: 'sh-link-txt' }, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · ${kind} · créé le ${fmt(l.created)} · ${state}` }),
+          on && l.file?.live && l.file.err ? h('small', { class: 'warn', textContent: ` · ⚠ Mise à jour pas déposée : ${l.file.err}` }) : ''))
       if (on) {
         const cp = h('button', { class: 'btn small', textContent: '📋', title: 'Copier le lien' })
         cp.setAttribute('aria-label', 'Copier le lien') // audit 0.3.8 : nom lu clair, pas l'emoji
         cp.onclick = async () => { await navigator.clipboard.writeText(l.url); toast('Lien copié') }
         row.append(cp)
+        if (l.file?.live) {
+          // redépose tout de suite (et refait la connexion Google si elle a expiré : c'est un clic, la fenêtre peut s'ouvrir)
+          const up = h('button', { class: 'btn small', textContent: '↻', title: 'Redéposer maintenant la dernière version sur le Drive' })
+          up.setAttribute('aria-label', 'Redéposer maintenant')
+          up.onclick = () => busy(up, async () => {
+            const host = linkHosts.find((x) => x.id === l.host)
+            await host?.prepare?.()
+            await setFileErr(l.id, null)
+            await maintainFileLinks((id) => app.store.get(id), linkHosts, { now: true, force: l.id })
+            const after = (await loadLinks()).list.find((x) => x.id === l.id)
+            toast(after?.file?.err ? 'Pas déposé : ' + after.file.err : 'Dernière version déposée sur le Drive', 5000)
+            void renderLinks()
+          })
+          row.append(up)
+        }
         if (l.p2p) {
           const qr = h('button', { class: 'btn small', textContent: '▦', title: 'QR code (lien court)' })
           qr.setAttribute('aria-label', 'QR code (lien court)')
@@ -176,17 +195,20 @@ export function openShare(app: App) {
     const host = drive
     await host.prepare?.() // tout de suite après le clic : la fenêtre Google n'est pas bloquée
     const expires = choice.expires
-    const html = await makePage(chosen(), { title: t })
-    const { data, key } = await sealPage(html, expires)
+    const notes = chosen()
+    const html = await makePage(notes, { title: t })
+    const { data, key } = await sealPage(html, expires, choice.pdf)
+    const sig = await fileSig(notes, t, expires, choice.pdf)
     // nom neutre : le titre de la note ne doit pas se lire dans le Drive (ni chez Google)
     const src = await host.upload(data, `Trame-partage-${crypto.getRandomValues(new Uint32Array(2)).reduce((s, x) => s + x.toString(16).padStart(8, '0'), '')}.trame-lien`)
     const url = makeLink(base, src, key)
-    await addLink({ title: t, notes: chosen().length, host: host.id, src, url, expires })
+    await addLink({ title: t, notes: notes.length, host: host.id, src, url, expires, file: { key, live: choice.live, pdf: choice.pdf, noteIds: notes.map((n) => n.id), sig } })
     void renderLinks()
     const input = h('input', { class: 'dlg-in', value: url, readOnly: true })
     const copy = h('button', { class: 'btn small', textContent: '📋 Copier le lien' })
     copy.onclick = async () => { await navigator.clipboard.writeText(url); toast('Lien copié') }
-    await dialog({ title: '🔗 Lien prêt', cancel: false, ok: 'Fermer', wide: true, body: h('div', {}, h('p', { textContent: `Déposé sur ${host.name}. Toute personne qui a ce lien peut lire le partage (et seulement elle) : envoie-le comme tu veux.` }), input, copy,
+    await dialog({ title: '🔗 Lien prêt', cancel: false, ok: 'Fermer', wide: true, body: h('div', {}, h('p', { textContent: `Déposé sur ${host.name}. Toute personne qui a ce lien peut lire le partage (et seulement elle) : envoie-le comme tu veux. Il se lit même quand ton PC est éteint.` }), input, copy,
+      h('p', { class: 'muted', textContent: choice.live ? 'Toujours à jour : quand tu modifies ces notes, Trame redépose le partage sur ton Drive (quelques secondes après, Trame ouverte sur un de tes appareils). La personne qui lit recharge la page pour voir la nouvelle version.' : 'Version figée : le lien montre les notes telles qu’aujourd’hui.' }),
       h('p', { class: 'muted', textContent: expires ? `Valable jusqu’au ${fmt(expires)}. Tu peux le révoquer avant dans « Mes liens de partage ».` : 'Sans limite de durée : pense à le révoquer quand il ne sert plus (« Mes liens de partage »).' })) })
   })
   bPdf.onclick = () => busy(bPdf, async () => {
@@ -213,6 +235,11 @@ async function addDriveHost() {
   if (linkHosts.some((x) => x.id === 'drive')) return
   if (!isDesktop()) { linkHosts.push(new DriveLinkHost()); return }
   if (await desktopGoogleAvailable()) linkHosts.push(new DriveLinkHost({ auth: new DesktopGoogleAuth(), clientId: () => DESKTOP_CLIENT }))
+}
+
+/** Liens Drive « toujours à jour » : redéposés quand leurs notes changent (appelé avec l'entretien des partages). */
+export function keepFileLinks(getNote: Parameters<typeof maintainFileLinks>[0], now = false) {
+  return maintainFileLinks(getNote, linkHosts, { now })
 }
 
 /** Purge des liens expirés : au démarrage puis toutes les heures. */

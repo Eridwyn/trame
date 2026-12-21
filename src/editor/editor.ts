@@ -5,6 +5,8 @@ import { Placeholder } from '@tiptap/extensions'
 import { schemaExtensions } from './schema'
 import { NoteLinkSuggest } from './notelink-suggest'
 import { FindHighlight } from './find'
+import { TocFlash } from './toc'
+import { FoldView } from './fold'
 import { MarkdownExtras } from './markdown'
 import * as assets from '../store/assets'
 import { ctx } from './context'
@@ -22,6 +24,8 @@ export function createEditor(el: HTMLElement, onChange: () => void): Editor {
       NoteLinkSuggest,
       FindHighlight,
       MarkdownExtras,
+      TocFlash,
+      FoldView,
     ],
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
     editorProps: {

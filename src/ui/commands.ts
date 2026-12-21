@@ -6,6 +6,7 @@ import { openImport, exportBackup } from './import'
 import { openVaultSettings, lockNow } from './lock'
 import { openModules, openCommandes } from '../modules/ui'
 import { openDesktopDownload, REPO } from './desktop-download'
+import { FONTS, TEXT_SIZES, saveFonts, savedFont, savedSize } from './fonts'
 import { openThemes, saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENTS, TEXT_WIDTHS, type Bg } from './themes'
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
@@ -88,6 +89,21 @@ export function appCommands(): Command[] {
         openThemes()
       },
     },
+    {
+      name: 'taille', icon: '🔠', label: 'Taille du texte des notes : petite, normale, grande, très grande', also: ['police', 'zoom', 'agrandir', 'texte'],
+      args: [...TEXT_SIZES.map(([id, l]) => ({ name: id, label: 'Taille : ' + l })), ...FONTS.map(([id, l]) => ({ name: id, label: 'Police : ' + l }))],
+      run: (_a, arg) => {
+        const k = fold(arg)
+        const s = TEXT_SIZES.find(([id, l]) => id === k || fold(l) === k)
+        if (s) { saveFonts(savedFont(), s[0]); toast('Taille du texte : ' + s[1]); return }
+        const f = FONTS.find(([id, l]) => id === k || fold(l) === k)
+        if (f) { saveFonts(f[0], savedSize()); toast('Police des notes : ' + f[1]); return }
+        openThemes()
+      },
+    },
+    { name: 'tout-replier', icon: '▸', label: 'Tout replier : titres, blocs dépliants, images de la note', also: ['plier', 'replier', 'fold'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().foldAll(true).run() } },
+    { name: 'tout-deplier', icon: '▾', label: 'Tout déplier dans la note', also: ['deplier', 'deplie', 'unfold'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().foldAll(false).run() } },
+    { name: 'bloc-depliant', icon: '▸', label: 'Bloc dépliant (repliable) à l’endroit du curseur', also: ['toggle', 'repliable'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().focus().toggleFoldBlock().run() } },
     { name: 'importer', icon: '⇪', label: 'Importer : sauvegarde, Obsidian, dossier', also: ['restaurer'], when: (a) => !a.readOnly, run: (a) => void openImport(a) },
     { name: 'sauvegarder', icon: '💾', label: 'Télécharger une sauvegarde chiffrée (.zip)', also: ['export', 'backup'], run: (a) => void exportBackup(a) },
     { name: 'capturer', icon: '📥', label: 'Capturer une page web, un Word ou un PDF', also: ['web', 'clip'], mod: 'web', when: (a) => !a.readOnly, run: (a) => void openClipper(a) },

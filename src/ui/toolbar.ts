@@ -15,6 +15,7 @@ import { openCommandes } from '../modules/ui'
 import { letter, ctrlKey, headingKey } from './keys'
 import { openShortcuts } from './shortcuts'
 import { closeAI } from './lazy'
+import { textMenu } from './textmenu'
 
 export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
 export const FG_COLORS = ['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
@@ -193,6 +194,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: '<code>&lt;/&gt;</code>', title: 'Code dans le texte (Ctrl+E)', run: (e) => c(e).toggleCode().run(), active: (e) => e.isActive('code') },
     { label: 'x²', title: 'Exposant', run: (e) => c(e).toggleSuperscript().run(), active: (e) => e.isActive('superscript') },
     { label: 'x₂', title: 'Indice', run: (e) => c(e).toggleSubscript().run(), active: (e) => e.isActive('subscript') },
+    textMenu(editor),
     palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => (col ? c(editor).setColor(col).run() : c(editor).unsetColor().run()), 'fgpal', true),
     { label: '💬', title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
     palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => (col ? c(editor).setHighlight({ color: col }).run() : c(editor).unsetHighlight().run()), 'hlpal', true),
@@ -213,6 +215,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: '💡', title: 'Encadré info', run: (e) => c(e).toggleCallout('info').run(), active: (e) => e.isActive('callout', { kind: 'info' }) },
     { label: '⚠️', title: 'Encadré attention', run: (e) => c(e).toggleCallout('warn').run(), active: (e) => e.isActive('callout', { kind: 'warn' }) },
     { label: '✅', title: 'Encadré validé', run: (e) => c(e).toggleCallout('ok').run(), active: (e) => e.isActive('callout', { kind: 'ok' }) },
+    { label: '▸', title: 'Bloc dépliant : la première ligne reste visible, le reste se replie (sur la sélection : la met dedans)', run: (e) => c(e).toggleFoldBlock().run(), active: (e) => e.isActive('foldBlock') },
     { label: '―', title: 'Séparateur', run: (e) => c(e).setHorizontalRule().run() },
     '|',
     { label: '▦', title: 'Insérer un tableau (3 × 3 avec en-tête)', run: (e) => c(e).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
@@ -276,6 +279,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: alignIcon('center'), title: 'Centrée', run: () => setMedia({ align: 'center' }), active: () => selectedMedia(editor)?.attrs.align === 'center' },
     { label: alignIcon('right'), title: 'À droite', run: () => setMedia({ align: 'right' }), active: () => selectedMedia(editor)?.attrs.align === 'right' },
     '|',
+    { label: '▴ Replier', title: 'Replier l’image : une seule ligne dans la note (cliquer dessus pour la réafficher)', run: () => setMedia({ folded: !selectedMedia(editor)?.attrs.folded }), active: () => !!selectedMedia(editor)?.attrs.folded, enabled: () => ['image', 'drawing'].includes(selectedMedia(editor)?.type.name ?? '') },
     { label: '💬 Légende', title: 'Ajouter / modifier la légende', run: async () => { const n = selectedMedia(editor); if (!n) return; const t = await dialog({ title: 'Légende', input: n.attrs.caption || '', ok: 'OK' }); if (t !== null) setMedia({ caption: t.trim() || null }) } },
     { mod: 'dessin', label: '✏️ Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
   ]

@@ -48,6 +48,8 @@ export function askLinkOptions(driveName: string | null): Promise<LinkChoice | n
     pw.onchange = async () => { pwBox.hidden = !pw.checked; if (pw.checked && !pw1.value) { pw1.value = proposed = await suggestPassword(); advise() } }
     gen.onclick = async () => { pw1.value = proposed = await suggestPassword(); advise() }
     const err = h('p', { class: 'warn small', role: 'alert' })
+    const pwRow = h('div', {}, h('label', {}, pw, ' Protéger par un mot de passe'), pwBox)
+    const driveNote = h('p', { class: 'muted small', hidden: true, textContent: 'Déposé sur ton Drive : lisible même quand ton PC est éteint. « Toujours à jour » : Trame redépose le partage après tes modifications, quand elle est ouverte sur un de tes appareils. Pas de mot de passe possible dans ce mode (seule la clé dans le lien protège le partage).' })
     const lead = h('p', { class: 'muted small p2p-lead', textContent: 'La version complète n’arrive que si Trame est ouverte sur un de tes appareils. Sinon, la personne lit une version allégée.' })
     const body = h('div', { class: 'p2p-opts' },
       h('label', { class: 'section-label', textContent: 'Durée' }), dur,
@@ -57,10 +59,16 @@ export function askLinkOptions(driveName: string | null): Promise<LinkChoice | n
       h('div', { class: 'section-label', textContent: 'Options' }),
       h('label', {}, pdf, ' Autoriser l’impression et le téléchargement en PDF'),
       h('p', { class: 'muted small', textContent: 'Décoché : le bouton PDF et l’impression sont retirés de la page, ce qui gêne la copie sans l’empêcher (une capture d’écran reste possible).' }),
-      h('label', {}, pw, ' Protéger par un mot de passe'), pwBox,
+      pwRow,
       driveName ? h('div', {}, h('div', { class: 'section-label', textContent: 'Servi par' }), via) : null,
-      lead, limitsBox, err)
-    via.onchange = () => { limitsBox.hidden = lead.hidden = via.value !== 'p2p' }
+      driveNote, lead, limitsBox, err)
+    via.onchange = () => {
+      const drive = via.value === 'drive'
+      limitsBox.hidden = lead.hidden = drive
+      // le dépôt sur Drive ne sait pas protéger par mot de passe : l'option n'est pas proposée (avant 0.3.9, elle était ignorée)
+      pwRow.hidden = drive; driveNote.hidden = !drive
+      if (drive) { pw.checked = false; pwBox.hidden = true; err.textContent = '' }
+    }
     // mot de passe trop court : la fenêtre reste ouverte, avec l'erreur sous les options et le champ à corriger
     const validate = () => {
       if (pw.checked && pw1.value.length < 8) { err.textContent = 'Mot de passe trop court : au moins 8 caractères (ou clique 🎲 Proposer).'; pw1.focus(); return false }
@@ -76,7 +84,7 @@ export function askLinkOptions(driveName: string | null): Promise<LinkChoice | n
     void dialog({ title: '🔗 Créer un lien', body, ok: 'Créer le lien', wide: true, validate }).then((r) => {
       if (r === null) return res(null)
       const ms = DURATIONS[+dur.value][1]
-      res({ expires: ms === null ? null : Date.now() + ms, live: live.checked, pdf: pdf.checked, password: pw.checked ? pw1.value : undefined, via: via.value === 'drive' ? 'drive' : 'p2p' })
+      res({ expires: ms === null ? null : Date.now() + ms, live: live.checked, pdf: pdf.checked, password: pw.checked && via.value !== 'drive' ? pw1.value : undefined, via: via.value === 'drive' ? 'drive' : 'p2p' })
     })
   })
 }

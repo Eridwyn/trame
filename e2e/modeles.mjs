@@ -60,6 +60,8 @@ try {
   ok(await page.isHidden('#tplbar'), 'pas de bandeau sur une note ordinaire')
   // le modèle personnalisé remplace celui de Trame dans la liste
   await palette('/modele')
+  // la liste se remplit en deux temps (modèles de Trame, puis ceux du dossier Modèles) : on attend qu'elle soit posée
+  await page.waitForFunction(() => [...document.querySelectorAll('.tpl-card')].filter((c) => c.textContent.includes('Procédure')).length === 1, null, { timeout: 3000 }).catch(() => {})
   ok((await page.$$('.tpl-card:has-text("Procédure")')).length === 1, 'pas de doublon « Procédure »')
   await page.keyboard.press('Escape')
 

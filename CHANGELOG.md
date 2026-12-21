@@ -2,6 +2,27 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.9
+
+### En bref
+
+- **Le sommaire t'amène au bon titre** : dans une note avec des captures, un clic dans le sommaire pouvait s'arrêter plusieurs écrans trop haut (les images qui se chargeaient en route poussaient le titre). Le titre visé est maintenant suivi jusqu'à ce que la page soit stable, et c'est bien lui qui reste allumé dans le sommaire.
+- **Taille et police du texte** : dans « 🎨 Apparence » (tableau de bord, ⚙ ou `/taille` dans Ctrl+K), choisis la taille (petite à très grande) et la police (livre, très lisible, manuscrite, chasse fixe…) de toutes tes notes, sur cet appareil. Pour un seul passage, sélectionne-le puis le nouveau bouton **Aa** de la barre : ça, c'est enregistré dans la note.
+- **Plier et déplier, comme dans Notion** : une flèche à gauche de chaque titre cache tout ce qu'il y a dessous jusqu'au titre suivant. Nouveau **bloc dépliant** (bouton ▸ de la barre) : sa première ligne reste visible, le reste se cache. Une image ou un dessin se réduit à une ligne (▴ en haut à droite), et n'est même pas chargé tant qu'il est replié. C'est enregistré dans la note ; le PDF, l'impression et les liens partagés montrent tout.
+- **Liens déposés sur ton Drive** : « Toujours à jour » marche enfin, le lien suit tes modifications et se lit même PC éteint. La page a son bouton 📄 PDF quand tu l'autorises. Le mot de passe, qui n'était pas appliqué dans ce mode, n'est plus proposé (refais un lien en direct si tu en veux un). Les liens Drive créés avant restent figés.
+
+### Détails
+
+- Sommaire : un clic sur un titre éloigné saute directement dessus (le défilement doux reste pour les titres proches, et disparaît si Windows demande moins d'animations). Le recalage s'arrête dès que tu fais défiler toi-même. Le titre cliqué clignote bien, et reste allumé même tout en bas de la note, où il ne peut pas monter jusqu'en haut.
+- Sommaire : cliquer sur un titre qui est dans une partie pliée la déplie.
+- Pliage : si le curseur arrive dans une partie pliée (flèches, recherche, lien), elle se déplie au lieu de laisser écrire à l'aveugle. Ctrl+K propose « Tout replier » et « Tout déplier ». Ctrl+Z annule un pliage.
+- Taille d'un passage : Petit, Grand, Très grand, Énorme, relatives au texte autour (elles suivent la taille générale). « Effacer la mise en forme » les retire. La police d'une page web ou d'un Word collés n'entre pas dans la note (seules les polices de Trame sont gardées, par exemple d'une note à l'autre).
+- Les polices sont celles déjà présentes sur ton ordinateur ou ton téléphone : rien n'est téléchargé, Trame reste utilisable hors ligne.
+- Liens Drive « toujours à jour » : Trame redépose le partage chiffré au même endroit (même lien) quelques secondes après une modification, au plus toutes les 30 s pendant que tu écris, quand elle est ouverte sur un de tes appareils connecté au Drive. La personne qui lit recharge la page pour voir la nouvelle version. « PDF autorisé » est rangé dans le partage chiffré ; décoché, l'impression du navigateur donne une page vide.
+- PDF et impression : plus de bandes colorées sur le bord des tableaux (c'était l'ombre qui, à l'écran, montre qu'un tableau trop large peut défiler).
+- Trame.exe : les pastilles de couleur du dessin (crayon, surligneur, fond des formes) étaient vides. Elles retrouvent leurs couleurs.
+- Lien Drive : la page de lecture a son bouton « ↻ Actualiser », comme les liens en direct (la dernière version arrive sans perdre l'endroit où tu lis). Si la lecture échoue, la page réessaie seule puis donne la cause exacte au lieu d'un vague « connexion ? ».
+
 ## 0.3.8
 
 ### En bref

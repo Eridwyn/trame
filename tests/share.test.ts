@@ -124,7 +124,7 @@ describe('lien chiffré', () => {
     expect(link).toBe(`https://trame.pages.dev/lire.html#1.d1AbC_d-9.${key}`)
     const p = parseLink(new URL(link).hash)!
     expect(p.src).toEqual({ kind: 'drive', id: '1AbC_d-9' })
-    expect(await openPage(data, p.key)).toEqual({ html: '<p>Secret VLAN</p>', expires: null })
+    expect(await openPage(data, p.key)).toEqual({ html: '<p>Secret VLAN</p>', expires: null, pdf: true })
     const other = (await sealPage('x')).key
     await expect(openPage(data, other)).rejects.toThrow()
   })

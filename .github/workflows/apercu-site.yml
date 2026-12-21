@@ -30,6 +30,8 @@ jobs:
         env:
           VITE_PUBLIC_URL: https://${{ env.BRANCHE }}.trame-30o.pages.dev/app/
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          # clé d'API publique (lecture des liens déposés sur Drive) : sans elle, lire.html reçoit un 403 de Google
+          VITE_GOOGLE_API_KEY: ${{ vars.GOOGLE_API_KEY || secrets.GOOGLE_API_KEY }}
       - name: Page d'accueil à la racine, appli sous /app/
         run: node scripts/site.mjs
       - name: wrangler (tools/deploy)

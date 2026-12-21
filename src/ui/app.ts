@@ -37,7 +37,7 @@ import { forgetTemplates } from '../modules/commandes'
 import { renderTemplateBar, openTemplatePicker, openOrganize, openAI } from './lazy'
 import { openCodeToCommand } from '../modules/ui'
 import { isTemplateFolder, userTemplates, instantiate, autoValues, JOURNAL_TPL } from '../templates/templates'
-import { openShare, startLinkPurge } from '../share/ui'
+import { openShare, startLinkPurge, keepFileLinks } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { wireShortcuts } from './shortcuts'
 import { wireSideKeys, rekeyFocus } from './sidekeys'
@@ -246,7 +246,10 @@ export class App {
       force ||= now
       if (running) { again = true; return }
       const f = force; force = false
-      running = import('../share/p2p/maintain').then((m) => m.maintainServed((id) => this.store.get(id), { now: f }))
+      const get = (id: string) => this.store.get(id)
+      running = import('../share/p2p/maintain').then((m) => m.maintainServed(get, { now: f }))
+        // liens déposés sur le Drive « toujours à jour » : redéposés après les modifications
+        .then(async (due) => { const d2 = await keepFileLinks(get, f).catch((e) => { console.warn('Trame : liens Drive', e); return null }); return due === null ? d2 : d2 === null ? due : Math.min(due, d2) })
         .then((due) => { clearTimeout(later); if (due !== null) later = setTimeout(() => keepServed(), due + 200) })
         .catch((e) => console.warn('Trame : partages servis', e))
         .finally(() => { running = null; if (again) { again = false; keepServed() } })

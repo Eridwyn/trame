@@ -39,9 +39,10 @@ try {
   const y = await p.evaluate(() => { const s = document.querySelector('#scroll').getBoundingClientRect().top; const h = [...document.querySelectorAll('.editor h2')].find((x) => x.textContent === 'Routage'); return h.getBoundingClientRect().top - s })
   ok(y >= 0 && y < 60, 'clic : le titre « Routage » arrive en haut (' + Math.round(y) + ' px)')
   ok(await active('#toc') === 'Routage', 'titre cliqué surligné')
+  ok(await p.evaluate(() => [...document.querySelectorAll('.editor h2')].find((x) => x.textContent === 'Routage').classList.contains('toc-flash')), 'le titre cliqué clignote')
 
   // défilement à la main : le surlignage suit
-  await p.evaluate(() => { const h = [...document.querySelectorAll('.editor h3')].find((x) => x.textContent === 'Ports'); const s = document.querySelector('#scroll'); s.scrollTop += h.getBoundingClientRect().top - s.getBoundingClientRect().top - 20 })
+  await p.evaluate(() => { const h = [...document.querySelectorAll('.editor h3')].find((x) => x.textContent === 'Ports'); const s = document.querySelector('#scroll'); s.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); s.scrollTop += h.getBoundingClientRect().top - s.getBoundingClientRect().top - 20 })
   await p.waitForTimeout(250)
   ok(await active('#toc') === 'Ports', 'défilement : « Ports » surligné')
   await p.evaluate(() => { const s = document.querySelector('#scroll'); s.scrollTop = s.scrollHeight })
@@ -103,6 +104,37 @@ try {
   await p.click('#tocPop .toc-a:has-text("Ports")')
   await p.waitForTimeout(900)
   ok(await p.isHidden('#tocPop'), 'téléphone : menu refermé')
+
+  // note avec des captures (chargées à la demande) : elles se chargent en route et poussaient le titre vers le bas
+  await p.setViewportSize({ width: 1600, height: 900 })
+  await p.click('#newNote')
+  await p.fill('#title', 'Sommaire et captures')
+  const png = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d'); g.fillStyle = '#58c'; g.fillRect(0, 0, 1200, 900); return c.toDataURL('image/png') })
+  const sec = '<p>' + 'Texte de remplissage. '.repeat(40) + '</p>'
+  let doc = ''
+  for (let i = 1; i <= 12; i++) doc += `<h2>Partie ${i}</h2>${sec}<img src="${png}">${sec}`
+  await p.evaluate((h) => window.trame.editor.commands.setContent(h, { emitUpdate: true }), doc)
+  await p.waitForTimeout(500)
+  await p.evaluate(() => { document.querySelector('#scroll').scrollTop = 0 })
+  await p.waitForTimeout(400)
+  const enAttente = await p.$$eval('.editor .tr-media img', (a) => a.filter((i) => !i.getAttribute('src')).length)
+  ok(enAttente >= 8, 'captures loin de l’écran pas encore chargées (' + enAttente + ')')
+  const ecart = (t) => p.evaluate((t) => { const s = document.querySelector('#scroll').getBoundingClientRect().top; const h = [...document.querySelectorAll('.editor h2')].find((x) => x.textContent === t); return Math.round(h.getBoundingClientRect().top - s) }, t)
+  for (const n of [9, 3, 12, 6, 7]) {
+    await p.click(`#toc .toc-a:text-is("Partie ${n}")`)
+    await p.waitForTimeout(1200)
+    const y = await ecart('Partie ' + n)
+    ok(y >= 0 && y < 60, `captures : « Partie ${n} » arrive en haut (${y} px)`)
+    ok(await active('#toc') === 'Partie ' + n, `captures : « Partie ${n} » surligné`)
+  }
+  // tout en bas : le titre cliqué reste surligné même s'il ne peut pas monter jusqu'en haut
+  await p.evaluate(() => { const s = document.querySelector('#scroll'); s.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 })); s.scrollTop = s.scrollHeight })
+  await p.waitForTimeout(300)
+  await p.evaluate(() => window.trame.editor.commands.insertContentAt(window.trame.editor.state.doc.content.size, '<h2>Annexe</h2><p>court</p>'))
+  await p.waitForTimeout(400)
+  await p.click('#toc .toc-a:text-is("Partie 12")')
+  await p.waitForTimeout(1200)
+  ok(await active('#toc') === 'Partie 12', 'en bas de note : le titre cliqué reste surligné (pas « Annexe »)')
   ok(!errors.length, 'aucune erreur ' + errors.join(' | '))
 } catch (e) { console.log('ECHEC', e.message); await p.screenshot({ path: 'e2e/out-sommaire-echec.png' }); process.exitCode = 1 }
 finally { await b.close(); await srv.close() }
