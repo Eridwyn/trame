@@ -247,7 +247,12 @@ export async function copyText(text: string): Promise<boolean> {
  * Vue d'un bloc de code dans l'éditeur : barre (langage, Copier) au-dessus du <pre>.
  * La barre n'est pas du contenu : ProseMirror l'ignore (pas de saisie, pas de sélection dedans).
  */
-export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: () => ((code: string) => void) | null }) {
+/** Le bloc contient-il des {variables} à remplir ? (« ${HOME} » du shell ne compte pas) */
+export function hasVariables(code: string): boolean {
+  return /(^|[^${])\{[A-Za-zÀ-ÿ_][\wÀ-ÿ .-]*?(?:=[^{}]*)?\}/.test(code.replace(/\{\{|\}\}/g, ''))
+}
+
+export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: () => ((code: string) => void) | null; generate?: () => ((code: string) => void) | null }) {
   return ({ node, editor, getPos }: { node: PMNode; editor: { isEditable: boolean; view: import('@tiptap/pm/view').EditorView }; getPos: () => number | undefined }) => {
     let cur = node
     const dom = document.createElement('div')
@@ -273,9 +278,19 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
     cmd.className = 'cb-cmd'
     cmd.textContent = '⚡ En commande'
     cmd.title = 'Faire de ce bloc une commande à variables (IP, interfaces, VLAN… à remplir)'
-    const showCmd = () => { cmd.hidden = !opts.toCommand?.() }
-    showCmd()
-    bar.append(sel, cmd, copy)
+    // 0.3.10 : bloc avec des {variables} : « ▶ Générer » (remplir, puis copier la commande complète)
+    const gen = document.createElement('button')
+    gen.type = 'button'
+    gen.className = 'cb-gen'
+    gen.textContent = '▶ Générer'
+    gen.title = 'Remplir les {variables} de cette commande, puis la copier complète'
+    const showCmd = () => {
+      const vars = !!opts.generate?.() && hasVariables(cur.textContent)
+      gen.hidden = !vars
+      // une commande déjà à variables n'a plus besoin d'« En commande » dans la barre
+      cmd.hidden = !opts.toCommand?.() || vars
+    }
+    bar.append(sel, gen, cmd, copy)
     const pre = document.createElement('pre')
     const code = document.createElement('code')
     pre.append(code)
@@ -291,7 +306,10 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
       pre.classList.toggle('pkeep', !!cur.attrs.keep)
     }
     paint()
+    showCmd()
 
+    gen.addEventListener('mousedown', (e) => e.preventDefault())
+    gen.addEventListener('click', () => { const f = opts.generate?.(); if (f) f(cur.textContent); else showCmd() })
     sel.addEventListener('change', () => {
       const pos = getPos()
       if (pos === undefined || !editor.isEditable) { paint(); return }
@@ -322,6 +340,7 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
         if (n.type !== cur.type) return false
         cur = n
         paint()
+        showCmd()
         return true
       },
       // un clic, une touche dans la barre ne vont pas à l'éditeur

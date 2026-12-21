@@ -18,6 +18,8 @@ export const ctx = {
   readOnly: (): boolean => false,
   /** Bloc de code → commande à variables (null : module des commandes coupé) */
   codeToCommand: null as ((code: string) => void) | null,
+  /** 0.3.10 : « ▶ Générer » sur un bloc de code à {variables} : remplir puis copier la commande complète */
+  generateCommand: null as ((code: string) => void) | null,
 }
 
 /** Les liens de notes affichés se redessinent quand un titre change. */

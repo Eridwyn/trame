@@ -5,6 +5,7 @@
  */
 import { h, dialog } from './dom'
 import { FONTS, TEXT_SIZES, applyFonts, saveFonts, savedFont, savedSize, fontStack } from './fonts'
+import { applyBackdrop, backdropPicker } from './backdrop'
 
 export type Bg = 'auto' | 'light' | 'dark' | 'sepia' | 'black'
 export const BGS: [Bg, string][] = [
@@ -135,6 +136,7 @@ export function startThemes() {
   applyTheme()
   applyTextWidth()
   applyFonts()
+  applyBackdrop()
   if (watching) return
   watching = true
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (savedBg() === 'auto') applyTheme() })
@@ -218,12 +220,13 @@ export function themePicker(): HTMLElement {
       b.onclick = () => { saveFonts(id, fs); render() }
       fontRow.append(b)
     }
-    box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow,
+    box.append(h('div', { class: 'tp-label', textContent: 'Thème' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow,
       h('div', { class: 'tp-label', textContent: 'Taille du texte des notes' }), sizeRow,
       h('div', { class: 'tp-label', textContent: 'Police du texte des notes' }), fontRow,
       h('p', { class: 'tp-hint', textContent: 'Pour un seul passage : sélectionne-le, puis le bouton Aa de la barre. Ce réglage-ci vaut pour cet appareil.' }),
       h('div', { class: 'tp-label', textContent: 'Largeur du texte des notes' }), twRow,
-      h('p', { class: 'tp-hint', textContent: 'Si le sommaire n’a plus la place à côté du texte, il passe dans le bouton 📑 Sommaire.' }))
+      h('p', { class: 'tp-hint', textContent: 'Si le sommaire n’a plus la place à côté du texte, il passe dans le bouton 📑 Sommaire.' }),
+      backdropPicker())
     if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
   }
   render()

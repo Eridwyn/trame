@@ -122,6 +122,9 @@ export async function openCommandes(editor: Editor, startId?: string) {
     const ed = h('button', { class: 'btn', textContent: '✎ Modifier' })
     const del = h('button', { class: 'btn', textContent: '🗑' , title: 'Supprimer le modèle' })
     ins.onclick = () => { insert(editor, out.textContent ?? '', asCode.checked); close() }
+    // 0.3.10 : le modèle tel quel (avec ses {variables}) dans la note : son bouton « ▶ Générer » le remplit plus tard
+    const insVars = h('button', { class: 'btn', textContent: '📌 Dans la note, à remplir', title: 'Mettre cette commande dans la note avec ses {variables} : le bouton « ▶ Générer » du bloc la remplira et la copiera', disabled: !editor.isEditable || !vars.length })
+    insVars.onclick = () => { insert(editor, t.body, true); close() }
     copy.onclick = async () => { await navigator.clipboard.writeText(out.textContent ?? ''); toast('Copié') }
     ed.onclick = () => edit(t)
     del.onclick = async () => {
@@ -136,7 +139,7 @@ export async function openCommandes(editor: Editor, startId?: string) {
       vars.length ? form : h('p', { class: 'muted', textContent: 'Ce modèle n’a pas de variable.' }),
       h('div', { class: 'section-label', textContent: 'Résultat' }), out,
       h('label', { class: 'cm-opt' }, asCode, ' insérer en bloc de code'),
-      h('div', { class: 'dlg-btns' }, del, ed, copy, ins))
+      h('div', { class: 'dlg-btns' }, del, ed, insVars, copy, ins))
     update()
     ;(form.querySelector('input,select') as HTMLElement | null)?.focus()
   }
@@ -166,6 +169,52 @@ export async function openCommandes(editor: Editor, startId?: string) {
 
   renderList()
   if (selText && !chosen) edit(newTemplate('', selText)); else show()
+}
+
+// ------------------------------------------------------------------ « ▶ Générer » dans une note (0.3.10)
+/** « ${HOME} » du shell n'est pas une variable Trame : masqué avant, remis après. */
+const SHELL = /\$\{/g, SHELL_MARK = '$\u0001'
+/** Les variables d'un bloc de commande écrit dans une note. */
+export const blockVars = (code: string) => parseVars(code.replace(SHELL, SHELL_MARK))
+/** La commande complète, variables remplies. */
+export const fillBlock = (code: string, values: Record<string, string>) => fill(code.replace(SHELL, SHELL_MARK), values).split(SHELL_MARK).join('${')
+
+/**
+ * Bloc de commande d'une note avec des {variables} : un champ par variable (valeurs gardées pendant la
+ * session, comme dans 🧩), la commande complète en direct, et « Copier la commande ».
+ */
+export async function openGenerate(code: string) {
+  const vars = blockVars(code)
+  const values: Record<string, string> = Object.fromEntries(vars.map((v) => [v.name, lastValues[v.name] ?? v.def]))
+  const out = h('pre', { class: 'cm-out' })
+  const update = () => { out.textContent = fillBlock(code, values) }
+  const form = h('div', { class: 'cm-form' })
+  let first: HTMLElement | null = null
+  for (const v of vars) {
+    let input: HTMLInputElement | HTMLSelectElement
+    if (v.choices) {
+      input = h('select', { class: 'dlg-in' })
+      for (const c of v.choices) input.append(h('option', { value: c, textContent: c || '(rien)' }))
+    } else input = h('input', { class: 'dlg-in', placeholder: v.def || v.name, spellcheck: false })
+    input.value = values[v.name]
+    input.oninput = input.onchange = () => { values[v.name] = input.value; lastValues[v.name] = input.value; update() }
+    first ??= input
+    form.append(h('label', {}, h('span', { textContent: v.name }), input))
+  }
+  update()
+  const body = h('div', { class: 'cm-gen' }, form, h('div', { class: 'section-label', textContent: 'Commande complète' }), out,
+    h('p', { class: 'muted small', textContent: 'Entrée ou « Copier » : la commande part dans le presse-papiers. Les valeurs sont gardées jusqu’à la fermeture de Trame.' }))
+  body.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); (body.closest('.dlg')?.querySelector('.dlg-btns .primary') as HTMLElement | null)?.click() }
+  })
+  const ok = await dialog({ title: '▶ Générer la commande', body, ok: '📋 Copier la commande', wide: true, focus: first })
+  if (!ok) return
+  const text = out.textContent ?? ''
+  const empty = vars.filter((v) => !values[v.name]).map((v) => v.name)
+  const { copyText } = await import('../editor/code')
+  const done = await copyText(text)
+  toast(!done ? 'Copie impossible : sélectionne la commande puis Ctrl+C'
+    : empty.length ? `Commande copiée (à compléter : ${empty.join(', ')})` : 'Commande copiée ✅', 4000)
 }
 
 export function insert(editor: Editor, text: string, asCode: boolean) {

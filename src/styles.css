@@ -173,6 +173,17 @@ a.btn{color:var(--text);text-decoration:none}
 .pal input[type=color]{width:28px;height:26px;border:none;background:none;padding:0;cursor:pointer}
 
 .scroll{flex:1;overflow:auto}
+/* 0.3.10 : fond des notes (couleur, dégradé, texture) et couleur du texte par défaut, réglés dans 🎨 Apparence (backdrop.ts) */
+.scroll{background:var(--note-bg,transparent)}
+.editor{color:var(--note-text,inherit)}
+.paper .title{color:var(--note-text,var(--text))}
+[data-note-ink="light"] .scroll{--muted:#a9adc2;--border:rgba(255,255,255,.16)}
+[data-note-ink="dark"] .scroll{--muted:#5d6283;--border:rgba(0,0,0,.13)}
+.bd-pick{display:flex;flex-direction:column;gap:8px;margin-top:6px;padding-top:10px;border-top:1px solid var(--border)}
+.bd-own{align-items:center}
+.bd-dot{box-shadow:inset 0 0 0 1px rgba(0,0,0,.18)}
+.bd-chip{border:1px solid var(--border)}
+.btn.small.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .paper{max-width:900px;margin:0 auto;padding:28px 40px 140px}
 /* réglage « Largeur du texte » (Thème) : titre et texte de la note plus larges ; sur téléphone, rien ne change */
 [data-textw="large"] .paper{max-width:1240px}
@@ -206,6 +217,9 @@ textarea.title{display:block;resize:none;overflow:hidden;line-height:1.25;field-
 .editor .ProseMirror[contenteditable=false] .cb-lang{pointer-events:none;opacity:.55;appearance:none;-webkit-appearance:none;cursor:default}
 .editor .cb-bar select option{color:#1d2033;background:#fff}
 .editor .cb-bar button:hover,.editor .cb-bar select:hover{background:rgba(255,255,255,.18)}
+.editor .cb-bar .cb-gen{background:var(--accent-fill);border-color:transparent;color:#fff;font-weight:600}
+.editor .cb-bar .cb-gen:hover{background:var(--accent-fill);filter:brightness(1.15)}
+.cm-gen .cm-form{margin-bottom:6px}
 .editor .cb-bar select:disabled{cursor:default;opacity:.8}
 .editor pre .hljs-keyword,.editor pre .hljs-selector-tag,.editor pre .hljs-doctag{color:var(--hl-key)}
 .editor pre .hljs-built_in,.editor pre .hljs-section,.editor pre .hljs-name,.editor pre .hljs-selector-id{color:var(--hl-fn)}

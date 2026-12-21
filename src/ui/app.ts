@@ -35,7 +35,7 @@ import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
 import { renderTemplateBar, openTemplatePicker, openOrganize, openAI } from './lazy'
-import { openCodeToCommand } from '../modules/ui'
+import { openCodeToCommand, openGenerate } from '../modules/ui'
 import { isTemplateFolder, userTemplates, instantiate, autoValues, JOURNAL_TPL } from '../templates/templates'
 import { openShare, startLinkPurge, keepFileLinks } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
@@ -365,7 +365,10 @@ export class App {
     ctx.focusEditor = () => { if (this.current) this.editor.commands.focus(null, { scrollIntoView: false }) }
     ctx.readOnly = () => this.store.readOnly
     ctx.codeToCommand = null
-    const syncCodeCmd = () => { ctx.codeToCommand = isOn('commandes') ? (code) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }) : null }
+    const syncCodeCmd = () => {
+      ctx.codeToCommand = isOn('commandes') ? (code) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }) : null
+      ctx.generateCommand = isOn('commandes') ? (code) => void openGenerate(code) : null
+    }
     syncCodeCmd(); onModules(syncCodeCmd)
     ctx.isMainEditor = (e) => e === this.editor
     ctx.editDrawing = (src, done) => {
