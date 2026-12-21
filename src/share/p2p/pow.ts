@@ -1,13 +1,14 @@
 /**
  * Preuve de travail (façon Hashcash) demandée par le point de rendez-vous avant de relayer quoi que ce soit :
- * 2 à 3 secondes de calcul pour un lecteur, rien pour une personne, mais coûteux pour un robot qui voudrait
- * inonder le point de rendez-vous. Pas de compte, pas de captcha.
+ * moins d'une seconde de calcul pour un lecteur (0.3.9 : 18 bits, tous les cœurs ; 20 bits sur un seul cœur avant,
+ * jusqu'à 20 s sur téléphone), coûteux pour un robot qui voudrait inonder le point de rendez-vous, en plus des
+ * limites par adresse. Pas de compte, pas de captcha. Le point de rendez-vous accepte tout tampon d'au moins BITS bits.
  *
  *   tampon = "<ms>.<nonce>"   valide si SHA-256("trame-rdv|<hôte>|<ms>|<nonce>") commence par BITS bits à zéro
  *
  * Ce fichier ne dépend que de WebCrypto : le point de rendez-vous (Cloudflare) l'utilise tel quel.
  */
-export const POW_BITS = 20
+export const POW_BITS = 18
 export const POW_MAX_AGE = 5 * 60_000
 
 export const powInput = (host: string, ms: number, nonce: number | string) => `trame-rdv|${host}|${ms}|${nonce}`
