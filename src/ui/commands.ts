@@ -140,6 +140,8 @@ export function openAbout() {
     h('p', {}, h('b', { textContent: `Trame ${version}` }), isDesktop() ? ' · version bureau' : ' · version web', ' · ', h('button', { class: 'link', type: 'button', textContent: '✨ Quoi de neuf', onclick: () => void showWhatsNew() })),
     h('p', { textContent: 'Carnet de notes chiffré, local d’abord : tes notes restent chez toi (ce navigateur, ton PC, ton Drive ou ton NAS), personne d’autre ne peut les lire.' }),
     h('p', {}, 'Logiciel libre sous licence AGPL-3.0. Code source : ', h('a', { href: REPO, target: '_blank', rel: 'noopener noreferrer', textContent: 'github.com/Eridwyn/trame' })),
+    // 0.3.10 : soutien facultatif, discret (jamais de fenêtre qui s'ouvre toute seule)
+    h('p', { class: 'muted small' }, 'Trame est gratuite et le restera. Si elle te rend service, tu peux soutenir son développement : ', h('a', { href: 'https://ko-fi.com/markcha', target: '_blank', rel: 'noopener noreferrer', textContent: '☕ ko-fi.com/markcha' })),
   )
   void dialog({ title: 'ℹ À propos', body, ok: 'Fermer', cancel: false })
 }

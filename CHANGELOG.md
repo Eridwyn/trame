@@ -18,6 +18,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Si le remplacement dans la synchro est coupé en route (réseau, PC éteint), Trame le termine à la synchro suivante.
 - ▶ Générer : les valeurs tapées sont gardées jusqu'à la fermeture de Trame, d'une commande à l'autre (même nom de variable, même valeur). Entrée copie directement. Un `${HOME}` de script shell n'est pas pris pour une variable.
 - Fond et couleur du texte : réglage propre à chaque appareil, comme le thème. Les textures prennent les couleurs du thème, clair comme sombre. Le PDF et les liens partagés gardent leur fond blanc.
+- « À propos » propose un lien pour soutenir Trame (Ko-fi), si tu en as envie. Rien ne s'ouvre jamais tout seul.
 - Dans le texte d'une note, Ctrl+Suppr efface toujours le mot suivant : c'est Ctrl+Maj+Suppr qui supprime la note. La liste des raccourcis (F1) le dit.
 
 ## 0.3.9
