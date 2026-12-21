@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Captures de la page d'accueil (site/captures/*.webp), toujours faites sur un coffre de DÉMONSTRATION
 // créé pour l'occasion (jamais sur de vraies notes), en clair et en sombre.
-//   node e2e/run.mjs --sans-fabrication || VITE_E2E=1 npx vite build   (fabrication e2e : window.trame)
+//   VITE_E2E=1 VITE_PUBLIC_URL=https://trame.markcha.fr/app/ npx vite build   (fabrication e2e : window.trame ; adresse publique pour le bouton « Lien à envoyer »)
 //   node scripts/captures-accueil.mjs            → site/captures/*.webp (+ PNG de contrôle dans e2e/out-captures/)
 // Demande Python 3 avec Pillow (conversion en WebP).
 import { preview } from 'vite'
@@ -49,6 +49,15 @@ const NOTES = [
   ['Labo maison', 'NAS Synology : partages', `<p>Partages SMB par service, corbeille réseau activée, instantanés tous les jours.</p>${tasks(task('Tester la restauration d’un instantané', 6))}`],
   ['Labo maison', 'Proxmox : VM de test', `<p>Une VM Windows Server et une Debian pour les TP. Réseau du labo : [[Plan d’adressage du labo]].</p>`],
   ['Formation TSSR', 'À faire', tasks(task('Rendre le TP VLAN', 1), task('Préparer l’oral de mise en situation', 8), task('Relire le cours sur les GPO', 0), task('Inscription au titre TSSR', 13), task('Réviser le subnetting', -1))],
+  ['Labo maison', 'Installer un serveur Debian', `<p>Une VM Debian 13 pour les TP réseau : installation minimale, IP fixe, SSH durci. Les étapes faites sont repliées.</p>
+<h2 data-folded>1. Préparer la VM</h2><p>2 vCPU, 2 Go de RAM, 20 Go de disque, carte réseau sur le pont vmbr1 (VLAN 30).</p>
+<h2 data-folded>2. Installer Debian</h2><p>Installation sans environnement de bureau, avec le serveur SSH.</p>{{IMG1}}
+<h2>3. Configurer le réseau</h2><p>Adresse fixe dans <code>/etc/network/interfaces</code> :</p>${code('bash', 'auto ens18\niface ens18 inet static\n    address 192.168.30.20/24\n    gateway 192.168.30.254')}
+{{IMG2}}
+<div class="tr-toggle" data-closed><p><b>Si l’interface ne monte pas</b></p><p>Vérifier le nom avec <code>ip -br link</code>, puis <code>systemctl restart networking</code>.</p></div>
+<div class="tr-toggle"><p><b>Vérifier</b></p><p><code>ping 192.168.30.254</code> puis <code>ping 1.1.1.1</code> : les deux répondent.</p></div>
+<h2 data-folded>4. Sécuriser SSH</h2><p>Clé uniquement, pas de connexion root.</p>
+<h2 data-folded>5. Sauvegarde</h2><p>Instantané Proxmox avant chaque TP.</p>`],
   ['Modèles', 'Compte rendu de TP', `<h2>{titre}</h2><p>Date : {date}</p><h3>Objectif</h3><p></p><h3>Ce qui a été fait</h3><p></p>`],
   ['Modèles', 'Fiche équipement', `<h2>{hôte}</h2><table><tbody><tr><th><p>Modèle</p></th><td><p></p></td></tr><tr><th><p>Adresse</p></th><td><p>{ip}</p></td></tr></tbody></table>`],
 ]
@@ -142,13 +151,32 @@ try {
     for (const [f, t, , pin] of notes) { const n = s.create(f, t); ids[t] = n.id; if (pin) s.update(n.id, { pinned: true }) }
     await s.flush()
     const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    /** fausse capture de terminal (image PNG dessinée ici) */
+    const term = (lines) => {
+      const c = document.createElement('canvas'); c.width = 900; c.height = 60 + lines.length * 34
+      const g = c.getContext('2d'); g.fillStyle = '#1e1f29'; g.fillRect(0, 0, c.width, c.height)
+      g.fillStyle = '#2d2f3d'; g.fillRect(0, 0, c.width, 30)
+      for (const [i, col] of ['#ff5f57', '#febc2e', '#28c840'].entries()) { g.fillStyle = col; g.beginPath(); g.arc(20 + i * 22, 15, 6, 0, 7); g.fill() }
+      g.font = '20px monospace'; g.fillStyle = '#d6dbe6'
+      lines.forEach((l, i) => g.fillText(l, 20, 70 + i * 34))
+      return c.toDataURL('image/png')
+    }
     for (const [, t, html] of notes) {
       app.open(ids[t])
       await new Promise((r) => setTimeout(r, 30))
       const body = html
         .replace(/\[\[([^\]]+)\]\]/g, (_, x) => `<a href="#note=${encodeURIComponent(ids[x])}">${esc(x)}</a>`)
         .replace('{{SCHEMA}}', `<img class="ink" src="${schema}">`)
+        .replace('{{IMG1}}', `<img src="${term(['Installing the base system...', 'Configuring apt sources', 'Select and install software', '[*] SSH server   [*] standard system utilities'])}">`)
+        .replace('{{IMG2}}', `<img src="${term(['$ ip -br a', 'lo      UNKNOWN  127.0.0.1/8', 'ens18   UP       192.168.30.20/24'])}">`)
       app.editor.commands.setContent(body, { emitUpdate: true })
+      if (t === 'Installer un serveur Debian') {
+        // la capture de la partie 3 réduite à une ligne (▴)
+        const { state } = app.editor, tr = state.tr
+        let n = 0
+        state.doc.descendants((node, pos) => { if (node.type.name === 'image' && ++n === 2) tr.setNodeMarkup(pos, undefined, { ...node.attrs, folded: true }) })
+        app.editor.view.dispatch(tr)
+      }
       app.commitEditor()
     }
     await s.flush()
@@ -184,6 +212,17 @@ try {
 
   // ---- note de cours : code coloré, encadré, liens
   await shot('note', async () => { await ouvrir('VLAN et trunk 802.1Q') }, { barre: false })
+
+  // ---- plier / déplier (titres, bloc dépliant, image réduite) avec le sommaire
+  await shot('plier', async () => { await ouvrir('Installer un serveur Debian') }, { barre: false })
+
+  // ---- Apparence : taille et police du texte
+  await shot('apparence', async () => {
+    await page.keyboard.press('Escape'); await wait(200)
+    await ouvrir('VLAN et trunk 802.1Q')
+    await page.evaluate(() => window.trame.run('taille', '')); await wait(700)
+  }, { barre: false })
+  await page.keyboard.press('Escape'); await wait(300)
 
   // ---- graphe des liens, une couleur par dossier
   await shot('graphe', async () => {
@@ -236,6 +275,17 @@ try {
   await page.waitForSelector('.ai-a .ai-ref', { timeout: 30000 })
   await wait(500)
   for (const t of ['clair', 'sombre']) { await theme(t); await wait(500); await page.screenshot({ path: join(OUT, `ia-${t}.png`), clip: await sansBarre() }); console.log('✓', `ia-${t}`) }
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); await wait(300)
+
+  // ---- partage par lien : réglages du lien (durée, à jour ou figée, PDF, mot de passe) et limites affichées
+  await ouvrir('Plan d’adressage du labo')
+  await page.click('#shareBtn')
+  await page.locator('button:has-text("Lien à envoyer")').click()
+  await page.waitForSelector('.dlg.wide .p2p-opts')
+  await page.locator('.p2p-opts label:has-text("mot de passe") input').check()
+  await page.waitForFunction(() => document.querySelector('.p2p-pw input')?.value)
+  await page.evaluate(() => { document.querySelector('.p2p-pw input').value = 'milieu-avenir-tresse-lagune' })
+  for (const t of ['clair', 'sombre']) { await theme(t); await wait(500); await page.screenshot({ path: join(OUT, `partage-${t}.png`) }); console.log('✓', `partage-${t}`) }
   // ---- conversion en WebP (largeur 2400 px au plus)
   const py = `import sys, glob, os
 from PIL import Image

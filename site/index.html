@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trame · le carnet de notes chiffré qui reste chez toi</title>
-<meta name="description" content="Trame : carnet de notes chiffré et local-first. Notes reliées, schémas réseau avec adresses IP, tableau de bord, calendrier, modèles et assistant IA. Synchro sur ton Drive, ton NAS ou kDrive. Sans compte, gratuit et open source.">
+<meta name="description" content="Trame : carnet de notes chiffré et local-first. Notes reliées, schémas réseau avec adresses IP, tableau de bord, calendrier, modèles et assistant IA. Synchro sur ton Drive, ton NAS ou kDrive, partage par lien en direct. Sans compte, gratuit et open source.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#16183f">
 <meta property="og:title" content="Trame · le carnet de notes chiffré qui reste chez toi">
@@ -59,12 +59,13 @@
     <div class="feat"><div class="ic">🏠</div><h3>Tableau de bord et <kbd>Ctrl</kbd>+<kbd>K</kbd></h3><p>Reprendre, épinglées, tâches, calendrier, calcul IP… en pleine largeur. <kbd>Ctrl</kbd>+<kbd>K</kbd> ouvre n’importe quelle note ou commande depuis le clavier.</p></div>
     <div class="feat"><div class="ic">🔗</div><h3>Notes reliées, graphe</h3><p>Tape <b>[[</b> pour lier une note à une autre ; les liens suivent la note si elle bouge. Le graphe montre tout ton carnet, une couleur par dossier.</p></div>
     <div class="feat"><div class="ic">🖧</div><h3>Schémas réseau</h3><p>Équipements avec plusieurs interfaces, adresses et VLAN, vérification des sous-réseaux et plan d’adressage automatique.</p></div>
+    <div class="feat"><div class="ic">🔠</div><h3>Plier, déplier, lire à ton aise</h3><p>Replie un titre, un bloc ou une image comme dans Notion. Choisis la taille et la police de tes notes, ou d’un seul passage avec le bouton <b>Aa</b>.</p></div>
     <div class="feat"><div class="ic">📋</div><h3>Modèles et ⚡ En commande</h3><p>Compte rendu de TP, fiche équipement ou tes propres modèles à champs. Un bloc de code devient une commande à variables en un clic.</p></div>
     <div class="feat"><div class="ic">📆</div><h3>Calendrier et à-faire</h3><p>Ajoute <b>📅 une date</b> à une case à cocher : elle arrive dans « À faire » et sur le calendrier, avec les retards en rouge.</p></div>
     <div class="feat"><div class="ic">✨</div><h3>IA avec ta clé</h3><p>Pose des questions à tes notes, résume, fais un tuto depuis tes captures, et « Ranger mes notes » propose un plan de dossiers. Claude, OpenAI ou Ollama en local.</p></div>
     <div class="feat"><div class="ic">🔒</div><h3>Chiffré, déverrouillé en un geste</h3><p>Mot de passe et clé de secours, puis code PIN, empreinte ou Windows Hello sur tes appareils. Verrouillage automatique.</p></div>
     <div class="feat"><div class="ic">☁️</div><h3>Synchro sur ton stockage</h3><p>Google Drive, ton NAS (Synology), un simple dossier, et avec Trame.exe kDrive, Nextcloud et les autres WebDAV. Le même carnet sur tous tes appareils.</p></div>
-    <div class="feat"><div class="ic">📥</div><h3>Import et partage</h3><p>Pages web, Word, PDF annotables, coffres Obsidian. Partage une note ou un dossier, liens compris, en page chiffrée ou en PDF.</p></div>
+    <div class="feat"><div class="ic">📥</div><h3>Import et partage</h3><p>Pages web, Word, PDF annotables, coffres Obsidian. Partage une note ou un dossier par un simple lien, en direct depuis ton appareil, ou par un lien déposé sur ton Drive qui reste à jour. Ou en PDF.</p></div>
   </div>
 </div></section>
 
@@ -87,11 +88,38 @@
     <div>
       <span class="kicker">Éditeur</span>
       <h3>Des notes qui se lisent comme un cours</h3>
-      <p>Titres et sommaire, tableaux, encadrés, images collées depuis une capture, et du code coloré (Cisco, PowerShell, Bash…).</p>
+      <p>Titres et sommaire (un clic t’amène au bon titre, même dans une longue note pleine de captures), tableaux, encadrés, images collées depuis une capture, et du code coloré (Cisco, PowerShell, Bash…).</p>
       <ul>
         <li><b>⚡ En commande</b> transforme une config en modèle à variables : change l’IP ou le VLAN, copie, colle</li>
         <li>Modèles de note avec des champs comme {hôte} ou {date}</li>
         <li>Largeur du texte au choix, jusqu’à la pleine largeur</li>
+      </ul>
+    </div>
+  </div>
+  <div class="duo">
+    <div class="pic"><picture><source srcset="captures/plier-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/plier-clair.webp" width="2280" height="1800" loading="lazy" alt="Une procédure dans Trame : les étapes déjà faites sont repliées sous leur titre, une capture est réduite à une ligne et un bloc dépliant est fermé, avec le sommaire à droite"></picture></div>
+    <div>
+      <span class="kicker">Plier et déplier</span>
+      <h3>Une longue procédure, sans t’y perdre</h3>
+      <p>Replie ce que tu as déjà fait et garde sous les yeux l’étape en cours, comme dans Notion.</p>
+      <ul>
+        <li>Une flèche devant chaque titre cache tout ce qu’il y a dessous, jusqu’au titre suivant</li>
+        <li>Le <b>bloc dépliant</b> ▸ : sa première ligne reste visible, le reste se cache</li>
+        <li>Une image ou un dessin se réduit à une ligne, et n’est même pas chargé tant qu’il est replié</li>
+        <li>C’est enregistré dans la note ; le PDF, l’impression et les liens partagés montrent tout</li>
+      </ul>
+    </div>
+  </div>
+  <div class="duo flip">
+    <div class="pic"><picture><source srcset="captures/apparence-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/apparence-clair.webp" width="2280" height="1800" loading="lazy" alt="La fenêtre Apparence de Trame : fond, couleur, taille du texte, police et largeur des notes"></picture></div>
+    <div>
+      <span class="kicker">Apparence</span>
+      <h3>Le texte à ta taille, dans ta police</h3>
+      <p>Dans <b>🎨 Apparence</b> (ou <code>/taille</code> dans <kbd>Ctrl</kbd>+<kbd>K</kbd>), choisis la taille, de petite à très grande, et la police de toutes tes notes : livre, très lisible, manuscrite, chasse fixe…</p>
+      <ul>
+        <li>Pour un seul passage, sélectionne-le puis le bouton <b>Aa</b> de la barre : c’est gardé dans la note</li>
+        <li>Fond clair, sombre, papier ou nuit noire, couleur des boutons, largeur du texte</li>
+        <li>Les polices sont celles de ton appareil : rien à télécharger, Trame marche hors ligne</li>
       </ul>
     </div>
   </div>
@@ -137,6 +165,20 @@
       <p>Une note, une commande (<code>/graphe</code>, <code>/theme sombre</code>, <code>/modele</code>…) ou une nouvelle note : tape trois lettres et Entrée. La recherche tolère les fautes de frappe et classe les résultats.</p>
     </div>
   </div>
+  <div class="duo">
+    <div class="pic"><picture><source srcset="captures/partage-sombre.webp" media="(prefers-color-scheme: dark)"><img src="captures/partage-clair.webp" width="2400" height="1500" loading="lazy" alt="La fenêtre « Créer un lien » de Trame : durée, toujours à jour ou version figée, PDF, mot de passe, et les limites expliquées"></picture></div>
+    <div>
+      <span class="kicker">Partage</span>
+      <h3>Un lien, et c’est lu</h3>
+      <p>Envoie un lien par Teams, WhatsApp ou mail. La personne lit tout de suite une version allégée rangée dans le lien (texte, schémas, aperçus), puis la version complète arrive en direct de ton appareil, sans que le contenu passe par un serveur ni par ton Drive.</p>
+      <ul>
+        <li>Durée au choix, toujours à jour ou figé, PDF autorisé ou non, mot de passe, QR code</li>
+        <li>Révocable à tout moment : le lien ne s’ouvre plus, version allégée comprise</li>
+        <li>Ou un lien déposé sur ton Drive : toujours à jour, lisible même PC éteint, avec ↻ Actualiser et 📄 PDF si tu l’autorises</li>
+        <li>Les limites sont dites franchement : version complète seulement quand Trame est ouverte chez toi, et certains réseaux d’entreprise bloquent le direct</li>
+      </ul>
+    </div>
+  </div>
 </div></section>
 
 <section id="vie-privee" class="privee"><div class="wrap">
@@ -146,7 +188,7 @@
     <p>Trame n’a pas de serveur de données. Seule l’application est en ligne ; ton carnet reste sur tes appareils et sur le stockage que tu choisis.</p>
   </div>
   <div class="grid">
-    <div class="feat"><div class="ic">🏠</div><h3>Rien d’hébergé chez nous</h3><p>Pas de compte, pas de publicité, pas de pistage. La synchro se fait directement entre ton appareil et ton Drive, ton NAS ou ton dossier.</p></div>
+    <div class="feat"><div class="ic">🏠</div><h3>Rien d’hébergé chez nous</h3><p>Pas de compte, pas de publicité, pas de pistage. La synchro se fait directement entre ton appareil et ton Drive, ton NAS ou ton dossier. Les liens de partage passent par un petit point de rendez-vous qui ne voit aucun contenu (<a href="confidentialite">ce qu’il garde</a>).</p></div>
     <div class="feat"><div class="ic">🔐</div><h3>Tout est chiffré</h3><p>Ton carnet est chiffré sur ton appareil (AES-256, clé tirée de ton mot de passe avec Argon2id) avant d’aller où que ce soit. Ton Drive ne voit que des fichiers illisibles.</p></div>
     <div class="feat"><div class="ic">📖</div><h3>Open source</h3><p>Tout le code est public sous licence <a href="https://github.com/Eridwyn/trame/blob/main/LICENSE" rel="noopener">AGPL-3.0</a> : chacun peut vérifier ce que fait Trame. <a href="confidentialite">Politique de confidentialité</a>.</p></div>
   </div>
