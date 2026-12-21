@@ -2,6 +2,24 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.10
+
+### En bref
+
+- **Une vraie poubelle rouge** : le bouton pour supprimer la note, en haut à droite de « Partager », est maintenant un bouton rouge « Supprimer » qu'on ne peut pas rater. La note part dans la corbeille et tu peux annuler juste après. Au clavier : **Ctrl+Maj+Suppr** (ou Ctrl+Suppr quand tu n'es pas en train d'écrire), avec une confirmation.
+- **Tes commandes, remplies depuis la note** : un bloc de code qui contient des `{variables}` (comme `interface {interface=Gi0/1}`) a un bouton **▶ Générer**. Tu remplis les champs, tu vois la commande complète, et **📋 Copier** la met dans le presse-papiers. Dans 🧩 Commandes à variables, **📌 Dans la note, à remplir** pose un de tes modèles dans la note, prêt à générer.
+- **Le fond que tu veux** : dans « 🎨 Apparence », le fond des notes peut être une couleur unie, un dégradé (tout prêt ou avec tes couleurs) ou une texture (quadrillage, points, lignes de cahier, papier, plan). Tu peux aussi choisir la couleur du texte. Le texte que tu as déjà coloré garde sa couleur, et Trame te prévient si le texte devient peu lisible.
+- **Tableau centré** : nouveau bouton **⇔ Centrer** dans la barre du tableau. Le tableau prend la largeur de son contenu et se place au milieu de la page, dans la note comme dans le PDF et les liens partagés.
+- **Changer toutes les clés** : dans « Coffre et sécurité », si ton mot de passe, ta clé de secours ou un appareil ont pu tomber entre de mauvaises mains. Trame fabrique une toute nouvelle clé, rechiffre tout ton coffre avec, le remplace dans ta synchro (Drive, NAS, dossier) et te donne une nouvelle clé de secours.
+
+### Détails
+
+- Changer toutes les clés : Trame synchronise d'abord (sinon des notes écrites sur un autre appareil seraient perdues avec l'ancien coffre). Si la synchro échoue, rien n'est changé. Tu peux garder ton mot de passe ou en choisir un nouveau. Le PIN et l'empreinte de cet appareil sont retirés, à refaire. Tes autres appareils te demandent le mot de passe à leur prochaine synchro ; leurs notes pas encore envoyées sont gardées et ajoutées. Restent lisibles avec l'ancienne clé : les sauvegardes .zip faites avant, et les copies gardées dans la corbeille ou l'historique de Drive ou du NAS.
+- Si le remplacement dans la synchro est coupé en route (réseau, PC éteint), Trame le termine à la synchro suivante.
+- ▶ Générer : les valeurs tapées sont gardées jusqu'à la fermeture de Trame, d'une commande à l'autre (même nom de variable, même valeur). Entrée copie directement. Un `${HOME}` de script shell n'est pas pris pour une variable.
+- Fond et couleur du texte : réglage propre à chaque appareil, comme le thème. Les textures prennent les couleurs du thème, clair comme sombre. Le PDF et les liens partagés gardent leur fond blanc.
+- Dans le texte d'une note, Ctrl+Suppr efface toujours le mot suivant : c'est Ctrl+Maj+Suppr qui supprime la note. La liste des raccourcis (F1) le dit.
+
 ## 0.3.9
 
 ### En bref

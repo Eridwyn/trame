@@ -29,3 +29,12 @@ export function headingKey(e: KeyboardEvent): number | null {
   const m = /^(?:Digit|Numpad)([0-4])$/.exec(e.code)
   return m ? Number(m[1]) : null
 }
+
+/**
+ * 0.3.10 : supprimer la note ouverte. Ctrl+Maj+Suppr partout ; Ctrl+Suppr seulement hors d'un champ de texte
+ * (dans le texte, Ctrl+Suppr efface le mot suivant, comme partout ailleurs). Sur Mac : Cmd à la place de Ctrl.
+ */
+export function deleteNoteKey(e: KeyboardEvent, inText: boolean): boolean {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key !== 'Delete') return false
+  return e.shiftKey || !inText
+}

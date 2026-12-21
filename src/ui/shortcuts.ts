@@ -18,6 +18,7 @@ const SECTIONS: [string, Row[]][] = [
     ['Ctrl+²', 'Masquer / montrer la barre latérale'],
     ['Ctrl+S', 'Enregistrer tout de suite (Trame enregistre déjà tout seul)'],
     ['Ctrl+L', 'Verrouiller le coffre'],
+    ['Ctrl+Maj+Suppr', 'Supprimer la note ouverte (corbeille, après confirmation ; annulable). Hors du texte, Ctrl+Suppr suffit'],
     ['Échap', 'Fermer la fenêtre ou le panneau ouvert'],
   ]],
   ['Dans la note', [

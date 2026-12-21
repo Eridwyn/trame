@@ -130,6 +130,12 @@ a.btn{color:var(--text);text-decoration:none}
 .iconbtn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
 .iconbtn.on{background:var(--accent-soft);border-color:var(--accent)}
 .iconbtn.danger:hover:not(:disabled){border-color:var(--danger);color:var(--danger)}
+/* 0.3.10 : la poubelle de la note, bien visible : bouton rouge plein */
+.iconbtn.trashbtn{display:inline-flex;align-items:center;gap:4px;background:#c62828;border-color:#c62828;color:#fff;font-weight:600}
+.iconbtn.trashbtn:hover:not(:disabled){background:#a51d1d;border-color:#a51d1d;color:#fff}
+.iconbtn.trashbtn:focus-visible{outline:2px solid var(--danger);outline-offset:2px}
+.iconbtn.trashbtn:disabled{background:var(--bg);border-color:var(--border);color:var(--muted)}
+@media (min-width:761px){@container (max-width:819px){.topbar .iconbtn.trashbtn{padding:6px 8px}}}
 .banner{padding:10px 24px;font-size:13.5px;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px} /* wrap : texte au-dessus des boutons sur téléphone */
 .banner.warn{background:var(--warn);border-color:var(--warn-b)}
 .warn-text{background:var(--warn);border-left:3px solid var(--warn-b);padding:6px 10px;border-radius:6px}

@@ -65,3 +65,16 @@ describe('saisie rapide', () => {
     expect(MARKDOWN_LINK.test('[x](javascript:alert(1))')).toBe(false)
   })
 })
+
+describe('supprimer la note au clavier (0.3.10)', () => {
+  it('Ctrl+Maj+Suppr partout, Ctrl+Suppr seulement hors du texte', async () => {
+    const { deleteNoteKey } = await import('../src/ui/keys')
+    const k = (o: Partial<KeyboardEvent>) => ({ key: 'Delete', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o }) as KeyboardEvent
+    expect(deleteNoteKey(k({ ctrlKey: true, shiftKey: true }), true)).toBe(true)
+    expect(deleteNoteKey(k({ ctrlKey: true }), false)).toBe(true)
+    expect(deleteNoteKey(k({ ctrlKey: true }), true)).toBe(false) // efface le mot suivant dans le texte
+    expect(deleteNoteKey(k({}), false)).toBe(false)
+    expect(deleteNoteKey(k({ ctrlKey: true, altKey: true }), false)).toBe(false)
+    expect(deleteNoteKey(k({ ctrlKey: true, key: 'Backspace' }), false)).toBe(false)
+  })
+})

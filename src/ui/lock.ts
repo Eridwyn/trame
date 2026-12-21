@@ -465,8 +465,14 @@ export function clearLockedElsewhere() { try { localStorage.removeItem(LOCKED_AT
 function tellOtherTabs() {
   try { localStorage.setItem(LOCKED_AT, String(Date.now())) } catch { /* navigation privée stricte */ }
   if (typeof BroadcastChannel === 'undefined') return
-  try { const ch = new BroadcastChannel(LOCK_CHANNEL); ch.postMessage({ t: 'lock' }); ch.close() } catch { /* canal indisponible */ }
+  // par le canal qui écoute (s'il existe) : un canal ne reçoit pas ses propres messages, alors qu'un second canal
+  // du même onglet les recevrait et verrouillerait CET onglet (« Changer toutes les clés » le garde ouvert)
+  try {
+    if (lockCh) lockCh.postMessage({ t: 'lock' })
+    else { const ch = new BroadcastChannel(LOCK_CHANNEL); ch.postMessage({ t: 'lock' }); ch.close() }
+  } catch { /* canal indisponible */ }
 }
+let lockCh: BroadcastChannel | null = null
 
 let lockRetry: ReturnType<typeof setInterval> | undefined
 /**
@@ -495,6 +501,7 @@ export function listenOtherTabsLock(app: Lockable, v: Vault) {
   if (typeof BroadcastChannel === 'undefined') return
   try {
     const ch = new BroadcastChannel(LOCK_CHANNEL)
+    lockCh = ch
     ch.onmessage = (e: MessageEvent) => { if ((e.data as { t?: unknown } | null)?.t === 'lock' && v.unlocked) lockFromOtherTab(app, v) }
   } catch { /* canal indisponible : l'autre onglet se verrouillera tout seul (verrouillage automatique) */ }
 }

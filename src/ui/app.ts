@@ -41,7 +41,7 @@ import { openShare, startLinkPurge, keepFileLinks } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { wireShortcuts } from './shortcuts'
 import { wireSideKeys, rekeyFocus } from './sidekeys'
-import { letter, ctrlKey, altKey } from './keys'
+import { letter, ctrlKey, altKey, deleteNoteKey } from './keys'
 import { Dashboard, settingsBlock, dayTitle, JOURNAL } from './dashboard'
 import { attachPalette, openPalette, setCommands, wirePalette } from './palette'
 import { appCommands } from './commands'
@@ -434,7 +434,7 @@ export class App {
       <button class="iconbtn" id="tocBtn" title="Sommaire" aria-label="Sommaire" hidden>📑<span class="lbl"> Sommaire</span></button>
       <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note" aria-label="Versions">🕘<span class="lbl"> Versions</span></button>
       <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF" aria-label="Partager">📤<span class="lbl"> Partager</span></button>
-      <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille" aria-label="Mettre à la corbeille">🗑</button>
+      <button class="iconbtn trashbtn" id="delBtn" title="Supprimer la note : mise à la corbeille, annulable (Ctrl+Maj+Suppr)" aria-label="Supprimer la note"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h1.6v-8H10zm2.4 0v8H14v-8h-1.6z"/></svg><span class="lbl"> Supprimer</span></button>
       <span class="status" id="status" aria-live="off"></span>
       <button class="iconbtn phone-only" id="moreBtn" title="Plus d’actions sur la note" aria-label="Plus d’actions sur la note" aria-haspopup="menu">⋯</button>
       <button class="iconbtn phone-only" id="editBtn" title="Modifier la note" aria-label="Modifier la note">✏️</button>
@@ -519,6 +519,16 @@ export class App {
     $('#pinBtn').onclick = () => { if (this.current) { this.store.update(this.current.id, { pinned: !this.current.pinned }); this.renderTop() } }
     $('#shareBtn').onclick = () => openShare(this)
     $('#delBtn').onclick = () => void this.trashCurrent()
+    // 0.3.10 : Ctrl+Maj+Suppr (partout) ou Ctrl+Suppr (hors du texte) : supprimer la note ouverte, après confirmation
+    document.addEventListener('keydown', (e) => {
+      const el = document.activeElement as HTMLElement | null
+      const inText = !!el && (el.matches('input,textarea,select') || el.isContentEditable)
+      if (!deleteNoteKey(e, inText) || document.querySelector('.overlay')) return
+      const del = $('#delBtn') as HTMLButtonElement
+      if (!this.current || del.disabled) return
+      e.preventDefault()
+      void this.trashCurrent(true)
+    })
     $('#versionsBtn').onclick = () => { if (this.current) { this.commitEditor(); void openVersions(this, this.current) } }
     $('#backBtn').onclick = () => this.go(-1)
     $('#fwdBtn').onclick = () => this.go(1)
@@ -1022,10 +1032,13 @@ export class App {
     if (isPhone()) { this.setEditing(true, false); ($('#title') as HTMLTextAreaElement).focus() }
   }
 
-  private async trashCurrent() {
+  private async trashCurrent(askFirst = false) {
     const n = this.current
     if (!n) return
     this.commitEditor()
+    // au clavier : une confirmation (une touche ratée ne supprime rien) ; la corbeille reste annulable ensuite
+    if (askFirst && !n.trashed && !(await dialog({ title: 'Supprimer cette note ?', body: `« ${n.title || 'Sans titre'} » part dans la corbeille. Tu pourras l’annuler juste après (Ctrl+Z) ou la restaurer depuis la corbeille.`, ok: '🗑 Supprimer', danger: true }))) return
+    if (this.current?.id !== n.id) return
     if (n.trashed) {
       const ok = await dialog({ title: 'Supprimer définitivement ?', body: `« ${n.title || 'Sans titre'} » et ses versions seront effacées. Impossible d'annuler.`, ok: 'Supprimer', danger: true })
       if (!ok) return
@@ -1035,7 +1048,7 @@ export class App {
     }
     this.store.update(n.id, { trashed: Date.now() })
     await this.store.flush()
-    toast('Note mise à la corbeille', 8000, { label: 'Annuler', run: () => { if (this.store.get(n.id)?.trashed) this.restoreFromTrash(n) } })
+    toast('Note mise à la corbeille', 8000, { label: 'Annuler', anywhere: true, run: () => { if (this.store.get(n.id)?.trashed) this.restoreFromTrash(n) } })
     const next = this.visibleNotes().find((x) => x.id !== n.id)
     if (next) this.open(next.id); else this.showEmpty()
     this.renderSide()
@@ -1383,7 +1396,7 @@ export class App {
     ;($('#shareBtn') as HTMLButtonElement).disabled = !n || !!n.trashed
     $('#pinBtn').classList.toggle('on', !!n?.pinned)
     $('#pinBtn').setAttribute('aria-pressed', String(!!n?.pinned))
-    $('#delBtn').title = n?.trashed ? 'Supprimer définitivement' : 'Mettre à la corbeille'
+    $('#delBtn').title = n?.trashed ? 'Supprimer définitivement (Ctrl+Maj+Suppr)' : 'Supprimer la note : mise à la corbeille, annulable (Ctrl+Maj+Suppr)'
     $('#delBtn').setAttribute('aria-label', $('#delBtn').title)
     ;($('#moreBtn') as HTMLButtonElement).disabled = !n
     renderTemplateBar(this, $('#tplbar'))
