@@ -15,6 +15,8 @@ export interface ShareLink {
   src?: Source
   /** lien pair à pair (servi en direct par mes appareils) */
   p2p?: P2PInfo
+  /** lien déposé sur un stockage (Drive) : de quoi le refaire quand les notes changent */
+  file?: FileLinkInfo
   url: string
   created: number
   /** null = sans limite */
@@ -45,6 +47,15 @@ export interface P2PInfo {
   chars: number
   /** moitié de clé gardée par le point de rendez-vous (base64url) ; absente : lien d'essai sans clé coupée */
   half?: string
+}
+/** Lien déposé (Drive) « toujours à jour » : clé du lien (base64url), notes, options, empreinte du dernier dépôt. */
+export interface FileLinkInfo {
+  key: string
+  live: boolean
+  pdf: boolean
+  noteIds: string[]
+  /** empreinte de ce qui a été déposé en dernier (notes, dates, titre…) */
+  sig?: string
 }
 export const P2P_HOST = 'p2p'
 
@@ -94,6 +105,14 @@ export async function forget(id: string): Promise<void> {
   if (!l || isActive(l)) return
   const now = Date.now()
   await save({ list: s.list.map((x) => (x.id === id ? { ...x, removed: x.removed ?? now, hidden: now, updated: now } : x)) })
+}
+
+/** Note l'empreinte du dernier dépôt d'un lien « toujours à jour » (rien si le lien a été retiré entre-temps). */
+export async function setFileSig(id: string, sig: string): Promise<void> {
+  const s = await loadLinks()
+  const l = s.list.find((x) => x.id === id)
+  if (!l?.file || !isActive(l)) return
+  await save({ list: s.list.map((x) => (x.id === id ? { ...x, file: { ...x.file!, sig }, updated: Date.now() } : x)) })
 }
 
 async function mark(id: string, removed: number) {

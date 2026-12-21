@@ -38,6 +38,8 @@ try {
   await fr.locator('section h1').first().waitFor()
   ok((await fr.locator('section:first-of-type h1').textContent()) === 'VLAN', 'la page s’affiche, déchiffrée')
   ok((await page.title()) === 'Cours réseau', 'titre de l’onglet')
+  ok(await page.isVisible('.bar button:has-text("PDF")'), 'PDF autorisé : bouton 📄 PDF dans la barre')
+  ok((await page.getAttribute('iframe', 'sandbox')).includes('allow-modals'), 'PDF autorisé : l’impression du cadre est permise')
   await shot('1-page')
   await fr.locator('a.notelink').click()
   await page.waitForTimeout(200)
@@ -76,6 +78,7 @@ try {
     let n = 0
     L.linkHosts.push({ id: 'faux', name: 'Faux Drive', ready: () => true,
       upload: async (data) => { const url = 'https://stockage.exemple/f' + (++n); await fetch(url, { method: 'PUT', body: data }); return { kind: 'url', url } },
+      update: async (src, data) => { await fetch(src.url, { method: 'PUT', body: data }) },
       remove: async (src) => { await fetch(src.url, { method: 'DELETE' }) } })
   })
   await page.click('#newNote'); await page.fill('#title', 'Note partagée'); await page.click('.editor'); await page.keyboard.type('Contenu secret du lien')
@@ -89,6 +92,8 @@ try {
   await page.selectOption(`${D} select >> nth=0`, { label: '24 heures' })
   // ancien mode, toujours proposé quand un Drive est branché : fichier chiffré déposé dessus
   await page.selectOption(`${D} select >> nth=1`, 'drive')
+  ok(await page.isHidden(`${D} label:has-text("Protéger par un mot de passe")`), 'Drive : pas d’option mot de passe (elle ne protégerait rien)')
+  ok((await page.textContent(D)).includes('Pas de mot de passe possible'), 'Drive : la fenêtre dit pourquoi')
   await page.click(`${D} .btn.primary`)
   await page.waitForSelector('.dlg:has-text("Lien prêt")')
   const url2 = await page.inputValue('.dlg:has-text("Lien prêt") input')
@@ -104,11 +109,26 @@ try {
   await reader.goto(url2)
   await reader.frameLocator('iframe').locator('section h1').first().waitFor()
   ok((await reader.textContent('.bar')).includes('valable jusqu’au'), 'la page de lecture affiche la date limite')
+  ok(!(await reader.$('.bar button')), 'PDF non autorisé : pas de bouton PDF')
+  // « toujours à jour » : une modification de la note est redéposée sur le stockage, au même lien
+  await page.keyboard.press('Escape')
+  await page.click('.editor'); await page.keyboard.press('Control+End'); await page.keyboard.type(' et ajout OSPF')
+  await page.waitForFunction(async () => true)
+  let seen = false
+  for (let i = 0; i < 20 && !seen; i++) {
+    await page.waitForTimeout(500)
+    await reader.reload()
+    await reader.frameLocator('iframe').locator('section h1').first().waitFor()
+    seen = ((await reader.frameLocator('iframe').locator('section').first().textContent()) ?? '').includes('ajout OSPF')
+  }
+  ok(seen, 'toujours à jour : la modification arrive dans le lien Drive (même lien)')
   await reader.clock.install({ time: new Date(Date.now() + 2 * 864e5) })
   await reader.reload()
   await reader.waitForSelector('h1:has-text("expiré")')
   ok(true, 'après la date limite : « Partage expiré », même si le fichier existe encore')
   await rctx.close()
+  // la fenêtre de partage a été fermée pour modifier la note : on la rouvre
+  if (!(await page.$('.sh-links'))) { await page.click('#shareBtn'); await page.waitForSelector('.sh-link') }
   await page.click('.sh-link button:has-text("Révoquer")')
   await page.click('.dlg:has-text("Révoquer ce lien") .btn.primary')
   await page.waitForTimeout(400)

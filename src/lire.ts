@@ -14,6 +14,9 @@ html,body{margin:0;height:100%;font-family:"Segoe UI",system-ui,-apple-system,Ro
 @media (prefers-color-scheme:dark){html,body{background:#14161f;color:#e4e6f0}}
 .bar{display:flex;align-items:center;gap:8px;padding:6px 14px;font-size:12.5px;color:#6b7090;border-bottom:1px solid rgba(127,127,160,.25);height:32px;box-sizing:border-box}
 .bar img{width:18px;height:18px}
+.bar .sp{flex:1}
+.bar button{font:inherit;font-size:12.5px;border:1px solid rgba(127,127,160,.35);background:transparent;color:inherit;border-radius:7px;padding:2px 10px;cursor:pointer}
+@media print{.bar{display:none}}
 iframe{border:none;width:100%;height:calc(100% - 32px);display:block;background:transparent}
 .msg{max-width:520px;margin:12vh auto;padding:28px;text-align:center;line-height:1.5}
 .msg h1{font-size:21px}
@@ -47,8 +50,8 @@ async function mainDrive() {
       : 'Impossible de télécharger le partage pour l’instant (connexion ?). Réessaie dans un moment.')
     return
   }
-  let html: string, expires: number | null
-  try { ({ html, expires } = await openPage(data, link.key)) } catch {
+  let html: string, expires: number | null, pdf: boolean
+  try { ({ html, expires, pdf } = await openPage(data, link.key)) } catch {
     message('Lien incorrect', 'Le partage existe, mais la clé du lien ne permet pas de l’ouvrir. Vérifie que tu as copié le lien en entier.')
     return
   }
@@ -58,13 +61,24 @@ async function mainDrive() {
   }
   // n'importe qui peut chiffrer sa propre page et forger un lien : elle passe par le nettoyeur (sans meta refresh…)
   html = cleanPage(html)
+  // PDF non autorisé par l'auteur : pas de bouton, et l'impression du navigateur donne une page vide
+  if (!pdf) html = html.replace('</head>', '<style>@media print{body{display:none}}</style></head>')
   document.title = /<title>([^<]*)<\/title>/.exec(html)?.[1]?.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&') || 'Partage Trame'
-  document.body.innerHTML = `<div class="bar"><img src="icon.svg" alt="">Partage Trame chiffré, déchiffré dans ton navigateur${expires ? ' · valable jusqu’au ' + new Date(expires).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}</div>`
+  document.body.innerHTML = `<div class="bar"><img src="icon.svg" alt="">Partage Trame chiffré, déchiffré dans ton navigateur${expires ? ' · valable jusqu’au ' + new Date(expires).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}<span class="sp"></span></div>`
+  if (!pdf) document.body.insertAdjacentHTML('beforeend', '<style>@media print{body{display:none}}</style>')
   const f = document.createElement('iframe')
+  if (pdf) {
+    const print = document.createElement('button')
+    print.type = 'button'
+    print.textContent = '📄 PDF'
+    print.title = 'Imprimer ou enregistrer en PDF'
+    print.onclick = () => f.contentWindow?.print()
+    document.querySelector('.bar')!.append(print)
+  }
   // isolé : aucun script ne peut s'y exécuter (pas de allow-scripts, et la page partagée a sa propre CSP) ;
   // allow-same-origin ne sert qu'à faire marcher les ancres # des liens [[ ]] (sans script, il ne donne accès à rien) ;
   // les liens web s'ouvrent dans un nouvel onglet
-  f.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox')
+  f.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox' + (pdf ? ' allow-modals' : ''))
   f.title = document.title
   f.src = URL.createObjectURL(new Blob([html], { type: 'text/html' })) // (srcdoc casserait les liens # : ils viseraient cette page-ci)
   document.body.append(f)

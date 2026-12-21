@@ -84,6 +84,13 @@ export class DriveLinkHost implements LinkHost {
     return { kind: 'drive', id }
   }
 
+  async update(src: Source, data: Uint8Array): Promise<void> {
+    if (src.kind !== 'drive') return
+    const r = await this.api(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(src.id)}?uploadType=media&fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body: buf(data) })
+    if (r.status === 404) throw new Error('Google Drive : le fichier du partage n’existe plus')
+    if (!r.ok) throw new Error(`Google Drive : mise à jour impossible (${r.status})`)
+  }
+
   async remove(src: Source): Promise<void> {
     if (src.kind !== 'drive') return
     const r = await this.api(`${API}/${encodeURIComponent(src.id)}`, { method: 'DELETE' })

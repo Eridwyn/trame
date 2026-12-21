@@ -20,17 +20,20 @@ export type Source = { kind: 'drive'; id: string } | { kind: 'url'; url: string 
  * La date d'expiration est DANS le contenu chiffré : la page de lecture refuse un partage expiré
  * même si le fichier n'a pas encore été purgé du stockage.
  */
-export async function sealPage(html: string, expires: number | null = null): Promise<{ data: Uint8Array; key: string }> {
-  const raw = random(32)
-  const data = await envelope.seal(await aes(raw), utf8.encode(JSON.stringify({ v: 1, expires, html })))
+export async function sealPage(html: string, expires: number | null = null, pdf = true, reuse?: string): Promise<{ data: Uint8Array; key: string }> {
+  // reuse : clé d'un lien existant (« toujours à jour » : même lien, contenu refait)
+  const raw = reuse ? fromB64u(reuse) : random(32)
+  // « PDF autorisé » est dans le contenu chiffré : retoucher le lien ne le change pas
+  const data = await envelope.seal(await aes(raw), utf8.encode(JSON.stringify({ v: 1, expires, pdf, html })))
   const key = b64u(raw)
   raw.fill(0)
   return { data, key }
 }
 
-export async function openPage(data: Uint8Array, key: string): Promise<{ html: string; expires: number | null }> {
-  const p = JSON.parse(fromUtf8(await envelope.open(await aes(fromB64u(key)), data))) as { v: 1; expires: number | null; html: string }
-  return { html: p.html, expires: p.expires ?? null }
+export async function openPage(data: Uint8Array, key: string): Promise<{ html: string; expires: number | null; pdf: boolean }> {
+  const p = JSON.parse(fromUtf8(await envelope.open(await aes(fromB64u(key)), data))) as { v: 1; expires: number | null; pdf?: boolean; html: string }
+  // liens d'avant 0.3.9 : pas de réglage, l'impression du navigateur restait possible
+  return { html: p.html, expires: p.expires ?? null, pdf: p.pdf !== false }
 }
 
 export function makeLink(base: string, src: Source, key: string): string {
@@ -57,6 +60,8 @@ export interface LinkHost {
   /** Appelé juste après le clic de l'utilisateur (connexion qui ouvre une fenêtre, par exemple). */
   prepare?(): Promise<void>
   upload(data: Uint8Array, name: string): Promise<Source>
+  /** Remplace le contenu d'un fichier déjà publié (même lien) : liens « toujours à jour ». */
+  update?(src: Source, data: Uint8Array): Promise<void>
   /** Supprime le fichier publié (sans erreur s'il n'existe déjà plus). */
   remove(src: Source): Promise<void>
 }

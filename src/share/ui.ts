@@ -7,6 +7,7 @@ import { collect, linksOf, cleanForShare } from './collect'
 import { makePage } from './render'
 import { makePackage, readPackage, withNewIds } from './package'
 import { sealPage, makeLink, linkHosts, publicBase } from './link'
+import { fileSig, maintainFileLinks } from './file-live'
 import { DriveLinkHost } from './drive-host'
 import { printTarget, printHtml } from '../ui/print'
 import { isDesktop } from '../platform/desktop'
@@ -176,17 +177,20 @@ export function openShare(app: App) {
     const host = drive
     await host.prepare?.() // tout de suite après le clic : la fenêtre Google n'est pas bloquée
     const expires = choice.expires
-    const html = await makePage(chosen(), { title: t })
-    const { data, key } = await sealPage(html, expires)
+    const notes = chosen()
+    const html = await makePage(notes, { title: t })
+    const { data, key } = await sealPage(html, expires, choice.pdf)
+    const sig = await fileSig(notes, t, expires, choice.pdf)
     // nom neutre : le titre de la note ne doit pas se lire dans le Drive (ni chez Google)
     const src = await host.upload(data, `Trame-partage-${crypto.getRandomValues(new Uint32Array(2)).reduce((s, x) => s + x.toString(16).padStart(8, '0'), '')}.trame-lien`)
     const url = makeLink(base, src, key)
-    await addLink({ title: t, notes: chosen().length, host: host.id, src, url, expires })
+    await addLink({ title: t, notes: notes.length, host: host.id, src, url, expires, file: { key, live: choice.live, pdf: choice.pdf, noteIds: notes.map((n) => n.id), sig } })
     void renderLinks()
     const input = h('input', { class: 'dlg-in', value: url, readOnly: true })
     const copy = h('button', { class: 'btn small', textContent: '📋 Copier le lien' })
     copy.onclick = async () => { await navigator.clipboard.writeText(url); toast('Lien copié') }
-    await dialog({ title: '🔗 Lien prêt', cancel: false, ok: 'Fermer', wide: true, body: h('div', {}, h('p', { textContent: `Déposé sur ${host.name}. Toute personne qui a ce lien peut lire le partage (et seulement elle) : envoie-le comme tu veux.` }), input, copy,
+    await dialog({ title: '🔗 Lien prêt', cancel: false, ok: 'Fermer', wide: true, body: h('div', {}, h('p', { textContent: `Déposé sur ${host.name}. Toute personne qui a ce lien peut lire le partage (et seulement elle) : envoie-le comme tu veux. Il se lit même quand ton PC est éteint.` }), input, copy,
+      h('p', { class: 'muted', textContent: choice.live ? 'Toujours à jour : quand tu modifies ces notes, Trame redépose le partage sur ton Drive (quelques secondes après, Trame ouverte sur un de tes appareils). La personne qui lit recharge la page pour voir la nouvelle version.' : 'Version figée : le lien montre les notes telles qu’aujourd’hui.' }),
       h('p', { class: 'muted', textContent: expires ? `Valable jusqu’au ${fmt(expires)}. Tu peux le révoquer avant dans « Mes liens de partage ».` : 'Sans limite de durée : pense à le révoquer quand il ne sert plus (« Mes liens de partage »).' })) })
   })
   bPdf.onclick = () => busy(bPdf, async () => {
@@ -213,6 +217,11 @@ async function addDriveHost() {
   if (linkHosts.some((x) => x.id === 'drive')) return
   if (!isDesktop()) { linkHosts.push(new DriveLinkHost()); return }
   if (await desktopGoogleAvailable()) linkHosts.push(new DriveLinkHost({ auth: new DesktopGoogleAuth(), clientId: () => DESKTOP_CLIENT }))
+}
+
+/** Liens Drive « toujours à jour » : redéposés quand leurs notes changent (appelé avec l'entretien des partages). */
+export function keepFileLinks(getNote: Parameters<typeof maintainFileLinks>[0], now = false) {
+  return maintainFileLinks(getNote, linkHosts, { now })
 }
 
 /** Purge des liens expirés : au démarrage puis toutes les heures. */
