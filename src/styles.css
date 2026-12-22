@@ -1398,25 +1398,41 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 :is(html[data-theme="dark"]:not([data-z-notes="dark"]),html[data-z-notes="light"])[data-look-link] .editor a:not(.broken){color:var(--z-link-dark)}
 :is(html[data-theme="dark"]:not([data-z-notes="dark"]),html[data-z-notes="light"])[data-look-link] .editor a.notelink:not(.broken){background:color-mix(in srgb,var(--z-link-dark) 16%,transparent)}
 
-/* 0.3.11 : fenêtre « Trame se ferme… » (Trame.exe) */
+/* 0.3.11 : fenêtre « Trame se ferme… » (Trame.exe) : le logo se tisse au centre, l'étape en cours dessous */
 .cl-ov{z-index:400;cursor:progress}
-.cl-box{width:min(440px,94vw);cursor:default}
-.cl-h{margin:0 0 4px;font-size:17px}
-.cl-intro{margin:0 0 12px;color:var(--muted);font-size:13.5px}
-.cl-steps{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.cl-steps li{display:flex;gap:11px;align-items:flex-start;font-size:14px}
-.cl-ico{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--border);display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}
-.cl-run .cl-ico{border-color:var(--accent);border-right-color:transparent;animation:cl-turn .8s linear infinite}
-.cl-ok .cl-ico{background:#3f9b57;border-color:#3f9b57;color:#fff}
-.cl-skip .cl-ico{color:var(--muted)}
-.cl-warn .cl-ico{background:#d08a2c;border-color:#d08a2c;color:#fff}
-.cl-wait{opacity:.55}
-.cl-t{display:flex;flex-direction:column;gap:2px;min-width:0}
-.cl-t b{font-weight:600}
-.cl-det{color:var(--muted);font-size:12.5px}
-.cl-det:empty{display:none}
-.cl-hint{margin:14px 0 0}
-.cl-btns{display:flex;justify-content:flex-end;margin-top:10px}
-.cl-btns .btn[hidden]{display:none}
-@keyframes cl-turn{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){.cl-run .cl-ico{animation:none;border-right-color:var(--accent)}}
+.cl-box{width:min(420px,94vw);cursor:default;text-align:center;padding:30px 30px 24px}
+.cl-logo{width:96px;height:96px;display:block;margin:0 auto 14px;overflow:visible}
+.cl-logo *{fill:none;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0}
+.cl-page{fill:var(--panel)!important;stroke:var(--accent);stroke-width:3.6;stroke-linejoin:round}
+.cl-fold{fill:var(--accent)!important;stroke:none}
+.cl-weft,.cl-over{stroke:var(--accent);stroke-width:4}
+.cl-over{stroke-linecap:butt}
+.cl-gap{stroke:var(--panel);stroke-width:5.4;stroke-linecap:butt}
+.cl-g2{stroke-width:3.6}
+.cl-warp{stroke:#ff7a3d;stroke-width:2.8}
+/* un tour de 2,8 s : les trois fils de trame se tirent, le fil de chaîne passe, tout se tient, puis se défait */
+.cl-weft{animation:cl-pull 2.8s ease-in-out infinite both}
+.cl-w2{animation-delay:.18s}.cl-w3{animation-delay:.36s}
+.cl-warp{animation:cl-warp 2.8s ease-in-out infinite both}
+.cl-g1{animation:cl-g1 2.8s linear infinite both}.cl-g3{animation:cl-g3 2.8s linear infinite both}
+.cl-g2,.cl-over{animation:cl-g2 2.8s linear infinite both}
+@keyframes cl-pull{0%{stroke-dashoffset:1;opacity:1}22%{stroke-dashoffset:0}78%{stroke-dashoffset:0;opacity:1}90%,100%{stroke-dashoffset:0;opacity:0}}
+@keyframes cl-warp{0%,30%{stroke-dashoffset:1;opacity:1}56%{stroke-dashoffset:0}78%{stroke-dashoffset:0;opacity:1}90%,100%{stroke-dashoffset:0;opacity:0}}
+@keyframes cl-g1{0%,36%{opacity:0}37%,78%{opacity:1}90%,100%{opacity:0}}
+@keyframes cl-g2{0%,44%{opacity:0}45%,78%{opacity:1}90%,100%{opacity:0}}
+@keyframes cl-g3{0%,50%{opacity:0}51%,78%{opacity:1}90%,100%{opacity:0}}
+/* fini : le logo reste tissé */
+.cl-done .cl-logo *,.cl-warn .cl-logo *{animation:none!important;opacity:1;stroke-dashoffset:0}
+@media (prefers-reduced-motion:reduce){.cl-logo *{animation:none!important;opacity:1;stroke-dashoffset:0}}
+.cl-h{margin:0 0 6px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.cl-now{margin:0;font-size:16.5px;font-weight:600;line-height:1.35}
+.cl-det{margin:6px 0 0;color:var(--muted);font-size:13px}
+.cl-det:empty,.cl-count:empty{display:none}
+.cl-bar{height:5px;border-radius:4px;background:var(--hover);overflow:hidden;margin:12px auto 0;width:min(260px,80%)}
+.cl-bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:4px;transition:width .3s}
+.cl-bar[hidden]{display:none}
+.cl-count{margin:10px 0 0;color:var(--muted);font-size:12px}
+.cl-hint{margin:16px 0 0;color:var(--muted);font-size:12.5px;line-height:1.45}
+.cl-skip{margin-top:10px}
+.cl-hint[hidden],.cl-skip[hidden]{display:none}
+.cl-warn .cl-now{color:#b2441f}
