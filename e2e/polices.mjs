@@ -54,6 +54,7 @@ try {
 
   // réglage général
   await p.evaluate(() => window.trame.run('theme'))
+  await p.click('.dlg .ap-fold summary')
   await p.waitForSelector('.dlg .tp-fs')
   await p.click('.dlg .tp-fs button:has-text("Très grande")')
   ok(Math.abs(await size('.editor p') - 15.5 * 1.25) < 0.1, 'taille générale « Très grande » : texte agrandi')

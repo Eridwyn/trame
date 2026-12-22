@@ -7,8 +7,8 @@
  * coloré à la main garde sa couleur, le PDF et les partages gardent leur fond blanc.
  * Zone laissée sur « Thème » : rien ne change, les couleurs d'origine du thème s'appliquent.
  */
-import { h, toast } from './dom'
-import { contrast, hexRgb } from './themes'
+import { toast } from './dom'
+import { contrast, hexRgb, rgbHex } from './themes'
 
 export type BackKind = 'none' | 'color' | 'gradient' | 'texture' | 'image' | 'same'
 export type ZoneId = 'notes' | 'home' | 'side' | 'top' | 'cards' | 'dlg'
@@ -42,8 +42,8 @@ export const ZONES: [ZoneId, string, BackKind[]][] = [
   ['cards', 'Cartes', ['none', 'color']],
   ['dlg', 'Fenêtres et menus', ['none', 'color']],
 ]
-const KIND_LABEL: Record<BackKind, string> = { none: 'Thème', same: 'Comme à gauche', color: 'Couleur', gradient: 'Dégradé', texture: 'Texture', image: 'Mon image' }
-const zoneName = (id: ZoneId) => ZONES.find(([x]) => x === id)![1]
+export const KIND_LABEL: Record<BackKind, string> = { none: 'Thème', same: 'Comme à gauche', color: 'Couleur', gradient: 'Dégradé', texture: 'Texture', image: 'Mon image' }
+export const zoneName = (id: ZoneId) => ZONES.find(([x]) => x === id)![1]
 
 /** Couleurs unies toutes prêtes. */
 export const BACK_COLORS: [string, string][] = [
@@ -187,7 +187,7 @@ export function saveZone(id: ZoneId, p: Partial<Zone>) {
 }
 
 /** Réduit l'image choisie (1920 px au plus, JPEG) pour qu'elle tienne dans le stockage de l'appareil. */
-async function shrinkImage(f: File): Promise<string> {
+export async function shrinkImage(f: File): Promise<string> {
   const bmp = await createImageBitmap(f)
   const k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height))
   const c = document.createElement('canvas')
@@ -247,142 +247,51 @@ export function resetLook() {
   saveLook(cleanLook(null))
 }
 
-// ------------------------------------------------------------------ fenêtre
-let picked: ZoneId = 'notes'
+// ------------------------------------------------------------------ thèmes tout prêts
+type ZoneSet = Partial<Record<ZoneId, Partial<Zone>>>
+/** Un thème complet : fond de base (clair, sombre…), accent, et les zones assorties (le reste : thème). */
+export interface Preset { id: string; name: string; sub: string; bg: 'light' | 'dark' | 'sepia' | 'black'; accent: string; zones: ZoneSet }
+const col = (color: string): Partial<Zone> => ({ kind: 'color', color })
+export const PRESETS: Preset[] = [
+  { id: 'papier', name: 'Papier', sub: 'd’origine', bg: 'light', accent: 'indigo', zones: {} },
+  { id: 'sable', name: 'Sable', sub: 'chaud', bg: 'sepia', accent: '#9a6324', zones: { side: col('#ebe3d3'), top: col('#f6f1e7'), notes: col('#fbf8f1'), home: col('#f8f3ea'), cards: col('#fffdf8') } },
+  { id: 'foret', name: 'Forêt', sub: 'barres sombres', bg: 'light', accent: '#3f7d5c', zones: { side: col('#1f2b25'), top: col('#24312a'), notes: col('#f3f5f2'), home: col('#eef2ee') } },
+  { id: 'brume', name: 'Brume', sub: 'bleu-gris', bg: 'light', accent: '#3a6ea5', zones: { side: col('#e2e8ef'), top: col('#f3f6f9'), notes: col('#fafbfc'), home: col('#f1f4f8') } },
+  { id: 'ardoise', name: 'Ardoise', sub: 'contrasté', bg: 'light', accent: '#c2703d', zones: { side: col('#272c34'), top: col('#2c323b'), notes: col('#f5f6f8'), home: col('#eef0f3') } },
+  { id: 'nuit', name: 'Nuit', sub: 'tout sombre', bg: 'dark', accent: 'indigo', zones: {} },
+]
+export const lookFrom = (zones: ZoneSet): Look => cleanLook({ zones })
 
-/** Partie « Personnaliser par zone » de la fenêtre Apparence. */
-export function backdropPicker(): HTMLElement {
-  const box = h('div', { class: 'bd-pick' })
-  const render = () => {
-    const had = box.contains(document.activeElement) ? (document.activeElement as HTMLElement).title : null
-    box.replaceChildren()
-    const look = savedLook()
-    const id = picked
-    const z = look.zones[id]
-    const kinds = ZONES.find(([x]) => x === id)![2]
-    const set = (p: Partial<Zone>) => { saveZone(id, p); render() }
-    const radio = (on: boolean, title: string, label: string, swatch: string | null, run: () => void) => {
-      const btn = h('button', { type: 'button', class: 'tp-bg tp-w' + (on ? ' on' : ''), title })
-      btn.setAttribute('role', 'radio'); btn.setAttribute('aria-checked', String(on))
-      const chip = h('span', { class: 'tp-chip bd-chip' })
-      if (swatch) chip.style.background = swatch
-      btn.append(chip, h('span', { textContent: label }))
-      btn.onclick = run
-      return btn
-    }
-    const dot = (hex: string, label: string, on: boolean, run: () => void) => {
-      const d = h('button', { type: 'button', class: 'tp-dot bd-dot' + (on ? ' on' : ''), title: label })
-      d.style.background = hex
-      d.setAttribute('role', 'radio'); d.setAttribute('aria-checked', String(on)); d.setAttribute('aria-label', label)
-      d.onclick = run
-      return d
-    }
-    const pickColor = (value: string, label: string, on: (v: string) => void) => {
-      const i = h('input', { type: 'color', class: 'tp-custom', title: label, value })
-      i.setAttribute('aria-label', label)
-      i.oninput = () => on(i.value.toLowerCase())
-      i.onchange = () => render()
-      return i
-    }
-
-    // zone à régler
-    const zrow = h('div', { class: 'tp-row bd-zones', role: 'tablist' })
-    zrow.setAttribute('aria-label', 'Zone à personnaliser')
-    for (const [zid, label] of ZONES) {
-      const zz = look.zones[zid]
-      const b = h('button', { type: 'button', class: 'btn small' + (zid === id ? ' on' : ''), textContent: label, title: 'Personnaliser : ' + label.toLowerCase() })
-      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(zid === id))
-      if (zz.kind !== 'none' || zz.text !== 'auto' || zz.alpha < 100) b.append(h('span', { class: 'bd-set', textContent: '•', title: 'Personnalisée' }))
-      b.onclick = () => { picked = zid; render() }
-      zrow.append(b)
-    }
-    box.append(h('div', { class: 'tp-label', textContent: 'Personnaliser par zone' }), zrow)
-
-    // type de fond
-    const krow = h('div', { class: 'tp-row', role: 'radiogroup' })
-    krow.setAttribute('aria-label', 'Fond : ' + zoneName(id).toLowerCase())
-    const img = zoneImage(id)
-    const swatchOf = (k: BackKind): string | null => k === 'none' ? (id === 'side' ? 'var(--t-side)' : id === 'notes' || id === 'home' ? 'var(--bg)' : 'var(--t-panel)')
-      : k === 'same' ? backgroundCss(effective(look, 'side'), zoneImage('side'), 'var(--t-side)')?.replace(/ fixed/g, '') ?? 'var(--t-side)'
-        : k === 'color' ? z.color : k === 'gradient' ? `linear-gradient(${z.angle}deg, ${z.color}, ${z.color2})`
-          : k === 'texture' ? `${TEXTURES.find(([t]) => t === z.texture)![2]()}, var(--bg)` : img ? `url("${img}") center/cover` : null
-    for (const k of kinds) krow.append(radio(z.kind === k, `${zoneName(id)} : ${KIND_LABEL[k].toLowerCase()}`, KIND_LABEL[k], swatchOf(k), () => set({ kind: k })))
-    box.append(krow)
-
-    if (z.kind === 'color') {
-      const row = h('div', { class: 'tp-row tp-acc', role: 'radiogroup' })
-      row.setAttribute('aria-label', 'Couleur du fond')
-      for (const [label, hex] of BACK_COLORS) row.append(dot(hex, label, hex === z.color, () => set({ color: hex })))
-      row.append(pickColor(z.color, 'Autre couleur de fond…', (v) => saveZone(id, { color: v })))
-      box.append(row)
-    } else if (z.kind === 'gradient') {
-      const row = h('div', { class: 'tp-row', role: 'radiogroup' })
-      row.setAttribute('aria-label', 'Dégradés tout prêts')
-      for (const [label, c1, c2, a] of BACK_GRADIENTS) row.append(radio(z.color === c1 && z.color2 === c2 && z.angle === a, 'Dégradé ' + label, label, `linear-gradient(${a}deg, ${c1}, ${c2})`, () => set({ color: c1, color2: c2, angle: a })))
-      const angle = h('select', { title: 'Sens du dégradé' },
-        ...[[180, '↓ De haut en bas'], [90, '→ De gauche à droite'], [135, '↘ En diagonale'], [45, '↗ Diagonale montante']].map(([v, l]) => h('option', { value: String(v), textContent: String(l), selected: z.angle === v })))
-      angle.setAttribute('aria-label', 'Sens du dégradé')
-      angle.onchange = () => set({ angle: Number(angle.value) })
-      box.append(row, h('div', { class: 'tp-row bd-own' }, h('span', { class: 'tp-hint', textContent: 'Tes couleurs :' }),
-        pickColor(z.color, 'Première couleur du dégradé', (v) => saveZone(id, { color: v })),
-        pickColor(z.color2, 'Seconde couleur du dégradé', (v) => saveZone(id, { color2: v })), angle))
-    } else if (z.kind === 'texture') {
-      const row = h('div', { class: 'tp-row', role: 'radiogroup' })
-      row.setAttribute('aria-label', 'Texture du fond')
-      for (const [tid, label, css] of TEXTURES) row.append(radio(z.texture === tid, 'Texture : ' + label, label, `${css()}, var(--bg)`, () => set({ texture: tid })))
-      box.append(row, h('p', { class: 'tp-hint', textContent: 'Les textures prennent la couleur du thème : elles marchent en clair comme en sombre.' }))
-    } else if (z.kind === 'image') {
-      const file = h('input', { type: 'file', accept: 'image/*', hidden: true })
-      const choose = h('button', { type: 'button', class: 'btn small', textContent: img ? '🖼 Changer d’image…' : '🖼 Choisir une image…', title: 'Choisir une image sur cet appareil' })
-      choose.onclick = () => file.click()
-      file.onchange = async () => {
-        const f = file.files?.[0]
-        if (!f) return
-        try { if (setZoneImage(id, await shrinkImage(f))) applyLook() } catch { toast('Image illisible : essaie un JPEG ou un PNG.') }
-        render()
-      }
-      const row = h('div', { class: 'tp-row bd-own' }, choose, file)
-      if (img) {
-        const del = h('button', { type: 'button', class: 'btn small', textContent: 'Retirer l’image', title: 'Retirer l’image' })
-        del.onclick = () => { setZoneImage(id, null); set({ kind: 'none' }) }
-        const veil = h('input', { type: 'range', min: '0', max: '85', step: '5', value: String(z.veil), title: 'Voile sur l’image' })
-        veil.setAttribute('aria-label', 'Voile sur l’image (plus il est fort, plus le texte se lit bien)')
-        veil.oninput = () => saveZone(id, { veil: Number(veil.value) })
-        row.append(del, h('label', { class: 'bd-veil' }, h('span', { class: 'tp-hint', textContent: 'Voile' }), veil))
-      }
-      box.append(row, h('p', { class: 'tp-hint', textContent: img ? 'L’image reste sur cet appareil, réduite pour ne pas l’alourdir. Le voile, de la couleur du thème, aide à lire le texte par-dessus.' : 'Une photo ou une image à toi, gardée sur cet appareil seulement.' }))
-    }
-
-    if (id === 'cards') {
-      const a = h('input', { type: 'range', min: '30', max: '100', step: '5', value: String(z.alpha), title: 'Opacité des cartes' })
-      a.setAttribute('aria-label', 'Opacité des cartes')
-      a.oninput = () => saveZone('cards', { alpha: Number(a.value) })
-      a.onchange = () => render()
-      box.append(h('label', { class: 'bd-veil' }, h('span', { class: 'tp-hint', textContent: 'Opacité des cartes du tableau de bord (moins : le fond se voit à travers)' }), a))
-    }
-
-    // couleur du texte de la zone
-    if (z.kind !== 'same') {
-      const textRow = h('div', { class: 'tp-row tp-acc', role: 'radiogroup' })
-      textRow.setAttribute('aria-label', 'Couleur du texte')
-      const auto = h('button', { type: 'button', class: 'btn small' + (z.text === 'auto' ? ' on' : ''), textContent: 'Automatique', title: 'Couleur du thème, ou la plus lisible sur le fond choisi' })
-      auto.setAttribute('role', 'radio'); auto.setAttribute('aria-checked', String(z.text === 'auto'))
-      auto.onclick = () => set({ text: 'auto' })
-      textRow.append(auto)
-      for (const [label, hex] of [['Encre', '#1d2033'], ['Gris foncé', '#3f4354'], ['Bleu nuit', '#1e3a5f'], ['Sépia', '#4a3a28'], ['Blanc cassé', '#eef0f7'], ['Gris clair', '#c9ccd8']] as const) {
-        textRow.append(dot(hex, label, hex === z.text, () => set({ text: hex })))
-      }
-      textRow.append(pickColor(z.text === 'auto' ? '#1d2033' : z.text, 'Autre couleur de texte…', (v) => saveZone(id, { text: v })))
-      box.append(h('div', { class: 'tp-label', textContent: 'Couleur du texte : ' + zoneName(id).toLowerCase() }), textRow)
-      const worst = worstContrast(z)
-      const bad = worst !== null && worst < 4.5
-      box.append(h('p', { class: bad ? 'tp-hint warn-text' : 'tp-hint',
-        textContent: bad ? `⚠ Texte peu lisible sur ce fond (contraste ${worst.toFixed(1)}:1, il faut au moins 4,5:1) : choisis « Automatique » ou une autre couleur.`
-          : id === 'notes' ? 'Le texte déjà coloré dans tes notes garde sa couleur. Le PDF et les partages restent sur fond blanc.'
-            : 'Chaque réglage s’applique tout de suite. Maintiens « 👁 Voir derrière » pour regarder l’appli sans la fenêtre.' }))
-    }
-    if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
-  }
-  render()
-  return box
+/** Mélange de deux couleurs #rrggbb (t = part de b). */
+export function mixHex(a: string, b: string, t: number): string {
+  const x = hexRgb(a), y = hexRgb(b)
+  return rgbHex([0, 1, 2].map((i) => x[i] + (y[i] - x[i]) * t) as [number, number, number])
 }
+/** Couleur « sourde » de même teinte : saturation limitée, luminosité voulue (0 à 1). */
+export function toneOf(hex: string, light: number, maxSat = 0.3): string {
+  const [r, g, b] = hexRgb(hex).map((v) => v / 255)
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn
+  let hue = 0
+  if (d) hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4
+  hue *= 60
+  const l0 = (mx + mn) / 2
+  const sat = Math.min(maxSat, d ? d / (1 - Math.abs(2 * l0 - 1)) : 0)
+  const c = (1 - Math.abs(2 * light - 1)) * sat, x = c * (1 - Math.abs(((hue / 60) % 2) - 1)), m = light - c / 2
+  const [rr, gg, bb] = hue < 60 ? [c, x, 0] : hue < 120 ? [x, c, 0] : hue < 180 ? [0, c, x] : hue < 240 ? [0, x, c] : hue < 300 ? [x, 0, c] : [c, 0, x]
+  return rgbHex([(rr + m) * 255, (gg + m) * 255, (bb + m) * 255])
+}
+export type Strength = 'leger' | 'barres' | 'partout'
+/** « À partir de ta couleur » : toutes les zones tirées d'une couleur, en teintes douces (le texte suit, lisible). */
+export function deriveLook(seed: string, strength: Strength, darkBase: boolean): Look {
+  if (darkBase) {
+    const z: ZoneSet = { side: col(toneOf(seed, 0.13, 0.28)), top: col(toneOf(seed, 0.15, 0.25)) }
+    if (strength !== 'leger') Object.assign(z, { notes: col(toneOf(seed, 0.09, 0.2)), home: col(toneOf(seed, 0.1, 0.2)), cards: col(toneOf(seed, 0.14, 0.2)) })
+    if (strength === 'partout') z.dlg = col(toneOf(seed, 0.16, 0.2))
+    return lookFrom(z)
+  }
+  if (strength === 'leger') return lookFrom({ side: col(toneOf(seed, 0.92, 0.3)), top: col(toneOf(seed, 0.965, 0.3)) })
+  if (strength === 'barres') return lookFrom({ side: col(toneOf(seed, 0.16, 0.25)), top: col(toneOf(seed, 0.19, 0.22)), notes: col(toneOf(seed, 0.96, 0.15)), home: col(toneOf(seed, 0.94, 0.15)) })
+  return lookFrom({ side: col(toneOf(seed, 0.88, 0.32)), top: col(toneOf(seed, 0.93, 0.3)), notes: col(toneOf(seed, 0.965, 0.25)), home: col(toneOf(seed, 0.94, 0.28)), cards: col(toneOf(seed, 0.985, 0.25)), dlg: col(toneOf(seed, 0.975, 0.25)) })
+}
+/** Même apparence ? (pour cocher le thème tout prêt qui correspond au réglage actuel) */
+export const sameLook = (a: Look, b: Look) => JSON.stringify(a) === JSON.stringify(b)

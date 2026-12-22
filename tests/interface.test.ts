@@ -9,7 +9,8 @@ import { PRESETS, presetProblem } from '../src/sync/webdav-presets'
 import { wireSideKeys, rekeyFocus } from '../src/ui/sidekeys'
 import { keep, _cache } from '../src/ui/thumbs'
 import { newNoteFolder } from '../src/ui/newfolder'
-import { ACCENTS, BG_COLORS, accentVars, contrast, hexRgb, savedTextWidth, saveTextWidth, applyTextWidth, themePicker } from '../src/ui/themes'
+import { ACCENTS, BG_COLORS, accentVars, contrast, hexRgb, savedTextWidth, saveTextWidth, applyTextWidth } from '../src/ui/themes'
+import { themePicker } from '../src/ui/apparence'
 
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
