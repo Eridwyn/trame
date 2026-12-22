@@ -1398,16 +1398,18 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 :is(html[data-theme="dark"]:not([data-z-notes="dark"]),html[data-z-notes="light"])[data-look-link] .editor a:not(.broken){color:var(--z-link-dark)}
 :is(html[data-theme="dark"]:not([data-z-notes="dark"]),html[data-z-notes="light"])[data-look-link] .editor a.notelink:not(.broken){background:color-mix(in srgb,var(--z-link-dark) 16%,transparent)}
 
-/* 0.3.11 : fenêtre « Trame se ferme… » (Trame.exe) : le logo se tisse au centre, l'étape en cours dessous */
-.cl-ov{z-index:400;cursor:progress}
-.cl-box{width:min(420px,94vw);cursor:default;text-align:center;padding:30px 30px 24px}
-.cl-logo{width:96px;height:96px;display:block;margin:0 auto 14px;overflow:visible}
+/* 0.3.11 : fermeture de Trame.exe (version « B » choisie) : l'appli floutée derrière, sans cadre ; le logo se
+   tisse au centre, une phrase dessous, « Fermer sans attendre » discret */
+.cl-ov{z-index:400;cursor:progress;background:color-mix(in srgb,var(--t-bg,var(--bg)) 55%,transparent);backdrop-filter:blur(14px) saturate(.9);-webkit-backdrop-filter:blur(14px) saturate(.9);animation:cl-in .25s ease-out both}
+@keyframes cl-in{from{opacity:0}}
+.cl-box{cursor:default;text-align:center;color:var(--t-text,var(--text));max-width:min(520px,90vw);padding:20px}
+.cl-logo{width:120px;height:120px;display:block;margin:0 auto 22px;overflow:visible}
 .cl-logo *{fill:none;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0}
-.cl-page{fill:var(--panel)!important;stroke:var(--accent);stroke-width:3.6;stroke-linejoin:round}
+.cl-page{fill:color-mix(in srgb,var(--t-panel,var(--panel)) 85%,transparent)!important;stroke:var(--accent);stroke-width:3.6;stroke-linejoin:round}
 .cl-fold{fill:var(--accent)!important;stroke:none}
 .cl-weft,.cl-over{stroke:var(--accent);stroke-width:4}
 .cl-over{stroke-linecap:butt}
-.cl-gap{stroke:var(--panel);stroke-width:5.4;stroke-linecap:butt}
+.cl-gap{stroke:var(--t-panel,var(--panel));stroke-width:5.4;stroke-linecap:butt}
 .cl-g2{stroke-width:3.6}
 .cl-warp{stroke:#ff7a3d;stroke-width:2.8}
 /* un tour de 2,8 s : les trois fils de trame se tirent, le fil de chaîne passe, tout se tient, puis se défait */
@@ -1424,15 +1426,13 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 /* fini : le logo reste tissé */
 .cl-done .cl-logo *,.cl-warn .cl-logo *{animation:none!important;opacity:1;stroke-dashoffset:0}
 @media (prefers-reduced-motion:reduce){.cl-logo *{animation:none!important;opacity:1;stroke-dashoffset:0}}
-.cl-h{margin:0 0 6px;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-.cl-now{margin:0;font-size:16.5px;font-weight:600;line-height:1.35}
-.cl-det{margin:6px 0 0;color:var(--muted);font-size:13px}
-.cl-det:empty,.cl-count:empty{display:none}
-.cl-bar{height:5px;border-radius:4px;background:var(--hover);overflow:hidden;margin:12px auto 0;width:min(260px,80%)}
+.cl-now{margin:0;font-size:18px;font-weight:500;line-height:1.4;text-wrap:balance}
+.cl-det{margin:6px 0 0;color:var(--t-muted,var(--muted));font-size:13px}
+.cl-det:empty{display:none}
+.cl-bar{height:4px;border-radius:4px;background:color-mix(in srgb,var(--t-text,var(--text)) 12%,transparent);overflow:hidden;margin:14px auto 0;width:min(200px,60%)}
 .cl-bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:4px;transition:width .3s}
 .cl-bar[hidden]{display:none}
-.cl-count{margin:10px 0 0;color:var(--muted);font-size:12px}
-.cl-hint{margin:16px 0 0;color:var(--muted);font-size:12.5px;line-height:1.45}
-.cl-skip{margin-top:10px}
-.cl-hint[hidden],.cl-skip[hidden]{display:none}
+.cl-skip{margin-top:16px;background:none;border:none;padding:4px 8px;font:inherit;font-size:12.5px;color:var(--t-muted,var(--muted));cursor:pointer;opacity:.75;text-decoration:underline;text-underline-offset:3px;text-decoration-color:transparent}
+.cl-skip:hover,.cl-skip:focus-visible{opacity:1;color:var(--t-text,var(--text));text-decoration-color:currentColor}
+.cl-skip[hidden]{display:none}
 .cl-warn .cl-now{color:#b2441f}

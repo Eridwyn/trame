@@ -52,20 +52,19 @@ export function closingWindow(places: string[], drawing: boolean): CloseUi {
   const where = places.map((x) => (x.startsWith('coffre local') ? 'ton ' + x : x)).join(' et ')
   const steps: CloseStep[] = [...(drawing ? ['dessin' as const] : []), 'note', ...(where ? ['synchro' as const] : [])]
   const doing: Record<CloseStep, string> = {
-    dessin: 'Trame termine le dessin ouvert…',
-    note: 'Trame enregistre tes notes sur ce PC…',
-    synchro: `Trame envoie tes dernières modifications vers ${where}…`,
+    dessin: 'Finition du dessin ouvert…',
+    note: 'Enregistrement de tes notes sur ce PC…',
+    synchro: `Envoi de tes dernières modifications vers ${where}…`,
   }
   const title = h('p', { class: 'cl-now', textContent: doing[steps[0]] })
   const det = h('p', { class: 'cl-det' })
   const fill = h('i')
   const bar = h('div', { class: 'cl-bar', hidden: true }, fill)
-  const count = h('p', { class: 'cl-count' })
-  const later = h('button', { type: 'button', class: 'btn small ap-link cl-skip', textContent: 'Fermer sans attendre l’envoi', hidden: true })
+  // 0.3.11 (son choix « B ») : appli floutée derrière, pas de cadre, une phrase ; « sans attendre » discret
+  const later = h('button', { type: 'button', class: 'cl-skip', textContent: 'Fermer sans attendre', hidden: true,
+    title: 'Tes notes sont déjà enregistrées sur ce PC : ce qui n’est pas encore parti sera envoyé au prochain lancement de Trame.' })
   later.onclick = () => { later.disabled = true; skipNow() }
-  const hint = h('p', { class: 'cl-hint', hidden: true, textContent: 'Tes notes sont déjà enregistrées sur ce PC. Ce qui n’est pas encore parti sera envoyé au prochain lancement de Trame.' })
-  const box = h('div', { class: 'dlg cl-box', role: 'alertdialog' },
-    weave(), h('h3', { class: 'cl-h', textContent: 'Trame se ferme' }), title, det, bar, count, hint, later)
+  const box = h('div', { class: 'cl-box', role: 'alertdialog' }, weave(), title, det, bar, later)
   box.setAttribute('aria-label', 'Trame se ferme')
   title.setAttribute('aria-live', 'polite')
   const ov = h('div', { class: 'overlay cl-ov' }, box)
@@ -75,23 +74,21 @@ export function closingWindow(places: string[], drawing: boolean): CloseUi {
     step(id, state, detail) {
       const i = steps.indexOf(id)
       if (i < 0) return
-      count.textContent = steps.length > 1 ? `Étape ${i + 1} sur ${steps.length}` : ''
       if (state === 'run') {
         title.textContent = doing[id]
         det.textContent = detail ?? ''
         const m = /^(\d+) \/ (\d+)/.exec(detail ?? '')
         bar.hidden = !m
         if (m) fill.style.width = `${Math.round((+m[1] / Math.max(1, +m[2])) * 100)}%`
-        if (id === 'synchro') { later.hidden = false; hint.hidden = false }
+        if (id === 'synchro') later.hidden = false
         return
       }
       bar.hidden = true
       if (id === 'synchro' || i === steps.length - 1) {
-        later.hidden = true; hint.hidden = true
+        later.hidden = true
         box.classList.add(state === 'warn' ? 'cl-warn' : 'cl-done')
         title.textContent = state === 'warn' ? 'Tes notes sont enregistrées sur ce PC.' : 'Tout est à l’abri. À bientôt !'
         det.textContent = state === 'warn' ? detail ?? '' : ''
-        count.textContent = ''
       }
     },
     close() { clearTimeout(timer); ov.remove() },
