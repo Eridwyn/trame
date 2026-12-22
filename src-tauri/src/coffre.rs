@@ -20,6 +20,9 @@ const SOUS_DOSSIERS: [&str; 4] = ["n", "v", "a", "m"];
 pub struct Fichier {
     name: String,
     fp: String,
+    /// taille en octets (panneau Synchronisation : place prise par le coffre)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    size: Option<u64>,
 }
 
 #[derive(Serialize)]
@@ -99,7 +102,7 @@ pub fn lister(racine: &Path) -> std::io::Result<Vec<Fichier>> {
             Ok(it) => it,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if racine_la && !prefixe.is_empty() {
-                    out.push(Fichier { name: prefixe.to_string(), fp: "absent".into() });
+                    out.push(Fichier { name: prefixe.to_string(), fp: "absent".into(), size: None });
                 }
                 return Ok(());
             }
@@ -115,7 +118,8 @@ pub fn lister(racine: &Path) -> std::io::Result<Vec<Fichier>> {
             if nom.starts_with('.') || !nom_lisible(&complet) {
                 continue;
             }
-            out.push(Fichier { name: complet, fp: empreinte(&e.path())? });
+            let size = e.metadata().ok().map(|m| m.len());
+            out.push(Fichier { name: complet, fp: empreinte(&e.path())?, size });
         }
         Ok(())
     };
