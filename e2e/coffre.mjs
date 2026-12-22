@@ -37,6 +37,7 @@ try {
   })
   ok(!dump.includes('R0uteur') && !dump.includes('Note secrète'), 'IndexedDB et localStorage ne contiennent rien en clair')
   // sauvegarde zip
+  await page.evaluate(() => { delete window.showSaveFilePicker }) // « Enregistrer sous » du navigateur : ici, téléchargement habituel
   const [dl] = await Promise.all([page.waitForEvent('download'), reglage(page, '#exportBtn')])
   const zipPath = 'e2e/out-coffre.zip'
   await dl.saveAs(zipPath)

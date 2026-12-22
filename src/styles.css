@@ -1307,3 +1307,29 @@ body.ze-mode #scroll{padding-right:360px}
 @media (prefers-reduced-motion:reduce){.rk-step.on .rk-dot{animation:none}}
 .rk-key{margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--accent-soft)}
 .rk-key p{margin:0 0 8px}
+
+/* 0.3.10 : fenêtres en rubriques (Coffre et sécurité, À propos) */
+.sx .tp-label{margin:16px 0 6px}
+.sx-status{display:flex;align-items:center;gap:12px;background:var(--accent-soft);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:4px}
+.sx-card{border:1px solid var(--border);border-radius:12px;background:var(--panel);overflow:hidden}
+.sx-row{display:flex;align-items:center;gap:12px;padding:11px 14px;border-top:1px solid var(--border)}
+.sx-row:first-child{border-top:0}
+.sx-i{width:32px;height:32px;border-radius:9px;background:var(--hover);display:grid;place-items:center;font-size:16px;flex:none}
+.sx-t{flex:1;min-width:0}
+.sx-t b{font-size:14px;font-weight:600;display:block}
+.sx-t small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px;line-height:1.4}
+.sx-st{font-size:12px;font-weight:600;border-radius:20px;padding:3px 9px;white-space:nowrap;color:var(--muted);background:var(--hover)}
+.sx-st.on{color:#2f6b3a;background:#e3eedf}
+:root[data-theme=dark] .sx-st.on{color:#a8d8b0;background:#1f3a26}
+.sx-row select{max-width:240px;border:1px solid var(--border);background:var(--bg);border-radius:9px;padding:6px 10px;font:inherit;font-size:13px;color:var(--text)}
+.sx-row .btn{flex:none}
+.sx-path{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all}
+.sx-danger{margin-top:18px;border:1px solid color-mix(in srgb,#c0502a 35%,var(--border));background:color-mix(in srgb,#c0502a 7%,var(--panel));border-radius:12px;padding:14px 16px;display:flex;gap:14px}
+.sx-danger .sx-i{background:color-mix(in srgb,#c0502a 16%,transparent)}
+.sx-danger b{font-size:14px}
+.sx-danger ul{margin:6px 0 10px;padding-left:18px;color:var(--muted);font-size:12.8px;line-height:1.55}
+.btn.sx-red{color:#b2441f;border-color:color-mix(in srgb,#c0502a 45%,var(--border));background:var(--panel)}
+:root[data-theme=dark] .btn.sx-red{color:#f0a184}
+.sx-foot{margin:16px 0 0}
+.sx-foot .link{font-weight:600}
+@media (max-width:600px){.sx-row{flex-wrap:wrap}.sx-row .sx-t{flex-basis:calc(100% - 50px)}}

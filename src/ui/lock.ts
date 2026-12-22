@@ -11,7 +11,6 @@ import { tooNew } from '../crypto/keys'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux, inTray } from '../platform/desktop'
-import { manualUpdateCheck } from './update'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { bioAvailable, enroll, prfSecret, BioError } from '../crypto/bio'
 import { passphrase, bits } from '../crypto/passphrase'
@@ -648,30 +647,48 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
     if (ro) { b.disabled = true; b.title = 'Lecture seule : ferme l’autre onglet de Trame pour changer ce réglage' }
     return b
   }
-  const body = h('div', { class: 'vault-settings' },
-    h('p', { class: 'muted', textContent: `Coffre chiffré (AES-256, mot de passe étiré par Argon2id) créé le ${new Date(v.header!.created).toLocaleDateString('fr-FR')}.` }),
+  const created = new Date(v.header!.created).toLocaleDateString('fr-FR')
+  const row = (icon: string, title: string, text: string, ...end: (Node | null)[]) =>
+    h('div', { class: 'sx-row' }, h('span', { class: 'sx-i', textContent: icon }), h('div', { class: 'sx-t' }, h('b', { textContent: title }), h('small', { textContent: text })), ...end)
+  const state = (on: boolean, yes = 'Activé', no = 'Pas activé') => h('span', { class: 'sx-st' + (on ? ' on' : ''), textContent: on ? yes : no })
+  const small = (b: HTMLButtonElement) => { b.classList.add('small'); return b }
+  const link = (b: HTMLButtonElement) => { b.classList.add('small', 'ap-link'); return b }
+  const pinRow = row('🔢', 'PIN à 6 chiffres', 'Pour rouvrir vite, sur cet appareil seulement.', state(hasPin),
+    hasPin ? link(write('Retirer', async () => { await v.removePin(); toast('PIN supprimé') })) : null,
+    small(write(hasPin ? 'Changer…' : 'Activer…', () => pinDialog(v))))
+  const bioRow = bio || canBio ? row('👆', 'Empreinte, Windows Hello ou passkey', 'Sans taper de mot de passe, sur cet appareil seulement.', state(!!bio, 'Activée', 'Pas activée'),
+    bio ? small(write('Retirer', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') }))
+      : small(write('Activer…', () => bioDialog(v)))) : null
+  const about = h('button', { type: 'button', class: 'link', textContent: 'ℹ À propos', onclick: () => { document.querySelector('.overlay')?.remove(); void import('./commands').then((m) => m.openAbout(app as never)) } })
+  const rotate = write('Changer toutes les clés…', () => rotateKeysDialog(app, v))
+  rotate.classList.add('sx-red')
+  const body = h('div', { class: 'vault-settings sx' },
+    h('div', { class: 'sx-status' }, h('span', { class: 'sx-i', textContent: '🔒' }),
+      h('div', { class: 'sx-t' }, h('b', { textContent: 'Ton coffre est chiffré' }), h('small', { textContent: `Créé le ${created} · chiffrement AES-256, mot de passe renforcé par Argon2id` })),
+      h('span', { class: 'sx-st on', textContent: 'Protégé' })),
     ro ? h('p', { class: 'warn-text', textContent: 'Trame est ouverte dans un autre onglet : ferme-le pour changer le mot de passe, le PIN, l’empreinte ou la clé de secours.' }) : null,
-    h('label', { class: 'lock-field' }, h('span', { textContent: 'Verrouillage automatique' }), sel),
+    h('div', { class: 'tp-label', textContent: 'Déverrouillage' }),
+    h('div', { class: 'sx-card' },
+      row('🔑', 'Mot de passe', 'Toujours demandé au démarrage, et après 5 PIN faux.', small(write('Changer…', () => changePasswordDialog(v)))),
+      pinRow, bioRow),
+    h('div', { class: 'tp-label', textContent: 'Verrouillage' }),
+    h('div', { class: 'sx-card' },
+      row('⏱', 'Verrouillage automatique', 'Quand tu ne touches plus à Trame (tous onglets confondus).', sel),
+      row('🔒', 'Verrouiller maintenant', 'Le coffre se ferme ; les partages en cours continuent.', small(act('Verrouiller', async () => { await lockNow(app, v) })))),
     trayWarn,
-    h('div', { class: 'lock-btns left' },
-      act('🔒 Verrouiller maintenant', async () => { await lockNow(app, v) }),
-      write('Changer le mot de passe', () => changePasswordDialog(v)),
-      write(hasPin ? 'Changer le PIN' : 'Activer un PIN', () => pinDialog(v)),
-      hasPin ? write('Supprimer le PIN', async () => { await v.removePin(); toast('PIN supprimé') }) : null,
-      bio ? write('Retirer l’empreinte / passkey', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') })
-        : canBio ? write('🔐 Activer l’empreinte / Windows Hello / passkey', () => bioDialog(v)) : null,
-      write('Nouvelle clé de secours', () => newRecoveryDialog(v)),
-      write('🔑 Changer toutes les clés…', () => rotateKeysDialog(app, v)),
-    ),
+    h('div', { class: 'tp-label', textContent: 'Récupération' }),
+    h('div', { class: 'sx-card' },
+      row('🧾', 'Clé de secours', 'Ouvre le coffre si tu oublies ton mot de passe. Garde-la imprimée, loin de l’ordinateur. En créer une nouvelle rend l’ancienne inutile.', small(write('Nouvelle clé…', () => newRecoveryDialog(v))))),
+    h('div', { class: 'sx-danger' }, h('span', { class: 'sx-i', textContent: '♻' }),
+      h('div', {}, h('b', { textContent: 'En cas de doute : changer toutes les clés' }),
+        h('ul', {},
+          h('li', { textContent: 'À faire si ton mot de passe, ta clé de secours ou un appareil a pu tomber entre de mauvaises mains.' }),
+          h('li', { textContent: 'Tout le coffre est chiffré de nouveau ; tes autres appareils devront retaper le mot de passe.' }),
+          h('li', { textContent: 'Les anciennes copies (sauvegardes, corbeille Drive ou NAS) restent lisibles avec les anciennes clés.' })),
+        rotate)),
+    h('p', { class: 'muted small sx-foot' }, 'Version, dossier des données et mises à jour : dans ', about),
   )
-  if (isDesktop()) {
-    const l = await lieux()
-    body.append(
-      h('p', { class: 'muted', textContent: `Trame.exe ${l.version}${l.portable ? ' · portable : tout est rangé à côté de l’exe' : (l.installe ? ' · installée, données dans ' : ' · données dans ') + l.racine}.` }),
-      h('div', { class: 'lock-btns left' }, act('Rechercher une mise à jour', () => manualUpdateCheck(app as unknown as Parameters<typeof manualUpdateCheck>[0]))),
-    )
-  }
-  await dialog({ title: 'Coffre et sécurité', body, ok: 'Fermer', cancel: false, wide: true })
+  await dialog({ title: '🛡 Coffre et sécurité', body, ok: 'Fermer', cancel: false, wide: true })
 }
 
 /**
