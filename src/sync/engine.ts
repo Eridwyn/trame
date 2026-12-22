@@ -159,6 +159,8 @@ export interface SyncHooks {
   storeDone?(store: db.StoreName, rep: SyncReport): Promise<void> | void
   /** un premier fichier part ou arrive vraiment (pour n'afficher ⟳ que dans ce cas) */
   busy?(): void
+  /** l'endroit a été listé : nombre de fichiers du coffre, et leur taille totale si connue */
+  listed?(files: number, bytes: number | undefined): void
   /** « Changer toutes les clés » : effacement de l'ancien coffre, fichiers effacés / total */
   erasing?(done: number, total: number): void
   /** beaucoup de suppressions d'un coup : la personne les a-t-elle confirmées ? (sinon : MassDeletion) */
@@ -399,6 +401,9 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     const remoteList = await st.list()
     const rinfo = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f]))
     const remote = new Map([...rinfo].map(([n, f]) => [n, f.fp]))
+    // panneau Synchronisation : ce que contient l'endroit (taille seulement si le stockage la donne pour tout)
+    const sized = [...rinfo.values()]
+    hooks.listed?.(sized.length, sized.every((f) => f.size !== undefined) ? sized.reduce((n, f) => n + (f.size ?? 0), 0) : undefined)
     let again = false
     // audit 0.3.8 : une base rangée pour un AUTRE endroit (autre onglet, ou endroit changé ailleurs) n'est pas
     // utilisée : un fichier présent ici et absent de cet endroit y passerait pour « supprimé là-bas », et serait

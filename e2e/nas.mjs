@@ -74,6 +74,6 @@ try {
   ok(true, 'après rechargement : synchro NAS reprise sans rien redemander')
   await B.click('#syncBtn'); await B.waitForSelector('.vault-settings')
   await B.screenshot({ path: 'e2e/out-nas-2-panneau.png' })
-  ok((await B.textContent('.vault-settings')).includes('NAS : « 127.0.0.1:5106/home/Trame »'), 'panneau : NAS affiché')
+  ok((await B.textContent('.vault-settings')).includes('« 127.0.0.1:5106/home/Trame »'), 'panneau : NAS affiché')
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) { console.error(e); console.error(errors); process.exitCode = 1 } finally { await browser.close(); s1.httpServer.close(); s2.httpServer.close(); nas.close() }

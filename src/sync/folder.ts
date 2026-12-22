@@ -51,7 +51,7 @@ export class FolderStorage implements Storage {
       for await (const h of (d as Dir).values()) {
         if (h.kind !== 'file' || h.name.endsWith('.crswap') || h.name.startsWith('.')) continue
         const f = await (h as FileSystemFileHandle).getFile()
-        out.push({ name: prefix + h.name, fp: `${f.lastModified}:${f.size}` })
+        out.push({ name: prefix + h.name, fp: `${f.lastModified}:${f.size}`, size: f.size })
       }
     }
     await add('', this.dir)

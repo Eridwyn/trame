@@ -1340,3 +1340,35 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 
 .cs-row{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:9px;margin:6px 0;background:var(--panel)}
 .cs-row input{margin-top:3px}
+
+/* 0.3.10 : panneau Synchronisation épuré */
+.sy-hero{display:flex;align-items:flex-start;gap:14px;margin:2px 0 16px}
+.sy-ht{flex:1;min-width:0}
+.sy-ht b{display:block;font-size:20px;font-weight:700;line-height:1.25}
+.sy-ht small{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+.sy-dot{width:11px;height:11px;border-radius:50%;flex:none;background:var(--border)}
+.sy-dot.big{width:15px;height:15px;margin-top:6px}
+.sy-dot.g{background:#3f9b57}.sy-dot.o{background:#d08a2c}.sy-dot.r{background:#c9502c}
+.sy-dot.o.big{animation:sy-pulse 1.4s ease-in-out infinite}
+@keyframes sy-pulse{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.sy-dot.o.big{animation:none}}
+.sy-bar{height:6px;border-radius:4px;background:var(--hover);overflow:hidden;margin-top:9px}
+.sy-bar i{display:block;height:100%;background:var(--accent);border-radius:4px;transition:width .3s}
+.sy-list{border-top:1px solid var(--border)}
+.sy-place{border-bottom:1px solid var(--border)}
+.sy-place summary{display:flex;align-items:center;gap:12px;padding:12px 4px;cursor:pointer;list-style:none;font-size:14px}
+.sy-place summary::-webkit-details-marker{display:none}
+.sy-place summary::after{content:'›';color:var(--muted);font-size:18px;transition:transform .15s}
+.sy-place[open] summary::after{transform:rotate(90deg)}
+.sy-n{flex:1;font-weight:600}
+.sy-s{color:var(--muted);font-size:13px}
+.sy-place.bad .sy-s{color:#b2441f}
+.sy-kv{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font-size:12.8px;color:var(--muted);margin:0 4px 10px 27px}
+.sy-kv b{color:var(--text);font-weight:600;overflow-wrap:anywhere}
+.sy-err{margin:0 4px 10px 27px;font-size:12.8px;color:#b2441f;background:color-mix(in srgb,#c0502a 8%,var(--panel));border-radius:8px;padding:7px 10px}
+.sy-acts{display:flex;gap:8px;margin:0 4px 14px 27px;flex-wrap:wrap}
+.sy-links{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px}
+.sy-links .link{font-weight:600;font-size:13px}
+.sy-links .link.on{text-decoration:underline}
+.sy-more{margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.sy-more p{margin:0 0 6px}
