@@ -284,9 +284,9 @@ export type Strength = 'leger' | 'barres' | 'partout'
 /** « À partir de ta couleur » : toutes les zones tirées d'une couleur, en teintes douces (le texte suit, lisible). */
 export function deriveLook(seed: string, strength: Strength, darkBase: boolean): Look {
   if (darkBase) {
-    const z: ZoneSet = { side: col(toneOf(seed, 0.13, 0.28)), top: col(toneOf(seed, 0.15, 0.25)) }
+    // en sombre, les fenêtres prennent toujours la teinte (sinon bleu nuit du thème à côté de barres brunes)
+    const z: ZoneSet = { side: col(toneOf(seed, 0.13, 0.28)), top: col(toneOf(seed, 0.15, 0.25)), dlg: col(toneOf(seed, 0.15, 0.2)) }
     if (strength !== 'leger') Object.assign(z, { notes: col(toneOf(seed, 0.09, 0.2)), home: col(toneOf(seed, 0.1, 0.2)), cards: col(toneOf(seed, 0.14, 0.2)) })
-    if (strength === 'partout') z.dlg = col(toneOf(seed, 0.16, 0.2))
     return lookFrom(z)
   }
   if (strength === 'leger') return lookFrom({ side: col(toneOf(seed, 0.92, 0.3)), top: col(toneOf(seed, 0.965, 0.3)) })
