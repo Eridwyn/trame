@@ -86,11 +86,11 @@ export async function pickNativeFolder(): Promise<string | null> {
   return info.coffre || info.vide ? info.chemin : info.chemin.replace(/[\\/]*$/, '/Trame-coffre')
 }
 
-/** « Enregistrer sous » de Windows (sauvegarde) : rend le chemin choisi, ou null si annulé. Retient le dossier. */
-export async function saveFileAs(name: string, blob: Blob): Promise<string | null> {
-  const DIR = 'trame-dossier-sauvegarde'
+/** « Enregistrer sous » de Windows (sauvegarde .zip, clé de secours .txt) : rend le chemin choisi, ou null si annulé. Retient le dossier. */
+export async function saveFileAs(name: string, blob: Blob, ext: 'zip' | 'txt' = 'zip'): Promise<string | null> {
+  const DIR = ext === 'zip' ? 'trame-dossier-sauvegarde' : 'trame-dossier-cle'
   const dir = localStorage.getItem(DIR) ?? ''
-  const path = await invoke<string | null>('enregistrer_sous', new Uint8Array(await blob.arrayBuffer()), { 'x-nom': encodeURIComponent(name), ...(dir ? { 'x-dossier': encodeURIComponent(dir) } : {}) })
+  const path = await invoke<string | null>('enregistrer_sous', new Uint8Array(await blob.arrayBuffer()), { 'x-nom': encodeURIComponent(name), 'x-ext': ext, ...(dir ? { 'x-dossier': encodeURIComponent(dir) } : {}) })
   if (path) { try { localStorage.setItem(DIR, path.replace(/[\\/][^\\/]*$/, '')) } catch { /* rien */ } }
   return path
 }

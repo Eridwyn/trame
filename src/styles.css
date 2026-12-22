@@ -508,7 +508,7 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .lock-check{display:flex;align-items:center;gap:8px;margin-top:16px;font-weight:600}
 button.link{background:none;border:none;color:var(--accent);cursor:pointer;font:inherit;font-size:13.5px;padding:2px}
 button.link:hover{text-decoration:underline}
-code.recovery{display:block;padding:14px;border-radius:10px;background:var(--accent-soft);color:var(--text);font-size:16px;line-height:1.6;word-break:break-all;text-align:center;letter-spacing:.04em;user-select:all;margin:8px 0}
+code.recovery{display:block;padding:14px;border-radius:10px;background:var(--accent-soft);color:var(--text);font-size:16px;line-height:1.6;text-align:center;letter-spacing:.04em;user-select:all;margin:8px 0}
 .vault-settings .lock-btns{justify-content:flex-start}
 .vault-settings .lock-btns + h3{margin-top:20px}
 .brand-tools{margin-left:auto;display:flex;gap:4px}
@@ -1333,3 +1333,7 @@ body.ze-mode #scroll{padding-right:360px}
 .sx-foot{margin:16px 0 0}
 .sx-foot .link{font-weight:600}
 @media (max-width:600px){.sx-row{flex-wrap:wrap}.sx-row .sx-t{flex-basis:calc(100% - 50px)}}
+
+code.recovery .rg{display:inline-block;white-space:nowrap}
+.rk-box{margin:8px 0}
+.rk-box .lock-btns{margin:6px 0}

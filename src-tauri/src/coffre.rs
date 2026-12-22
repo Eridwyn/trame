@@ -256,7 +256,7 @@ pub async fn choisir_dossier(app: tauri::AppHandle, lieux: State<'_, Lieux>, cho
     Ok(Some(InfoDossier { chemin: lieux.portable(&p), coffre: p.join("coffre.json").is_file(), vide }))
 }
 
-/// « Enregistrer sous » (sauvegarde .zip, 0.3.10) : la fenêtre de Windows s'ouvre dans le dernier dossier
+/// « Enregistrer sous » (sauvegarde .zip ou clé de secours .txt, 0.3.10) : la fenêtre de Windows s'ouvre dans le dernier dossier
 /// utilisé (en-tête x-dossier), avec le nom proposé (x-nom). Rend le chemin choisi, ou rien si on annule.
 #[tauri::command]
 pub async fn enregistrer_sous(app: tauri::AppHandle, request: Request<'_>) -> Result<Option<String>, String> {
@@ -264,7 +264,13 @@ pub async fn enregistrer_sous(app: tauri::AppHandle, request: Request<'_>) -> Re
     let InvokeBody::Raw(data) = request.body() else { return Err("contenu attendu en binaire".into()) };
     let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(decoder);
     let nom = h("x-nom").unwrap_or_else(|| "trame-sauvegarde.zip".into());
-    let mut d = app.dialog().file().set_title("Enregistrer la sauvegarde").set_file_name(&nom).add_filter("Sauvegarde Trame", &["zip"]);
+    // seulement deux sortes de fichiers : sauvegarde .zip ou clé de secours .txt
+    let (titre, filtre, ext) = if h("x-ext").as_deref() == Some("txt") {
+        ("Enregistrer la clé de secours", "Texte", "txt")
+    } else {
+        ("Enregistrer la sauvegarde", "Sauvegarde Trame", "zip")
+    };
+    let mut d = app.dialog().file().set_title(titre).set_file_name(&nom).add_filter(filtre, &[ext]);
     if let Some(dir) = h("x-dossier").map(PathBuf::from).filter(|p| p.is_dir()) {
         d = d.set_directory(dir);
     }
@@ -272,7 +278,7 @@ pub async fn enregistrer_sous(app: tauri::AppHandle, request: Request<'_>) -> Re
     let Some(choix) = choix else { return Ok(None) };
     let p = choix.into_path().map_err(|e| e.to_string())?;
     // écrit à côté puis renomme : une coupure ne laisse pas un .zip à moitié écrit sous le nom choisi
-    let tmp = p.with_extension("zip.partiel");
+    let tmp = p.with_extension(format!("{ext}.partiel"));
     std::fs::write(&tmp, data).map_err(err)?;
     std::fs::rename(&tmp, &p).map_err(err)?;
     Ok(Some(p.to_string_lossy().into_owned()))

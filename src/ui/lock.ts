@@ -10,7 +10,7 @@ import { PIN_TRIES, ReauthError } from '../store/vault'
 import { tooNew } from '../crypto/keys'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
-import { isDesktop, defaultVaultHere, lieux, inTray } from '../platform/desktop'
+import { isDesktop, defaultVaultHere, lieux, inTray, saveFileAs } from '../platform/desktop'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { bioAvailable, enroll, prfSecret, BioError } from '../crypto/bio'
 import { passphrase, bits } from '../crypto/passphrase'
@@ -166,28 +166,70 @@ async function setupFlow(v: Vault, placed = false): Promise<boolean> {
   })
 }
 
+/** Clé de secours affichée par groupes (jamais coupée au milieu d'un groupe). */
+function recoveryCode(code: string) {
+  const parts = code.split('-')
+  return h('code', { class: 'recovery' }, ...parts.map((g, i) => h('span', { class: 'rg', textContent: i < parts.length - 1 ? g + '-' : g })))
+}
+
+/**
+ * La clé de secours avec ce qu'il faut pour la ranger : Copier, Imprimer, Enregistrer (« Enregistrer sous »),
+ * et la mise en garde : jamais à côté du coffre.
+ */
+export function recoveryBox(code: string) {
+  const text = `Trame — clé de secours\n\n${code}\n\nCréée le ${new Date().toLocaleString('fr-FR')}.\nElle permet d’ouvrir ton coffre si tu oublies ton mot de passe. Garde-la à l’abri, loin de ton coffre.\n`
+  const btn = (label: string, run: () => void) => h('button', { class: 'btn small', type: 'button', textContent: label, onclick: run })
+  const name = 'trame-cle-de-secours.txt'
+  const save = async () => {
+    const blob = new Blob([text], { type: 'text/plain' })
+    try {
+      if (isDesktop()) { const where = await saveFileAs(name, blob, 'txt'); if (where) toast(`Clé enregistrée dans ${where}`, 8000); return }
+      if ('showSaveFilePicker' in window) {
+        const pick = (window as unknown as { showSaveFilePicker(o: object): Promise<FileSystemFileHandle> }).showSaveFilePicker
+        let fh: FileSystemFileHandle
+        try { fh = await pick.call(window, { id: 'trame-cle', suggestedName: name, types: [{ description: 'Texte', accept: { 'text/plain': ['.txt'] } }] }) } catch (e) {
+          if (e instanceof DOMException && e.name === 'AbortError') return
+          throw e
+        }
+        const w = await fh.createWritable(); await w.write(blob); await w.close()
+        toast(`Clé enregistrée dans « ${fh.name} »`, 6000); return
+      }
+      const a = h('a', { href: URL.createObjectURL(blob), download: name }); a.click()
+      toast('Clé téléchargée dans ton dossier Téléchargements : déplace-la ailleurs que sur cet appareil.', 8000)
+    } catch (e) { toast('Clé non enregistrée : ' + (e instanceof Error ? e.message : String(e))) }
+  }
+  return h('div', { class: 'rk-box' },
+    recoveryCode(code),
+    h('div', { class: 'lock-btns left' },
+      btn('📋 Copier', () => void navigator.clipboard.writeText(code).then(() => toast('Clé copiée'))),
+      btn('🖨 Imprimer', () => void printHtml(`<title>Trame - clé de secours</title><pre style="font:16px/1.6 monospace;white-space:pre-wrap;padding:24px">${text.replace(/</g, '&lt;')}</pre>`, printTarget())),
+      btn('💾 Enregistrer…', () => void save())),
+    h('p', { class: 'muted small', textContent: '⚠ Ne la range pas à côté de ton coffre (même dossier, même Drive ou NAS) : avec les deux, n’importe qui ouvrirait tes notes. Papier, gestionnaire de mots de passe ou clé USB rangée à part.' }))
+}
+
+/**
+ * Fenêtre qui montre une clé de secours : « Je l’ai rangée » ne s’active qu’une fois la case cochée
+ * (pas de fermeture par mégarde : elle ne sera plus affichée).
+ */
+async function recoveryDialog(title: string, intro: (Node | null)[], code: string, after: (Node | null)[] = []) {
+  const check = h('input', { type: 'checkbox' })
+  const p = dialog({ title, body: h('div', {}, ...intro, recoveryBox(code), ...after, h('label', { class: 'lock-check' }, check, ' Je l’ai rangée en lieu sûr')), ok: 'Je l’ai rangée', cancel: false, wide: true })
+  const ok = [...document.querySelectorAll<HTMLButtonElement>('.overlay .dlg-btns .btn')].pop()
+  if (ok) { ok.disabled = true; check.onchange = () => { ok.disabled = !check.checked } }
+  await p
+}
+
 function recoveryScreen(code: string, title = 'Ta clé de secours'): Promise<void> {
   return new Promise((done) => {
     const ok = h('input', { type: 'checkbox' })
     const go = h('button', { class: 'btn primary', type: 'button', textContent: 'Continuer', disabled: true })
-    const copy = h('button', { class: 'btn', type: 'button', textContent: '📋 Copier' })
-    const dl = h('button', { class: 'btn', type: 'button', textContent: '⬇ Télécharger' })
-    const pr = h('button', { class: 'btn', type: 'button', textContent: '🖨 Imprimer' })
     screen(
       h('h2', { textContent: title }),
       h('p', { textContent: 'Si tu oublies ton mot de passe, cette clé est le SEUL moyen de retrouver tes notes. Imprime-la ou range-la ailleurs que sur cet appareil (gestionnaire de mots de passe, papier dans un tiroir…).' }),
-      h('code', { class: 'recovery', textContent: code }),
-      h('div', { class: 'lock-btns left' }, copy, dl, pr),
+      recoveryBox(code),
       h('label', { class: 'lock-check' }, ok, ' Je l’ai rangée en lieu sûr'),
       h('div', { class: 'lock-btns' }, go),
     )
-    const text = `Trame — clé de secours\n\n${code}\n\nCréée le ${new Date().toLocaleString('fr-FR')}.\nElle permet d’ouvrir ton coffre si tu oublies ton mot de passe. Garde-la à l’abri.\n`
-    copy.onclick = () => void navigator.clipboard.writeText(code).then(() => toast('Clé copiée'))
-    dl.onclick = () => {
-      const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: 'trame-cle-de-secours.txt' })
-      a.click()
-    }
-    pr.onclick = () => void printHtml(`<title>Trame - clé de secours</title><pre style="font:16px/1.6 monospace;white-space:pre-wrap;padding:24px">${text.replace(/</g, '&lt;')}</pre>`, printTarget())
     ok.onchange = () => { go.disabled = !ok.checked }
     go.onclick = () => done()
   })
@@ -481,7 +523,7 @@ function rotateProgress(places: string[]) {
     showKey(code: string) {
       box.append(h('div', { class: 'rk-key' },
         h('p', { textContent: 'Les clés sont changées sur cet appareil. Voici déjà ta nouvelle clé de secours (elle sera remontrée à la fin) :' }),
-        h('code', { class: 'recovery', textContent: code })))
+        recoveryBox(code)))
     },
     close() { ov.remove() },
   }
@@ -814,13 +856,13 @@ export async function rotateKeysDialog(app: Lockable, v: Vault) {
   if (!r.value) { toast('Mot de passe incorrect : rien n’a été changé.'); return }
   // les autres onglets gardent l'ancienne clé en mémoire : ils se verrouillent
   tellOtherTabs()
-  await dialog({ title: 'Clés changées ✅ Ta nouvelle clé de secours', body: h('div', {},
+  await recoveryDialog('Clés changées ✅ Ta nouvelle clé de secours', [
     h('p', { textContent: 'Range-la en lieu sûr, à la place de l’ancienne (qui ne marche plus) : elle ne sera plus affichée.' }),
-    h('code', { class: 'recovery', textContent: r.value }),
+  ], r.value, [
     r.replaced.length ? h('p', { textContent: `Coffre remplacé dans : ${r.replaced.join(', ')}.` }) : null,
     r.failed.length ? h('p', { class: 'warn-text', textContent: `Pas encore remplacé dans : ${r.failed.join(', ')}. Trame le fera à la prochaine synchro réussie.` }) : null,
     h('p', { class: 'muted small', textContent: 'Sur tes autres appareils, Trame demandera le mot de passe (ou cette nouvelle clé de secours) à la prochaine synchro ; leurs notes seront ajoutées.' }),
-  ), ok: 'Je l’ai rangée', cancel: false })
+  ])
   await v.clearPendingRecovery()
 }
 
@@ -833,16 +875,15 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
 export async function offerPendingRecovery(v: Vault) {
   const code = await v.pendingRecovery()
   if (!code) return
-  await dialog({ title: '🔑 Ta nouvelle clé de secours', body: h('div', {},
+  await recoveryDialog('🔑 Ta nouvelle clé de secours', [
     h('p', { textContent: 'Le changement des clés a été interrompu avant de te montrer ta nouvelle clé de secours. Le coffre est bien rechiffré ; la synchro termine le remplacement toute seule.' }),
     h('p', { textContent: 'Range cette clé en lieu sûr, à la place de l’ancienne (qui ne marche plus) :' }),
-    h('code', { class: 'recovery', textContent: code }),
-  ), ok: 'Je l’ai rangée', cancel: false })
+  ], code)
   await v.clearPendingRecovery()
 }
 
 async function showRecoveryDialog(code: string) {
-  await dialog({ title: 'Ta nouvelle clé de secours', body: h('div', {}, h('p', { textContent: 'Range-la en lieu sûr : elle ne sera plus affichée.' }), h('code', { class: 'recovery', textContent: code })), ok: 'Je l’ai rangée', cancel: false })
+  await recoveryDialog('Ta nouvelle clé de secours', [h('p', { textContent: 'Range-la en lieu sûr, à la place de l’ancienne (qui ne marche plus) : elle ne sera plus affichée.' })], code)
 }
 
 async function changePasswordDialog(v: Vault) {
