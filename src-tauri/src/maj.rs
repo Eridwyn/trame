@@ -508,7 +508,11 @@ pub async fn maj_installer(
     if cible.fichier != voulu {
         return Err("adresse de mise à jour refusée".into());
     }
-    if !depasse(&cible.tag, &app.package_info().version.to_string(), est_apercu()) {
+    if !depasse(
+        &cible.tag,
+        &app.package_info().version.to_string(),
+        est_apercu(),
+    ) {
         return Err("cette version n’est pas plus récente que celle-ci".into());
     }
     let donnees = telecharger_verifie(&cible).await?;
