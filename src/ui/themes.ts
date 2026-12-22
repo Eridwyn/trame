@@ -3,9 +3,9 @@
  * (boutons, liens, sélection). Réglage propre à chaque appareil (localStorage), comme avant.
  * L'accent par défaut (indigo) garde exactement les couleurs d'origine : rien n'est forcé tant qu'on n'a rien choisi.
  */
-import { h, dialog } from './dom'
+import { h, dialog, toast } from './dom'
 import { FONTS, TEXT_SIZES, applyFonts, saveFonts, savedFont, savedSize, fontStack } from './fonts'
-import { applyBackdrop, backdropPicker } from './backdrop'
+import { applyLook, backdropPicker, deleteMyTheme, myThemes, resetLook, saveMyTheme, useMyTheme } from './backdrop'
 
 export type Bg = 'auto' | 'light' | 'dark' | 'sepia' | 'black'
 export const BGS: [Bg, string][] = [
@@ -136,7 +136,7 @@ export function startThemes() {
   applyTheme()
   applyTextWidth()
   applyFonts()
-  applyBackdrop()
+  applyLook()
   if (watching) return
   watching = true
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (savedBg() === 'auto') applyTheme() })
@@ -226,10 +226,44 @@ export function themePicker(): HTMLElement {
       h('p', { class: 'tp-hint', textContent: 'Pour un seul passage : sélectionne-le, puis le bouton Aa de la barre. Ce réglage-ci vaut pour cet appareil.' }),
       h('div', { class: 'tp-label', textContent: 'Largeur du texte des notes' }), twRow,
       h('p', { class: 'tp-hint', textContent: 'Si le sommaire n’a plus la place à côté du texte, il passe dans le bouton 📑 Sommaire.' }),
-      backdropPicker())
+      backdropPicker(), myThemesPicker(render))
     if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
   }
   render()
+  return box
+}
+
+/** « Mes thèmes » : enregistrer le mélange actuel sous un nom, le remettre en un clic, revenir au thème d'origine. */
+function myThemesPicker(rerender: () => void): HTMLElement {
+  const box = h('div', { class: 'bd-pick mt-pick' })
+  const list = myThemes()
+  const row = h('div', { class: 'mt-row' })
+  for (const t of list) {
+    const use = h('button', { type: 'button', textContent: t.name, title: 'Remettre le thème « ' + t.name + ' »' })
+    use.onclick = () => { useMyTheme(t); saveTheme(BGS.some(([b]) => b === t.bg) ? t.bg as Bg : 'auto', t.accent); rerender(); toast('Thème « ' + t.name + ' » remis') }
+    const del = h('button', { type: 'button', class: 'mt-del', textContent: '✕', title: 'Supprimer le thème « ' + t.name + ' »' })
+    del.setAttribute('aria-label', 'Supprimer le thème « ' + t.name + ' »')
+    del.onclick = async () => {
+      if (!(await dialog({ title: 'Supprimer ce thème ?', body: `« ${t.name} » sera retiré de « Mes thèmes ». L’apparence actuelle ne change pas.`, ok: 'Supprimer', danger: true }))) return
+      deleteMyTheme(t.name); rerender()
+    }
+    row.append(h('span', { class: 'mt-item' }, use, del))
+  }
+  const save = h('button', { type: 'button', class: 'btn small', textContent: '💾 Enregistrer ce mélange…', title: 'Enregistrer l’apparence actuelle sous un nom' })
+  save.onclick = async () => {
+    const name = (await dialog({ title: 'Enregistrer ce thème', body: 'Le fond, la couleur des boutons et toutes les zones (avec leurs images) sont gardés sous ce nom, sur cet appareil.', input: '', placeholder: 'Nom du thème (ex. Bureau, Soir…)', ok: 'Enregistrer' }))?.trim().slice(0, 60)
+    if (!name) return
+    if (myThemes().some((t) => t.name === name) && !(await dialog({ title: 'Remplacer ?', body: `Un thème « ${name} » existe déjà : le remplacer par l’apparence actuelle ?`, ok: 'Remplacer' }))) return
+    if (saveMyTheme(name, savedBg(), savedAccent())) { toast('Thème « ' + name + ' » enregistré'); rerender() }
+  }
+  const reset = h('button', { type: 'button', class: 'btn small', textContent: '↺ Revenir au thème d’origine', title: 'Thème « Comme le système », couleur d’origine, toutes les zones sur « Thème » (police, taille et largeur du texte gardées)' })
+  reset.onclick = async () => {
+    if (!(await dialog({ title: 'Revenir au thème d’origine ?', body: 'Couleurs d’origine de Trame, toutes les zones remises sur « Thème », images retirées. La police, la taille et la largeur du texte ne changent pas. Tes thèmes enregistrés restent dans « Mes thèmes ».', ok: 'Revenir à l’origine' }))) return
+    resetLook(); saveTheme('auto', 'indigo'); rerender()
+  }
+  box.append(h('div', { class: 'tp-label', textContent: 'Mes thèmes' }),
+    list.length ? row : h('p', { class: 'tp-hint', textContent: 'Aucun pour l’instant : règle les couleurs à ton goût, puis enregistre le mélange pour le remettre en un clic.' }),
+    h('div', { class: 'tp-row' }, save, reset))
   return box
 }
 
@@ -237,5 +271,19 @@ export function themePicker(): HTMLElement {
 export function openThemes() {
   // une seule fenêtre « Thème » (le sélecteur replié du tableau de bord, lui, ne compte pas)
   if (document.querySelector('.dlg .theme-pick')) return
-  void dialog({ title: '🎨 Apparence : couleurs et texte', body: themePicker(), ok: 'Fermer', cancel: false })
+  const body = themePicker()
+  void dialog({ title: '🎨 Apparence : couleurs et texte', body, ok: 'Fermer', cancel: false })
+  // aperçu en direct : voile plus léger, et « 👁 Voir derrière » (maintenu) efface la fenêtre
+  const ov = body.closest('.overlay')
+  if (!ov) return
+  ov.classList.add('ov-see')
+  const peek = h('button', { type: 'button', class: 'btn small', textContent: '👁 Voir derrière', title: 'Maintiens pour voir l’appli sans la fenêtre' })
+  const on = (e: Event) => { e.preventDefault(); ov.classList.add('ov-peek') }
+  const off = () => ov.classList.remove('ov-peek')
+  peek.addEventListener('pointerdown', on)
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) peek.addEventListener(ev, off)
+  peek.addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') on(e) })
+  peek.addEventListener('keyup', off)
+  peek.addEventListener('click', (e) => e.preventDefault())
+  body.prepend(h('div', { class: 'tp-row bd-peek' }, peek))
 }
