@@ -1397,3 +1397,26 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 [data-look-link] .editor a.notelink:not(.broken){background:color-mix(in srgb,var(--z-link) 13%,transparent)}
 :is(html[data-theme="dark"]:not([data-z-notes="dark"]),html[data-z-notes="light"])[data-look-link] .editor a:not(.broken){color:var(--z-link-dark)}
 :is(html[data-theme="dark"]:not([data-z-notes="dark"]),html[data-z-notes="light"])[data-look-link] .editor a.notelink:not(.broken){background:color-mix(in srgb,var(--z-link-dark) 16%,transparent)}
+
+/* 0.3.11 : fenêtre « Trame se ferme… » (Trame.exe) */
+.cl-ov{z-index:400;cursor:progress}
+.cl-box{width:min(440px,94vw);cursor:default}
+.cl-h{margin:0 0 4px;font-size:17px}
+.cl-intro{margin:0 0 12px;color:var(--muted);font-size:13.5px}
+.cl-steps{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.cl-steps li{display:flex;gap:11px;align-items:flex-start;font-size:14px}
+.cl-ico{flex:none;width:20px;height:20px;border-radius:50%;border:2px solid var(--border);display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}
+.cl-run .cl-ico{border-color:var(--accent);border-right-color:transparent;animation:cl-turn .8s linear infinite}
+.cl-ok .cl-ico{background:#3f9b57;border-color:#3f9b57;color:#fff}
+.cl-skip .cl-ico{color:var(--muted)}
+.cl-warn .cl-ico{background:#d08a2c;border-color:#d08a2c;color:#fff}
+.cl-wait{opacity:.55}
+.cl-t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cl-t b{font-weight:600}
+.cl-det{color:var(--muted);font-size:12.5px}
+.cl-det:empty{display:none}
+.cl-hint{margin:14px 0 0}
+.cl-btns{display:flex;justify-content:flex-end;margin-top:10px}
+.cl-btns .btn[hidden]{display:none}
+@keyframes cl-turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.cl-run .cl-ico{animation:none;border-right-color:var(--accent)}}

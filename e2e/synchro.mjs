@@ -98,6 +98,13 @@ try {
   await B.click('#versionsBtn'); await B.waitForTimeout(500)
   await B.screenshot({ path: 'e2e/out-synchro-3-versions.png' })
   ok((await B.textContent('body')).includes('Conflit de synchro'), 'la version de A est dans l’historique')
+  // 0.3.11 : fermeture de Trame.exe. Rien d'écrit depuis le dernier passage réussi : rien à envoyer, fermeture immédiate
+  await syncAndWait(B)
+  ok(await B.evaluate(() => window.trame.sync.closeSync()) === 'a-jour', 'fermeture sans rien de neuf : pas de synchro (fenêtre fermée tout de suite)')
+  await B.keyboard.press('Escape'); await B.keyboard.press('Escape') // fenêtre de l'historique laissée ouverte plus haut
+  await B.click('.editor'); await B.keyboard.press('Control+End'); await B.keyboard.type(' fin'); await B.waitForTimeout(800)
+  ok(await B.evaluate(() => window.trame.sync.closeSync()) === 'envoye', 'fermeture après une modif : la modif part')
+  ok(await B.evaluate(() => window.trame.sync.closeSync()) === 'a-jour', 'puis plus rien à envoyer')
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) {
   console.error(e); console.error(errors); process.exitCode = 1

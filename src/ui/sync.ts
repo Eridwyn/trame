@@ -424,11 +424,31 @@ export class SyncManager {
     }
   }
 
+  /** Écritures déjà envoyées partout par le dernier passage réussi (-1 : pas encore) : voir closeSync. */
+  private sentWrites = -1
+  private closing = false
+  /**
+   * 0.3.11 : synchro de la fermeture. Rien d'écrit depuis le dernier passage réussi : rien à envoyer, la fenêtre
+   * se ferme tout de suite (avant, un passage complet relisait tout l'endroit, plusieurs secondes avec Drive).
+   * Sinon, un passage sans le ménage du jour. `progress` : fichiers envoyés / à envoyer.
+   */
+  async closeSync(progress?: (done: number, total: number) => void): Promise<'aucune' | 'a-jour' | 'envoye' | 'erreur'> {
+    if (this.ro() || !this.active(false)) return 'aucune'
+    if (!this.running && !this.held && this.app.store.writes === this.sentWrites) return 'a-jour'
+    this.closing = true
+    const before = this.watch
+    this.watch = (w) => { before?.(w); if (w.phase === 'synchro') progress?.(w.done, w.total) }
+    try { await this.syncNow() } finally { this.watch = before }
+    const bad = (x: Status) => x.kind === 'error' || x.kind === 'reconnect'
+    return (this.local && bad(this.localStatus)) || (this.storage && bad(this.status)) ? 'erreur' : 'envoye'
+  }
+
   private async run(auto: boolean) {
     try {
       if (!this.app.vault.unlocked || this.ro()) return
       this.app.commitEditor()
       await this.app.store.flush()
+      const writes = this.app.store.writes
       // ce qui vient d'être écrit part avec ce passage : l'envoi prévu après l'enregistrement est inutile
       if (this.timer) { clearTimeout(this.timer); this.timer = null }
       this.seenWrites = this.app.store.writes
@@ -437,7 +457,11 @@ export class SyncManager {
       const okPlus = await this.runPlus(auto)
       // ménage des fichiers joints : seulement quand TOUT est à jour (jamais pendant une synchro, ni après
       // une synchro ratée : un nouvel appareil n'a pas encore reçu les notes qui utilisent ses images)
-      if (okLocal && okPlus) { this.background = this.dailyCleanup(); await this.background }
+      if (okLocal && okPlus) {
+        this.sentWrites = writes
+        // à la fermeture, pas de ménage : il attendra le prochain lancement
+        if (!this.closing) { this.background = this.dailyCleanup(); await this.background }
+      }
     } catch (e) {
       // rien ne doit passer inaperçu (enregistrement impossible avant la synchro…)
       this.setStatus({ kind: 'error', msg: e instanceof Error ? e.message : String(e) })
