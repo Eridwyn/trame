@@ -10,7 +10,8 @@ import { startRdv } from './rdv-local.mjs'
 const RDV_PORT = PORT + 1
 process.env.VITE_PUBLIC_URL = `http://localhost:${PORT}/`
 process.env.VITE_RDV_URL = `http://localhost:${RDV_PORT}`
-const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true }, logLevel: 'error' })
+// hmr et surveillance coupées : un fichier modifié pendant l'essai rechargeait la page (coffre reverrouillé, essai en échec)
+const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true, hmr: false, watch: null }, logLevel: 'error' })
 await srv.listen()
 const rdv = await startRdv(RDV_PORT, srv)
 // adresses locales visibles (comme Trame.exe) : sinon WebRTC cache les adresses derrière un nom .local
