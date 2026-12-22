@@ -159,6 +159,8 @@ export interface SyncHooks {
   storeDone?(store: db.StoreName, rep: SyncReport): Promise<void> | void
   /** un premier fichier part ou arrive vraiment (pour n'afficher ⟳ que dans ce cas) */
   busy?(): void
+  /** « Changer toutes les clés » : effacement de l'ancien coffre, fichiers effacés / total */
+  erasing?(done: number, total: number): void
   /** beaucoup de suppressions d'un coup : la personne les a-t-elle confirmées ? (sinon : MassDeletion) */
   allowMassDeletion?(count: number, where: 'ici' | 'là-bas'): boolean
 }
@@ -440,8 +442,9 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         if (vault.header.from && rh.id === vault.header.from) {
           hooks.busy?.()
           const old = remoteList.filter((f) => f.name !== HEADER_FILE && VAULT_FILE(f.name)).map((f) => f.name)
-          let i = 0
-          const worker = async () => { while (i < old.length) { const n = old[i++]; await st.remove(n) } }
+          let i = 0, gone = 0
+          hooks.erasing?.(0, old.length)
+          const worker = async () => { while (i < old.length) { const n = old[i++]; await st.remove(n); hooks.erasing?.(++gone, old.length) } }
           await Promise.all(Array.from({ length: Math.min(st.parallel ?? 6, old.length) }, worker))
           await st.remove(HEADER_FILE) // en dernier : coupé avant, le prochain passage reprend l'effacement
           await forgetState(stateKey)

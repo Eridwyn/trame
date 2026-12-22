@@ -15,6 +15,7 @@ import { Search, snippet } from './search'
 import { AfterPaint, appendInChunks } from './later'
 import { FindBar } from './findbar'
 import { $, h, toast, dialog, fold, fmtDate, popMenu } from './dom'
+import { critical } from './critical'
 import { openImport } from './import'
 import { openVersions } from './versions'
 import { openDrawing, drawingPending, finishDrawing, backupDrawing, readDrafts, forgetDrafts, type Draft } from '../drawing/bridge'
@@ -22,7 +23,7 @@ import { storedForm } from '../store/externalize'
 import { sealLooseMeta } from '../drawing/ink-prefs'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
-import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, takeLockSpot, listenOtherTabsLock, lockedElsewhere, clearLockedElsewhere, lockFromOtherTab, type LockSpot } from './lock'
+import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, offerPendingRecovery, takeLockSpot, listenOtherTabsLock, lockedElsewhere, clearLockedElsewhere, lockFromOtherTab, type LockSpot } from './lock'
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
 import { startThemes } from './themes'
@@ -210,11 +211,13 @@ export class App {
     addEventListener('beforeunload', (e) => {
       const ink = drawingPending()
       if (ink) void backupDrawing()
-      if (keep() || ink) e.preventDefault()
+      if (keep() || ink || critical()) e.preventDefault()
     })
     addEventListener('pagehide', () => { if (drawingPending()) void backupDrawing(); keep() })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (drawingPending()) void backupDrawing(); keep() } })
     if (!this.readOnly) setTimeout(() => void this.offerDrafts(), 800)
+    // « Changer toutes les clés » coupé avant la fin : la nouvelle clé de secours n'a pas encore été montrée
+    if (!this.readOnly) setTimeout(() => void offerPendingRecovery(this.vault), 1200)
     const clipVis = () => { $('#clipBtn').hidden = !isOn('web') }
     clipVis(); onModules(clipVis)
     if (!this.readOnly) watchClips(this, clip)

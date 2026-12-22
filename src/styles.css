@@ -1291,3 +1291,19 @@ body.ze-mode #scroll{padding-right:360px}
 .ap-tune{display:grid;grid-template-columns:1fr 1fr;gap:6px 22px;margin-top:10px}
 .ap-tune:empty{display:none}
 .ze-slider span{min-width:58px}
+
+/* « Changer toutes les clés » : avancement */
+.rk-prog h3{margin-bottom:6px}
+.rk-steps{list-style:none;padding:0;margin:14px 0;display:grid;gap:8px}
+.rk-step{display:flex;align-items:center;gap:10px;color:var(--muted)}
+.rk-dot{width:14px;height:14px;border-radius:50%;border:2px solid var(--border);flex:none;box-sizing:border-box}
+.rk-step.on{color:var(--text);font-weight:600}
+.rk-step.on .rk-dot{border-color:var(--accent);border-top-color:transparent;animation:rk-spin .9s linear infinite}
+.rk-step.done .rk-dot{background:var(--accent);border-color:var(--accent)}
+.rk-step.done{color:var(--text)}
+@keyframes rk-spin{to{transform:rotate(360deg)}}
+.rk-bar{width:100%;height:8px;accent-color:var(--accent)}
+.rk-detail{min-height:1.4em;margin:6px 0 0}
+@media (prefers-reduced-motion:reduce){.rk-step.on .rk-dot{animation:none}}
+.rk-key{margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--accent-soft)}
+.rk-key p{margin:0 0 8px}

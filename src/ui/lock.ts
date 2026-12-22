@@ -2,7 +2,8 @@
  * Écrans du coffre : création (mot de passe + clé de secours + PIN), ouverture, verrouillage
  * automatique, réglages.
  */
-import { h, dialog, toast, hideToast, $ } from './dom'
+import { h, dialog, toast, $ } from './dom'
+import { setCritical } from './critical'
 import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES, ReauthError } from '../store/vault'
@@ -438,12 +439,65 @@ export function takeLockSpot(): LockSpot | null {
   } catch { return null }
 }
 
+type RotateStep = 'avant' | 'rechiffre' | 'remplace'
+
+/**
+ * Fenêtre d'avancement de « Changer toutes les clés » : les trois étapes, l'endroit en cours et le nombre de
+ * fichiers. Elle ne se ferme pas d'elle-même (pas de bouton) : Trame la retire à la fin.
+ */
+function rotateProgress(places: string[]) {
+  const steps: [RotateStep, string][] = [
+    ['avant', places.length ? 'Synchroniser une dernière fois avec l’ancienne clé' : 'Préparer le coffre'],
+    ['rechiffre', 'Rechiffrer tout le coffre sur cet appareil'],
+    ['remplace', places.length ? `Remplacer le coffre dans : ${places.join(', ')}` : 'Terminer'],
+  ]
+  const items = steps.map(([id, label]) => { const li = h('li', { class: 'rk-step' }, h('span', { class: 'rk-dot' }), h('span', { textContent: label })); li.dataset.step = id; return li })
+  const detail = h('p', { class: 'rk-detail muted small', textContent: ' ' })
+  const bar = h('progress', { class: 'rk-bar', max: 1, value: 0 } as Partial<HTMLProgressElement>)
+  const box = h('div', { class: 'dlg wide rk-prog', role: 'alertdialog' },
+    h('h3', { textContent: '🔑 Changement des clés en cours' }),
+    h('p', { textContent: 'Laisse Trame ouverte jusqu’à la fin : ta nouvelle clé de secours s’affichera ici. Si ça coupe quand même, rien n’est perdu : tout reprend à la prochaine ouverture.' }),
+    h('ol', { class: 'rk-steps' }, ...items), bar, detail)
+  const ov = h('div', { class: 'overlay' }, box)
+  document.body.append(ov)
+  let start = Date.now()
+  const fmt = (n: number) => n.toLocaleString('fr-FR')
+  return {
+    step(s: RotateStep) {
+      let past = true
+      for (const li of items) {
+        const id = li.dataset.step
+        li.classList.toggle('on', id === s); li.classList.toggle('done', past && id !== s)
+        if (id === s) past = false
+      }
+      bar.removeAttribute('value'); detail.textContent = s === 'rechiffre' ? 'Rechiffrement…' : 'Synchro…'
+      start = Date.now()
+    },
+    files(done: number, total: number, text: string) {
+      if (!total) return
+      bar.max = total; bar.value = done
+      const left = done > 5 ? Math.round((Date.now() - start) / done * (total - done) / 1000) : 0
+      detail.textContent = `${text} : ${fmt(done)} / ${fmt(total)}` + (left > 20 ? ` · encore ~${left < 90 ? left + ' s' : Math.round(left / 60) + ' min'}` : '')
+    },
+    showKey(code: string) {
+      box.append(h('div', { class: 'rk-key' },
+        h('p', { textContent: 'Les clés sont changées sur cet appareil. Voici déjà ta nouvelle clé de secours (elle sera remontrée à la fin) :' }),
+        h('code', { class: 'recovery', textContent: code })))
+    },
+    close() { ov.remove() },
+  }
+}
+
 export interface Lockable {
   /** audit 0.3.8 v5 (données C1) : verse dans la note le dessin pas encore « Terminé » (voir drawing/bridge.ts finishDrawing) */
   finishDrawing?(): Promise<'none' | 'done' | 'draft' | 'lost'>
   commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean>; readOnly?: boolean }
   /** « Changer toutes les clés » : synchro avant / pendant / après (voir SyncManager.rotate) */
-  sync?: { rotatePlaces(): string[]; rotate<T>(fn: () => Promise<T>): Promise<{ error: string } | { value: T; replaced: string[]; failed: string[] }> }
+  sync?: {
+    rotatePlaces(): string[]
+    rotate<T>(fn: () => Promise<T>, step?: (s: RotateStep) => void): Promise<{ error: string } | { value: T; replaced: string[]; failed: string[] }>
+    watch: ((w: { place: string; phase: 'efface' | 'synchro'; done: number; total: number }) => void) | null
+  }
 }
 
 // audit 0.3.8 v4 (sécurité n°1) : verrouiller un onglet verrouille tous les onglets Trame de ce navigateur
@@ -709,18 +763,33 @@ export async function rotateKeysDialog(app: Lockable, v: Vault) {
   if (ink === 'lost') { toast('Le dessin ouvert n’a pas pu être enregistré : clique « Terminer » dans le dessin, puis recommence.'); return }
   app.commitEditor()
   await app.store.flush()
-  const WAIT = '🔑 Changement des clés… ne ferme pas Trame.'
-  toast(WAIT, 600_000)
-  const run = () => v.rotate(old.value, keep.checked ? undefined : p1.value)
+  const WAIT = '🔑 Changement des clés en cours : attends la fin avant de fermer Trame (ta nouvelle clé de secours s’affichera).'
+  const oldId = v.header?.id
+  const ui = rotateProgress(places)
+  setCritical(WAIT)
+  let rotating = false
+  const run = async () => {
+    rotating = true
+    const code = await v.rotate(old.value, keep.checked ? undefined : p1.value, (d, t) => ui.files(d, t, 'Éléments rechiffrés'))
+    if (code) ui.showKey(code) // montrée dès maintenant : le remplacement ailleurs peut être long
+    return code
+  }
+  if (app.sync) app.sync.watch = (w) => ui.files(w.done, w.total, w.phase === 'efface' ? `${cap(w.place)} : ancien coffre effacé` : `${cap(w.place)} : fichiers`)
   let r: { error: string } | { value: string | null; replaced: string[]; failed: string[] }
   try {
-    r = app.sync ? await app.sync.rotate(run) : { value: await run(), replaced: [], failed: [] }
+    r = app.sync ? await app.sync.rotate(run, (s) => ui.step(s)) : (ui.step('rechiffre'), { value: await run(), replaced: [], failed: [] })
   } catch (e) {
-    hideToast(WAIT)
-    await dialog({ title: 'Clés non changées', body: h('p', { textContent: 'Rien n’a été changé : ' + (e instanceof Error ? e.message : String(e)) }), ok: 'OK', cancel: false })
+    ui.close(); setCritical(null)
+    // coupé APRÈS le rechiffrement (rare : la synchro qui suit a planté) : les clés sont changées, la synchro reprendra
+    const done = rotating && v.header?.id !== oldId
+    await dialog({ title: done ? 'Clés changées, synchro à reprendre' : 'Clés non changées', body: h('p', { textContent: (done ? 'Le coffre est rechiffré ici ; le remplacement ailleurs reprendra à la prochaine synchro. ' : 'Rien n’a été changé : ') + (e instanceof Error ? e.message : String(e)) }), ok: 'OK', cancel: false })
+    if (done) await offerPendingRecovery(v)
     return
-  } finally { old.value = p1.value = p2.value = '' }
-  hideToast(WAIT)
+  } finally {
+    old.value = p1.value = p2.value = ''
+    if (app.sync) app.sync.watch = null
+  }
+  ui.close(); setCritical(null)
   if ('error' in r) {
     await dialog({ title: 'Clés non changées', body: h('p', { textContent: `La synchro a échoué (${r.error}). Rien n’a été changé : sans elle, des notes écrites sur un autre appareil seraient perdues avec l’ancien coffre. Règle la synchro puis recommence.` }), ok: 'OK', cancel: false })
     return
@@ -735,6 +804,24 @@ export async function rotateKeysDialog(app: Lockable, v: Vault) {
     r.failed.length ? h('p', { class: 'warn-text', textContent: `Pas encore remplacé dans : ${r.failed.join(', ')}. Trame le fera à la prochaine synchro réussie.` }) : null,
     h('p', { class: 'muted small', textContent: 'Sur tes autres appareils, Trame demandera le mot de passe (ou cette nouvelle clé de secours) à la prochaine synchro ; leurs notes seront ajoutées.' }),
   ), ok: 'Je l’ai rangée', cancel: false })
+  await v.clearPendingRecovery()
+}
+
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+
+/**
+ * « Changer toutes les clés » coupé avant la fin (Trame fermée, panne) : la nouvelle clé de secours n'a pas
+ * été montrée. Elle l'est à l'ouverture suivante (une fois rangée, elle est oubliée).
+ */
+export async function offerPendingRecovery(v: Vault) {
+  const code = await v.pendingRecovery()
+  if (!code) return
+  await dialog({ title: '🔑 Ta nouvelle clé de secours', body: h('div', {},
+    h('p', { textContent: 'Le changement des clés a été interrompu avant de te montrer ta nouvelle clé de secours. Le coffre est bien rechiffré ; la synchro termine le remplacement toute seule.' }),
+    h('p', { textContent: 'Range cette clé en lieu sûr, à la place de l’ancienne (qui ne marche plus) :' }),
+    h('code', { class: 'recovery', textContent: code }),
+  ), ok: 'Je l’ai rangée', cancel: false })
+  await v.clearPendingRecovery()
 }
 
 async function showRecoveryDialog(code: string) {

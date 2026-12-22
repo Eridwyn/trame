@@ -256,6 +256,28 @@ pub async fn choisir_dossier(app: tauri::AppHandle, lieux: State<'_, Lieux>, cho
     Ok(Some(InfoDossier { chemin: lieux.portable(&p), coffre: p.join("coffre.json").is_file(), vide }))
 }
 
+/// « Enregistrer sous » (sauvegarde .zip, 0.3.10) : la fenêtre de Windows s'ouvre dans le dernier dossier
+/// utilisé (en-tête x-dossier), avec le nom proposé (x-nom). Rend le chemin choisi, ou rien si on annule.
+#[tauri::command]
+pub async fn enregistrer_sous(app: tauri::AppHandle, request: Request<'_>) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let InvokeBody::Raw(data) = request.body() else { return Err("contenu attendu en binaire".into()) };
+    let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(decoder);
+    let nom = h("x-nom").unwrap_or_else(|| "trame-sauvegarde.zip".into());
+    let mut d = app.dialog().file().set_title("Enregistrer la sauvegarde").set_file_name(&nom).add_filter("Sauvegarde Trame", &["zip"]);
+    if let Some(dir) = h("x-dossier").map(PathBuf::from).filter(|p| p.is_dir()) {
+        d = d.set_directory(dir);
+    }
+    let choix = tauri::async_runtime::spawn_blocking(move || d.blocking_save_file()).await.map_err(|e| e.to_string())?;
+    let Some(choix) = choix else { return Ok(None) };
+    let p = choix.into_path().map_err(|e| e.to_string())?;
+    // écrit à côté puis renomme : une coupure ne laisse pas un .zip à moitié écrit sous le nom choisi
+    let tmp = p.with_extension("zip.partiel");
+    std::fs::write(&tmp, data).map_err(err)?;
+    std::fs::rename(&tmp, &p).map_err(err)?;
+    Ok(Some(p.to_string_lossy().into_owned()))
+}
+
 #[tauri::command]
 pub async fn coffre_lister(lieux: State<'_, Lieux>, choisis: State<'_, Choisis>, racine: String) -> Result<Vec<Fichier>, String> {
     lister(&self::racine(&lieux, &choisis, &racine)?).map_err(err)

@@ -90,6 +90,8 @@ describe('Changer toutes les clés', () => {
     await A.sync(st) // synchro d'abord (comme le fait l'appli)
     await A.use(); const rec = await A.vault.rotate('pw')
     expect(rec).toBeTruthy()
+    // gardée (chiffrée, ici seulement) jusqu'à ce qu'elle ait été montrée : coupé avant, elle l'est à la réouverture
+    expect(await A.vault.pendingRecovery()).toBe(rec)
     const rep = await A.sync(st)
     expect(rep.replaced).toBe(true)
     const h = await header(st)
@@ -101,6 +103,9 @@ describe('Changer toutes les clés', () => {
     const c = await readVaultFiles(files, h, A.vault.masterCopy())
     expect(c.rejected).toEqual([])
     expect(c.notes.map((x) => x.id)).toContain(a1.id)
+    expect(Object.keys(c.meta)).not.toContain('rec:pending')
+    await A.use(); await A.vault.clearPendingRecovery()
+    expect(await A.vault.pendingRecovery()).toBeNull()
 
     // B : autre coffre à cet endroit → il rejoint le nouveau, avec le même mot de passe
     await expect(B.sync(st)).rejects.toBeInstanceOf(VaultMismatch)

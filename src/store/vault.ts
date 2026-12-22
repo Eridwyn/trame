@@ -59,6 +59,9 @@ export class ReauthError extends Error {
   constructor() { super('Retape ton mot de passe pour continuer.') }
 }
 
+/** meta : nouvelle clé de secours pas encore montrée (« Changer toutes les clés » coupé avant la fin) */
+const PENDING_REC = 'rec:pending'
+
 export class Vault {
   header: K.VaultHeader | null = null
   private master: Uint8Array | null = null
@@ -333,6 +336,9 @@ export class Vault {
       if (++n % 50 === 0) progress?.(n, all.length)
     }
     puts.push({ store: 'meta', key: 'vault', rec: h })
+    // la nouvelle clé de secours est gardée (chiffrée) jusqu'à ce qu'elle ait été montrée : si Trame est
+    // fermée avant la fin du remplacement, elle est montrée à la prochaine ouverture (voir pendingRecovery)
+    puts.push({ store: 'meta', key: PENDING_REC, rec: await db.sealRecord('meta', K.formatRecovery(code), PENDING_REC, newKey) })
     await db.rawTransaction(puts, dels)
     progress?.(all.length, all.length)
     db.setKey(newKey)
@@ -343,6 +349,11 @@ export class Vault {
     await this.deriveJournalKey()
     return K.formatRecovery(code)
   }
+
+  /** Clé de secours d'un « Changer toutes les clés » pas encore montrée (Trame fermée avant la fin). */
+  async pendingRecovery(): Promise<string | null> { return (await db.get<string>('meta', PENDING_REC).catch(() => undefined)) ?? null }
+  /** La personne a vu (et rangé) sa nouvelle clé de secours. */
+  async clearPendingRecovery() { await db.del('meta', [PENDING_REC]).catch(() => {}) }
 
   /** Nouveau mot de passe sans l'ancien (après ouverture par la clé de secours). */
   async resetPassword(newPassword: string) {

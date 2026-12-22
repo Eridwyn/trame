@@ -93,6 +93,7 @@ pub fn run() {
             coffre::dossier_info,
             coffre::dossiers_anciens,
             coffre::choisir_dossier,
+            coffre::enregistrer_sous,
             coffre::coffre_lister,
             coffre::coffre_lire,
             coffre::coffre_ecrire,

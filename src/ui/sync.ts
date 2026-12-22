@@ -234,6 +234,10 @@ export class SyncManager {
     b.append(btn)
   }
 
+  /** « Changer toutes les clés » : suit l'avancement de chaque endroit (voir rotate) */
+  watch: ((w: { place: string; phase: 'efface' | 'synchro'; done: number; total: number }) => void) | null = null
+  private placeOf(stateKey: string) { return stateKey === LOCAL_STATE_KEY && this.local ? `coffre local « ${this.local.label} »` : this.placeName() }
+
   private progStart = 0
   private progShown = 0
   /** « Synchro : 120 / 1 450 fichiers », seulement si ça dure (première synchro, gros rattrapage). */
@@ -337,15 +341,18 @@ export class SyncManager {
    * rechiffrement), puis synchronise avec la nouvelle clé (chaque endroit est vidé puis rempli à nouveau).
    * Rend un message d'erreur si la première synchro a échoué (rien n'est alors changé).
    */
-  async rotate<T>(fn: () => Promise<T>): Promise<{ error: string } | { value: T; replaced: string[]; failed: string[] }> {
+  async rotate<T>(fn: () => Promise<T>, step?: (s: 'avant' | 'rechiffre' | 'remplace') => void): Promise<{ error: string } | { value: T; replaced: string[]; failed: string[] }> {
     const err = (x: Status) => (x.kind === 'error' ? x.msg : x.kind === 'reconnect' ? 'accès à réautoriser' : null)
     if (this.local || this.storage) {
+      step?.('avant')
       await this.syncNow()
       const e = (this.local ? err(this.localStatus) : null) ?? (this.storage ? err(this.status) : null)
       if (e) return { error: e }
     }
+    step?.('rechiffre')
     const value = await this.paused(async () => { forgetMemory(); return fn() })
     if (!this.local && !this.storage) return { value, replaced: [], failed: [] }
+    step?.('remplace')
     await this.syncNow()
     const replaced: string[] = [], failed: string[] = []
     if (this.local) (err(this.localStatus) ? failed : replaced).push(`coffre local « ${this.local.label} »`)
@@ -391,7 +398,8 @@ export class SyncManager {
       },
       isDirty: (id: string) => this.app.store.isDirty(id) || this.app.isEditing(id),
       usedAssets: () => usedAssets([...this.app.store.notes.values()]),
-      progress: (done: number, total: number) => this.progress(done, total),
+      progress: (done: number, total: number) => { this.progress(done, total); this.watch?.({ place: this.placeOf(stateKey), phase: 'synchro', done, total }) },
+      erasing: (done: number, total: number) => this.watch?.({ place: this.placeOf(stateKey), phase: 'efface', done, total }),
       // les notes arrivent avant l'historique : on les montre sans attendre la fin
       storeDone: async (store: string, r: SyncReport) => { if (store === 'notes') await this.refreshChanged(r) },
     }

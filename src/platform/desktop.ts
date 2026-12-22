@@ -3,6 +3,8 @@
  * Dans un navigateur, rien de tout ça n'est chargé (imports à la demande).
  */
 import type { RemoteFile, Storage } from '../sync/storage'
+import { critical } from '../ui/critical'
+import { toast } from '../ui/dom'
 
 export const isDesktop = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -84,6 +86,15 @@ export async function pickNativeFolder(): Promise<string | null> {
   return info.coffre || info.vide ? info.chemin : info.chemin.replace(/[\\/]*$/, '/Trame-coffre')
 }
 
+/** « Enregistrer sous » de Windows (sauvegarde) : rend le chemin choisi, ou null si annulé. Retient le dossier. */
+export async function saveFileAs(name: string, blob: Blob): Promise<string | null> {
+  const DIR = 'trame-dossier-sauvegarde'
+  const dir = localStorage.getItem(DIR) ?? ''
+  const path = await invoke<string | null>('enregistrer_sous', new Uint8Array(await blob.arrayBuffer()), { 'x-nom': encodeURIComponent(name), ...(dir ? { 'x-dossier': encodeURIComponent(dir) } : {}) })
+  if (path) { try { localStorage.setItem(DIR, path.replace(/[\\/][^\\/]*$/, '')) } catch { /* rien */ } }
+  return path
+}
+
 /** Fermeture de la fenêtre : on laisse le temps d'enregistrer (et de ranger dans le coffre). */
 export async function onClose(save: () => Promise<void>, limit: () => number = () => 6000) {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
@@ -91,6 +102,9 @@ export async function onClose(save: () => Promise<void>, limit: () => number = (
   const { listen } = await import('@tauri-apps/api/event')
   await listen('trame-quitter', () => { keepInTray = false; void getCurrentWindow().close() })
   await getCurrentWindow().onCloseRequested(async (e) => {
+    // « Changer toutes les clés » en cours : on ne ferme pas (la nouvelle clé de secours n'est pas encore montrée)
+    const busy = critical()
+    if (busy) { e.preventDefault(); void getCurrentWindow().show(); toast(busy, 8000); return }
     const ms = limit() // lu avant : un dessin ouvert demande plus de temps
     await Promise.race([save().catch((e) => console.error('Trame : enregistrement à la fermeture', e)), new Promise((r) => setTimeout(r, ms))])
     // partages en cours : la fenêtre se range dans la barre des tâches, Trame continue de les servir
