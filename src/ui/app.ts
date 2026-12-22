@@ -361,13 +361,14 @@ export class App {
     }
     ctx.displayUrl = (src) => media.displayUrl(src)
     ctx.toast = toast
+    ctx.ask = (title, value) => dialog({ title: 'Nouvelle variable', body: title, input: value, ok: 'Créer la variable' })
     ctx.openAI = () => openAI(this)
     ctx.focusEditor = () => { if (this.current) this.editor.commands.focus(null, { scrollIntoView: false }) }
     ctx.readOnly = () => this.store.readOnly
     ctx.codeToCommand = null
     const syncCodeCmd = () => {
       ctx.codeToCommand = isOn('commandes') ? (code) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }) : null
-      ctx.generateCommand = isOn('commandes') ? (code) => void openGenerate(code) : null
+      ctx.generateCommand = isOn('commandes') ? (code, prefs, save) => void openGenerate(code, prefs, save) : null
     }
     syncCodeCmd(); onModules(syncCodeCmd)
     ctx.isMainEditor = (e) => e === this.editor

@@ -40,3 +40,22 @@ describe('« ▶ Générer » : syntaxes à accolades des autres outils gardées
     expect(fillBlock(code, { nom: 'SRV1' })).toBe('$h = @{nom="SRV1"}; echo "#{x} ${HOME}"')
   })
 })
+
+describe('« ▶ Générer » : c’est l’utilisateur qui choisit (0.3.10)', () => {
+  it('décocher {print} (awk), cocher %{REQUEST_FILENAME}, faire d’une IP une variable', async () => {
+    const { braces, hasVariablesWith, readPrefs } = await import('../src/modules/braces')
+    const code = "awk '{print}' f\nRewriteCond %{REQUEST_FILENAME} !-f\nping 10.0.0.1 && ssh admin@10.0.0.1"
+    expect(braces(code).map((b) => [b.text, b.guess])).toEqual([['{print}', true], ['%{REQUEST_FILENAME}', false]])
+    const prefs = readPrefs(JSON.stringify({ off: ['{print}'], pick: [{ text: '%{REQUEST_FILENAME}', name: 'REQUEST_FILENAME' }, { text: '10.0.0.1', name: 'ip' }] }))
+    expect(blockVars(code, prefs).map((v) => [v.name, v.def])).toEqual([['REQUEST_FILENAME', '%{REQUEST_FILENAME}'], ['ip', '10.0.0.1']])
+    expect(fillBlock(code, { ip: '192.168.1.5', REQUEST_FILENAME: '' }, prefs)).toBe("awk '{print}' f\nRewriteCond %{REQUEST_FILENAME} !-f\nping 192.168.1.5 && ssh admin@192.168.1.5")
+    expect(hasVariablesWith("awk '{print}' f", { off: ['{print}'], pick: [] })).toBe(false)
+  })
+  it('choix illisibles ou piégés : ignorés', async () => {
+    const { readPrefs, suggestName } = await import('../src/modules/braces')
+    expect(readPrefs('pas du json')).toEqual({ off: [], pick: [] })
+    expect(readPrefs({ off: [1, 'x'], pick: [{ text: 'a', name: '<script>' }, { text: '', name: 'b' }] })).toEqual({ off: ['x'], pick: [] })
+    expect(suggestName('192.168.1.10')).toBe('ip')
+    expect(suggestName('Serveur-GLPI')).toBe('serveur-glpi')
+  })
+})

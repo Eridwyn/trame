@@ -10,7 +10,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { hasVariables } from '../modules/braces'
+import { hasVariables, hasVariablesWith, readPrefs, suggestName, type VarPrefs } from '../modules/braces'
 
 /** Langages proposés, dans l'ordre du menu. Le premier nom est celui enregistré dans la note. */
 export const LANGS: [id: string, label: string][] = [
@@ -250,7 +250,7 @@ export async function copyText(text: string): Promise<boolean> {
  */
 export { hasVariables }
 
-export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: () => ((code: string) => void) | null; generate?: () => ((code: string) => void) | null }) {
+export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: () => ((code: string) => void) | null; generate?: () => ((code: string, prefs: VarPrefs, save: (p: VarPrefs) => void) => void) | null; ask?: (title: string, value: string) => Promise<string | null> }) {
   return ({ node, editor, getPos }: { node: PMNode; editor: { isEditable: boolean; view: import('@tiptap/pm/view').EditorView }; getPos: () => number | undefined }) => {
     let cur = node
     const dom = document.createElement('div')
@@ -282,13 +282,27 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
     gen.className = 'cb-gen'
     gen.textContent = '▶ Générer'
     gen.title = 'Remplir les {variables} de cette commande, puis la copier complète'
+    // 0.3.10 : faire d'un texte choisi dans le bloc une variable (sans taper d'accolades)
+    const mkVar = document.createElement('button')
+    mkVar.type = 'button'
+    mkVar.className = 'cb-var'
+    mkVar.textContent = '{ } Variable'
+    mkVar.title = 'Sélectionne un texte de ce bloc (une IP, un nom…), puis clique : il devient une variable à remplir avec ▶ Générer'
+    const prefs = () => readPrefs(cur.attrs.vars)
+    const savePrefs = (p: VarPrefs) => {
+      const pos = getPos()
+      if (pos === undefined || !editor.isEditable) return
+      const v = p.off.length || p.pick.length ? JSON.stringify(p) : null
+      editor.view.dispatch(editor.view.state.tr.setNodeMarkup(pos, undefined, { ...cur.attrs, vars: v }))
+    }
     const showCmd = () => {
-      const vars = !!opts.generate?.() && hasVariables(cur.textContent)
+      const vars = !!opts.generate?.() && hasVariablesWith(cur.textContent, prefs())
       gen.hidden = !vars
+      mkVar.hidden = !opts.generate?.() || !editor.isEditable
       // une commande déjà à variables n'a plus besoin d'« En commande » dans la barre
       cmd.hidden = !opts.toCommand?.() || vars
     }
-    bar.append(sel, gen, cmd, copy)
+    bar.append(sel, gen, mkVar, cmd, copy)
     const pre = document.createElement('pre')
     const code = document.createElement('code')
     pre.append(code)
@@ -307,7 +321,23 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
     showCmd()
 
     gen.addEventListener('mousedown', (e) => e.preventDefault())
-    gen.addEventListener('click', () => { const f = opts.generate?.(); if (f) f(cur.textContent); else showCmd() })
+    gen.addEventListener('click', () => { const f = opts.generate?.(); if (f) f(cur.textContent, prefs(), savePrefs); else showCmd() })
+    mkVar.addEventListener('mousedown', (e) => e.preventDefault()) // garde la sélection dans le bloc
+    mkVar.addEventListener('click', async () => {
+      const pos = getPos()
+      if (pos === undefined) return
+      const { from, to } = editor.view.state.selection
+      const start = pos + 1, end = pos + 1 + cur.content.size
+      const text = from >= start && to <= end && to > from ? editor.view.state.doc.textBetween(from, to) : ''
+      if (!text.trim() || text.includes('\n')) { opts.toast('Sélectionne d’abord, dans ce bloc, le texte à remplir (une IP, un nom de serveur…), sur une seule ligne'); return }
+      const name = (await opts.ask?.(`« ${text.length > 40 ? text.slice(0, 40) + '…' : text} » devient une variable. Son nom :`, suggestName(text)))?.trim()
+      if (!name) return
+      if (!/^[A-Za-zÀ-ÿ_][\wÀ-ÿ .-]{0,40}$/.test(name)) { opts.toast('Nom invalide : lettres, chiffres, espace, - et _ (commence par une lettre)'); return }
+      const p = prefs()
+      savePrefs({ off: p.off, pick: [...p.pick.filter((x) => x.text !== text), { text, name }] })
+      opts.toast(`« ${name} » est une variable : ▶ Générer pour la remplir`)
+      showCmd()
+    })
     sel.addEventListener('change', () => {
       const pos = getPos()
       if (pos === undefined || !editor.isEditable) { paint(); return }

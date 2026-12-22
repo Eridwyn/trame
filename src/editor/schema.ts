@@ -341,10 +341,12 @@ const TrameCodeBlock = CodeBlock.extend({
     return {
       ...this.parent?.(),
       keep: { default: false, parseHTML: (el) => el.classList.contains('pkeep'), renderHTML: (a) => (a.keep ? { class: 'pkeep' } : {}) },
+      // 0.3.10 : choix « ▶ Générer » (accolades décochées, textes devenus variables), voir modules/braces.ts
+      vars: { default: null, parseHTML: (el) => el.getAttribute('data-vars'), renderHTML: (a) => (a.vars ? { 'data-vars': a.vars } : {}) },
     }
   },
   addProseMirrorPlugins() { return [...(this.parent?.() ?? []), codeColors(this.name)] },
-  addNodeView() { return codeBlockView({ toast: (m) => ctx.toast(m), toCommand: () => ctx.codeToCommand, generate: () => ctx.generateCommand }) as never },
+  addNodeView() { return codeBlockView({ toast: (m) => ctx.toast(m), toCommand: () => ctx.codeToCommand, generate: () => ctx.generateCommand, ask: (title, value) => ctx.ask(title, value) }) as never },
 })
 
 /** Le style rendu d'une marque passe la liste blanche CSS (couleur ou taille venues d'un paquet reçu). */

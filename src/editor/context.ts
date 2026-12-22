@@ -19,7 +19,9 @@ export const ctx = {
   /** Bloc de code → commande à variables (null : module des commandes coupé) */
   codeToCommand: null as ((code: string) => void) | null,
   /** 0.3.10 : « ▶ Générer » sur un bloc de code à {variables} : remplir puis copier la commande complète */
-  generateCommand: null as ((code: string) => void) | null,
+  generateCommand: null as ((code: string, prefs: import('../modules/braces').VarPrefs, save: (p: import('../modules/braces').VarPrefs) => void) => void) | null,
+  /** Petite question avec un champ (nom d'une variable…) : null si annulée */
+  ask: async (_title: string, _value: string): Promise<string | null> => null,
 }
 
 /** Les liens de notes affichés se redessinent quand un titre change. */

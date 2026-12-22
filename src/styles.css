@@ -1267,3 +1267,10 @@ body.ze-mode .ze-hl{outline:2px dashed var(--t-muted);outline-offset:-3px;cursor
 body.ze-mode #scroll{padding-right:360px}
 @media (max-width:760px){.ze{top:auto;height:62vh;width:100%;border-left:none;border-top:1px solid var(--t-border)}body.ze-mode #scroll{padding-right:0}}
 .ze input[type=range],.ap input[type=range]{accent-color:var(--accent)}
+/* 0.3.10 : « ▶ Générer » : ce qui est à remplir, coché par l'utilisateur */
+.cm-picks-wrap{border:1px solid var(--border);border-radius:9px;padding:0 12px;margin:8px 0}
+.cm-picks-wrap summary{cursor:pointer;padding:8px 0;font-weight:600;font-size:13px}
+.cm-picks-wrap[open]{padding-bottom:10px}
+.cm-picks{display:flex;flex-direction:column;gap:6px;max-height:26vh;overflow:auto}
+.cm-pick{display:flex;align-items:center;gap:8px;font-size:13px}
+.cm-pick code{font-family:Consolas,monospace;font-size:12.5px;background:var(--hover);padding:1px 6px;border-radius:5px;word-break:break-all}

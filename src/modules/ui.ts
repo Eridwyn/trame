@@ -2,10 +2,10 @@
 import type { Editor } from '@tiptap/core'
 import { h, toast, dialog, modal } from '../ui/dom'
 import { MODULES, PROFILES, current, saveModules, profileOf, type ModuleId } from './modules'
-import { loadTemplates, saveTemplate, deleteTemplate, visible, newTemplate, parseVars, fill, loadFavs, saveFavs, type Template } from './commandes'
+import { loadTemplates, saveTemplate, deleteTemplate, visible, newTemplate, parseVars, fill, loadFavs, saveFavs, type Template, type Variable } from './commandes'
 import type { Candidate, Kind } from './detect'
 import { ctx } from '../editor/context'
-import { maskForeign } from './braces'
+import { NO_PREFS, braceName, braces, splitBlock, type VarPrefs } from './braces'
 import { gcalTrial, setGcalTrial } from '../calendar/ui'
 
 function overlay(box: HTMLElement) {
@@ -173,43 +173,89 @@ export async function openCommandes(editor: Editor, startId?: string) {
 }
 
 // ------------------------------------------------------------------ « ▶ Générer » dans une note (0.3.10)
-/** Les variables d'un bloc de commande écrit dans une note (sans ${…}, %{…}, @{…}, #{…} ni {{ … }}, voir braces.ts). */
-export const blockVars = (code: string) => parseVars(maskForeign(code).masked)
-/** La commande complète, variables remplies, le reste tel quel. */
-export const fillBlock = (code: string, values: Record<string, string>) => { const m = maskForeign(code); return m.unmask(fill(m.masked, values)) }
+/** Les variables d'un bloc de commande écrit dans une note (sans ${…}, %{…}, @{…}, #{…} ni {{ … }} sauf choix contraire, voir braces.ts). */
+export function blockVars(code: string, prefs: VarPrefs = NO_PREFS): Variable[] {
+  const out = new Map<string, Variable>()
+  for (const part of splitBlock(code, prefs)) {
+    const v = 'pick' in part ? { name: part.pick, def: part.text, choices: null } : 'trame' in part ? parseVars(part.text)[0] : null
+    if (!v) continue
+    const o = out.get(v.name)
+    if (!o) out.set(v.name, v)
+    else if (!o.choices && v.choices) { o.choices = v.choices; o.def ||= v.def }
+    else if (!o.def && v.def) o.def = v.def
+  }
+  return [...out.values()]
+}
+/** La commande complète, variables remplies, le reste tel quel (un texte choisi laissé vide reste tel quel). */
+export const fillBlock = (code: string, values: Record<string, string>, prefs: VarPrefs = NO_PREFS) =>
+  splitBlock(code, prefs).map((p) => ('pick' in p ? values[p.pick] || p.text : 'trame' in p ? fill(p.text, values) : p.text)).join('')
 
 /**
- * Bloc de commande d'une note avec des {variables} : un champ par variable (valeurs gardées pendant la
- * session, comme dans 🧩), la commande complète en direct, et « Copier la commande ».
+ * Bloc de commande d'une note : un champ par variable (valeurs gardées pendant la session, comme dans 🧩), la
+ * commande complète en direct, « Copier la commande ». « Ce qui est à remplir » : les accolades du bloc, à
+ * cocher ou décocher (choix gardé dans la note par `save`).
  */
-export async function openGenerate(code: string) {
-  const vars = blockVars(code)
-  const values: Record<string, string> = Object.fromEntries(vars.map((v) => [v.name, lastValues[v.name] ?? v.def]))
+export async function openGenerate(code: string, prefs0: VarPrefs = NO_PREFS, save?: (p: VarPrefs) => void) {
+  let prefs: VarPrefs = { off: [...prefs0.off], pick: prefs0.pick.map((p) => ({ ...p })) }
+  let vars = blockVars(code, prefs)
+  const values: Record<string, string> = {}
   const out = h('pre', { class: 'cm-out' })
-  const update = () => { out.textContent = fillBlock(code, values) }
+  const update = () => { out.textContent = fillBlock(code, values, prefs) }
   const form = h('div', { class: 'cm-form' })
+  const picks = h('div', { class: 'cm-picks' })
   let first: HTMLElement | null = null
-  for (const v of vars) {
-    let input: HTMLInputElement | HTMLSelectElement
-    if (v.choices) {
-      input = h('select', { class: 'dlg-in' })
-      for (const c of v.choices) input.append(h('option', { value: c, textContent: c || '(rien)' }))
-    } else input = h('input', { class: 'dlg-in', placeholder: v.def || v.name, spellcheck: false })
-    input.value = values[v.name]
-    input.oninput = input.onchange = () => { values[v.name] = input.value; lastValues[v.name] = input.value; update() }
-    first ??= input
-    form.append(h('label', {}, h('span', { textContent: v.name }), input))
+  const buildForm = () => {
+    vars = blockVars(code, prefs)
+    for (const v of vars) values[v.name] ??= lastValues[v.name] ?? v.def
+    form.replaceChildren()
+    first = null
+    for (const v of vars) {
+      let input: HTMLInputElement | HTMLSelectElement
+      if (v.choices) {
+        input = h('select', { class: 'dlg-in' })
+        for (const c of v.choices) input.append(h('option', { value: c, textContent: c || '(rien)' }))
+      } else input = h('input', { class: 'dlg-in', placeholder: v.def || v.name, spellcheck: false })
+      input.value = values[v.name]
+      input.oninput = input.onchange = () => { values[v.name] = input.value; lastValues[v.name] = input.value; update() }
+      first ??= input
+      form.append(h('label', {}, h('span', { textContent: v.name }), input))
+    }
+    if (!vars.length) form.append(h('p', { class: 'muted small', textContent: 'Rien à remplir : coche ci-dessous ce qui doit l’être, ou sélectionne un texte du bloc puis « { } Variable ».' }))
+    // ce qui est à remplir : les accolades du bloc et les textes choisis, cochés ou non
+    picks.replaceChildren()
+    const items = [...braces(code).map((b) => ({ text: b.text, guess: b.guess })), ...prefs.pick.filter((p) => !braces(code).some((b) => b.text === p.text)).map((p) => ({ text: p.text, guess: false }))]
+    for (const it of items) {
+      const pick = prefs.pick.find((p) => p.text === it.text)
+      const on = !!pick || (it.guess && !prefs.off.includes(it.text))
+      const box = h('input', { type: 'checkbox', checked: on })
+      box.onchange = () => {
+        if (box.checked) {
+          if (it.guess) prefs.off = prefs.off.filter((x) => x !== it.text)
+          else prefs.pick.push({ text: it.text, name: braceName(it.text) })
+        } else {
+          if (pick) prefs.pick = prefs.pick.filter((p) => p.text !== it.text)
+          if (it.guess) prefs.off.push(it.text)
+        }
+        save?.(prefs)
+        buildForm(); update()
+      }
+      picks.append(h('label', { class: 'cm-pick' }, box, h('code', { textContent: it.text }), pick && pick.name !== it.text ? h('span', { class: 'muted small', textContent: ' → ' + pick.name }) : ''))
+    }
+    picksWrap.hidden = !items.length
   }
-  update()
-  const body = h('div', { class: 'cm-gen' }, form, h('div', { class: 'section-label', textContent: 'Commande complète' }), out,
+  const picksWrap = h('details', { class: 'cm-picks-wrap' }, h('summary', { textContent: 'Ce qui est à remplir' }),
+    h('p', { class: 'muted small', textContent: 'Coche ce qui doit être demandé, décoche le reste (gardé tel quel). Ton choix est retenu dans la note.' }), picks)
+  buildForm(); update()
+  if (!vars.length) picksWrap.open = true
+  const body = h('div', { class: 'cm-gen' }, form, picksWrap, h('div', { class: 'section-label', textContent: 'Commande complète' }), out,
     h('p', { class: 'muted small', textContent: 'Entrée ou « Copier » : la commande part dans le presse-papiers. Les valeurs sont gardées jusqu’à la fermeture de Trame.' }))
   body.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); (body.closest('.dlg')?.querySelector('.dlg-btns .primary') as HTMLElement | null)?.click() }
+    if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && (e.target as HTMLInputElement).type !== 'checkbox') { e.preventDefault(); (body.closest('.dlg')?.querySelector('.dlg-btns .primary') as HTMLElement | null)?.click() }
   })
   const ok = await dialog({ title: '▶ Générer la commande', body, ok: '📋 Copier la commande', wide: true, focus: first })
   if (!ok) return
   const text = out.textContent ?? ''
-  const empty = vars.filter((v) => !values[v.name]).map((v) => v.name)
+  const empty = vars.filter((v) => !values[v.name] && !prefs.pick.some((p) => p.name === v.name)).map((v) => v.name)
   const { copyText } = await import('../editor/code')
   const done = await copyText(text)
   toast(!done ? 'Copie impossible : sélectionne la commande puis Ctrl+C'
