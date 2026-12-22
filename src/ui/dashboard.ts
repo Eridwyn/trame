@@ -13,7 +13,7 @@ import { loadTemplates, visible as visibleTemplates, loadFavs, saveFavs } from '
 import { docText } from '../editor/text'
 import { calendarWidget, allTasks, sortTasks, addTask, TODO_TITLE } from '../calendar/ui'
 import { dueLabel } from '../calendar/dates'
-import { themePicker } from './apparence'
+import { quickPicker } from './apparence'
 import { storageInfo, fmtBytes } from '../store/persist'
 import { isDesktop } from '../platform/desktop'
 import { isPhone } from './phone'
@@ -564,7 +564,7 @@ export function settingsBlock(app: App, onPick?: () => void): HTMLElement {
   item('keysBtn', '⌨', 'Raccourcis', 'Tous les raccourcis clavier (F1)', () => app.run('raccourcis'))
   item('aboutBtn', 'ℹ', 'À propos', 'Version, licence, code source', () => app.run('a-propos'))
   const wrap = h('div', {}, g)
-  if (!onPick) wrap.append(h('details', { class: 'w-theme' }, h('summary', { textContent: '🎨 Apparence rapide' }), themePicker()))
+  if (!onPick) wrap.append(h('details', { class: 'w-theme' }, h('summary', { textContent: '🎨 Apparence rapide' }), quickPicker()))
   return wrap
 }
 

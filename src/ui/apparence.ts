@@ -4,6 +4,7 @@
  * à droite la règle en direct. Les réglages eux-mêmes sont dans backdrop.ts (zones) et themes.ts (fond, accent).
  */
 import { h, dialog, toast } from './dom'
+import { ctx } from '../editor/context'
 import { FONTS, TEXT_SIZES, saveFonts, savedFont, savedSize, fontStack } from './fonts'
 import {
   ACCENTS, BG_COLORS, TEXT_WIDTHS, contrast, hexRgb, saveTextWidth, saveTheme, savedAccent, savedBg, savedTextWidth, type Bg,
@@ -101,6 +102,22 @@ export function themePicker(): HTMLElement {
       mineGrid.append(h('div', { class: 'ap-mine' }, card, del))
     }
 
+    // fond des notes : textures en un clic (le reste : couleur, dégradé, image, dans « zone par zone »)
+    const nz = look.zones.notes
+    const texRow = h('div', { class: 'ap-tex', role: 'radiogroup' })
+    texRow.setAttribute('aria-label', 'Fond des notes')
+    const texBtn = (on: boolean, label: string, bgCss: string, run: () => void) => {
+      const b = h('button', { type: 'button', class: 'ap-t' + (on ? ' on' : ''), title: 'Fond des notes : ' + label.toLowerCase() })
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on))
+      const chip = h('span'); chip.style.background = bgCss
+      b.append(chip, h('span', { textContent: label }))
+      b.onclick = run
+      return b
+    }
+    texRow.append(texBtn(nz.kind === 'none', 'Uni', 'var(--bg)', () => { saveZone('notes', { kind: 'none' }); render() }))
+    for (const [tid, label, css] of TEXTURES) texRow.append(texBtn(nz.kind === 'texture' && nz.texture === tid, label, `${css()}, var(--bg)`, () => { saveZone('notes', { kind: 'texture', texture: tid }); render() }))
+    const otherBg = h('button', { type: 'button', class: 'btn small ap-link', textContent: 'Couleur, dégradé ou image…', title: 'Régler le fond des notes (et du tableau de bord) zone par zone' })
+    otherBg.onclick = () => { box.closest('.overlay')?.querySelector<HTMLButtonElement>('.dlg-btns .btn')?.click(); openZoneEditor('notes') }
     const zonesBtn = h('button', { type: 'button', class: 'btn', textContent: 'Régler zone par zone…', title: 'Choisir le fond et le texte de chaque partie de Trame, en cliquant dessus' })
     zonesBtn.onclick = () => { box.closest('.overlay')?.querySelector<HTMLButtonElement>('.dlg-btns .btn')?.click(); openZoneEditor() }
     const save = h('button', { type: 'button', class: 'btn', textContent: 'Enregistrer comme thème…', title: 'Garder l’apparence actuelle sous un nom' })
@@ -111,11 +128,36 @@ export function themePicker(): HTMLElement {
     box.append(mode,
       h('div', { class: 'tp-label', textContent: 'Thèmes' }), grid,
       h('div', { class: 'tp-label', textContent: 'À partir de ta couleur' }), own,
+      h('div', { class: 'tp-label', textContent: 'Fond des notes' }), texRow, otherBg,
       h('div', { class: 'tp-label', textContent: 'Mes thèmes' }),
       mine.length ? mineGrid : h('p', { class: 'tp-hint', textContent: 'Règle Trame à ton goût, puis « Enregistrer comme thème » pour le remettre en un clic.' }),
       h('div', { class: 'ap-actions' }, zonesBtn, save, reset),
       textOptions(render))
     if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
+  }
+  render()
+  return box
+}
+
+/** « Apparence rapide » du tableau de bord : le mode et les thèmes, en petit ; le reste dans la fenêtre. */
+export function quickPicker(): HTMLElement {
+  const box = h('div', { class: 'theme-pick ap ap-quick' })
+  const render = () => {
+    box.replaceChildren()
+    const bg = savedBg(), acc = savedAccent(), look = savedLook()
+    const row = h('div', { class: 'ap-qrow', role: 'radiogroup' })
+    row.setAttribute('aria-label', 'Thèmes')
+    for (const p of PRESETS) {
+      const on = bg === p.bg && acc === p.accent && sameLook(look, lookFrom(p.zones))
+      const card = h('button', { type: 'button', class: 'ap-th' + (on ? ' on' : ''), title: 'Thème ' + p.name })
+      card.setAttribute('role', 'radio'); card.setAttribute('aria-checked', String(on))
+      card.append(miniature(p.bg, p.accent, lookFrom(p.zones)), h('span', { class: 'ap-nm' }, h('b', { textContent: p.name })))
+      card.onclick = () => { resetLook(); saveLook(lookFrom(p.zones)); saveTheme(p.bg, p.accent); render() }
+      row.append(card)
+    }
+    const more = h('button', { type: 'button', class: 'btn small', textContent: 'Tous les réglages…', title: 'Ouvrir la fenêtre Apparence' })
+    more.onclick = () => openThemes()
+    box.append(h('div', { class: 'ap-qhead' }, seg('Mode', [['light', 'Clair'], ['auto', 'Auto'], ['dark', 'Sombre']], bg, (v) => { saveTheme(v as Bg, acc); render() }), more), row)
   }
   render()
   return box
@@ -237,7 +279,16 @@ export function openZoneEditor(start: ZoneId = 'side') {
     if (hover && hover !== zone) all(hover).forEach((e) => e.classList.add('ze-hl'))
   }
   const goHome = () => { if (!document.body.classList.contains('at-home')) { allow = true; document.getElementById('homeBtn')?.click(); allow = false } }
-  const pickZone = (id: ZoneId) => { zone = id; if (id === 'home' || id === 'cards') goHome(); render(); mark() }
+  /** Notes réglées depuis le tableau de bord : on ouvre la dernière note, sinon on ne verrait rien changer. */
+  const goNote = () => {
+    if (!document.body.classList.contains('at-home')) return
+    let last: string | null = null
+    try { last = localStorage.getItem('trame-last') } catch { /* rien */ }
+    allow = true
+    try { if (last) ctx.openNote(last); else document.querySelector<HTMLElement>('.side .note-item')?.click() } finally { allow = false }
+    if (document.body.classList.contains('at-home')) toast('Ouvre une note pour voir son fond : il ne se voit pas sur le tableau de bord.', 5000)
+  }
+  const pickZone = (id: ZoneId) => { zone = id; if (id === 'home' || id === 'cards') goHome(); else if (id === 'notes') goNote(); render(); mark() }
 
   const render = () => {
     const had = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement).title : null
@@ -388,7 +439,7 @@ export function openZoneEditor(start: ZoneId = 'side') {
   }
   document.body.classList.add('ze-mode')
   document.body.append(panel)
-  if (start === 'home' || start === 'cards') goHome()
+  if (start === 'home' || start === 'cards') goHome(); else if (start === 'notes') goNote()
   render(); mark()
   panel.querySelector<HTMLElement>('.ze-zones .on')?.focus()
 }
