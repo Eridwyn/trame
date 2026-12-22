@@ -10,6 +10,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { hasVariables } from '../modules/braces'
 
 /** Langages proposés, dans l'ordre du menu. Le premier nom est celui enregistré dans la note. */
 export const LANGS: [id: string, label: string][] = [
@@ -247,10 +248,7 @@ export async function copyText(text: string): Promise<boolean> {
  * Vue d'un bloc de code dans l'éditeur : barre (langage, Copier) au-dessus du <pre>.
  * La barre n'est pas du contenu : ProseMirror l'ignore (pas de saisie, pas de sélection dedans).
  */
-/** Le bloc contient-il des {variables} à remplir ? (« ${HOME} » du shell ne compte pas) */
-export function hasVariables(code: string): boolean {
-  return /(^|[^${])\{[A-Za-zÀ-ÿ_][\wÀ-ÿ .-]*?(?:=[^{}]*)?\}/.test(code.replace(/\{\{|\}\}/g, ''))
-}
+export { hasVariables }
 
 export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: () => ((code: string) => void) | null; generate?: () => ((code: string) => void) | null }) {
   return ({ node, editor, getPos }: { node: PMNode; editor: { isEditable: boolean; view: import('@tiptap/pm/view').EditorView }; getPos: () => number | undefined }) => {

@@ -5,6 +5,7 @@ import { MODULES, PROFILES, current, saveModules, profileOf, type ModuleId } fro
 import { loadTemplates, saveTemplate, deleteTemplate, visible, newTemplate, parseVars, fill, loadFavs, saveFavs, type Template } from './commandes'
 import type { Candidate, Kind } from './detect'
 import { ctx } from '../editor/context'
+import { maskForeign } from './braces'
 import { gcalTrial, setGcalTrial } from '../calendar/ui'
 
 function overlay(box: HTMLElement) {
@@ -172,12 +173,10 @@ export async function openCommandes(editor: Editor, startId?: string) {
 }
 
 // ------------------------------------------------------------------ « ▶ Générer » dans une note (0.3.10)
-/** « ${HOME} » du shell n'est pas une variable Trame : masqué avant, remis après. */
-const SHELL = /\$\{/g, SHELL_MARK = '$\u0001'
-/** Les variables d'un bloc de commande écrit dans une note. */
-export const blockVars = (code: string) => parseVars(code.replace(SHELL, SHELL_MARK))
-/** La commande complète, variables remplies. */
-export const fillBlock = (code: string, values: Record<string, string>) => fill(code.replace(SHELL, SHELL_MARK), values).split(SHELL_MARK).join('${')
+/** Les variables d'un bloc de commande écrit dans une note (sans ${…}, %{…}, @{…}, #{…} ni {{ … }}, voir braces.ts). */
+export const blockVars = (code: string) => parseVars(maskForeign(code).masked)
+/** La commande complète, variables remplies, le reste tel quel. */
+export const fillBlock = (code: string, values: Record<string, string>) => { const m = maskForeign(code); return m.unmask(fill(m.masked, values)) }
 
 /**
  * Bloc de commande d'une note avec des {variables} : un champ par variable (valeurs gardées pendant la
