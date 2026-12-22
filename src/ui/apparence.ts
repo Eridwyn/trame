@@ -115,7 +115,7 @@ export function themePicker(): HTMLElement {
       return b
     }
     texRow.append(texBtn(nz.kind === 'none', 'Uni', 'var(--bg)', () => { saveZone('notes', { kind: 'none' }); render() }))
-    for (const [tid, label, css] of TEXTURES) texRow.append(texBtn(nz.kind === 'texture' && nz.texture === tid, label, `${css()}, var(--bg)`, () => { saveZone('notes', { kind: 'texture', texture: tid }); render() }))
+    for (const [tid, label, css] of TEXTURES) texRow.append(texBtn(nz.kind === 'texture' && nz.texture === tid, label, `${css({ s: 0.5, k: 1.4 })}, var(--bg)`, () => { saveZone('notes', { kind: 'texture', texture: tid }); render() }))
     const otherBg = h('button', { type: 'button', class: 'btn small ap-link', textContent: 'Couleur, dégradé ou image…', title: 'Régler le fond des notes (et du tableau de bord) zone par zone' })
     otherBg.onclick = () => { box.closest('.overlay')?.querySelector<HTMLButtonElement>('.dlg-btns .btn')?.click(); openZoneEditor('notes') }
     const zonesBtn = h('button', { type: 'button', class: 'btn', textContent: 'Régler zone par zone…', title: 'Choisir le fond et le texte de chaque partie de Trame, en cliquant dessus' })
@@ -125,10 +125,22 @@ export function themePicker(): HTMLElement {
     const reset = h('button', { type: 'button', class: 'btn ap-link', textContent: 'Revenir au thème d’origine', title: 'Couleurs d’origine de Trame (police, taille et largeur du texte gardées)' })
     reset.onclick = async () => { if (await resetAll()) render() }
 
+    // intensité et taille de la texture des notes (mis à jour sans redessiner la fenêtre, pour garder le curseur en main)
+    const texTune = h('div', { class: 'ap-tune' })
+    if (nz.kind === 'texture') {
+      const tune = (label: string, title: string, min: number, max: number, value: number, key: 'force' | 'size') => {
+        const r = h('input', { type: 'range', min: String(min), max: String(max), step: '5', value: String(value), title })
+        r.setAttribute('aria-label', title)
+        r.oninput = () => saveZone('notes', { [key]: Number(r.value) })
+        return h('label', { class: 'ze-slider' }, h('span', { textContent: label }), r)
+      }
+      texTune.append(tune('Intensité', 'Intensité de la texture des notes', 30, 200, nz.force, 'force'), tune('Taille', 'Taille du motif des notes', 50, 200, nz.size, 'size'))
+    }
+
     box.append(mode,
       h('div', { class: 'tp-label', textContent: 'Thèmes' }), grid,
       h('div', { class: 'tp-label', textContent: 'À partir de ta couleur' }), own,
-      h('div', { class: 'tp-label', textContent: 'Fond des notes' }), texRow, otherBg,
+      h('div', { class: 'tp-label', textContent: 'Fond des notes' }), texRow, texTune, otherBg,
       h('div', { class: 'tp-label', textContent: 'Mes thèmes' }),
       mine.length ? mineGrid : h('p', { class: 'tp-hint', textContent: 'Règle Trame à ton goût, puis « Enregistrer comme thème » pour le remettre en un clic.' }),
       h('div', { class: 'ap-actions' }, zonesBtn, save, reset),
@@ -346,12 +358,14 @@ export function openZoneEditor(start: ZoneId = 'side') {
       const row = h('div', { class: 'ze-row ze-tex' })
       for (const [tid, l, css] of TEXTURES) {
         const b = h('button', { type: 'button', class: 'ze-t' + (z.texture === tid ? ' on' : ''), title: 'Texture : ' + l })
-        const chip = h('span'); chip.style.background = `${css()}, var(--t-bg)`
+        const chip = h('span'); chip.style.background = `${css({ s: 0.5, k: 1.4 })}, var(--t-bg)`
         b.append(chip, h('span', { textContent: l }))
         b.onclick = () => set({ texture: tid })
         row.append(b)
       }
-      panel.append(row)
+      panel.append(row,
+        slider('Intensité', 'Intensité de la texture (moins : plus discrète)', 30, 200, z.force, (v) => saveZone(zone, { force: v })),
+        slider('Taille', 'Taille du motif', 50, 200, z.size, (v) => saveZone(zone, { size: v })))
     } else if (z.kind === 'image') {
       const img = zoneImage(zone)
       const file = h('input', { type: 'file', accept: 'image/*', hidden: true })

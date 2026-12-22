@@ -59,3 +59,25 @@ describe('zones', () => {
     expect(root().dataset.lookAlpha).toBe('1')
   })
 })
+
+describe('textures 0.3.10', () => {
+  it('chaque texture se dessine, en clair et en sombre, à toute intensité et taille', async () => {
+    const { TEXTURES } = await import('../src/ui/textures')
+    expect(TEXTURES.length).toBeGreaterThanOrEqual(16)
+    for (const [id, , css] of TEXTURES) for (const dark of [false, true]) for (const [k, s] of [[0.3, 0.5], [1, 1], [2, 2]]) {
+      const v = css({ dark, k, s })
+      expect(v, id).toBeTypeOf('string')
+      expect(v, id).not.toMatch(/NaN|undefined/)
+    }
+  })
+  it('intensité et taille relues dans leurs bornes, anciens réglages sans elles', async () => {
+    const { cleanLook, textureCss } = await import('../src/ui/backdrop')
+    const l = cleanLook({ zones: { notes: { kind: 'texture', texture: 'hexa', force: 999, size: 1 } } })
+    expect(l.zones.notes.force).toBe(200)
+    expect(l.zones.notes.size).toBe(50)
+    const old = cleanLook({ zones: { notes: { kind: 'texture', texture: 'grille' } } })
+    expect([old.zones.notes.force, old.zones.notes.size]).toEqual([100, 100])
+    expect(textureCss(l.zones.notes)).toContain('28px 48px')
+    expect(textureCss({ ...l.zones.notes, texture: 'inconnue' })).toContain('linear-gradient')
+  })
+})

@@ -9,6 +9,7 @@
  */
 import { toast } from './dom'
 import { contrast, hexRgb, rgbHex } from './themes'
+import { TEXTURES } from './textures'
 
 export type BackKind = 'none' | 'color' | 'gradient' | 'texture' | 'image' | 'same'
 export type ZoneId = 'notes' | 'home' | 'side' | 'top' | 'cards' | 'dlg'
@@ -27,10 +28,14 @@ export interface Zone {
   veil: number
   /** cartes : opacité en % (30 à 100) */
   alpha: number
+  /** texture : intensité en % (30 à 200) */
+  force: number
+  /** texture : taille du motif en % (50 à 200) */
+  size: number
 }
 export interface Look { zones: Record<ZoneId, Zone> }
 
-export const ZONE_DEFAULT: Zone = { kind: 'none', color: '#fdf6e3', color2: '#e0ecff', angle: 135, texture: 'grille', text: 'auto', veil: 35, alpha: 100 }
+export const ZONE_DEFAULT: Zone = { kind: 'none', color: '#fdf6e3', color2: '#e0ecff', angle: 135, texture: 'grille', text: 'auto', veil: 35, alpha: 100, force: 100, size: 100 }
 /** Ancien nom (un seul fond, celui des notes). */
 export const BACK_DEFAULT = ZONE_DEFAULT
 /** Zones, dans l'ordre de la fenêtre, avec les types de fond permis. */
@@ -55,16 +60,7 @@ export const BACK_GRADIENTS: [string, string, string, number][] = [
   ['Aube', '#fdf6e3', '#fde2e4', 135], ['Lagon', '#e0f7f4', '#e0ecff', 135], ['Prairie', '#f1f8e9', '#e3f2fd', 160],
   ['Lavande', '#f3e8ff', '#e0ecff', 135], ['Crépuscule', '#1e1b3a', '#0f2a3d', 160], ['Abysse', '#0b1320', '#16263d', 180],
 ]
-const ink = (a: number) => `color-mix(in srgb, var(--text) ${a}%, transparent)`
-/** Textures : dessinées en CSS avec la couleur du texte (elles suivent le thème clair ou sombre). */
-export const TEXTURES: [id: string, label: string, css: () => string][] = [
-  ['grille', 'Quadrillage', () => `linear-gradient(${ink(7)} 1px, transparent 1px) 0 0/22px 22px, linear-gradient(90deg, ${ink(7)} 1px, transparent 1px) 0 0/22px 22px`],
-  ['points', 'Points', () => `radial-gradient(${ink(14)} 1.1px, transparent 1.4px) 0 0/18px 18px`],
-  ['cahier', 'Lignes de cahier', () => `linear-gradient(${ink(9)} 1px, transparent 1px) 0 0/100% 28px`],
-  ['diagonales', 'Diagonales', () => `repeating-linear-gradient(45deg, ${ink(5)} 0 1px, transparent 1px 12px)`],
-  ['papier', 'Papier', () => `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="3" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .35 0 0 0 .09 0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>')}")`],
-  ['plan', 'Plan (blueprint)', () => `linear-gradient(${ink(11)} 1px, transparent 1px) 0 0/88px 88px, linear-gradient(90deg, ${ink(11)} 1px, transparent 1px) 0 0/88px 88px, linear-gradient(${ink(5)} 1px, transparent 1px) 0 0/22px 22px, linear-gradient(90deg, ${ink(5)} 1px, transparent 1px) 0 0/22px 22px`],
-]
+export { TEXTURES }
 
 const KEY = 'trame-look', OLD_KEY = 'trame-fond', MINE = 'trame-mes-themes'
 const IMG = (z: ZoneId) => `trame-look-img-${z}`
@@ -84,6 +80,8 @@ function cleanZone(v: Partial<Zone> | undefined, allowed: BackKind[]): Zone {
   if (v.text === 'auto' || (typeof v.text === 'string' && HEX.test(v.text))) z.text = v.text
   if (Number.isFinite(v.veil)) z.veil = Math.round(Math.min(85, Math.max(0, v.veil as number)))
   if (Number.isFinite(v.alpha)) z.alpha = Math.round(Math.min(100, Math.max(30, v.alpha as number)))
+  if (Number.isFinite(v.force)) z.force = Math.round(Math.min(200, Math.max(30, v.force as number)))
+  if (Number.isFinite(v.size)) z.size = Math.round(Math.min(200, Math.max(50, v.size as number)))
   return z
 }
 /** Réglage relu et nettoyé (valeurs inconnues → par défaut). */
@@ -142,11 +140,18 @@ export function zoneText(z: Zone): string | null {
   return bgs.length ? autoText(bgs) : null
 }
 
+/** Calques de la texture de la zone, à son intensité et sa taille (motif clair sur fond sombre, et l'inverse). */
+export function textureCss(z: Zone): string {
+  const t = TEXTURES.find(([id]) => id === z.texture) ?? TEXTURES[0]
+  const dark = z.text !== 'auto' ? autoText([z.text]) === '#1d2033' : undefined
+  return t[2]({ dark, k: z.force / 100, s: z.size / 100 })
+}
+
 /** Valeur CSS `background` de la zone (null : celle du thème). `img` : l'image à soi ; `base` : couleur du thème dessous. */
 export function backgroundCss(z: Zone, img: string | null = null, base = 'var(--bg)'): string | null {
   if (z.kind === 'color') return z.color
   if (z.kind === 'gradient') return `linear-gradient(${z.angle}deg, ${z.color}, ${z.color2}) fixed`
-  if (z.kind === 'texture') return `${TEXTURES.find(([t]) => t === z.texture)![2]()}, ${base}`
+  if (z.kind === 'texture') return `${textureCss(z)}, ${base}`
   if (z.kind === 'image' && img) {
     const veil = `color-mix(in srgb, ${base} ${z.veil}%, transparent)`
     return `linear-gradient(${veil}, ${veil}) fixed, url("${img}") center/cover no-repeat fixed, ${base}`
