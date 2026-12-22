@@ -33,6 +33,9 @@ export function noteCss(css = appCss ?? ''): string {
 }
 
 const PAGE_CSS = `
+/* texte en noir ou en blanc : lisible sur le fond de la page (clair, ou sombre selon l'appareil) */
+.editor :is(span[style^="color: #ffffff"],span[style*="; color: #ffffff"],span[style^="color: rgb(255, 255, 255)"],span[style*="; color: rgb(255, 255, 255)"]){color:var(--text)!important}
+@media (prefers-color-scheme:dark){.editor :is(span[style^="color: #000000"],span[style*="; color: #000000"],span[style^="color: rgb(0, 0, 0)"],span[style*="; color: rgb(0, 0, 0)"]){color:var(--text)!important}}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-size:15px}
 .wrap{display:flex;min-height:100vh}

@@ -177,6 +177,7 @@ export function applyLook(look: Look = savedLook()) {
   }
   const alpha = look.zones.cards.alpha
   if (alpha < 100) { root.style.setProperty('--z-cards-alpha', alpha + '%'); root.dataset.lookAlpha = '1' } else { root.style.removeProperty('--z-cards-alpha'); delete root.dataset.lookAlpha }
+  applyLink()
 }
 /** Ancien nom. */
 export const applyBackdrop = () => applyLook()
@@ -300,3 +301,29 @@ export function deriveLook(seed: string, strength: Strength, darkBase: boolean):
 }
 /** Même apparence ? (pour cocher le thème tout prêt qui correspond au réglage actuel) */
 export const sameLook = (a: Look, b: Look) => JSON.stringify(a) === JSON.stringify(b)
+
+// ------------------------------------------------------------------ couleur des liens (0.3.10)
+const LINK = 'trame-lien'
+/** Couleur des liens des notes : 'auto' (celle des boutons) ou #rrggbb, sur cet appareil. */
+export function savedLink(): string {
+  const v = read(LINK)
+  return v && HEX.test(v) ? v.toLowerCase() : 'auto'
+}
+/** La couleur, rapprochée du noir ou du blanc juste assez pour se lire (4,5:1) sur ce fond. */
+export function readableOn(hex: string, bg: string): string {
+  const to = contrast(hexRgb('#000000'), hexRgb(bg)) > contrast(hexRgb('#ffffff'), hexRgb(bg)) ? '#000000' : '#ffffff'
+  for (let t = 0; t <= 1.0001; t += 0.05) { const c = mixHex(hex, to, Math.min(1, t)); if (contrast(hexRgb(c), hexRgb(bg)) >= 4.5) return c }
+  return to
+}
+/** --z-link (fond clair) et --z-link-dark (fond sombre) sur <html> ; rien en « auto ». */
+export function applyLink(v = savedLink()) {
+  const root = document.documentElement
+  if (v === 'auto') { root.style.removeProperty('--z-link'); root.style.removeProperty('--z-link-dark'); delete root.dataset.lookLink; return }
+  root.style.setProperty('--z-link', readableOn(v, '#f6f7fb'))
+  root.style.setProperty('--z-link-dark', readableOn(v, '#1c1e2b'))
+  root.dataset.lookLink = '1'
+}
+export function saveLink(v: string) {
+  try { if (v === 'auto') localStorage.removeItem(LINK); else localStorage.setItem(LINK, v.toLowerCase()) } catch { /* plein : pour cette fois */ }
+  applyLink(v)
+}

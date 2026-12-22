@@ -1372,3 +1372,28 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 .sy-links .link.on{text-decoration:underline}
 .sy-more{margin-top:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
 .sy-more p{margin:0 0 6px}
+
+/* 0.3.10 : palettes de couleur. Fond opaque, celui des menus, même dans une barre du haut personnalisée
+   (les zones rendent --panel transparent pour leur contenu : la note passait derrière la palette) */
+:is(.toolbar,.topbar,.side,.ctxbar,body) .pal,:is(.toolbar,.topbar,.side,.ctxbar,body) .pal *{--panel:var(--t-panel);--text:var(--t-text);--muted:var(--t-muted);--border:var(--t-border);--hover:var(--t-hover);--accent:var(--t-accent)}
+:is(.toolbar,.topbar,.side,.ctxbar,body) .pal{background:var(--z-dlg-bg,var(--t-panel));color:var(--z-dlg-text,var(--t-text))}
+.pal.open:not(.aa-menu){flex-wrap:wrap;max-width:330px;white-space:normal}
+.pal .pal-sw{box-shadow:inset 0 0 0 1px rgba(0,0,0,.12)}
+.pal button.pal-none{width:auto;min-width:0!important;height:24px;border-radius:12px!important;padding:0 9px!important;font-size:12px;font-weight:600;color:inherit;background:var(--hover);border:1px solid var(--border)!important;cursor:pointer}
+.pal button.pal-none:hover,.pal button.pal-none:focus-visible{border-color:var(--accent)!important}
+.pal-mine{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;border-top:1px solid var(--border);padding-top:6px;margin-top:2px}
+.pal-mine[hidden]{display:none}
+.pal-mine-t{flex-basis:100%;font-size:11px;color:var(--muted)}
+.pal-mi{position:relative;display:inline-flex}
+.pal button.pal-del{position:absolute;top:-6px;right:-6px;width:15px;height:15px;min-width:15px!important;border-radius:50%!important;border:1px solid var(--border)!important;background:var(--panel);color:var(--text);font-size:11px;line-height:1;display:none;align-items:center;justify-content:center;cursor:pointer}
+.pal-mi:hover .pal-del,.pal-mi:focus-within .pal-del{display:flex}
+@media (hover:none){.pal button.pal-del{display:flex}}
+/* 0.3.10 : texte en noir ou en blanc. Sur un fond de la même teinte (thème sombre, fond de note foncé ou clair),
+   il prend la couleur du texte de la note au lieu de disparaître ; la couleur choisie reste dans la note */
+:is(html[data-theme="dark"]:not([data-z-notes="dark"]),html[data-z-notes="light"]) .editor :is(span[style^="color: #000000"],span[style*="; color: #000000"],span[style^="color: rgb(0, 0, 0)"],span[style*="; color: rgb(0, 0, 0)"]){color:var(--z-notes-text,var(--text))!important}
+:is(html:not([data-theme="dark"]):not([data-z-notes="light"]),html[data-z-notes="dark"]) .editor :is(span[style^="color: #ffffff"],span[style*="; color: #ffffff"],span[style^="color: rgb(255, 255, 255)"],span[style*="; color: rgb(255, 255, 255)"]){color:var(--z-notes-text,var(--text))!important}
+/* 0.3.10 : couleur des liens des notes (🎨 Apparence), ajustée pour rester lisible sur fond clair ou sombre */
+[data-look-link] .editor a:not(.broken){color:var(--z-link)}
+[data-look-link] .editor a.notelink:not(.broken){background:color-mix(in srgb,var(--z-link) 13%,transparent)}
+:is(html[data-theme="dark"]:not([data-z-notes="dark"]),html[data-z-notes="light"])[data-look-link] .editor a:not(.broken){color:var(--z-link-dark)}
+:is(html[data-theme="dark"]:not([data-z-notes="dark"]),html[data-z-notes="light"])[data-look-link] .editor a.notelink:not(.broken){background:color-mix(in srgb,var(--z-link-dark) 16%,transparent)}

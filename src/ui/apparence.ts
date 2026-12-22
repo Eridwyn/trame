@@ -12,9 +12,11 @@ import {
 import {
   BACK_GRADIENTS, KIND_LABEL, PRESETS, TEXTURES, ZONES, backColors, deleteMyTheme, deriveLook, effective, lookFrom, myThemes,
   resetLook, sameLook, saveLook, saveMyTheme, saveZone, savedLook, setZoneImage, shrinkImage, useMyTheme, zoneImage, zoneName,
-  zoneText, applyLook, type Look, type Strength, type Zone, type ZoneId,
+  zoneText, applyLook, savedLink, saveLink, type Look, type Strength, type Zone, type ZoneId,
 } from './backdrop'
 
+/** Couleurs de liens proposées (en plus de « Auto » et d'une couleur libre). */
+const LINK_COLORS: [string, string][] = [['#2563eb', 'Bleu'], ['#0e7490', 'Bleu canard'], ['#16a34a', 'Vert'], ['#ea580c', 'Orange'], ['#db2777', 'Rose'], ['#9333ea', 'Violet']]
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches
 const effBg = (bg: string): Exclude<Bg, 'auto'> => (bg === 'auto' ? (dark() ? 'dark' : 'light') : bg as Exclude<Bg, 'auto'>)
 const SIDE: Record<Exclude<Bg, 'auto'>, string> = { light: '#eef0f7', dark: '#171a25', sepia: '#ece5d6', black: '#050507' }
@@ -206,6 +208,27 @@ function textOptions(render: () => void): HTMLElement {
   custom.oninput = () => saveTheme(bg, custom.value.toLowerCase())
   custom.onchange = () => render()
   accRow.append(custom)
+  // couleur des liens des notes (cet appareil) : « Auto » = celle des boutons
+  const lk = savedLink()
+  const linkRow = h('div', { class: 'tp-row tp-acc', role: 'radiogroup' })
+  linkRow.setAttribute('aria-label', 'Couleur des liens')
+  const autoL = h('button', { type: 'button', class: 'tp-bg tp-w tp-lauto' + (lk === 'auto' ? ' on' : ''), textContent: 'Auto', title: 'Liens de la couleur des boutons' })
+  autoL.setAttribute('role', 'radio'); autoL.setAttribute('aria-checked', String(lk === 'auto'))
+  autoL.onclick = () => { saveLink('auto'); render() }
+  linkRow.append(autoL)
+  for (const [hex, label] of LINK_COLORS) {
+    const dot = h('button', { type: 'button', class: 'tp-dot' + (hex === lk ? ' on' : ''), title: 'Liens : ' + label.toLowerCase() })
+    dot.style.background = hex
+    dot.setAttribute('role', 'radio'); dot.setAttribute('aria-checked', String(hex === lk)); dot.setAttribute('aria-label', 'Liens ' + label.toLowerCase())
+    dot.onclick = () => { saveLink(hex); render() }
+    linkRow.append(dot)
+  }
+  const lCustom = h('input', { type: 'color', class: 'tp-custom', title: 'Autre couleur de liens…', value: lk === 'auto' ? '#2563eb' : lk })
+  lCustom.setAttribute('aria-label', 'Autre couleur de liens')
+  if (lk !== 'auto' && !LINK_COLORS.some(([x]) => x === lk)) lCustom.classList.add('on')
+  lCustom.oninput = () => saveLink(lCustom.value)
+  lCustom.onchange = () => render()
+  linkRow.append(lCustom)
   const fs = savedSize(), ff = savedFont(), tw = savedTextWidth()
   const choice = <T extends string>(cls: string, label: string, items: [T, string][], cur: T, ico: (id: T) => HTMLElement, run: (id: T) => void, help?: (id: T) => string) => {
     const row = h('div', { class: 'tp-row ' + cls, role: 'radiogroup' })
@@ -225,8 +248,10 @@ function textOptions(render: () => void): HTMLElement {
   const fontRow = choice('tp-ff', 'Police des notes', FONTS.map(([id, l]) => [id, l] as [string, string]), ff, (id) => aa((i) => { i.style.fontFamily = fontStack(id as never) }), (id) => saveFonts(id as never, fs))
   const twRow = choice('tp-tw', 'Largeur du texte des notes', TEXT_WIDTHS.map(([w, l]) => [w, l] as [string, string]), tw,
     (w) => { const i = h('span', { class: 'tp-wico tp-wico-' + w }); i.setAttribute('aria-hidden', 'true'); return i }, (w) => saveTextWidth(w as never), (w) => TEXT_WIDTHS.find(([x]) => x === w)![2])
-  const d = h('details', { class: 'ap-fold' }, h('summary', { textContent: 'Texte des notes et couleur des boutons' }),
-    h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow,
+  const d = h('details', { class: 'ap-fold' }, h('summary', { textContent: 'Texte des notes, couleur des boutons et des liens' }),
+    h('div', { class: 'tp-label', textContent: 'Couleur des boutons' }), accRow,
+    h('div', { class: 'tp-label', textContent: 'Couleur des liens dans les notes' }), linkRow,
+    h('p', { class: 'tp-hint', textContent: 'Liens web et liens vers une note. Sur un fond sombre ou clair, Trame éclaircit ou fonce un peu la couleur s’il le faut pour qu’elle reste lisible.' }),
     h('div', { class: 'tp-label', textContent: 'Taille du texte des notes' }), sizeRow,
     h('div', { class: 'tp-label', textContent: 'Police du texte des notes' }), fontRow,
     h('p', { class: 'tp-hint', textContent: 'Pour un seul passage : sélectionne-le, puis le bouton Aa de la barre. Ce réglage-ci vaut pour cet appareil.' }),
