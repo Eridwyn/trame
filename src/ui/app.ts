@@ -16,6 +16,7 @@ import { AfterPaint, appendInChunks } from './later'
 import { FindBar } from './findbar'
 import { $, h, toast, dialog, fold, fmtDate, popMenu } from './dom'
 import { critical } from './critical'
+import { syncCommandNotes } from './cmd-sync'
 import { openImport } from './import'
 import { openVersions } from './versions'
 import { openDrawing, drawingPending, finishDrawing, backupDrawing, readDrafts, forgetDrafts, type Draft } from '../drawing/bridge'
@@ -370,7 +371,19 @@ export class App {
     ctx.readOnly = () => this.store.readOnly
     ctx.codeToCommand = null
     const syncCodeCmd = () => {
-      ctx.codeToCommand = isOn('commandes') ? (code) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }) : null
+      ctx.codeToCommand = isOn('commandes') ? (code, update) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }, update) : null
+      ctx.syncCommandNotes = isOn('commandes') ? (id, body) => syncCommandNotes({
+        notes: () => [...this.store.notes.values()],
+        commitEditor: () => this.commitEditor(),
+        update: (nid, doc) => this.store.update(nid, { doc }),
+        refresh: async (ids) => {
+          await this.store.flush()
+          await this.refreshAfterSync(ids)
+          // la note ouverte est redessinée même si on y tapait (sinon l'éditeur réécrirait l'ancien bloc)
+          const cur = this.current
+          if (cur && ids.includes(cur.id)) { const sc = $('#scroll'), top = sc.scrollTop; this.showDoc(this.store.get(cur.id)!.doc); sc.scrollTop = top }
+        },
+      }, id, body) : null
       ctx.generateCommand = isOn('commandes') ? (code, prefs, save) => void openGenerate(code, prefs, save) : null
     }
     syncCodeCmd(); onModules(syncCodeCmd)

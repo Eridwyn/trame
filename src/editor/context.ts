@@ -17,7 +17,9 @@ export const ctx = {
   /** Onglet en lecture seule (un autre onglet de Trame écrit) : le dessin n'enregistre pas ses réglages. */
   readOnly: (): boolean => false,
   /** Bloc de code → commande à variables (null : module des commandes coupé) */
-  codeToCommand: null as ((code: string) => void) | null,
+  codeToCommand: null as ((code: string, update: (text: string, id: string) => void) => void) | null,
+  /** 0.3.10 : commande de 🧩 modifiée : proposer de mettre à jour les notes qui la contiennent */
+  syncCommandNotes: null as ((id: string, body: string) => Promise<void>) | null,
   /** 0.3.10 : « ▶ Générer » sur un bloc de code à {variables} : remplir puis copier la commande complète */
   generateCommand: null as ((code: string, prefs: import('../modules/braces').VarPrefs, save: (p: import('../modules/braces').VarPrefs) => void) => void) | null,
   /** Petite question avec un champ (nom d'une variable…) : null si annulée */

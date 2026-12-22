@@ -157,7 +157,10 @@ export async function openCommandes(editor: Editor, startId?: string) {
     no.onclick = () => show()
     ok.onclick = async () => {
       if (!name.value.trim()) { name.focus(); toast('Donne un nom au modèle'); return }
+      const changed = !!t.updated && t.body !== body.value
       await saveTemplate({ ...t, name: name.value.trim(), body: body.value })
+      // 0.3.10 : notes qui contiennent cette commande (« ⚡ En commande ») : Trame PROPOSE de les mettre à jour
+      if (changed) void ctx.syncCommandNotes?.(t.id, body.value)
       Object.assign(store, await loadTemplates())
       chosen = store.list.find((x) => x.id === t.id) ?? null
       renderList(); show()
@@ -280,7 +283,7 @@ const KIND_LABEL: Record<Kind, string> = {
  * « ⚡ En commande » sur un bloc de code : ce qui change d'une fois à l'autre est proposé en variables
  * (cochées d'office, renommables), aperçu en direct, puis la commande rejoint tes commandes favorites.
  */
-export async function openCodeToCommand(code: string, from: { noteId?: string; title?: string; lang?: string } = {}) {
+export async function openCodeToCommand(code: string, from: { noteId?: string; title?: string; lang?: string } = {}, update?: (text: string, id: string) => void) {
   // repérage chargé au premier usage (pas au démarrage de l'appli)
   const { detect, toTemplate, validName } = await import('./detect')
   const cands = detect(code)
@@ -290,6 +293,8 @@ export async function openCodeToCommand(code: string, from: { noteId?: string; t
   name.setAttribute('aria-label', 'Nom de la commande')
   const defaults = h('input', { type: 'checkbox', checked: true })
   const fav = h('input', { type: 'checkbox', checked: true })
+  // 0.3.10 (uniformisation) : le bloc de la note prend la même forme que la commande
+  const same = h('input', { type: 'checkbox', checked: true })
   const rows = h('div', { class: 'c2c-rows' })
   const out = h('pre', { class: 'cm-out c2c-out' })
   const msg = h('p', { class: 'lock-msg', role: 'alert' })
@@ -334,6 +339,7 @@ export async function openCodeToCommand(code: string, from: { noteId?: string; t
     h('div', { class: 'section-label', textContent: 'Commande' }), out,
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Nom' }), name),
     h('label', { class: 'cm-opt' }, fav, ' ★ en favorite (en haut du widget « Commandes »)'),
+    update ? h('label', { class: 'cm-opt' }, same, ' mettre aussi le bloc de la note à jour (mêmes variables, ▶ Générer ; Ctrl+Z pour revenir)') : null,
     msg)
   // champ à corriger : la fenêtre se rouvre avec le focus dessus (pas sur le bouton)
   let focusOn: HTMLElement | null = name
@@ -350,5 +356,9 @@ export async function openCodeToCommand(code: string, from: { noteId?: string; t
   const t: Template = { ...newTemplate(name.value.trim(), out.textContent ?? ''), ...(from.noteId ? { noteId: from.noteId } : {}) }
   await saveTemplate(t)
   if (fav.checked) { const f = loadFavs(); f.add(t.id); saveFavs(f) }
-  toast(`Commande « ${t.name} » ajoutée : 🧩 Alt+M pour la remplir`, 5000)
+  // forme « note » : mêmes variables, sans doubler les accolades du texte ; le bloc garde le lien vers la commande
+  const noteText = toTemplate(code, cands.filter((c) => on.has(c)), defaults.checked, false)
+  const synced = !!update && same.checked
+  if (synced) update!(noteText, t.id)
+  toast(`Commande « ${t.name} » ajoutée${synced && noteText !== code ? ', et la note mise à jour' : ''} : 🧩 Alt+M pour la remplir`, 5000)
 }

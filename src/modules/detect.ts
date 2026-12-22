@@ -128,19 +128,24 @@ export function validName(n: string): boolean {
  * Le modèle de commande : les candidats choisis deviennent {nom=valeur d'origine} la première fois,
  * puis {nom} (la valeur d'origine reste proposée par défaut).
  */
-export function toTemplate(text: string, chosen: Candidate[], withDefaults = true): string {
+/**
+ * `escape` : accolades du texte doublées ({{ }}), comme le veut une commande de 🧩. Sans : forme « note »
+ * (bloc de code à ▶ Générer, où ${HOME} et {{ x }} restent tels quels).
+ */
+export function toTemplate(text: string, chosen: Candidate[], withDefaults = true, escape = true): string {
+  const keep = escape ? esc : (x: string) => x
   const marks = chosen.flatMap((c) => c.spans.map((s) => ({ ...s, c }))).sort((a, b) => a.start - b.start)
   let out = ''
   let at = 0
   const seen = new Set<string>()
   for (const m of marks) {
     if (m.start < at) continue
-    out += esc(text.slice(at, m.start))
+    out += keep(text.slice(at, m.start))
     const name = m.c.name.trim()
     const first = !seen.has(name)
     seen.add(name)
     out += first && withDefaults ? `{${name}=${m.c.value.replace(/[{}|]/g, '')}}` : `{${name}}`
     at = m.end
   }
-  return out + esc(text.slice(at))
+  return out + keep(text.slice(at))
 }

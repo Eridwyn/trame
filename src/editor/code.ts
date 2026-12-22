@@ -10,7 +10,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { hasVariables, hasVariablesWith, readPrefs, suggestName, type VarPrefs } from '../modules/braces'
+import { hasVariables, hasVariablesWith, readPrefs, suggestName, textSum, type VarPrefs } from '../modules/braces'
 
 /** Langages proposés, dans l'ordre du menu. Le premier nom est celui enregistré dans la note. */
 export const LANGS: [id: string, label: string][] = [
@@ -250,7 +250,7 @@ export async function copyText(text: string): Promise<boolean> {
  */
 export { hasVariables }
 
-export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: () => ((code: string) => void) | null; generate?: () => ((code: string, prefs: VarPrefs, save: (p: VarPrefs) => void) => void) | null; ask?: (title: string, value: string) => Promise<string | null> }) {
+export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: () => ((code: string, update: (text: string, id: string) => void) => void) | null; generate?: () => ((code: string, prefs: VarPrefs, save: (p: VarPrefs) => void) => void) | null; ask?: (title: string, value: string) => Promise<string | null> }) {
   return ({ node, editor, getPos }: { node: PMNode; editor: { isEditable: boolean; view: import('@tiptap/pm/view').EditorView }; getPos: () => number | undefined }) => {
     let cur = node
     const dom = document.createElement('div')
@@ -351,7 +351,16 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
       const f = opts.toCommand?.()
       if (!f) { showCmd(); return }
       if (!cur.textContent.trim()) { opts.toast('Le bloc est vide'); return }
-      f(cur.textContent)
+      const before = cur.textContent
+      // 0.3.10 : la note prend la même forme que la commande (mêmes {variables}, ▶ Générer) ; Ctrl+Z pour revenir
+      f(before, (text, id) => {
+        const pos = getPos()
+        if (pos === undefined || !editor.isEditable || cur.textContent !== before) return
+        const tr = editor.view.state.tr
+        if (text !== before) tr.replaceWith(pos + 1, pos + 1 + cur.content.size, text ? editor.view.state.schema.text(text) : [])
+        tr.setNodeMarkup(pos, undefined, { ...cur.attrs, vars: null, cmd: id, cmdSum: textSum(text) })
+        editor.view.dispatch(tr)
+      })
     })
     copy.addEventListener('mousedown', (e) => e.preventDefault()) // garde la sélection et le focus dans la note
     copy.addEventListener('click', () => {

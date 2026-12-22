@@ -97,3 +97,12 @@ export function splitBlock(code: string, prefs: VarPrefs): Part[] {
 }
 /** Y a-t-il quelque chose à remplir, compte tenu des choix ? */
 export const hasVariablesWith = (code: string, prefs: VarPrefs): boolean => splitBlock(code, prefs).some((p) => 'trame' in p || 'pick' in p)
+
+/** Empreinte courte d'un texte (FNV-1a) : savoir si un bloc lié à une commande a été retouché à la main. */
+export function textSum(t: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) }
+  return (h >>> 0).toString(36)
+}
+/** Commande de 🧩 → bloc de note : {{ et }} (accolade seule dans une commande) redeviennent { et }. */
+export const noteFormOf = (body: string) => body.replace(/\{\{/g, '{').replace(/\}\}/g, '}')

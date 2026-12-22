@@ -343,6 +343,10 @@ const TrameCodeBlock = CodeBlock.extend({
       keep: { default: false, parseHTML: (el) => el.classList.contains('pkeep'), renderHTML: (a) => (a.keep ? { class: 'pkeep' } : {}) },
       // 0.3.10 : choix « ▶ Générer » (accolades décochées, textes devenus variables), voir modules/braces.ts
       vars: { default: null, parseHTML: (el) => el.getAttribute('data-vars'), renderHTML: (a) => (a.vars ? { 'data-vars': a.vars } : {}) },
+      // 0.3.10 : bloc tiré d'une commande de 🧩 (« ⚡ En commande ») : son id, et l'empreinte du texte posé
+      // (différente : retouché à la main depuis, signalé avant toute mise à jour)
+      cmd: { default: null, parseHTML: (el) => el.getAttribute('data-cmd'), renderHTML: (a) => (a.cmd ? { 'data-cmd': a.cmd } : {}) },
+      cmdSum: { default: null, parseHTML: (el) => el.getAttribute('data-cmd-sum'), renderHTML: (a) => (a.cmdSum ? { 'data-cmd-sum': a.cmdSum } : {}) },
     }
   },
   addProseMirrorPlugins() { return [...(this.parent?.() ?? []), codeColors(this.name)] },
