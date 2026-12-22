@@ -9,6 +9,7 @@ const SECTIONS: [string, Row[]][] = [
     ['F1 · Ctrl+/', 'Cette liste des raccourcis'],
     ['Ctrl+K · Ctrl+P', 'Palette : chercher une note, ou « / » pour une commande (/synchro, /theme sombre, /graphe…). Dans le texte d’une note, Ctrl+K reste « lien web »'],
     ['Ctrl+Alt+N', 'Nouvelle note'],
+    ['Ctrl+Maj+Suppr', 'Supprimer la note ouverte : elle va à la corbeille, après confirmation, et Ctrl+Z la remet. Hors du texte, Ctrl+Suppr suffit'],
     ['Alt+← · Alt+→', 'Note précédente · suivante (aussi les boutons ← → en haut et les boutons latéraux de la souris)'],
     ['Ctrl+^ · Ctrl+$', 'Pareil (Ctrl+[ · Ctrl+] sur un clavier QWERTY, comme Notion)'],
     ['Ctrl+Maj+F', 'Rechercher dans toutes les notes'],
@@ -18,7 +19,6 @@ const SECTIONS: [string, Row[]][] = [
     ['Ctrl+²', 'Masquer / montrer la barre latérale'],
     ['Ctrl+S', 'Enregistrer tout de suite (Trame enregistre déjà tout seul)'],
     ['Ctrl+L', 'Verrouiller le coffre'],
-    ['Ctrl+Maj+Suppr', 'Supprimer la note ouverte (corbeille, après confirmation ; annulable). Hors du texte, Ctrl+Suppr suffit'],
     ['Échap', 'Fermer la fenêtre ou le panneau ouvert'],
   ]],
   ['Dans la note', [
