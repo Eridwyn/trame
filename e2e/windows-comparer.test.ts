@@ -29,6 +29,6 @@ async function content(path: string) {
 it.skipIf(!process.env.E2E || !process.env.ZIP_AVANT)('le coffre restauré est identique', async () => {
   const before = await content(process.env.ZIP_AVANT!), after = await content(process.env.ZIP_APRES!)
   console.log(`${Object.keys(before.notes).length} notes, ${before.assets.length} images et fichiers, ${before.folders.length} dossiers`)
-  expect(Object.keys(before.notes).length).toBeGreaterThan(1000)
+  expect(Object.keys(before.notes).length).toBeGreaterThan(Number(process.env.VRAI_NOTES ?? 1000))
   expect(after).toEqual(before)
 }, 300000)

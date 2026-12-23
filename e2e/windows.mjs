@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { ouvrirCoffre, reglage, MDP } from './coffre-ui.mjs'
 import { ROOT } from './env.mjs'
 
-const EXE = join(resolve(process.argv[2]), 'Trame.exe'), MO = Number(process.env.VRAI_MO ?? 300), NOTES = 1000
+const EXE = join(resolve(process.argv[2]), 'Trame.exe'), MO = Number(process.env.VRAI_MO ?? 300), NOTES = Number(process.env.VRAI_NOTES ?? 1000)
 const tmp = join(process.env.RUNNER_TEMP ?? process.env.TEMP, 'essai-windows')
 rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true })
 const PS = join(ROOT, 'e2e', 'windows-fenetre.ps1')
@@ -81,6 +81,7 @@ const cdp = await p.context().newCDPSession(p)
 const counted = (p) => p.evaluate(() => document.querySelector('#folders .folder')?.textContent ?? '')
 const save = async (p, file) => {
   const native = ps('enregistrer', 'Enregistrer la sauvegarde', file)
+  native.catch(() => undefined) // l'échec est relevé juste après, avec la photo de l'écran
   await reglage(p, '#exportBtn')
   console.log('     fenêtre de Windows :', (await native).trim())
   await p.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 300000 })
@@ -178,6 +179,7 @@ try {
 } catch (e) {
   console.log(e.message); if (errors.length) console.log('Erreurs :', errors.join(' | '))
   await photo('echec')
+  console.log(await ps('arbre', 'Enregistrer').catch((x) => x.message))
   process.exitCode = 1
 } finally {
   memory.kill(); running?.kill()
