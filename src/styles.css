@@ -310,7 +310,7 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .tr-media{position:relative;margin:10px 0;max-width:100%;width:fit-content}
 .tr-media[data-align="center"]{margin-left:auto;margin-right:auto}
 .tr-media[data-align="right"]{margin-left:auto}
-.tr-media[style*="width"] img{width:100%}
+.tr-media[style*="width"] :is(img,video){width:100%}
 .tr-media img{max-width:100%;display:block;border-radius:10px;box-shadow:var(--shadow);cursor:default}
 .tr-drawing img{background:#fff;cursor:pointer}
 .tr-media.small{max-width:45%}

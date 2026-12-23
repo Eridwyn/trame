@@ -50,6 +50,20 @@ avertissements, baisse le nombre de `--max-warnings` dans `package.json` d'autan
   (écrire, relire, recharger, synchroniser, et vérifier que rien n'a disparu).
 - Une erreur inattendue ne doit pas passer en silence : `catch` vide interdit (au moins un commentaire qui dit pourquoi).
 
+## Ce qui empêche une version de sortir
+
+- **Un blocage, un plantage ou une perte de contenu n'est jamais « mineur »**, même s'il ne touche que les gros coffres
+  ou un cas rare : il est corrigé avant de publier.
+- **Les exports sont comparés à la note** (`e2e/exports.mjs`) : une note qui contient tous les types de blocs et de mises
+  en forme de l'éditeur est comparée à la page web (clair et sombre) et au PDF. Nouveau type de bloc ? L'essai échoue
+  tant qu'il n'est pas dans la note d'essai, et tant qu'il ne sort pas comme dans la note.
+- **Trame est essayée comme on l'utilise** (`e2e/vrai-usage.mjs`) : 1 000 notes et 300 Mo d'images, une longue journée
+  d'écriture, la synchro du surlendemain, « Sauvegarder », « Restaurer » (arrêté puis relancé), « Changer toutes les
+  clés ». Tout est comparé à la fin, et l'appli ne doit jamais rester figée. Avant de publier un changement du
+  stockage, de la synchro ou des sauvegardes : `VRAI_MO=1000 node e2e/vrai-usage.mjs`.
+
+Les deux sont dans la liste de la CI : s'ils échouent, rien n'est publié.
+
 ## Publier une version
 
 ```sh

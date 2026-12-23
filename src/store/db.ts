@@ -269,16 +269,39 @@ export async function putRaw(store: StoreName, items: { key: IDBValidKey; rec: u
   return p.finally(() => bump(items.map((i) => ({ store, key: i.key }))))
 }
 
-/** Écrit des enregistrements déjà préparés dans plusieurs magasins, et en efface d'autres, en UNE transaction. */
+/** Poids confié d'un coup au navigateur : il recopie chaque enregistrement sur place, l'appli attend pendant ce temps. */
+const GROUP = 8 * 1048576
+
+/**
+ * Écrit des enregistrements déjà préparés dans plusieurs magasins, et en efface d'autres, en UNE transaction.
+ * 0.3.13 : confiés par groupes, le suivant quand le précédent est reçu ; un gros coffre d'un bloc figeait l'appli
+ * près de 2 secondes par Go. Tout ou rien quand même : la transaction ne se termine qu'après le dernier groupe.
+ */
 export async function rawTransaction(puts: { store: StoreName; key: IDBValidKey; rec: unknown }[], dels: { store: StoreName; key: IDBValidKey }[] = []): Promise<void> {
   if (!puts.length && !dels.length) return
   const d = await openDB()
   const stores = [...new Set([...puts.map((p) => p.store), ...dels.map((p) => p.store)])]
   const t = d.transaction(stores, 'readwrite')
   const p = done(t)
+  let thrown: unknown = null
+  let at = 0
+  const next = () => {
+    try {
+      let last: IDBRequest | null = null
+      for (let bytes = 0; at < puts.length && bytes < GROUP; at++) {
+        const x = puts[at], s = t.objectStore(x.store)
+        last = x.store === 'meta' ? s.put(x.rec, x.key) : s.put(x.rec)
+        bytes += 1000 + (isSealed(x.rec) ? x.rec[ENC].byteLength : 0)
+      }
+      if (last && at < puts.length) last.onsuccess = next
+    } catch (e) {
+      thrown = e
+      try { t.abort() } catch { /* déjà terminée */ }
+    }
+  }
   for (const x of dels) t.objectStore(x.store).delete(x.key)
-  for (const x of puts) { const s = t.objectStore(x.store); if (x.store === 'meta') s.put(x.rec, x.key); else s.put(x.rec) }
-  return p.finally(() => bump([...puts, ...dels]))
+  next()
+  return p.catch((e) => { throw thrown ? failed(thrown) : e }).finally(() => bump([...puts, ...dels]))
 }
 
 export async function entries<T>(store: StoreName): Promise<{ key: IDBValidKey; value: T }[]> {

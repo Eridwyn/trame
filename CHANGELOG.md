@@ -8,7 +8,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 - **La sauvegarde ne fait plus attendre dans le vide** : « 💾 Sauvegarder » ouvre tout de suite la fenêtre « Enregistrer sous ». Ensuite, le logo de Trame se tisse à l'écran pendant l'écriture, avec l'avancement et un bouton « Annuler ».
 - **Plus légère, même avec un gros coffre** : le fichier s'écrit petit à petit au lieu de passer en entier par la mémoire, ce qui pouvait ralentir Trame ou la faire planter.
-- **Les encadrés 💡 ⚠️ ✅ sortent enfin comme dans la note** : dans le PDF, la page web et les liens partagés, ils retrouvent leur fond de couleur, leur trait à gauche et leurs marges, au lieu d'un simple paragraphe.
+- **Restaurer aussi se voit et se fait petit à petit** : même animation, avec l'avancement et un bouton « Arrêter ». Tu peux arrêter puis relancer : Trame finit sans rien mettre en double. Si un morceau du fichier est abîmé, elle restaure tout le reste et te dit ce qui manque.
+- **Le PDF, la page web et les liens partagés ressemblent enfin à la note** : les encadrés 💡 ⚠️ ✅ retrouvent leur fond de couleur, leur trait et leurs marges. Reviennent aussi la police choisie pour un passage, les images côte à côte, les légendes, les blocs dépliants avec leur flèche, et les couleurs du surlignage et des tableaux dans le PDF.
+- **Trame tient mieux avec un gros coffre** : la synchro, le ménage des vieilles versions et « Changer toutes les clés » demandent beaucoup moins de mémoire.
 - **Synchro : moins de fausses alertes.** Trame ne s'arrête plus quand elle range d'anciennes versions ou quand tu supprimes toi-même une note de la corbeille. Elle s'arrête toujours si des notes disparaissent, et dit maintenant ce que sont les fichiers (notes, anciennes versions, images) et quoi vérifier avant d'accepter.
 
 ### Détails
@@ -19,7 +21,16 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Le fond est vraiment flouté derrière l'animation, à la sauvegarde comme à la fermeture.
 - La date de la dernière sauvegarde, dans la carte « État », change dès que la sauvegarde est faite.
 - Une sauvegarde faite juste après minuit porte la bonne date dans son nom.
-- PDF : la couleur des encadrés s'imprime même si « Graphiques d'arrière-plan » est décoché dans la fenêtre d'impression.
+- Pendant une restauration, la synchro attend la fin et Trame ne se verrouille pas toute seule. Une sauvegarde sur une clé débranchée ou un fichier abîmé donne un message clair.
+- Un import de dossier n'est plus coupé par le verrouillage automatique, et un fichier très particulier ne peut plus bloquer Trame.
+- Google Drive : si un fichier de ton coffre a été mis à la corbeille de Drive, Trame le recrée au lieu d'y écrire ta note.
+- Trame.exe : cliquer deux fois sur la croix ne coupe plus l'enregistrement en cours, et un dessin lourd a le temps d'être gardé à la fermeture.
+- Si un enregistrement échoue sans arrêt au moment de verrouiller, Trame te laisse le choix au lieu de rester sur l'écran d'attente.
+- Le panneau ☁ s'ouvre tout de suite, sans attendre le calcul de la place occupée.
+- Coller une très grande image demande deux fois moins de mémoire, surtout sur téléphone.
+- Une vidéo élargie dans la note prend vraiment la largeur choisie.
+- Page web et liens : les images et leurs légendes sont placées comme dans la note, et les pièces jointes et les liens entre notes gardent leur allure.
+- PDF : les couleurs de fond (encadrés, surlignage, tableaux…) s'impriment même si « Graphiques d'arrière-plan » est décoché dans la fenêtre d'impression.
 - PDF : un encadré n'est plus coupé entre deux pages, sauf s'il est plus haut qu'une page.
 - PDF : il reste clair même si l'ordinateur est en thème sombre.
 - Un fichier déjà exporté ne change pas : refais l'export pour en profiter.
