@@ -6,10 +6,10 @@
 //   node e2e/windows.mjs <dossier contenant Trame.exe>      (machine Windows seulement ; données fabriquées)
 import { chromium } from '@playwright/test'
 import { spawn, execFileSync, execFile } from 'node:child_process'
-import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, statSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, statSync, rmSync, readdirSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { randomBytes } from 'node:crypto'
-import { join, resolve } from 'node:path'
+import { join, resolve, dirname } from 'node:path'
 import { ouvrirCoffre, reglage, MDP } from './coffre-ui.mjs'
 import { ROOT } from './env.mjs'
 
@@ -84,12 +84,27 @@ async function choose(p, click, path) {
   await cdp.send('Page.setInterceptFileChooserDialog', { enabled: false }); await cdp.detach()
 }
 const counted = (p) => p.evaluate(() => document.querySelector('#folders .folder')?.textContent ?? '')
+/** Ce que l'appli affiche pendant la sauvegarde (message, fenêtre), relevé en continu : dit pourquoi un essai échoue. */
+const follow = (p) => p.evaluate(() => {
+  const t0 = performance.now(), seen = window.__vu = []
+  clearInterval(window.__regard)
+  window.__regard = setInterval(() => {
+    const on = [...document.querySelectorAll('#toast.on, .cl-ov .cl-now, .cl-ov .cl-det, .dlg')].map((e) => e.textContent.slice(0, 160)).join(' / ')
+    if (on !== seen.at(-1)?.[1]) seen.push([Math.round(performance.now() - t0), on])
+  }, 100)
+})
 const save = async (p, file) => {
+  await follow(p)
   const native = ps('enregistrer', 'Enregistrer la sauvegarde', file)
   native.catch(() => undefined) // l'échec est relevé juste après, avec la photo de l'écran
   await reglage(p, '#exportBtn')
   console.log('     fenêtre de Windows :', (await native).trim())
-  await p.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 120000 })
+  try { await p.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 120000 }) } catch (e) {
+    const seen = await p.evaluate(() => window.__vu)
+    console.log('     vu à l’écran :\n' + [...seen.slice(0, 15), ...seen.slice(15).slice(-15)].map(([t, x]) => `       ${t} ms : ${x || '(rien)'}`).join('\n'))
+    console.log('     sur le disque :', readdirSync(dirname(file)).map((f) => `${f} ${statSync(join(dirname(file), f)).size}`).join(' ; '))
+    throw e
+  }
 }
 
 /** Le PDF rangé par Windows : textes présents, fond de chaque bulle à la bonne couleur, images à la même hauteur. */
