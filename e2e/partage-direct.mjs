@@ -52,8 +52,10 @@ try {
   const lecteur = await lecteurCtx.newPage()
   await lecteur.goto(made.url)
   const fr = lecteur.frameLocator('iframe')
-    await fr.locator('text=Le VLAN 10 porte la voix.').first().waitFor({ timeout: 10000 })
-  ok(true, 'version allégée affichée tout de suite')
+  // d'abord la preuve de travail (pow.ts) : durée tirée au hasard, 1 à 3 s en moyenne mais parfois plus de 10 s
+  await fr.locator('text=Le VLAN 10 porte la voix.').first().waitFor({ timeout: 40000 })
+    .catch(async (e) => { console.log('page du lecteur :', await lecteur.locator('body').innerText()); throw e })
+  ok(true, 'version allégée affichée')
   await pill(lecteur).filter({ hasText: 'Version complète' }).waitFor({ timeout: 30000 })
   ok(true, 'version complète reçue en direct : ' + await pill(lecteur).textContent())
   ok(await fr.locator('img[src^="data:image/png"]').count() === 1, 'image d’origine dans la version complète')
