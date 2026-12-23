@@ -81,11 +81,17 @@ const cdp = await p.context().newCDPSession(p)
 const counted = (p) => p.evaluate(() => document.querySelector('#folders .folder')?.textContent ?? '')
 const save = async (p, file) => {
   const native = ps('enregistrer', 'Enregistrer la sauvegarde', file)
+  await p.evaluate(() => {
+    performance.clearResourceTimings(); performance.setResourceTimingBufferSize(5000)
+    window.__fil = []; const t0 = performance.now(); let last = ''
+    window.__obs = setInterval(() => { const x = [...document.querySelectorAll('.cl-now,.cl-det,#toast.on')].map((e) => e.textContent).join(' / '); if (x !== last) { last = x; window.__fil.push(Math.round(performance.now() - t0) + ' ' + x) } }, 30)
+  })
   native.catch(() => undefined) // l'échec est relevé juste après, avec la photo de l'écran
   await reglage(p, '#exportBtn')
   console.log('     fenêtre de Windows :', (await native).trim())
   const t0 = Date.now()
   await p.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 300000 })
+  console.log(await p.evaluate(() => { clearInterval(window.__obs); return window.__fil.join('\n') + '\n' + performance.getEntriesByType('resource').map((r) => `${Math.round(r.startTime)} ${r.name.slice(0, 70)} ${Math.round(r.duration)} ms`).join('\n') }))
   console.log(`     écrite en ${((Date.now() - t0) / 1000).toFixed(1)} s : ${await p.textContent('#toast')}`)
 }
 
@@ -162,7 +168,6 @@ try {
   await step(q, '« Restaurer », arrêté en route', async () => {
     await restore()
     await q.waitForFunction(() => parseInt(document.querySelector('.cl-ov .cl-det')?.textContent) >= 20, null, { timeout: 300000, polling: 20 })
-    await photo('restauration')
     await q.click('.cl-ov .cl-skip')
     await q.waitForSelector('#toast.on:has-text("Restauration arrêtée")')
   })
