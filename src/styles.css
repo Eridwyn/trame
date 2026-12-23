@@ -159,7 +159,7 @@ a.btn{color:var(--text);text-decoration:none}
 .tb-select{padding:4px 6px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:13px}
 .ctx-label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);font-weight:700;margin-right:6px}
 .tb-pal{position:relative;display:inline-flex}
-.tb-pal .fg{color:var(--pal-last,#dc2626);font-weight:700;border-bottom:3px solid var(--pal-last,#dc2626);line-height:1}
+.tb-pal .fg{color:var(--text);font-weight:700;border-bottom:3px solid var(--pal-last,#dc2626);line-height:1}
 .tb-pal .hl{background:var(--pal-last,#fde68a);color:#1d2033;border-radius:3px;padding:0 3px}
 .tb-pal.quick>button.pal-open{min-width:16px;padding:0 2px;font-size:10px;opacity:.75}
 /* fixed (placée par toolbar.ts) : la rangée d'outils défile sur téléphone, une palette absolute y serait coupée */
