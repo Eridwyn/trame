@@ -101,15 +101,32 @@ export async function saveFileAs(name: string, blob: Blob, ext: 'zip' | 'txt' = 
  * fenêtre dit ce qui se passe (closing.ts) ; « Fermer sans attendre l'envoi » coupe l'attente de la synchro,
  * jamais celle de l'enregistrement sur ce PC.
  */
-export async function onClose(save: (ui?: CloseUi) => Promise<void>, limit: () => number = () => 6000, places: () => string[] = () => [], drawing: () => boolean = () => false) {
+export async function onClose(save: (ui?: CloseUi) => Promise<void>, limit: () => number = () => 6000, places: () => string[] = () => [], drawing: () => boolean = () => false, solo?: { keep(): Promise<unknown>; closeAll(): Promise<void> }) {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   // « Quitter » dans la barre des tâches : même chemin que la fermeture (on enregistre), sans se ranger
   const { listen } = await import('@tauri-apps/api/event')
-  await listen('trame-quitter', () => { keepInTray = false; void getCurrentWindow().close() })
+  let quitting = false
+  await listen('trame-quitter', () => { keepInTray = false; quitting = true; void getCurrentWindow().close() })
+  // 0.3.12 : notes ouvertes à part. Fermer cette fenêtre la cache (elle seule enregistre) ; la dernière note fermée
+  // ferme Trame, même coffre verrouillé
+  const apart = () => invoke<string[]>('fenetres_ouvertes').catch(() => [] as string[])
+  await listen('trame-fenetre-fermee', async () => {
+    if (!keepInTray && !(await apart()).length && !(await getCurrentWindow().isVisible())) void getCurrentWindow().close()
+  })
   await getCurrentWindow().onCloseRequested(async (e) => {
     // « Changer toutes les clés » en cours : on ne ferme pas (la nouvelle clé de secours n'est pas encore montrée)
     const busy = critical()
     if (busy) { e.preventDefault(); void getCurrentWindow().show(); toast(busy, 8000); return }
+    if ((await apart()).length) {
+      if (!quitting) {
+        e.preventDefault()
+        await solo?.keep().catch((x) => console.error('Trame : enregistrement avant de cacher la fenêtre', x))
+        await getCurrentWindow().hide()
+        return
+      }
+      await solo?.closeAll().catch((x) => console.error('Trame : fermeture des notes à part', x))
+      for (const note of await apart()) await invoke('fenetre_fermer', { note }).catch(() => undefined) // coffre verrouillé : rien à y enregistrer
+    }
     const ms = limit() // lu avant : un dessin ouvert demande plus de temps
     const { closingWindow } = await import('../ui/closing')
     const ui = closingWindow(places(), drawing())

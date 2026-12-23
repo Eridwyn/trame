@@ -12,6 +12,7 @@ interface Host {
   commitEditor(): void
   store: { flush(): Promise<void> }
   sync: { syncNow(): Promise<void> }
+  closeWindows?(): Promise<void>
   banner(msg: string, kind: 'warn' | 'error', id?: string): HTMLElement
 }
 
@@ -82,6 +83,7 @@ async function install(app: Host, info: UpdateInfo) {
   frozen.forEach((x) => x.setAttribute('inert', ''))
   document.body.append(veil)
   try {
+    await app.closeWindows?.() // notes ouvertes à part : enregistrées, puis fermées (pas rouvertes au retour)
     app.commitEditor()
     await app.store.flush()
     await app.sync.syncNow()

@@ -137,6 +137,11 @@ export function appCommands(): Command[] {
   ])
 }
 
+/** Commandes qui se font sur la note, donc dans sa fenêtre séparée ; les autres partent dans la fenêtre principale. */
+const HERE = new Set(['theme', 'largeur', 'taille', 'tout-replier', 'tout-deplier', 'bloc-depliant', 'dessin', 'calcul-ip', 'commandes', 'ia', 'epingler', 'versions', 'partager', 'corbeille', 'chercher', 'verrouiller', 'raccourcis'])
+export const soloCommands = (solo: { ask(op: string, ...args: unknown[]): void }): Command[] =>
+  appCommands().map((c) => (HERE.has(c.name) ? c : { ...c, run: (_a, arg) => solo.ask('command', c.name, arg) }))
+
 export async function openAbout(app?: App) {
   const row = (icon: string, title: string, text: Node | string, ...end: (Node | null)[]) =>
     h('div', { class: 'sx-row' }, h('span', { class: 'sx-i', textContent: icon }),

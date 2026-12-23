@@ -104,6 +104,8 @@ export class ReadOnlyError extends Error {
 export function setKey(k: CryptoKey | null, lockedWithoutKey = false) { key = k; locked = !k && lockedWithoutKey }
 export const isLocked = () => locked
 export const hasKey = () => !!key
+/** Clé de chiffrement en service (non extractible), pour les fenêtres de note séparées de Trame.exe. */
+export const currentKey = () => key
 
 const keyString = (store: StoreName, k: IDBValidKey): string => (Array.isArray(k) ? k.map(String).join('\u0000') : String(k))
 const isClear = (store: StoreName, k: IDBValidKey | undefined) => store === 'meta' && CLEAR_META.has(String(k))

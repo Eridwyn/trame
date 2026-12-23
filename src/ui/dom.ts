@@ -188,7 +188,7 @@ export function fmtDate(t: number) {
 }
 
 /** Petit menu contextuel (clic droit) à la position de la souris. */
-export function popMenu(x: number, y: number, items: ({ label: string; act: () => void; danger?: boolean } | null)[]) {
+export function popMenu(x: number, y: number, items: ({ label: string; act: () => void; danger?: boolean; /** SVG de Trame (jamais du texte venu d'ailleurs) */ icon?: string } | null)[]) {
   document.querySelector('.ctxmenu')?.remove()
   const prev = document.activeElement as HTMLElement | null
   const m = h('div', { class: 'ctxmenu', role: 'menu' })
@@ -211,6 +211,7 @@ export function popMenu(x: number, y: number, items: ({ label: string; act: () =
     if (!it) { if (m.lastElementChild?.tagName === 'BUTTON') m.append(h('hr')); continue }
     const b = h('button', { type: 'button', class: it.danger ? 'danger' : '', textContent: it.label })
     b.setAttribute('role', 'menuitem')
+    if (it.icon) b.insertAdjacentHTML('afterbegin', it.icon + ' ')
     b.onclick = () => { close(document.activeElement === b || m.contains(document.activeElement)); it.act() }
     m.append(b)
   }

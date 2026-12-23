@@ -6,7 +6,6 @@
  * Tout passe par le DOM rendu (classes .active, boutons existants) : les éléments sont décorés
  * après chaque rendu de la liste, sans toucher au code qui les fabrique.
  */
-import { popMenu } from './dom'
 
 const isFolder = (e: Element) => e.classList.contains('folder')
 const level = (d: HTMLElement) => d.classList.contains('folder') ? Math.max(0, Math.round(((parseFloat(d.style.paddingLeft) || 10) - 10) / 14)) + 1 : 1
@@ -103,14 +102,6 @@ function onKey(e: KeyboardEvent, box: HTMLElement, role: string) {
   if (!menu) return
   e.preventDefault()
   const r = it.getBoundingClientRect()
-  if (role === 'treeitem') {
-    // même menu qu'au clic droit (dossiers modifiables seulement)
-    it.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 24, clientY: r.bottom }))
-    return
-  }
-  const restore = it.querySelector<HTMLButtonElement>('button')
-  popMenu(r.left + 24, r.bottom, [
-    { label: '↗ Ouvrir', act: () => it.click() },
-    restore ? { label: '↺ Restaurer', act: () => restore.click() } : null,
-  ])
+  // même menu qu'au clic droit (dossiers modifiables, notes)
+  it.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 24, clientY: r.bottom }))
 }

@@ -79,6 +79,7 @@ function icon(d: JSONContent): string {
 
 let current: Explorer | null = null
 export function openExplorer(app: App) {
+  if (app.solo) { app.solo.ask('command', 'explorateur'); return }
   if (isPhone()) return
   current ??= new Explorer(app)
   current.show()

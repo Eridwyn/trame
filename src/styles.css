@@ -1436,3 +1436,13 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 .cl-skip:hover,.cl-skip:focus-visible{opacity:1;color:var(--t-text,var(--text));text-decoration-color:currentColor}
 .cl-skip[hidden]{display:none}
 .cl-warn .cl-now{color:#b2441f}
+
+/* ---------- 0.3.12 : note ouverte dans sa propre fenêtre (Trame.exe) ---------- */
+body.solo :is(.side,.sideopen,.sgrip,#listBtn,#backBtn,#fwdBtn,#pinBtn,#delBtn,#moreBtn,#editBtn,#homeHost){display:none!important}
+#backBtnMain{color:var(--accent);border-color:var(--accent);font-weight:600;white-space:nowrap;flex:none}
+#detachBtn svg{vertical-align:-2px}
+.ctxmenu button svg{vertical-align:-3px;margin-right:4px}
+.win-mark{float:right;color:var(--accent);margin-left:6px;line-height:1}
+body.solo .topbar{container-type:inline-size}
+@container (max-width:719px){body.solo .lbl-back{display:none}}
+body.solo .topbar select{max-width:min(300px,34cqw)}

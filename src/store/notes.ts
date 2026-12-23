@@ -50,16 +50,21 @@ export interface TextCrypt {
 
 type Listener = () => void
 
+/** Modification envoyée par une fenêtre séparée : les champs changés, ou la note entière si elle est nouvelle. */
+export interface SaveMsg { id: string; full?: Note; patch?: Partial<Omit<Note, 'id'>>; seen?: string }
+/** La note modifiée n'existe plus dans la fenêtre principale : à renvoyer en entier (jamais perdue). */
+export const GONE = 'Note supprimée entre-temps'
+
 export class NoteStore {
   notes = new Map<string, Note>()
   folders: string[] = []
   state: SaveState = { kind: 'idle' }
   crypt: TextCrypt | null = null
 
-  private dirty = new Set<string>()
+  protected dirty = new Set<string>()
   /** compteur de modifications par note (plus fiable que l'heure : deux frappes peuvent tomber la même milliseconde) */
-  private rev = new Map<string, number>()
-  private failed = new Map<string, string>()
+  protected rev = new Map<string, number>()
+  protected failed = new Map<string, string>()
   private timer: ReturnType<typeof setTimeout> | null = null
   /** Début de la série de modifications pas encore enregistrée (attente bornée à SAVE_MAX_WAIT). */
   private waitingSince = 0
@@ -68,13 +73,13 @@ export class NoteStore {
   /** Stockage plein : aucune écriture n'est tentée (tout reste en mémoire et dans le journal). */
   paused: () => boolean = () => false
   private writing: Promise<void> = Promise.resolve()
-  private lastSnap = new Map<string, number>()
+  protected lastSnap = new Map<string, number>()
   /**
    * `updated` de chaque note telle que la base la contenait au dernier chargement / enregistrement d'ici.
    * Si la base a changé entre-temps (la synchro a apporté une version d'un autre appareil pendant qu'on
    * tapait), cette version est versée dans l'historique avant d'être recouverte : jamais perdue.
    */
-  private known = new Map<string, string>()
+  protected known = new Map<string, string>()
   /** Dossier, corbeille, épingle tels que la base les avait à ce moment-là (pour garder ceux changés ailleurs). */
   private knownMeta = new Map<string, Meta>()
   /** Note en cours de frappe, pas encore copiée dans la mémoire (fourni par l'interface) : jamais rechargée. */
@@ -107,8 +112,8 @@ export class NoteStore {
 
   onChange(f: Listener) { this.listeners.add(f); return () => this.listeners.delete(f) }
   onState(f: Listener) { this.stateListeners.add(f); return () => this.stateListeners.delete(f) }
-  private emit() { this.listeners.forEach((f) => f()) }
-  private setState(s: SaveState) { this.state = s; this.stateListeners.forEach((f) => f()) }
+  protected emit() { this.listeners.forEach((f) => f()) }
+  protected setState(s: SaveState) { this.state = s; this.stateListeners.forEach((f) => f()) }
 
   async load() {
     const all = await db.getAll<Note>('notes')
@@ -151,7 +156,7 @@ export class NoteStore {
     if (changed) this.emit()
   }
 
-  private see(n: Note) {
+  protected see(n: Note) {
     this.known.set(n.id, stampOf(n))
     this.knownMeta.set(n.id, { folder: n.folder, trashed: n.trashed, pinned: n.pinned })
   }
@@ -230,7 +235,7 @@ export class NoteStore {
     return done
   }
 
-  private pendingSnaps = new Map<string, Version>()
+  protected pendingSnaps = new Map<string, Version>()
   /**
    * Nombre d'écritures réellement faites dans la base (notes ou versions). La synchro ne repart qu'après
    * une vraie écriture : un enregistrement sans rien à écrire ne la relance pas.
@@ -258,7 +263,7 @@ export class NoteStore {
     return this.writing
   }
 
-  private async writeDirty() {
+  protected async writeDirty() {
     if (this.readOnly) return
     // photos vides (note neuve sans titre) : rien à garder, elles ne doivent pas rester en attente
     for (const [id, v] of this.pendingSnaps) if (isEmptyDoc(v.doc) && !v.title) this.pendingSnaps.delete(id)
@@ -342,7 +347,7 @@ export class NoteStore {
     }
   }
 
-  private errorState(): SaveState {
+  protected errorState(): SaveState {
     return { kind: 'error', message: [...this.failed.values()][0] ?? 'Erreur', ids: [...this.failed.keys()] }
   }
 
@@ -471,7 +476,7 @@ export class NoteStore {
    * l'historique (plus ancienne). Une note ne quitte le journal que lorsqu'elle est écrite ; si une
    * écriture échoue, le journal est gardé et l'erreur affichée.
    */
-  private async replayJournal() {
+  protected async replayJournal() {
     let j: Record<string, Note>
     try { j = await this.readJournal() } catch (e) { console.warn('Trame : journal de secours illisible', e); return }
     let k = 0
@@ -514,6 +519,38 @@ export class NoteStore {
       this.setState(this.errorState())
     }
     if (k) await this.flush()
+  }
+
+  /**
+   * 0.3.12 : modification faite dans une fenêtre séparée (voir solo.ts). Cette fenêtre-ci est la seule à écrire :
+   * elle applique, enregistre, et rend la note telle qu'elle est rangée. Lève une erreur si l'enregistrement a
+   * échoué (l'autre fenêtre garde alors son texte et réessaie). `seen` : version de la note que l'autre fenêtre
+   * avait sous les yeux ; si celle d'ici a changé depuis, son texte rejoint l'historique avant d'être remplacé.
+   */
+  async receive(m: SaveMsg): Promise<Note> {
+    this.assertWritable()
+    if (this.paused()) throw new Error('Stockage plein')
+    const cur = this.notes.get(m.id)
+    if (!cur) {
+      if (!m.full) throw new Error(GONE)
+      this.notes.set(m.id, m.full)
+      this.dirty.add(m.id)
+      this.emit()
+    } else {
+      const { id: _id, created: _c, updated: _u, moved, ...patch } = m.full ?? { ...m.patch, id: m.id }
+      if (patch.doc && m.seen !== stampOf(cur) && !isEmptyDoc(cur.doc) && !sameJSON(cur.doc, patch.doc)) {
+        await db.put('versions', { noteId: m.id, t: await freeT(m.id, cur.updated), saved: Date.now(), title: cur.title, doc: cur.doc, why: 'Modifiée ailleurs pendant que tu tapais' } satisfies Version)
+      }
+      // rangement seul (dossier) : ni version, ni nouvelle date, comme move()
+      if (moved !== undefined && patch.folder !== undefined && Object.keys(patch).length === 1) await this.move([{ id: m.id, folder: patch.folder }])
+      else this.update(m.id, patch)
+    }
+    await this.flush()
+    const err = this.failed.get(m.id)
+    if (err) throw new Error(err)
+    const n = this.notes.get(m.id)
+    if (!n) throw new Error(GONE)
+    return { ...n }
   }
 
   /** Suppression définitive (depuis la corbeille) : la note et ses versions. */
@@ -612,7 +649,7 @@ export class NoteStore {
 }
 
 /** Repère de version d'une note (modification du texte ET rangement discret). */
-const stampOf = (n: Note) => `${n.updated}:${n.moved ?? 0}`
+export const stampOf = (n: Note) => `${n.updated}:${n.moved ?? 0}`
 
 export function isEmptyDoc(d: JSONContent | undefined): boolean {
   if (!d || !d.content || !d.content.length) return true

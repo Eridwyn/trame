@@ -21,8 +21,10 @@ import { pendingRevokes } from './p2p/served'
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
 const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'partage').slice(0, 80)
 
-export function openShare(app: App) {
-  const cur = app.current
+export function openShare(app: App, id?: string) {
+  // fenêtre séparée : le partage (liens, synchro) se fait dans la fenêtre principale
+  if (app.solo) { const { solo } = app; void solo.saveAll().then(() => solo.ask('share', solo.note)); return }
+  const cur = id ? app.store.get(id) : app.current
   if (!cur) { toast('Ouvre d’abord une note'); return }
   void linkUi().catch(() => undefined) // chargé pendant qu'on choisit
   app.commitEditor()
