@@ -12,6 +12,7 @@ import appCss from '../../styles.css?raw'
 import { fetchFull, fetchHalf, openRdv, askNotify, P2PError, type Step } from './receive'
 import { RDV, VAPID_PUBLIC } from './config'
 import type { FullDoc } from './create'
+import { numberPages } from '../pages'
 
 const CSS = `
 html,body{margin:0;height:100%;height:100dvh;font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:#f8f7f4;color:#1d2033}
@@ -158,7 +159,7 @@ export async function openP2P(hash: string) {
     if (old?.src.startsWith('blob:')) URL.revokeObjectURL(old.src)
     current = f
   }
-  print.onclick = () => current?.contentWindow?.print()
+  print.onclick = async () => { const f = current; if (f?.contentDocument) await numberPages(f.contentDocument); f?.contentWindow?.print() }
 
   let noThumbs = ''
   let liteFrame: () => HTMLIFrameElement = () => { throw new Error('pas de version allégée') }

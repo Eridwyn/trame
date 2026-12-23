@@ -92,6 +92,8 @@ main .editor{min-height:0}
   .wrap{display:block} main{padding:0} .foot{display:none}
   main>section,main>section:is(:target,:has(:target)),main:not(:has(:target))>section:first-of-type{display:block;box-shadow:none;border-radius:0;padding:0;max-width:none;break-before:page}
   .back{display:none}
+  .editor .sommaire.som-pages .som-d{display:block;flex:1;min-width:20px;align-self:baseline;border-bottom:2px dotted var(--muted);opacity:.55;transform:translateY(-3px)}
+  .editor .sommaire.som-pages .som-p{display:block;flex:none;min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
   /* code en foncé sur clair : l'impression retire les fonds, le texte clair du thème serait presque invisible */
   .editor pre{white-space:pre-wrap;background:#f5f6fa!important;color:#1f2333!important;border:1px solid #d3d7e3;break-inside:avoid;
     --hl-key:#7b2fbe;--hl-fn:#1f55c4;--hl-str:#2f6f1e;--hl-num:#a8401a;--hl-com:#5f6680;--hl-meta:#0b6b86;--hl-title:#875a00;--hl-var:#b3261e}

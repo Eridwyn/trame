@@ -1476,5 +1476,6 @@ body.solo .topbar select{max-width:min(300px,34cqw)}
 .editor .sommaire .som-n{flex:none;color:var(--accent);min-width:22px;font-weight:600}
 .editor .sommaire .som-2 .som-n{min-width:32px}
 .editor .sommaire .som-3 .som-n{min-width:44px}
+.editor .sommaire :is(.som-d,.som-p){display:none}
 .editor .sommaire .som-vide{color:var(--muted);font-style:italic}
 .editor .sommaire.ProseMirror-selectednode{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}

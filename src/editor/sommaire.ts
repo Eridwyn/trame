@@ -30,6 +30,8 @@ export function numbers(d: number[]): string[] {
   })
 }
 
+const span = (box: HTMLElement, cls: string) => { const s = box.ownerDocument.createElement('span'); s.className = cls; return s }
+
 export interface Line { level: number; text: string; href: string }
 
 /** Remplit le bloc : le titre « Sommaire », puis une ligne cliquable par titre de la note. */
@@ -68,7 +70,8 @@ export function exportSommaire(root: HTMLElement, prefix: string) {
     lines.push({ level: Number(h.tagName[1]), text, href: '#' + h.id })
   }
   for (const box of boxes) {
-    if (lines.length) fillSommaire(box, lines)
+    // points de conduite et numéro de page : remplis et visibles seulement au moment d'imprimer (share/pages.ts)
+    if (lines.length) for (const a of fillSommaire(box, lines)) a.append(span(box, 'som-d'), span(box, 'som-p'))
     else box.remove()
   }
 }

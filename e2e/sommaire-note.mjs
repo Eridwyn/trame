@@ -83,6 +83,12 @@ try {
   ok(put.indexOf('sommaire') > 1 && put[put.indexOf('sommaire') - 1] === 'heading', 'panneau : le pose à l’endroit du curseur')
   await p.keyboard.press('Control+z'); await p.click('#title'); await p.click('#toc .toc-in')
 
+  // de quoi remplir des pages : listes, code, et un tableau plus large que la feuille (tout le PDF est alors réduit)
+  await p.click('.editor'); await p.keyboard.press('Control+End')
+  const wide = '<table><tbody>' + Array.from({ length: 12 }, (_, i) => '<tr>' + Array.from({ length: 11 }, (_, j) => `<td>GigabitEthernet${i}/${j}</td>`).join('') + '</tr>').join('') + '</tbody></table>'
+  await paste('<p>fin</p>' + lorem.repeat(9) + '<ul>' + '<li><p>Une puce avec un peu de texte.</p></li>'.repeat(30) + '</ul><pre><code>' + 'interface Gi0/1\n'.repeat(25) + '</code></pre>' + (process.env.LARGE === '0' ? '' : wide))
+  await p.waitForTimeout(300)
+
   // relue après rechargement de la note, et dans les versions
   await p.click('#newNote'); await p.fill('#title', 'Autre note'); await p.click('.editor')
   await p.keyboard.type('[[Guide'); await p.waitForTimeout(250); await p.keyboard.press('Enter')
@@ -105,13 +111,14 @@ try {
   // PDF : chaque ligne du sommaire mène à la page de son titre
   const [pop] = await Promise.all([ctx.waitForEvent('page'), p.click('.sh-out:has-text("PDF")')])
   await pop.waitForSelector('section')
+  await pop.waitForFunction(() => [...document.querySelectorAll('.som-p')].every((x) => x.textContent))
   // (la fenêtre d'impression de l'appli est déjà en cours d'impression : même page, dans un onglet à part)
   const printed = await pop.content()
   if (process.env.PAGE_PDF) writeFileSync(process.env.PAGE_PDF, printed)
   await pop.close()
   const pr = await ctx.newPage()
   await pr.setContent(printed)
-  const data = await pr.pdf({ path: 'e2e/out-somnote.pdf', format: 'A4' })
+  const data = await pr.pdf({ path: 'e2e/out-somnote.pdf', preferCSSPageSize: true })
   await pr.close()
   const pdf = await getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise
   const found = []
@@ -127,6 +134,9 @@ try {
   const dests = [...new Set(found.map((f) => f.dest))]
   ok(dests.length === 7 && found.every((f) => f.to > 0), `PDF : ${dests.length} liens de sommaire, tous avec une page d’arrivée (${[...new Map(found.map((f) => [f.dest, f.to])).values()].join(', ')})`)
   ok(['Préparer', 'Matériel', 'Câblage', 'Ports', 'Configurer', 'Vérifier'].every((t, i) => found.find((f) => f.dest.endsWith('-t' + (i + 1)) && f.text.includes(t))), 'PDF : la page d’arrivée contient le titre')
+  // … et le numéro écrit dans le sommaire est bien celui de la page
+  const written = Object.fromEntries([...printed.matchAll(/href="#([^"]+-t\d+)"(?:(?!<\/a>).)*class="som-p">(\d+)</gs)].map((x) => [x[1], Number(x[2])]))
+  ok(Object.keys(written).length === 7 && found.every((f) => written[f.dest] === f.to), 'PDF : numéros de page justes (' + Object.values(written).join(', ') + ')')
   ok(!errors.length, 'aucune erreur ' + errors.join(' / '))
 } catch (e) { console.log(e.message, errors); process.exitCode = 1; await p.screenshot({ path: 'e2e/out-somnote-err.png' }).catch(() => {}) }
 finally { await b.close(); await srv.close() }

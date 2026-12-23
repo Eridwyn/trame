@@ -4,6 +4,7 @@
  * imprimée depuis un cadre invisible de la fenêtre actuelle. Idem si le navigateur bloque l'onglet.
  */
 import { isDesktop } from '../platform/desktop'
+import { numberPages } from '../share/pages'
 
 /** Onglet à ouvrir tout de suite (au clic), avant de préparer la page ; null = cadre invisible. */
 export function printTarget(): Window | null {
@@ -17,6 +18,7 @@ export async function printHtml(html: string, w: Window | null = null): Promise<
   if (w && !w.closed) {
     w.document.open(); w.document.write(html); w.document.close()
     await images(w.document)
+    await numberPages(w.document)
     w.focus(); w.print()
     return
   }
@@ -27,6 +29,7 @@ export async function printHtml(html: string, w: Window | null = null): Promise<
   const fw = f.contentWindow!
   fw.document.open(); fw.document.write(html); fw.document.close()
   await images(fw.document)
+  await numberPages(fw.document)
   // le nom proposé pour le PDF vient du titre de la fenêtre : celui de la page imprimée
   const before = document.title
   document.title = fw.document.title || before

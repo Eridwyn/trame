@@ -5,6 +5,7 @@
  */
 import { parseLink, openPage, type Source } from './share/link'
 import { cleanPage } from './sanitize'
+import { numberPages } from './share/pages'
 import { openP2P } from './share/p2p/lire-p2p'
 
 const DRIVE_KEY = (import.meta.env.VITE_GOOGLE_API_KEY || import.meta.env.VITE_DRIVE_API_KEY) as string | undefined
@@ -133,7 +134,7 @@ async function mainDrive() {
     print.type = 'button'
     print.textContent = '📄 PDF'
     print.title = 'Imprimer ou enregistrer en PDF'
-    print.onclick = () => f.contentWindow?.print()
+    print.onclick = async () => { if (f.contentDocument) await numberPages(f.contentDocument); f.contentWindow?.print() }
     bar.append(print)
   }
   // isolé : aucun script ne peut s'y exécuter (pas de allow-scripts, et la page partagée a sa propre CSP) ;

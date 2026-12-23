@@ -18,6 +18,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Le clic droit sur une note propose aussi d'épingler, de partager et de mettre à la corbeille.
 - Sommaire : il prend les titres 1 à 3. Il ne coupe jamais une phrase : il se pose juste après. Clique sur le mot « Sommaire » pour sélectionner le bloc, le glisser ailleurs ou l'enlever avec Suppr. Un clic vers un titre plié déplie sa partie.
 - Mets Trame à jour sur tous tes appareils avant d'utiliser le sommaire : une version plus ancienne affiche la note en lecture seule, sans rien perdre.
+- PDF d'une note avec un sommaire : chaque titre est suivi de son numéro de page, et les pages sont numérotées. Il est toujours en A4.
 - PDF : choisis « Enregistrer au format PDF » dans la fenêtre d'impression. L'imprimante « Microsoft Print to PDF » de Windows, elle, ne garde pas les liens.
 
 ## 0.3.11
