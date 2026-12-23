@@ -25,6 +25,11 @@ const atTop = (text) => p.waitForFunction((text) => {
   const top = document.querySelector('#scroll').getBoundingClientRect().top
   return h && h.getBoundingClientRect().height > 0 && Math.abs(h.getBoundingClientRect().top - top) < 60
 }, text, { timeout: 5000 }).then(() => true, () => false)
+/** Sélectionne le bloc et l'enlève (après la pose, l'éditeur reprend le curseur à l'image suivante : on attend). */
+const remove = async () => {
+  await p.waitForTimeout(150)
+  await p.click('.editor .som-t'); await p.waitForSelector('.editor .sommaire.ProseMirror-selectednode'); await p.keyboard.press('Delete')
+}
 try {
   await p.goto(`http://localhost:${PORT}/`); await ouvrirCoffre(p)
   await p.click('#newNote'); await p.fill('#title', 'Guide VLAN'); await p.click('.editor')
@@ -76,12 +81,12 @@ try {
   await p.click('#toc .toc-in'); await p.waitForTimeout(200)
   ok(await p.evaluate(() => { const r = document.querySelector('.editor .sommaire').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight }), 'panneau : le clic y amène')
   await p.screenshot({ path: 'e2e/out-somnote-panneau2.png' })
-  await p.click('.editor .som-t'); await p.keyboard.press('Delete')
+  await remove()
   await p.click('#title'); await p.waitForSelector('#toc .toc-in:not(.there)')
   await p.screenshot({ path: 'e2e/out-somnote-panneau.png' })
   await p.click('#toc .toc-in')
   ok((await types()).indexOf('sommaire') === 0 && await p.isVisible('#toc .toc-in.there'), 'panneau : « Dans la note » le pose en haut')
-  await p.click('.editor .som-t'); await p.keyboard.press('Delete')
+  await remove()
   await p.click('.editor h2:has-text("Matériel")'); await p.keyboard.press('End'); await p.click('#toc .toc-in:not(.there)')
   const put = await types()
   ok(put.indexOf('sommaire') > 1 && put[put.indexOf('sommaire') - 1] === 'heading', 'panneau : le pose à l’endroit du curseur')
