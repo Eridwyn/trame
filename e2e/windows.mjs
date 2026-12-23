@@ -83,6 +83,7 @@ const save = async (p, file) => {
   const native = ps('enregistrer', 'Enregistrer la sauvegarde', file)
   await p.evaluate(() => {
     performance.clearResourceTimings(); performance.setResourceTimingBufferSize(5000)
+    window.__raf = 0; let rl = performance.now(); const rf = () => { const t = performance.now(); if (t - rl > 400) window.__fil.push(Math.round(t - t0) + ' [pas d’image pendant ' + Math.round(t - rl) + ' ms]'); rl = t; if (window.__obs) requestAnimationFrame(rf) }; requestAnimationFrame(rf)
     window.__fil = []; const t0 = performance.now(); let last = ''
     window.__obs = setInterval(() => { const x = [...document.querySelectorAll('.cl-now,.cl-det,#toast.on')].map((e) => e.textContent).join(' / '); if (x !== last) { last = x; window.__fil.push(Math.round(performance.now() - t0) + ' ' + x) } }, 30)
   })
@@ -91,7 +92,7 @@ const save = async (p, file) => {
   console.log('     fenêtre de Windows :', (await native).trim())
   const t0 = Date.now()
   await p.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 120000 })
-  console.log(await p.evaluate(() => { clearInterval(window.__obs); return window.__fil.join('\n') + '\n' + performance.getEntriesByType('resource').map((r) => `${Math.round(r.startTime)} ${r.name.slice(0, 70)} ${Math.round(r.duration)} ms`).join('\n') }))
+  console.log(await p.evaluate(() => { clearInterval(window.__obs); window.__obs = 0; return window.__fil.join('\n') + '\n' + document.visibilityState + performance.getEntriesByType('resource').filter((r) => 0).map((r) => `${Math.round(r.startTime)} ${r.name.slice(0, 70)} ${Math.round(r.duration)} ms`).join('\n') }))
   console.log(`     écrite en ${((Date.now() - t0) / 1000).toFixed(1)} s : ${await p.textContent('#toast')}`)
 }
 
@@ -125,6 +126,21 @@ try {
   })
   await photo('importe')
   console.log('     liste :', await counted(p))
+
+  // MISE AU POINT : débit page → exe selon la taille des morceaux
+  console.log(await p.evaluate(async () => {
+    const out = []
+    for (const k of [256, 512, 1024, 1536, 2048, 4096, 8192]) {
+      const t = []
+      for (let i = 0; i < Math.max(6, 16384 / k); i++) {
+        const b = crypto.getRandomValues(new Uint8Array(65536)), x = new Uint8Array(k * 1024); for (let o = 0; o < x.length; o += 65536) x.set(b, o)
+        const t0 = performance.now(); await window.__TAURI_INTERNALS__.invoke('sauvegarde_ecrire', x, { headers: { 'x-id': '0' } }).catch(() => 0); t.push(performance.now() - t0)
+      }
+      const sum = t.reduce((a, b) => a + b, 0)
+      out.push(`${k} Ko : ${Math.round(k / 1024 * t.length / sum * 1000)} Mo/s (${t.slice(0, 8).map(Math.round).join(', ')})`)
+    }
+    return out.join('\n')
+  }))
 
   // ---------- 2. la note à exporter : bulles et images côte à côte
   await p.click('#newNote'); await p.fill('#title', 'Bulles et images'); await p.click('.editor')

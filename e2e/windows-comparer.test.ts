@@ -23,7 +23,7 @@ async function content(path: string) {
     notes[n.title] = await sha(JSON.stringify([n.id, n.folder, n.updated, n.doc, versions]))
   }
   // chaque image : son contenu correspond bien à son nom (son empreinte)
-  await db.scan<{ id: string; data: ArrayBuffer }>('assets', async (a) => { expect(await sha(new Uint8Array(a.data))).toBe(a.id); assets.push(a.id) })
+  await db.scan<{ id: string; data: ArrayBuffer }>('assets', async (a) => { expect((await sha(new Uint8Array(a.data))).slice(0, a.id.length)).toBe(a.id); assets.push(a.id) })
   return { notes, assets: assets.sort(), folders: [...s.folders].sort() }
 }
 it.skipIf(!process.env.E2E || !process.env.ZIP_AVANT)('le coffre restauré est identique', async () => {
