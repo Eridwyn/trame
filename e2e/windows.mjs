@@ -84,7 +84,9 @@ const save = async (p, file) => {
   native.catch(() => undefined) // l'échec est relevé juste après, avec la photo de l'écran
   await reglage(p, '#exportBtn')
   console.log('     fenêtre de Windows :', (await native).trim())
+  const t0 = Date.now()
   await p.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 300000 })
+  console.log(`     écrite en ${((Date.now() - t0) / 1000).toFixed(1)} s : ${await p.textContent('#toast')}`)
 }
 
 // ---------- un dossier de 1 000 notes et de vraies images
