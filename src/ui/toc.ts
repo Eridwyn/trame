@@ -193,30 +193,47 @@ export class Toc {
     const head = h('div', { class: 'toc-t' }, h('span', { textContent: 'Sommaire' }))
     const hide = h('button', { class: 'toc-x', textContent: '⟩', title: 'Masquer le sommaire' })
     hide.onclick = () => this.toggle()
-    head.append(...this.insertBtn(), hide)
+    head.append(this.noteBtn(), hide)
     this.dock.replaceChildren(head, list(false))
-    this.pop.replaceChildren(h('div', { class: 'toc-t' }, h('span', { textContent: 'Sommaire' }), ...this.insertBtn()), list(true))
+    this.pop.replaceChildren(h('div', { class: 'toc-t' }, h('span', { textContent: 'Sommaire' }), this.noteBtn()), list(true))
     this.paintState()
     this.paintActive()
   }
 
-  /** « ＋ Dans la note » : pose le bloc Sommaire dans le texte. Absent si la note en a déjà un. */
-  private insertBtn(): HTMLElement[] {
-    let there = false
-    this.editor()?.state.doc.descendants((n) => { if (n.type.name === 'sommaire') there = true; return !there && !n.isTextblock })
-    if (there) return []
-    const b = h('button', { type: 'button', class: 'toc-in', textContent: '＋ Dans la note', title: 'Mettre ce sommaire dans la note : à l’endroit du curseur, ou en haut si tu n’es pas en train d’écrire' })
+  /** Où est le bloc Sommaire dans la note (-1 : nulle part). */
+  private blockPos() {
+    let at = -1
+    this.editor()?.state.doc.descendants((n, pos) => { if (at < 0 && n.type.name === 'sommaire') at = pos; return at < 0 && !n.isTextblock })
+    return at
+  }
+
+  /** Toujours là : « ＋ Dans la note » pose le bloc Sommaire dans le texte ; s'il y est déjà, « Voir dans la note » y amène. */
+  private noteBtn(): HTMLElement {
+    const there = this.blockPos() >= 0
+    const b = h('button', {
+      type: 'button', class: 'toc-in' + (there ? ' there' : ''), textContent: there ? 'Voir dans la note' : '＋ Dans la note',
+      title: there ? 'Le sommaire est déjà dans la note : y aller' : 'Mettre ce sommaire dans la note : à l’endroit du curseur, ou en haut si tu n’es pas en train d’écrire',
+    })
     // le curseur reste dans la note pendant le clic : c'est lui qui dit où poser le sommaire
     b.onmousedown = (e) => e.preventDefault()
     b.onclick = () => {
-      const ed = this.editor()
-      if (!ed?.isEditable) return
+      const ed = this.editor(), pos = this.blockPos()
+      if (!ed) return
+      if (pos >= 0) {
+        this.closePop()
+        this.stopFollow(); this.pinned = -1
+        reveal(ed, pos)
+        headingEl(ed, pos)?.scrollIntoView({ block: 'center' })
+        flashHeading(ed, pos)
+        return
+      }
+      if (!ed.isEditable) return
       if (!ed.view.hasFocus()) ed.commands.setTextSelection(Selection.atStart(ed.state.doc).from)
       this.closePop()
       ed.chain().focus().insertSommaire().run()
       this.refresh()
     }
-    return [b]
+    return b
   }
 
   /** L'élément affiché du titre i (relu si l'éditeur l'a redessiné entre-temps). */
