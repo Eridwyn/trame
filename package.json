@@ -58,6 +58,11 @@
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   },
+  "overrides": {
+    "workbox-build": {
+      "glob": "^15.0.10"
+    }
+  },
   "private": true,
   "type": "module"
 }
