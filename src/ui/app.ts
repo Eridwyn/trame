@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import { showWhatsNew, whatsNewOnStart, appVersion } from './whatsnew'
+import { showWhatsNew, whatsNewLater, appVersion } from './whatsnew'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { isPhone, phoneQuery, setView, view } from './phone'
 import { NoteStore } from '../store/notes'
@@ -228,7 +228,7 @@ export class App {
     listenOtherTabsLock(this, this.vault)
     if (!this.readOnly) this.startWriting()
     // premier lancement après une mise à jour : ce qui a changé, en quelques lignes (une seule fois)
-    if (!this.readOnly) setTimeout(() => void whatsNewOnStart(existed), 1500)
+    if (!this.readOnly) { const later = whatsNewLater(existed); setTimeout(() => void later(), 1500) }
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 
