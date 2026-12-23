@@ -22,6 +22,7 @@ import { EMPTY_DOC, uid, type Note, type Version } from '../model'
 import { externalizeDoc, type Sink } from './externalize'
 import { LOG_KEY, record, type FolderLog } from './folder-log'
 import { freeT, isRescue, versionsToDrop } from './versions'
+import { addPurge } from './purges'
 import { forgetTrimmed } from './trimmed'
 
 export { isRescue }
@@ -558,6 +559,7 @@ export class NoteStore {
     this.assertWritable()
     await this.flush()
     const vs = await this.versions(id)
+    await addPurge(id) // avant d'effacer : la synchro saura que c'est voulu
     await db.del('versions', vs.map((v) => [v.noteId, v.t]))
     // ses versions retirées d'ici seulement partent aussi du stockage synchronisé
     await forgetTrimmed(id)

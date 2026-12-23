@@ -41,6 +41,8 @@ import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
 import { fingerprint, mergeNotes } from './merge'
 import { readTrimmed } from '../store/trimmed'
+import { readPurges } from '../store/purges'
+import { expectedDeletions } from './expected'
 
 /** état de la synchro avec l'endroit principal ; un autre endroit a le sien (`sync:state:<nom>`) */
 export const STATE_KEY = 'sync:state'
@@ -130,7 +132,8 @@ export class StorageEmptied extends Error {
 }
 /** Trop de suppressions d'un coup : on demande avant (un stockage à moitié vide ressemble à des suppressions). */
 export class MassDeletion extends Error {
-  constructor(readonly count: number, readonly where: 'ici' | 'là-bas') {
+  /** `by` : combien par famille (n : notes, v : anciennes versions, a : fichiers joints, m : réglages) */
+  constructor(readonly count: number, readonly where: 'ici' | 'là-bas', readonly by: Record<string, number> = {}) {
     super(`la synchro voudrait supprimer ${count} fichiers ${where === 'ici' ? 'sur cet appareil' : 'dans le stockage'}`)
     this.name = 'MassDeletion'
   }
@@ -139,6 +142,7 @@ export class MassDeletion extends Error {
  * Au-delà, des suppressions demandent confirmation. Compté PAR FAMILLE (notes, historique, fichiers
  * joints, réglages) : un historique fourni ne doit pas noyer la disparition de toutes les notes.
  * Notes : plus de 10 ET plus de 20 % des notes du côté concerné ; autres familles : 20 et 20 %.
+ * Les suppressions normales (historique éclairci, note supprimée exprès : voir expected.ts) ne comptent pas.
  */
 const MASS_NOTES = 10, MASS_MIN = 20, MASS_SHARE = 0.2
 /** Empreintes anciennes gardées par note (reconnaître un retour en arrière fait par un outil de synchro). */
@@ -151,8 +155,8 @@ export class VaultMismatch extends Error {
 export interface SyncHooks {
   /** la note est-elle modifiée et pas encore écrite ? (on ne l'écrase pas) */
   isDirty(id: string): boolean
-  /** fichiers joints encore utilisés ici (on ne les supprime pas) */
-  usedAssets(): Promise<Set<string>>
+  /** fichiers joints encore utilisés ici (on ne les supprime pas) ; `without` : versions à ne pas compter (`noteId\u0000t`) */
+  usedAssets(without?: Set<string>): Promise<Set<string>>
   /** avancement : fichiers examinés / total */
   progress?(done: number, total: number): void
   /** une famille de fichiers est à jour (les notes : on peut déjà les montrer) */
@@ -698,13 +702,32 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       if (L && !R && B && L.hash === B.l) delHere.push(name)
       else if (!L && R && B && R === B.r && !kept.has(name)) delThere.push(name)
     }
-    const guard = (dels: string[], of: Record<string, number>, where: 'ici' | 'là-bas') => {
-      const by = count(dels)
-      const tooMany = Object.entries(by).some(([f, n]) => n > (f === 'n' ? MASS_NOTES : MASS_MIN) && n > (of[f] ?? 0) * MASS_SHARE)
-      if (tooMany && !hooks.allowMassDeletion?.(dels.length, where)) throw new MassDeletion(dels.length, where)
+    const tooMany = (dels: string[], of: Record<string, number>) =>
+      Object.entries(count(dels)).some(([f, n]) => n > (f === 'n' ? MASS_NOTES : MASS_MIN) && n > (of[f] ?? 0) * MASS_SHARE)
+    /** ce qu'est un fichier qui serait supprimé, lu du côté où il est encore (null : illisible) */
+    const peek = async <T>(name: string, where: 'ici' | 'là-bas'): Promise<T | null> => {
+      // réseau coupé : l'erreur remonte telle quelle, ce n'est pas une suppression à confirmer
+      const data = where === 'ici' ? null : await st.read(name)
+      try {
+        if (where === 'ici') { const L = local.get(name)!; return (await db.get<T>(L.store, L.key)) ?? null }
+        if (!data) return null
+        const r = decode(await envelope.open(dataKey, data))
+        return r.s === STORE[name[0]] && (await fileName(names, STORE[name[0]], r.k)) === name ? (r.v as T) : null
+      } catch (e) { console.warn('Trame : fichier illisible, suppression à confirmer', e); return null }
     }
-    guard(delHere, nHere, 'ici')
-    guard(delThere, nThere, 'là-bas')
+    const guard = async (dels: string[], of: Record<string, number>, where: 'ici' | 'là-bas') => {
+      if (!tooMany(dels, of)) return
+      const normal = await expectedDeletions({
+        dels, parallel: st.parallel ?? PARALLEL, purged: new Set(await readPurges()),
+        readNote: (n) => peek<Note>(n, where), readVersion: (n) => peek<Version>(n, where),
+        noteName: (id) => memoName(vault.header!.id, names, 'notes', id), assetName: (id) => memoName(vault.header!.id, names, 'assets', id),
+        usedAssets: (without) => hooks.usedAssets(without),
+      })
+      if (!tooMany(dels.filter((n) => !normal.has(n)), of)) return
+      if (!hooks.allowMassDeletion?.(dels.length, where)) throw new MassDeletion(dels.length, where, count(dels))
+    }
+    await guard(delHere, nHere, 'ici')
+    await guard(delThere, nThere, 'là-bas')
 
     let ops = 0
     const step = async (name: string): Promise<void> => {

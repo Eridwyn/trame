@@ -9,6 +9,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **La sauvegarde ne fait plus attendre dans le vide** : « 💾 Sauvegarder » ouvre tout de suite la fenêtre « Enregistrer sous ». Ensuite, le logo de Trame se tisse à l'écran pendant l'écriture, avec l'avancement et un bouton « Annuler ».
 - **Plus légère, même avec un gros coffre** : le fichier s'écrit petit à petit au lieu de passer en entier par la mémoire, ce qui pouvait ralentir Trame ou la faire planter.
 - **Les encadrés 💡 ⚠️ ✅ sortent enfin comme dans la note** : dans le PDF, la page web et les liens partagés, ils retrouvent leur fond de couleur, leur trait à gauche et leurs marges, au lieu d'un simple paragraphe.
+- **Synchro : moins de fausses alertes.** Trame ne s'arrête plus quand elle range d'anciennes versions ou quand tu supprimes toi-même une note de la corbeille. Elle s'arrête toujours si des notes disparaissent, et dit maintenant ce que sont les fichiers (notes, anciennes versions, images) et quoi vérifier avant d'accepter.
 
 ### Détails
 

@@ -84,6 +84,17 @@ type Live = { phase: 'synchro' | 'efface'; done: number; total: number; start: n
 interface PlaceInfo { files?: number; bytes?: number; live?: Live | null; lastOk?: number }
 type Status = { kind: 'off' } | { kind: 'wait' } | { kind: 'busy' } | { kind: 'ok'; at: number } | { kind: 'error'; msg: string } | { kind: 'reconnect' }
 
+/** Arrêt « suppressions en masse » : ce que sont les fichiers, et quoi vérifier avant d'accepter. */
+export function massDeletionText(e: MassDeletion, label: string): string {
+  const n = (k: string, one: string, many: string) => (e.by[k] ? [`${e.by[k]} ${e.by[k] > 1 ? many : one}`] : [])
+  const parts = [...n('n', 'note', 'notes'), ...n('v', 'ancienne version', 'anciennes versions'), ...n('a', 'image ou fichier joint', 'images ou fichiers joints'), ...n('m', 'réglage', 'réglages')]
+  const what = parts.length ? ` (${parts.join(', ')}${e.by.n ? '' : ' ; aucune note'})` : ''
+  const head = `⚠ Synchro arrêtée par sécurité avec « ${label} » : elle voudrait supprimer ${e.count} fichiers${what} `
+  return e.where === 'ici'
+    ? `${head}sur cet appareil, parce qu’ils ne sont plus à cet endroit. S’il est incomplet (non monté, en cours de copie), attends et réessaie. `
+    : `${head}à cet endroit, parce qu’ils ne sont plus dans Trame sur cet appareil. Vérifie d’abord que tes notes sont toutes là ; s’il en manque, ne supprime rien. `
+}
+
 /**
  * Où va le coffre :
  *  - navigateur : UN endroit (`storage`) : dossier, NAS ou Google Drive ;
@@ -417,7 +428,7 @@ export class SyncManager {
         return true
       },
       isDirty: (id: string) => this.app.store.isDirty(id) || this.app.isEditing(id),
-      usedAssets: () => usedAssets([...this.app.store.notes.values()]),
+      usedAssets: (without?: Set<string>) => usedAssets([...this.app.store.notes.values()], without),
       progress: (done: number, total: number) => { this.progress(done, total); this.track(stateKey, { phase: 'synchro', done, total, start: 0 }); this.watch?.({ place: this.placeOf(stateKey), phase: 'synchro', done, total }) },
       erasing: (done: number, total: number) => { this.track(stateKey, { phase: 'efface', done, total, start: 0 }); this.watch?.({ place: this.placeOf(stateKey), phase: 'efface', done, total }) },
       listed: (files: number, bytes: number | undefined) => this.track(stateKey, undefined, { files, bytes }),
@@ -496,7 +507,7 @@ export class SyncManager {
       copy.onclick = async () => { b.remove(); await forgetState(stateKey); void this.syncNow() }
       b.append(again, ' ', copy)
     } else {
-      b.append(`⚠ Synchro arrêtée par sécurité avec « ${label} » : elle voudrait supprimer ${e.count} fichiers ${e.where === 'ici' ? 'sur cet appareil' : 'dans le stockage'} d’un coup. Si l’endroit est incomplet (non monté, en cours de copie), attends et réessaie. `)
+      b.append(massDeletionText(e, label))
       const again = h('button', { class: 'btn small', type: 'button', textContent: 'Réessayer' })
       again.onclick = () => { b.remove(); void this.syncNow() }
       const go = h('button', { class: 'btn small danger', type: 'button', textContent: `Supprimer ces ${e.count} fichiers` })
