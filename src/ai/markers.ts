@@ -10,7 +10,7 @@
 import { generateHTML, generateJSON, type JSONContent, type Extensions } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
 
-const BLOCK_OBJ: Record<string, string> = { image: 'img', imageRow: 'img', drawing: 'obj', video: 'video', youtube: 'video', rawHtml: 'obj' }
+const BLOCK_OBJ: Record<string, string> = { image: 'img', imageRow: 'img', drawing: 'obj', video: 'video', youtube: 'video', rawHtml: 'obj', sommaire: 'obj' }
 const INLINE_OBJ: Record<string, string> = { pdfAttachment: 'pj', noteLink: 'lien' }
 export const MK_RE = /\[(?:img|obj|video|pj|lien):(\d+)\]/g
 const SPLIT_RE = /(\[(?:img|obj|video|pj|lien):\d+\])/
@@ -50,7 +50,7 @@ export function legend(objs: Objs): string {
   return objs.list.map((n, i) => {
     const k = (n.type && (BLOCK_OBJ[n.type] || INLINE_OBJ[n.type])) || 'obj'
     const a = n.attrs ?? {}
-    const what = n.type === 'drawing' ? 'dessin / schéma' : n.type === 'image' || n.type === 'imageRow' ? 'image' : n.type === 'pdfAttachment' ? 'fichier joint' : n.type === 'noteLink' ? 'lien vers la note' : n.type === 'youtube' || n.type === 'video' ? 'vidéo' : 'objet'
+    const what = n.type === 'drawing' ? 'dessin / schéma' : n.type === 'sommaire' ? 'sommaire automatique de la note' : n.type === 'image' || n.type === 'imageRow' ? 'image' : n.type === 'pdfAttachment' ? 'fichier joint' : n.type === 'noteLink' ? 'lien vers la note' : n.type === 'youtube' || n.type === 'video' ? 'vidéo' : 'objet'
     const label = a.caption || a.title || a.name || (a.alt && !/^(dessin|image)$/i.test(a.alt) ? a.alt : '') || ''
     return `[${k}:${i + 1}] = ${what}${label ? ` « ${String(label).slice(0, 80)} »` : ''}`
   }).join('\n')
@@ -245,7 +245,7 @@ export function previewHtml(content: JSONContent[], objs: Objs): string {
   const html = toHtml(content)
   return html.replace(MK_RE, (m, n) => {
     const o = objs.list[+n - 1]
-    const icon = !o ? '❔' : o.type === 'drawing' ? '✏️' : o.type === 'noteLink' ? '📝' : o.type === 'pdfAttachment' ? '📎' : o.type === 'video' || o.type === 'youtube' ? '🎬' : '🖼'
+    const icon = !o ? '❔' : o.type === 'drawing' ? '✏️' : o.type === 'sommaire' ? '📑' : o.type === 'noteLink' ? '📝' : o.type === 'pdfAttachment' ? '📎' : o.type === 'video' || o.type === 'youtube' ? '🎬' : '🖼'
     return `<span class="ai-chip">${icon} ${m.slice(1, -1)}</span>`
   })
 }

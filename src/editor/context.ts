@@ -9,6 +9,8 @@ export const ctx = {
   displayUrl: async (src: string): Promise<string> => src,
   /** L'éditeur de la note ouverte (et pas un aperçu, comme celui des « Versions ») : seul lui modifie un dessin. */
   isMainEditor: (_editor: unknown): boolean => true,
+  /** Aller au titre n° i de la note ouverte (comme un clic dans le panneau Sommaire). */
+  goToHeading: (_i: number): boolean => false,
   editDrawing: (_src: string | null, _done: (newSrc: string, plan: string | null) => void): void => {},
   toast: (_msg: string): void => {},
   openAI: (): void => {},

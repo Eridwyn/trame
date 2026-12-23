@@ -58,7 +58,7 @@ async function bodyOf(n: Note, shared: Set<string>, sharedKey: string): Promise<
     const v = await media.inlineUrl(src) // dessin dont les images sont à part
     return v && CLEAN_URL.test(v) && safeUrl(v) ? tok({ text: v }) : v
   })
-  const b: Body = { updated: n.updated, html: noteBody(doc, shared), slots }
+  const b: Body = { updated: n.updated, html: noteBody(doc, shared, n.id), slots }
   bodies.delete(key)
   if (complete) {
     bodies.set(key, b)

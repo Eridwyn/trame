@@ -210,13 +210,13 @@ export class Toc {
   }
 
   /** Défile jusqu'au titre i (et le fait clignoter brièvement). */
-  go(i: number) {
+  go(i: number): boolean {
     const ed = this.editor()
-    if (!ed || !this.items[i]) return
+    if (!ed || !this.items[i]) return false
     // titre dans une partie pliée : on la déplie d'abord
     reveal(ed, this.items[i].pos)
     const el = this.el(i)
-    if (!el) return
+    if (!el) return false
     this.stopFollow()
     this.active = i
     this.pinned = i
@@ -225,6 +225,7 @@ export class Toc {
     el.scrollIntoView({ behavior: this.smooth(el) ? 'smooth' : 'auto', block: 'start' })
     flashHeading(ed, this.items[i].pos)
     this.startFollow(i)
+    return true
   }
 
   /**

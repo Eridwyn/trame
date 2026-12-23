@@ -344,6 +344,10 @@ class Explorer {
     const open = h('button', { class: 'xbtn pri', type: 'button', textContent: '↗ Ouvrir la note', data: { act: 'open' } })
     const box = h('div', { class: 'editor pvb-in' })
     try { box.replaceChildren(...document.importNode(noteBodyNode(n.doc, new Set()), true).childNodes) } catch { box.textContent = this.app.search.text(n.id) }
+    // sommaire de la note : on va au titre dans l'aperçu, sans toucher à l'adresse de l'appli
+    for (const a of box.querySelectorAll<HTMLAnchorElement>('a.som-a')) {
+      a.onclick = (e) => { e.preventDefault(); box.querySelector('#' + CSS.escape(a.getAttribute('href')!.slice(1)))?.scrollIntoView({ block: 'start' }) }
+    }
     this.prev.replaceChildren(
       h('div', { class: 'pvh' }, h('h3', { textContent: n.title || 'Sans titre' }), h('div', { class: 'm', textContent: `📁 ${n.folder} · modifiée le ${new Date(n.updated).toLocaleString('fr-FR')} · ${this.words(n)} mots` }), open),
       h('div', { class: 'pvb' }, box))

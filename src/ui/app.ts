@@ -418,6 +418,7 @@ export class App {
     }
     syncCodeCmd(); onModules(syncCodeCmd)
     ctx.isMainEditor = (e) => e === this.editor
+    ctx.goToHeading = (i) => { this.toc.refresh(); return this.toc.go(i) }
     ctx.editDrawing = (src, done) => {
       if (this.readOnly) { toast('Lecture seule'); return }
       // audit 0.3.8 v6 (données M1) : la note ne serait pas enregistrée (commitEditor l'ignore), le dessin serait perdu

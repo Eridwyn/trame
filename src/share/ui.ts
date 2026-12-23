@@ -47,7 +47,7 @@ export function openShare(app: App, id?: string) {
   const bHtml = btn('🌐', 'Page web (.html)', 'Un seul fichier, lisible dans n’importe quel navigateur, même sans Trame. Liens [[ ]] cliquables, images et dessins compris.')
   const bPkg = btn('🔒', 'Paquet chiffré (.trame)', 'Protégé par un mot de passe. S’ouvre dans Trame (⇪ Importer), dessins toujours modifiables.')
   const bLink = btn('🔗', 'Lien à envoyer', 'Un lien qui ouvre la page directement. Chiffré : la clé n’est que dans le lien, ton stockage ne voit rien.')
-  const bPdf = btn('🖨', 'PDF', 'Ouvre l’impression : choisis « Enregistrer au format PDF ». Les liens renvoient aux bonnes pages.')
+  const bPdf = btn('🖨', 'PDF', 'Ouvre l’impression : choisis « Enregistrer au format PDF ». Les liens et le sommaire renvoient aux bonnes pages (pas avec « Microsoft Print to PDF »).')
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const mine = h('div', { class: 'sh-links' })
   const box = h('div', { class: 'dlg wide share' },

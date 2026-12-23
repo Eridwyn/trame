@@ -2,6 +2,24 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.12
+
+### En bref
+
+- **Une note dans sa propre fenêtre** (Trame.exe) : clic droit sur une note puis « Ouvrir dans une nouvelle fenêtre », ou le bouton **⧉** en haut de la note. Tu peux lire un cours sur un écran et écrire sur l'autre, avec autant de notes ouvertes que tu veux. « ↙ Ramener dans Trame » la remet dans la fenêtre principale.
+- **Le sommaire dans la note** : le nouveau bouton **📑** de la barre d'outils (ou `/sommaire` dans la palette) pose la liste numérotée de tes titres là où tu écris. Elle se met à jour toute seule, et chaque ligne t'amène au titre. Elle reste cliquable dans le PDF, la page web et les liens partagés.
+- **Le code se lit mieux dans le PDF** : les blocs de code s'impriment en foncé sur clair, avec un cadre, au lieu d'un gris presque invisible.
+
+### Détails
+
+- Fenêtres séparées : la note s'ouvre avec sa barre d'outils, sans la liste. Une note n'est ouverte qu'à un endroit : la redemander ramène sa fenêtre devant. Dans la liste, ⧉ signale celles qui ont leur fenêtre.
+- Fermer la fenêtre principale laisse les notes détachées ouvertes ; Trame se ferme avec la dernière. Au lancement suivant, seule la fenêtre principale s'ouvre.
+- Verrouiller Trame verrouille toutes les fenêtres. Un seul déverrouillage suffit, et chacune revient à sa place.
+- Le clic droit sur une note propose aussi d'épingler, de partager et de mettre à la corbeille.
+- Sommaire : il prend les titres 1 à 3. Il ne coupe jamais une phrase : il se pose juste après. Clique sur le mot « Sommaire » pour sélectionner le bloc, le glisser ailleurs ou l'enlever avec Suppr. Un clic vers un titre plié déplie sa partie.
+- Mets Trame à jour sur tous tes appareils avant d'utiliser le sommaire : une version plus ancienne affiche la note en lecture seule, sans rien perdre.
+- PDF : choisis « Enregistrer au format PDF » dans la fenêtre d'impression. L'imprimante « Microsoft Print to PDF » de Windows, elle, ne garde pas les liens.
+
 ## 0.3.11
 
 ### En bref

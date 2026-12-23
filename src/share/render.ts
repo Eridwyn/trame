@@ -6,6 +6,7 @@
 import { cleanElement, RAW_FORBID } from '../sanitize'
 import { generateHTML, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
+import { exportSommaire } from '../editor/sommaire'
 import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
 import type { Note } from '../model'
@@ -62,17 +63,19 @@ function colorCode(box: HTMLElement) {
 }
 
 /** HTML du contenu d'une note, liens [[ ]] réécrits vers les ancres de la page. */
-export function noteBody(doc: JSONContent, shared: Set<string>): string {
-  return noteBodyNode(doc, shared).innerHTML
+/** (`id` : la note, pour les ancres de son sommaire quand la page en contient plusieurs) */
+export function noteBody(doc: JSONContent, shared: Set<string>, id = ''): string {
+  return noteBodyNode(doc, shared, id).innerHTML
 }
 
 /**
  * Contenu d'une note en NŒUDS nettoyés (document inerte) : l'aperçu de l'explorateur les importe tels quels,
  * sans réanalyser une chaîne nettoyée (mXSS).
  */
-export function noteBodyNode(doc: JSONContent, shared: Set<string>): HTMLElement {
+export function noteBodyNode(doc: JSONContent, shared: Set<string>, id = ''): HTMLElement {
   const html = generateHTML(doc, schemaExtensions())
   const box = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html').body.firstElementChild as HTMLElement
+  exportSommaire(box, anchor(id))
   // blocs « HTML brut » repris de l'ancien carnet : affichés, mais nettoyés (sans MathML ni SVG, comme dans l'éditeur)
   for (const raw of box.querySelectorAll<HTMLElement>('div[data-raw]')) {
     raw.innerHTML = raw.textContent ?? ''
@@ -134,7 +137,7 @@ const isHyphenName = (w: string) => w.length < 24 && /\S-\S/.test(w) && !/\s/.te
 export function buildPage(notes: Note[], opts: PageOpts): string {
   const shared = new Set(notes.map((n) => n.id))
   const back = backlinks(notes)
-  return pageFromBodies(notes.map((n) => ({ id: n.id, title: n.title, folder: n.folder, updated: n.updated, html: noteBody(n.doc, shared), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })), opts)
+  return pageFromBodies(notes.map((n) => ({ id: n.id, title: n.title, folder: n.folder, updated: n.updated, html: noteBody(n.doc, shared, n.id), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })), opts)
 }
 
 /** Tout en un : intègre les fichiers puis construit la page (inline : conversion des fichiers, gardée en mémoire par l'entretien des liens). */

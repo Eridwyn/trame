@@ -106,6 +106,7 @@ export function appCommands(): Command[] {
     { name: 'tout-replier', icon: '▸', label: 'Tout replier : titres, blocs dépliants, images de la note', also: ['plier', 'replier', 'fold'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().foldAll(true).run() } },
     { name: 'tout-deplier', icon: '▾', label: 'Tout déplier dans la note', also: ['deplier', 'deplie', 'unfold'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().foldAll(false).run() } },
     { name: 'bloc-depliant', icon: '▸', label: 'Bloc dépliant (repliable) à l’endroit du curseur', also: ['toggle', 'repliable'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().focus().toggleFoldBlock().run() } },
+    { name: 'sommaire', icon: '📑', label: 'Insérer le sommaire dans la note', also: ['toc', 'plan', 'titres', 'table-des-matieres'], when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; a.editor.chain().focus().insertSommaire().run() } },
     { name: 'importer', icon: '⇪', label: 'Importer : sauvegarde, Obsidian, dossier', also: ['restaurer'], when: (a) => !a.readOnly, run: (a) => void openImport(a) },
     { name: 'sauvegarder', icon: '💾', label: 'Télécharger une sauvegarde chiffrée (.zip)', also: ['export', 'backup'], run: (a) => void exportBackup(a) },
     { name: 'capturer', icon: '📥', label: 'Capturer une page web, un Word ou un PDF', also: ['web', 'clip'], mod: 'web', when: (a) => !a.readOnly, run: (a) => void openClipper(a) },
@@ -138,7 +139,7 @@ export function appCommands(): Command[] {
 }
 
 /** Commandes qui se font sur la note, donc dans sa fenêtre séparée ; les autres partent dans la fenêtre principale. */
-const HERE = new Set(['theme', 'largeur', 'taille', 'tout-replier', 'tout-deplier', 'bloc-depliant', 'dessin', 'calcul-ip', 'commandes', 'ia', 'epingler', 'versions', 'partager', 'corbeille', 'chercher', 'verrouiller', 'raccourcis'])
+const HERE = new Set(['theme', 'largeur', 'taille', 'tout-replier', 'tout-deplier', 'bloc-depliant', 'sommaire', 'dessin', 'calcul-ip', 'commandes', 'ia', 'epingler', 'versions', 'partager', 'corbeille', 'chercher', 'verrouiller', 'raccourcis'])
 export const soloCommands = (solo: { ask(op: string, ...args: unknown[]): void }): Command[] =>
   appCommands().map((c) => (HERE.has(c.name) ? c : { ...c, run: (_a, arg) => solo.ask('command', c.name, arg) }))
 
