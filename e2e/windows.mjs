@@ -58,7 +58,10 @@ async function launch(name, port) {
     console.log(execFileSync('powershell', ['-NoProfile', '-Command', "(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object CommandLine -NotLike '*--type=*').CommandLine"], { encoding: 'utf8' }))
     throw new Error('ÉCHEC : Trame.exe ne s’est pas laissé piloter')
   }
-  const p = b.contexts()[0].pages()[0]
+  // le port répond parfois avant que la fenêtre ait sa page
+  let p = null
+  for (let i = 0; i < 60 && !p; i++) { p = b.contexts()[0]?.pages()[0] ?? null; if (!p) await wait(1000) }
+  if (!p) throw new Error('ÉCHEC : la fenêtre de Trame.exe est restée sans page pendant une minute')
   p.setDefaultTimeout(60000)
   p.on('pageerror', (e) => errors.push(`${name} : ${e.message}`))
   await ouvrirCoffre(p)
@@ -73,7 +76,7 @@ async function close(x) {
 }
 /** Choisit un fichier ou un dossier de ce PC, quelle que soit sa taille. */
 async function choose(p, click, path) {
-const cdp = await p.context().newCDPSession(p)
+  const cdp = await p.context().newCDPSession(p)
   await cdp.send('Page.enable'); await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true })
   const asked = new Promise((r) => cdp.once('Page.fileChooserOpened', r))
   await click()
