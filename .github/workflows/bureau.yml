@@ -7,7 +7,8 @@ name: Trame.exe
 # - seuls « publier » et « apercu » ont « contents: write ». Ils ne font ni npm ci ni cargo : ils
 #   récupèrent les binaires du job « windows » (voir « Transport des binaires ») et les déposent ;
 # - une version n'est publiée que si TOUT est vert pour ce commit : typecheck, tests JS, npm audit,
-#   lint, e2e (tests.yml, appelé ici par le job « tests » sur main), clippy, tests Rust et fabrication.
+#   lint, e2e (tests.yml, appelé ici par le job « tests » sur main), clippy, tests Rust, fabrication et
+#   essai de ce Trame.exe sous Windows (job « essai-windows ») ;
 #   La mise en ligne du site (deploy.yml) attend, elle, la fin réussie de ce workflow sur main ;
 # - la clé de signature TRAME_UPDATE_KEY est un secret de l'environnement « publication », limité à
 #   main (et aux tags v*) : seul le job « publier » la reçoit, jamais un job de PR ni une autre branche ;
@@ -287,11 +288,40 @@ jobs:
           key: trame-livraison-${{ github.run_id }}-${{ steps.empreintes.outputs.zip }}-${{ steps.empreintes.outputs.setup }}
           enableCrossOsArchive: true
 
+  # Le Trame.exe de CE run, piloté comme par quelqu'un : gros coffre fabriqué, « Enregistrer sous » et impression de
+  # Windows, restauration arrêtée puis relancée, coffres comparés (e2e/windows.mjs). En échec : rien n'est publié.
+  essai-windows:
+    name: Essai de Trame.exe sous Windows
+    needs: [version, windows]
+    if: needs.version.outputs.mode != 'aucune'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: livraison
+          key: trame-livraison-${{ github.run_id }}-${{ needs.windows.outputs.sha_zip }}-${{ needs.windows.outputs.sha_setup }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Binaire intact ?
+        shell: pwsh
+        env:
+          SHA_ZIP: ${{ needs.windows.outputs.sha_zip }}
+        run: |
+          if ((Get-FileHash -Algorithm SHA256 livraison/Trame-windows.zip).Hash.ToLower() -ne $env:SHA_ZIP) { Write-Output '::error::Trame-windows.zip ne correspond pas à son empreinte'; exit 1 }
+          Expand-Archive livraison/Trame-windows.zip exe
+      - run: node e2e/windows.mjs exe/Trame
+
   # Version publiée : sur main quand la version de package.json n'a ni version GitHub ni tag. C'est
   # elle que Trame.exe propose en mise à jour. Attend TOUS les tests (needs : un seul échec ou un job
   # sauté, et rien n'est publié).
   publier:
-    needs: [version, tests, verifs, clippy, windows]
+    needs: [version, tests, verifs, clippy, windows, essai-windows]
     if: needs.version.outputs.mode == 'release'
     runs-on: ubuntu-latest
     # seul cet environnement (limité à main et aux tags v*) détient TRAME_UPDATE_KEY

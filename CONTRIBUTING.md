@@ -61,8 +61,11 @@ avertissements, baisse le nombre de `--max-warnings` dans `package.json` d'autan
   d'écriture, la synchro du surlendemain, « Sauvegarder », « Restaurer » (arrêté puis relancé), « Changer toutes les
   clés ». Tout est comparé à la fin, et l'appli ne doit jamais rester figée. Avant de publier un changement du
   stockage, de la synchro ou des sauvegardes : `VRAI_MO=1000 node e2e/vrai-usage.mjs`.
+- **Le vrai Trame.exe est essayé sous Windows** (`e2e/windows.mjs`, job « essai-windows » de `bureau.yml`) : 1 000
+  notes et 300 Mo importés, « Enregistrer sous », restauration arrêtée puis relancée dans un coffre neuf, PDF par la
+  fenêtre d'impression. Les deux coffres sont comparés note par note.
 
-Les deux sont dans la liste de la CI : s'ils échouent, rien n'est publié.
+Tout cela tourne dans la CI : si un essai échoue, rien n'est publié.
 
 ## Publier une version
 

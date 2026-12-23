@@ -1,6 +1,8 @@
 // Le VRAI Trame.exe, sous Windows, piloté comme par quelqu'un : gros coffre importé d'un dossier, « Sauvegarder » avec la
 // fenêtre « Enregistrer sous » de Windows, « Restaurer » dans un coffre neuf (arrêté puis relancé), PDF par la fenêtre
 // d'impression. À la fin, les deux coffres sont comparés (e2e/windows-comparer.test.ts).
+// Les durées de « Sauvegarder » affichées ici sont celles du robot (il recopie tout ce qui passe entre la page et l'exe) :
+// sans lui, un coffre de 40 Mo part en moins d'une seconde.
 //   node e2e/windows.mjs <dossier contenant Trame.exe>      (machine Windows seulement ; données fabriquées)
 import { chromium } from '@playwright/test'
 import { spawn, execFileSync, execFile } from 'node:child_process'
@@ -90,7 +92,6 @@ const save = async (p, file) => {
 /** Le PDF rangé par Windows : textes présents, fond de chaque bulle à la bonne couleur, images à la même hauteur. */
 async function checkPdf(file, colors) {
   const data = readFileSync(file)
-  console.log(`[pdf]${data.toString('base64')}[/pdf]`)
   const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const doc = await getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise
   let text = ''
@@ -145,7 +146,6 @@ try {
     await p.click('.dlg .btn.primary')
     await p.waitForSelector('.imp-float', { state: 'detached', timeout: 600000 })
   })
-  await photo('importe')
   console.log('     liste :', await counted(p))
 
   // ---------- 2. la note à exporter : bulles et images côte à côte
@@ -159,7 +159,6 @@ try {
   })
   await p.waitForFunction(() => document.querySelectorAll('.editor .callout').length === 3 && document.querySelectorAll('.editor .imgrow img').length === 2)
   await wait(1500)
-  await photo('note')
 
   // ---------- 3. « Sauvegarder », avec la fenêtre « Enregistrer sous » de Windows
   const zip = join(tmp, 'sauvegarde.zip')
@@ -199,7 +198,6 @@ try {
     await restore()
     await q.waitForSelector('#toast.on:has-text("Sauvegarde restaurée")', { timeout: 300000 })
   })
-  await photo('restaure')
   const again = join(tmp, 'sauvegarde-du-coffre-restaure.zip')
   await step(q, '« Sauvegarder » le coffre restauré', () => save(q, again))
   await close(B)
