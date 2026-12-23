@@ -1465,17 +1465,20 @@ body.solo .topbar{container-type:inline-size}
 @container (max-width:719px){body.solo .lbl-back{display:none}}
 body.solo .topbar select{max-width:min(300px,34cqw)}
 
-/* 0.3.12 : bloc « Sommaire » dans la note (numéroté, entre deux traits) ; ces règles servent aussi au PDF et aux partages */
-.editor .sommaire{border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:12px 0;margin:14px 0 22px;font-size:.96em;line-height:1.5}
-.editor .sommaire .som-t{font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:6px;break-after:avoid}
-.editor .sommaire a.som-a{display:flex;gap:.3em;padding:2px 0;text-decoration:none;color:inherit!important;break-inside:avoid}
+/* 0.3.12 : bloc « Sommaire » dans la note (style « Rapport » choisi) ; ces règles servent aussi au PDF et aux partages */
+.editor .sommaire{margin:18px 0 28px;line-height:1.5}
+.editor .sommaire .som-t{font-size:1.9em;line-height:1.2;font-weight:800;letter-spacing:-.01em;color:var(--accent);border-bottom:3px solid var(--accent);padding-bottom:.3em;margin-bottom:.2em;break-after:avoid}
+.editor .sommaire a.som-a{display:flex;align-items:baseline;gap:.6em;padding:.12em 0 .18em;text-decoration:none;color:inherit!important;break-inside:avoid;overflow-wrap:anywhere}
 .editor .sommaire a.som-a:hover{text-decoration:underline;text-underline-offset:3px}
-.editor .sommaire a.som-1{font-weight:600}
-.editor .sommaire a.som-2{padding-left:26px;font-size:.96em}
-.editor .sommaire a.som-3{padding-left:62px;font-size:.94em}
-.editor .sommaire .som-n{flex:none;color:var(--accent);min-width:22px;font-weight:600}
-.editor .sommaire .som-2 .som-n{min-width:32px}
-.editor .sommaire .som-3 .som-n{min-width:44px}
+.editor .sommaire a.som-1{font-weight:700;font-size:1.08em;padding:.7em 0 .3em;border-top:1px solid var(--border);break-after:avoid}
+.editor .sommaire .som-t+a.som-1{border-top:none}
+.editor .sommaire a.som-2{padding-left:2.5em}
+.editor .sommaire a.som-3{padding-left:5.1em;font-size:.95em}
+.editor .sommaire a:not(.som-1):has(+.som-1){padding-bottom:.8em}
+.editor .sommaire .som-n{flex:none;font-variant-numeric:tabular-nums}
+.editor .sommaire .som-1 .som-n{color:var(--accent);font-size:1.3em;font-weight:800;line-height:1;min-width:1.3em}
+.editor .sommaire :is(.som-2,.som-3) .som-n{color:var(--muted);font-size:.9em;min-width:2.2em}
+.editor .sommaire .som-3 .som-n{min-width:3em}
 .editor .sommaire :is(.som-d,.som-p){display:none}
-.editor .sommaire .som-vide{color:var(--muted);font-style:italic}
-.editor .sommaire.ProseMirror-selectednode{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}
+.editor .sommaire .som-vide{color:var(--muted);font-style:italic;padding-top:.5em}
+.editor .sommaire.ProseMirror-selectednode{outline:2px solid var(--accent);outline-offset:8px;border-radius:4px}
