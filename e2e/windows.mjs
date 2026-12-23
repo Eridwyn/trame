@@ -81,19 +81,40 @@ const cdp = await p.context().newCDPSession(p)
 const counted = (p) => p.evaluate(() => document.querySelector('#folders .folder')?.textContent ?? '')
 const save = async (p, file) => {
   const native = ps('enregistrer', 'Enregistrer la sauvegarde', file)
-  await p.evaluate(() => {
-    performance.clearResourceTimings(); performance.setResourceTimingBufferSize(5000)
-    window.__raf = 0; let rl = performance.now(); const rf = () => { const t = performance.now(); if (t - rl > 400) window.__fil.push(Math.round(t - t0) + ' [pas d’image pendant ' + Math.round(t - rl) + ' ms]'); rl = t; if (window.__obs) requestAnimationFrame(rf) }; requestAnimationFrame(rf)
-    window.__fil = []; const t0 = performance.now(); let last = ''
-    window.__obs = setInterval(() => { const x = [...document.querySelectorAll('.cl-now,.cl-det,#toast.on')].map((e) => e.textContent).join(' / '); if (x !== last) { last = x; window.__fil.push(Math.round(performance.now() - t0) + ' ' + x) } }, 30)
-  })
   native.catch(() => undefined) // l'échec est relevé juste après, avec la photo de l'écran
   await reglage(p, '#exportBtn')
   console.log('     fenêtre de Windows :', (await native).trim())
-  const t0 = Date.now()
   await p.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 120000 })
-  console.log(await p.evaluate(() => { clearInterval(window.__obs); window.__obs = 0; return window.__fil.join('\n') + '\n' + document.visibilityState + performance.getEntriesByType('resource').filter((r) => 0).map((r) => `${Math.round(r.startTime)} ${r.name.slice(0, 70)} ${Math.round(r.duration)} ms`).join('\n') }))
-  console.log(`     écrite en ${((Date.now() - t0) / 1000).toFixed(1)} s : ${await p.textContent('#toast')}`)
+}
+
+/** Le PDF rangé par Windows : textes présents, fond de chaque bulle à la bonne couleur, images à la même hauteur. */
+async function checkPdf(file, colors) {
+  const data = readFileSync(file)
+  console.log(`[pdf]${data.toString('base64')}[/pdf]`)
+  const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const doc = await getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise
+  let text = ''
+  const fills = new Set(), pictures = []
+  for (let n = 1; n <= doc.numPages; n++) {
+    const pg = await doc.getPage(n)
+    text += (await pg.getTextContent()).items.map((x) => x.str).join('')
+    const ops = await pg.getOperatorList()
+    let m = [1, 0, 0, 1, 0, 0]
+    const stack = []
+    ops.fnArray.forEach((f, i) => {
+      const a = ops.argsArray[i]
+      if (f === OPS.save) stack.push(m)
+      else if (f === OPS.restore) m = stack.pop() ?? m
+      else if (f === OPS.transform) m = [m[0] * a[0] + m[2] * a[1], m[1] * a[0] + m[3] * a[1], m[0] * a[2] + m[2] * a[3], m[1] * a[2] + m[3] * a[3], m[0] * a[4] + m[2] * a[5] + m[4], m[1] * a[4] + m[3] * a[5] + m[5]]
+      else if (f === OPS.setFillRGBColor) fills.add(a.length === 1 ? String(a[0]) : '#' + [...a].map((v) => v.toString(16).padStart(2, '0')).join(''))
+      else if (f === OPS.paintImageXObject) pictures.push(`${n}:${Math.round(m[5])}:${Math.round(m[4])}`)
+    })
+  }
+  for (const t of ['Avant les bulles', 'Bulle info', 'Bulle attention', 'Bulle ok', 'Après les images']) ok(text.replace(/\s+/g, '').includes(t.replace(/\s+/g, '')), `PDF : « ${t} » y est`)
+  const hex = (c) => '#' + c.match(/\d+/g).slice(0, 3).map((v) => Number(v).toString(16).padStart(2, '0')).join('')
+  ok(colors.every((c) => fills.has(hex(c))), `PDF : les 3 bulles ont leur couleur (${colors.map(hex).join(', ')} ; trouvées : ${[...fills].join(', ')})`)
+  const [a, b] = pictures.map((x) => x.split(':'))
+  ok(pictures.length === 2 && a[0] === b[0] && a[1] === b[1] && a[2] !== b[2], `PDF : les 2 images sont côte à côte (${pictures.join(' et ')})`)
 }
 
 // ---------- un dossier de 1 000 notes et de vraies images
@@ -127,24 +148,6 @@ try {
   await photo('importe')
   console.log('     liste :', await counted(p))
 
-  // MISE AU POINT : débit page → exe selon la taille des morceaux
-  p.on('crash', () => console.log('PAGE PLANTÉE')); A.proc.on('exit', (c) => console.log('TRAME.EXE FERMÉE, code', c))
-  for (const size of [4096, 4096, 256, 512, 1024, 2048]) console.log(await p.evaluate(async (size) => {
-    const out = []
-    for (const k of [size]) {
-      const t = []
-      for (let i = 0; i < Math.max(6, 16384 / k); i++) {
-        const b = crypto.getRandomValues(new Uint8Array(65536)), x = new Uint8Array(k * 1024); for (let o = 0; o < x.length; o += 65536) x.set(b, o)
-        const t0 = performance.now(); await window.__TAURI_INTERNALS__.invoke('sauvegarde_ecrire', x, { headers: { 'x-id': '0' } }).catch(() => 0); t.push(performance.now() - t0)
-      }
-      const sum = t.reduce((a, b) => a + b, 0)
-      out.push(`${k} Ko : ${Math.round(k / 1024 * t.length / sum * 1000)} Mo/s (${t.slice(0, 8).map(Math.round).join(', ')})`)
-    }
-    return out.join('\n')
-  }, size).catch((e) => size + ' ' + e.message.split('\n')[0]))
-  await wait(1500)
-  console.log(await ps('journal').catch((e) => e.message))
-
   // ---------- 2. la note à exporter : bulles et images côte à côte
   await p.click('#newNote'); await p.fill('#title', 'Bulles et images'); await p.click('.editor')
   await p.evaluate(() => {
@@ -164,14 +167,16 @@ try {
   ok(statSync(zip).size > MO * 0.95 * 1048576 && !existsSync(zip + '.partiel'), `sauvegarde de ${Math.round(statSync(zip).size / 1048576)} Mo sur le disque`)
 
   // ---------- 4. PDF, par la fenêtre d'impression
-  await p.click('#shareBtn').catch(() => undefined)
-  if (await p.isVisible('.dlg.share')) {
-    await p.click('.sh-out:has-text("PDF")')
-    await wait(6000)
-    await photo('impression')
-    console.log(await ps('arbre', 'Trame'))
-  } else await photo('partage')
-  await ps('touche', '{ESC}'); await wait(1500)
+  const wanted = await p.evaluate(() => [...document.querySelectorAll('.editor .callout')].map((e) => getComputedStyle(e).backgroundColor))
+  await ps('agrandir')
+  await p.click('#shareBtn'); await p.waitForSelector('.dlg.share')
+  await p.click('.sh-out:has-text("PDF")')
+  await wait(3000)
+  const pdf = join(tmp, 'note.pdf')
+  try { await ps('imprimer') } catch (e) { await photo('impression'); console.log(await ps('arbre', 'Trame')); throw e }
+  console.log('     PDF :', (await ps('enregistrer', 'Save', pdf)).trim())
+  for (let i = 0; i < 40 && !(existsSync(pdf) && statSync(pdf).size); i++) await wait(500)
+  await checkPdf(pdf, wanted)
   await close(A)
 
   // ---------- 5. « Restaurer » dans un coffre neuf, arrêté en route puis relancé

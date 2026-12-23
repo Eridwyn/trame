@@ -2,6 +2,8 @@
 #   voir <image.jpg>                 photo de l'écran
 #   arbre <texte du titre>           contenu de la fenêtre (pour comprendre un échec)
 #   enregistrer <titre> <fichier>    attend la fenêtre « Enregistrer sous », tape le chemin, valide
+#   agrandir                         fenêtre de Trame en plein écran
+#   imprimer                         dans la fenêtre d'impression : « Enregistrer au format PDF », puis « Enregistrer »
 #   touche <touches>                frappe envoyée à la fenêtre active (SendKeys)
 #   memoire <fichier>                écrit toutes les 400 ms la mémoire (Mo) de la plus grosse page et de Trame.exe
 param([string]$action, [string]$a, [string]$b)
@@ -16,7 +18,27 @@ function Chercher($titre) {
     if ($w.Current.Name -like '*Trame*') { foreach ($x in $w.FindAll($TS::Children, $tout)) { if ($x.Current.Name -like "*$titre*") { return $x } } }
   }
 }
-Add-Type -Namespace Trame -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);'
+Add-Type -Namespace Trame -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+'@
+# attend un élément de la fenêtre de Trame (un des noms donnés, anglais ou français) et clique dessus à la souris
+function Cliquer($noms, $sorte) {
+  for ($i = 0; $i -lt 40; $i++) {
+    foreach ($e in (Chercher 'Trame').FindAll($TS::Descendants, $tout)) {
+      if ($noms -contains $e.Current.Name -and $e.Current.ControlType.ProgrammaticName -like "*$sorte" -and -not $e.Current.IsOffscreen) {
+        $r = $e.Current.BoundingRectangle
+        [void][Trame.Win]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2); Start-Sleep -Milliseconds 150
+        [Trame.Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [Trame.Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+        return
+      }
+    }
+    Start-Sleep -Milliseconds 300
+  }
+  throw "« $($noms[0]) » introuvable dans la fenêtre d'impression"
+}
 switch ($action) {
   'voir' {
     $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -29,7 +51,15 @@ switch ($action) {
     $w = Chercher $a
     if ($w) { foreach ($e in $w.FindAll($TS::Descendants, $tout)) { "$($e.Current.ControlType.ProgrammaticName) id=$($e.Current.AutomationId) « $($e.Current.Name) »" } }
   }
-  'journal' { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Trame|webview' } | Select-Object -First 3 | ForEach-Object { $_.Message } }
+  'agrandir' { [void][Trame.Win]::ShowWindow([IntPtr](Chercher 'Trame').Current.NativeWindowHandle, 3) }
+  'imprimer' {
+    # la fenêtre d'impression : ouvrir la liste des imprimantes, « Enregistrer au format PDF », puis « Enregistrer »
+    Cliquer @('Microsoft Print to PDF', 'Save as PDF', 'Enregistrer au format PDF') 'Text'
+    Start-Sleep -Milliseconds 800
+    Cliquer @('Save as PDF', 'Enregistrer au format PDF') 'ListItem'
+    Start-Sleep -Milliseconds 2500
+    Cliquer @('Save', 'Enregistrer') 'Button'
+  }
   'touche' { [System.Windows.Forms.SendKeys]::SendWait($a) }
   'enregistrer' {
     for ($i = 0; $i -lt 120 -and -not ($w = Chercher $a); $i++) { Start-Sleep -Milliseconds 250 }
