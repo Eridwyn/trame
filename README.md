@@ -2,6 +2,30 @@
 
 Carnet de notes **local-first** et **chiffré** : tes notes restent chez toi (ton PC, ta clé USB, ton NAS ou ton Google Drive), toujours chiffrées avec ton mot de passe. Pensé pour les techniciens et administrateurs réseau (schémas par interfaces, génération de config, commandes à variables), utile à tous.
 
+**Site : [trame.markcha.fr](https://trame.markcha.fr)** · [Ouvrir dans le navigateur](https://trame.markcha.fr/app/) · [Télécharger pour Windows](https://github.com/Eridwyn/trame/releases/latest) · [Nouveautés](https://trame.markcha.fr/nouveautes)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="site/captures/accueil-sombre.webp">
+  <img src="site/captures/accueil-clair.webp" alt="Le tableau de bord de Trame : recherche, raccourcis, notes épinglées, notes à reprendre et tâches à échéance">
+</picture>
+
+- **Notes reliées** avec `[[liens]]`, graphe des liens, sommaire, sections pliables, recherche instantanée (Ctrl+K).
+- **Schémas réseau** où chaque équipement a ses interfaces et ses adresses IP, avec vérifications et génération de configuration (Cisco IOS, Debian, Windows).
+- **Commandes à variables** : un bouton « Générer » demande les valeurs et copie la commande complète.
+- **Tableau de bord**, calendrier, tâches à échéance, modèles de notes.
+- **Assistant IA** avec ta propre clé (Claude, OpenAI, Ollama…) : questions à tes notes, résumés, tutoriels à partir de captures.
+- **Chiffré, sans compte** : rien ne passe par un serveur de Trame. Synchro sur ton Google Drive, ton NAS (WebDAV), kDrive ou un simple dossier.
+- **Partage par lien** en direct, d'appareil à appareil, révocable.
+- **Windows** (installable ou portable sur clé USB) et **navigateur** (installable, fonctionne hors ligne).
+
+<table><tr>
+<td><img src="site/captures/schema-clair.webp" alt="Un schéma réseau dans une note : pare-feu, switch, serveur, poste et borne Wi-Fi avec leurs interfaces et adresses"></td>
+<td><img src="site/captures/note-clair.webp" alt="Une note de cours avec un encadré, une configuration Cisco colorée et un sommaire"></td>
+</tr><tr>
+<td><img src="site/captures/graphe-clair.webp" alt="Le graphe des liens entre les notes, une couleur par dossier"></td>
+<td><img src="site/captures/ia-clair.webp" alt="L'assistant IA répond à partir des notes, avec des liens vers les notes citées"></td>
+</tr></table>
+
 ## Installer
 
 Sur la page des [versions](https://github.com/Eridwyn/trame/releases/latest) :

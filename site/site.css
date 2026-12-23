@@ -135,3 +135,10 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
   .shot img{max-height:none}
 }
 .privee .grid{grid-template-columns:repeat(auto-fit,minmax(290px,1fr))}
+/* page « Soutenir Trame » */
+.don{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-bottom:56px}
+.don .btn.main{color:#1b1206}
+.don .note{max-width:620px;margin-top:10px}
+.aider{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.feat a{color:inherit}
+.closing .merci{margin:26px auto 0;font-size:15px;color:var(--muted)}
