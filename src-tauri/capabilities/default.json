@@ -1,9 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Droits de la fen\u00eatre principale de Trame",
+  "description": "Droits des fen\u00eatres de Trame : la principale et les notes ouvertes \u00e0 part",
   "windows": [
-    "main"
+    "main",
+    "note-*"
   ],
   "permissions": [
     "core:default",
