@@ -66,7 +66,7 @@ const saveOnClose = async (ui?: CloseUi) => {
   ui?.step('synchro', r === 'erreur' ? 'warn' : r === 'a-jour' ? 'skip' : 'ok',
     r === 'a-jour' ? 'Déjà à jour : rien à envoyer' : r === 'erreur' ? 'Pas pu tout envoyer : ce sera fait au prochain lancement' : 'Envoyé')
 }
-const closeLimit = () => drawingPending() ? 20_000 : 6000
+const closeLimit = () => drawingPending() ? 60_000 : 6000 // un dessin lourd sur un PC lent : l'écran dit ce qui se passe
 // essais e2e : la fermeture de Trame.exe est rejouée dans le navigateur (e2e/dessin-fermeture.mjs)
 if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') Object.assign(window, { trame: app, trameClose: { save: saveOnClose, limit: closeLimit } })
 

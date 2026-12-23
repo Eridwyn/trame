@@ -3,7 +3,7 @@
  * automatique, réglages.
  */
 import { h, dialog, toast, $ } from './dom'
-import { critical, setCritical } from './critical'
+import { setCritical, working } from './critical'
 import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES, ReauthError } from '../store/vault'
@@ -589,11 +589,24 @@ export function lockFromOtherTab(app: Lockable, v: Vault) {
     document.body.append(h('div', { id: 'lockVeil', class: 'lock-veil', role: 'alert', textContent: isDesktop() ? '🔒 Trame se verrouille…' : '🔒 Trame a été verrouillée dans un autre onglet…' }))
   }
   if (lockRetry) return
+  let tries = 0
   const tryLock = async () => {
-    if (await lockNow(app, v, false, true)) { clearInterval(lockRetry); lockRetry = undefined }
+    if (await lockNow(app, v, false, true)) { clearInterval(lockRetry); lockRetry = undefined; return }
+    if (++tries === 3) stuckVeil(v)
   }
   lockRetry = setInterval(() => void tryLock(), 2000)
   void tryLock()
+}
+
+/** 0.3.13 : le verrouillage n'aboutit pas (stockage plein…) : dire pourquoi, et laisser une issue au lieu d'un écran bloqué. */
+function stuckVeil(v: Vault) {
+  const veil = document.getElementById('lockVeil')
+  if (!veil) return
+  const go = h('button', { type: 'button', class: 'btn', textContent: 'Verrouiller sans les enregistrer' })
+  go.onclick = () => { clearInterval(lockRetry); lockRetry = undefined; v.lock(); location.reload() }
+  veil.replaceChildren(h('div', { class: 'lock-stuck' },
+    h('p', { textContent: '🔒 Trame se verrouille, mais tes dernières modifications dans cette fenêtre n’ont pas encore pu être enregistrées (stockage plein ?).' }),
+    h('p', { class: 'muted', textContent: 'Trame réessaie toute seule. Libère un peu de place sur cet appareil et patiente ; sinon, tu peux verrouiller en renonçant à ces dernières modifications.' }), go))
 }
 
 /** Écoute les verrouillages faits dans les autres onglets (appelé une fois, coffre ouvert). */
@@ -664,7 +677,7 @@ export function startAutoLock(app: Lockable, v: Vault) {
     let elsewhere = 0
     try { elsewhere = Number(localStorage.getItem(ACTIVITY)) || 0 } catch { /* rien */ }
     const seenLast = Math.max(last, elsewhere <= Date.now() ? elsewhere : 0)
-    if (critical()) return // sauvegarde ou changement des clés en cours : on verrouille juste après
+    if (working()) return // sauvegarde, import ou changement des clés en cours : on verrouille juste après
     if (min > 0 && v.unlocked && Date.now() - seenLast > min * 60_000) void lockNow(app, v)
   }, 15_000)
 }

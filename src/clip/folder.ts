@@ -250,13 +250,22 @@ export function firstStep(plan: Pick<Plan, 'singles' | 'groups' | 'already' | 'c
 /** Case du résumé pour les images « peut-être déjà là » (décochée). */
 export const unsureLabel = (n: number) => ` Importer aussi ${n} image(s) peut-être déjà là (présentes au premier import, fait avant la 0.3.8 ; elles iront dans une note « Images », en double si elles sont déjà dans tes notes)`
 
+/**
+ * Liens et images d'un .md. 0.3.13 : longueurs bornées ; sans elles, un fichier plein de « ![ » ou de « [[ »
+ * jamais fermés était relu depuis chacun d'eux jusqu'à la fin, et l'import se figeait.
+ */
+const EMBED = /!\[\[([^\]]{1,500})\]\]/g
+const WIKI = /\[\[([^\]]{1,500})\]\]/g
+const IMAGE = /!\[([^\]]{0,1000})\]\(<?([^)>]{1,1000}?)>?(?:\s{1,20}"[^"]{0,500}")?\)/g
+const MD_LINK = /(?<!!)\[([^\]]{1,1000})\]\(<?([^)>]{1,1000}?\.md)(#[^)>]{0,500})?>?\)/gi
+
 /** Images et vidéos montrées par un .md (mêmes règles que mdToHtml, sans rien convertir). */
 export function shownIn(md: string, from: Entry, r: Resolver): Entry[] {
   const t = shieldCode(frontMatter(md.replace(/^\uFEFF/, ''))).text
   const out: Entry[] = []
   const add = (e?: Entry) => { if (e && (e.kind === 'image' || e.kind === 'video')) out.push(e) }
-  for (const m of t.matchAll(/!\[\[([^\]]+)\]\]/g)) add(r.file(m[1], from))
-  for (const m of t.matchAll(/!\[([^\]]*)\]\(<?([^)>]+?)>?(?:\s+"[^"]*")?\)/g)) if (!/^[a-z]+:/i.test(m[2])) add(r.file(m[2], from))
+  for (const m of t.matchAll(EMBED)) add(r.file(m[1], from))
+  for (const m of t.matchAll(IMAGE)) if (!/^[a-z]+:/i.test(m[2])) add(r.file(m[2], from))
   return out
 }
 
@@ -367,26 +376,26 @@ export async function mdToHtml(md: string, from: Entry, r: Resolver): Promise<{ 
   const shield = shieldCode(frontMatter(md.replace(/^\uFEFF/, '')))
   let t = shield.text
   // ![[fichier]] : image montrée, ou lien vers la note du fichier
-  t = t.replace(/!\[\[([^\]]+)\]\]/g, (all, target: string) => {
+  t = t.replace(EMBED, (all, target: string) => {
     const e = r.file(target, from)
     if (e && (e.kind === 'image' || e.kind === 'video')) return img(e, baseName(e.name))
     const n = r.note(target)
     return n ? `[${escMd(n.title)}](${NOTE_MARK}${n.id})` : target.split('|')[0]
   })
   // [[Note]] / [[Note|alias]] : lien entre notes
-  t = t.replace(/\[\[([^\]]+)\]\]/g, (all, target: string) => {
+  t = t.replace(WIKI, (all, target: string) => {
     const alias = target.includes('|') ? target.split('|').slice(1).join('|') : target.split('#')[0].split('/').pop()!
     const n = r.note(target)
     return n ? `[${escMd(alias.trim() || n.title)}](${NOTE_MARK}${n.id})` : alias
   })
   // ![alt](chemin local)
-  t = t.replace(/!\[([^\]]*)\]\(<?([^)>]+?)>?(?:\s+"[^"]*")?\)/g, (all, alt: string, src: string) => {
+  t = t.replace(IMAGE, (all, alt: string, src: string) => {
     if (/^[a-z]+:/i.test(src) && !src.startsWith(IMG_MARK)) return all
     const e = r.file(src, from)
     return e && (e.kind === 'image' || e.kind === 'video') ? img(e, alt || baseName(e.name)) : all
   })
   // [texte](autre.md) : lien vers une note importée
-  t = t.replace(/(?<!!)\[([^\]]+)\]\(<?([^)>]+?\.md)(#[^)>]*)?>?\)/gi, (all, txt: string, src: string) => {
+  t = t.replace(MD_LINK, (all, txt: string, src: string) => {
     const e = r.file(src, from)
     return e && e.kind === 'md' ? `[${txt}](${NOTE_MARK}${e.id})` : all
   })

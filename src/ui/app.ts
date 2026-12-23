@@ -250,6 +250,9 @@ export class App {
     // audit 0.3.8 v4 (sécurité n°1) : un verrouillage fait dans un autre onglet verrouille aussi celui-ci
     listenOtherTabsLock(this, this.vault)
     if (!this.readOnly && !solo) this.startWriting()
+    // 0.3.13 : Trame mise à jour depuis un autre onglet, celui-ci garde l'ancien code et ne trouve plus ses morceaux :
+    // le dire, au lieu d'un bouton qui ne fait rien
+    addEventListener('vite:preloadError', () => this.banner('Un morceau de Trame n’a pas pu se charger : elle a été mise à jour dans un autre onglet, ou la connexion est coupée. Recharge la page si ça continue.', 'warn', 'staleApp', { label: 'Recharger', run: () => { this.commitEditor(); void this.store.flush().then(() => location.reload()) } }))
     // premier lancement après une mise à jour : ce qui a changé, en quelques lignes (une seule fois)
     if (!this.readOnly && !solo) { const later = whatsNewLater(existed); setTimeout(() => void later(), 1500) }
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })

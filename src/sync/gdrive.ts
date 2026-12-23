@@ -152,18 +152,25 @@ export class DriveStorage implements Storage {
   private async put(name: string, data: Uint8Array): Promise<string> {
     const parent = await this.folder()
     const id = this.ids.get(name)
-    let f: DFile
+    let f: DFile | null = null
     if (id) {
       // remplacement du contenu : atomique côté Google
-      f = await this.json<DFile>(`${UPLOAD}/${id}?uploadType=media&fields=id,md5Checksum,size`, { method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body: buf(data) })
-    } else {
+      const r = await this.api(`${UPLOAD}/${id}?uploadType=media&fields=id,md5Checksum,size,trashed`, { method: 'PATCH', headers: { 'Content-Type': 'application/octet-stream' }, body: buf(data) })
+      if (r.ok) f = (await r.json()) as DFile
+      else if (r.status !== 404) throw new DriveError(`Google Drive : erreur ${r.status} ${(await r.text()).slice(0, 200)}`, r.status)
+      // 0.3.13 : mis à la corbeille (ou effacé) par un autre appareil depuis le listage. Google accepte l'écriture
+      // dans la corbeille, où personne ne la lirait : la modification d'ici serait perdue. On recrée le fichier.
+      if (!f || f.trashed) { f = null; this.ids.delete(name) }
+    }
+    if (!f) {
       const boundary = 'trame' + Math.random().toString(36).slice(2)
       const body = concat(
         utf8.encode(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: toDrive(name), parents: [parent] })}\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`),
         data,
         utf8.encode(`\r\n--${boundary}--`),
       )
-      f = await this.json<DFile>(`${UPLOAD}?uploadType=multipart&fields=id,md5Checksum,size`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: buf(body) })
+      f = await this.json<DFile>(`${UPLOAD}?uploadType=multipart&fields=id,md5Checksum,size,trashed`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: buf(body) })
+      if (f.trashed) { this.folderId = null; throw new DriveError(`Le dossier « ${DRIVE_FOLDER} » est à la corbeille de ton Google Drive : remets-le à sa place, puis synchronise`) }
       this.ids.set(name, f.id)
     }
     this.watch?.own.set(f.id, String(f.md5Checksum))
