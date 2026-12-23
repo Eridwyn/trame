@@ -1,0 +1,28 @@
+name: Essai Windows
+# Le vrai Trame.exe d'aperçu de la PR, piloté comme par quelqu'un sur une machine Windows (e2e/windows.mjs).
+on:
+  pull_request:
+    paths: ['e2e/windows*', '.github/workflows/essai-windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: essai-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  essai:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Trame.exe d'aperçu
+        shell: pwsh
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/apercu-pr$env:PR/Trame-windows.zip" -OutFile exe.zip
+          Expand-Archive exe.zip exe
+      - run: node e2e/windows.mjs exe/Trame

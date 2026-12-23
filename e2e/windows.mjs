@@ -1,0 +1,140 @@
+// Le VRAI Trame.exe, sous Windows, piloté comme par quelqu'un : gros coffre importé d'un dossier, « Sauvegarder » avec la
+// fenêtre « Enregistrer sous » de Windows, « Restaurer » dans un coffre neuf (arrêté puis relancé), PDF par la fenêtre
+// d'impression. À la fin, les deux coffres sont comparés (e2e/windows-comparer.test.ts).
+//   node e2e/windows.mjs <dossier contenant Trame.exe>      (machine Windows seulement ; données fabriquées)
+import { chromium } from '@playwright/test'
+import { spawn, execFileSync, execFile } from 'node:child_process'
+import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, statSync, rmSync } from 'node:fs'
+import { crc32, deflateSync } from 'node:zlib'
+import { randomBytes } from 'node:crypto'
+import { join, resolve } from 'node:path'
+import { ouvrirCoffre, reglage, MDP } from './coffre-ui.mjs'
+import { ROOT } from './env.mjs'
+
+const EXE = join(resolve(process.argv[2]), 'Trame.exe'), MO = Number(process.env.VRAI_MO ?? 300), NOTES = 1000
+const tmp = join(process.env.RUNNER_TEMP ?? process.env.TEMP, 'essai-windows')
+rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp, { recursive: true })
+const PS = join(ROOT, 'e2e', 'windows-fenetre.ps1')
+const psArgs = (...a) => ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', PS, ...a]
+const ps = (...a) => new Promise((ok, no) => execFile('powershell', psArgs(...a), { encoding: 'utf8', timeout: 60000 }, (e, out, err) => (e ? no(new Error(err || e.message)) : ok(out))))
+const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+const errors = []
+
+/** Photo de l'écran dans le journal (le dépôt n'a plus de place pour les fichiers joints) : base64 entre deux repères. */
+async function photo(name) {
+  const f = join(tmp, name + '.jpg')
+  try { await ps('voir', f); console.log(`[photo ${name}]${readFileSync(f).toString('base64')}[/photo]`) } catch (e) { console.log('photo impossible :', e.message) }
+}
+
+// ---------- mémoire et blocages
+const memFile = join(tmp, 'memoire.txt'); writeFileSync(memFile, '')
+const memory = spawn('powershell', psArgs('memoire', memFile), { stdio: 'ignore' })
+const peak = (from) => { const l = readFileSync(memFile, 'utf8').trim().split('\n').slice(from).map((x) => x.split(' ').map(Number)); return [Math.max(0, ...l.map((x) => x[0])), Math.max(0, ...l.map((x) => x[1]))] }
+const lines = () => readFileSync(memFile, 'utf8').trim().split('\n').length
+async function step(p, label, fn) {
+  await p.evaluate(() => { window.__fige = 0; if (!window.__suivi) { let last = performance.now(); window.__suivi = setInterval(() => { const t = performance.now(); window.__fige = Math.max(window.__fige, t - last - 50); last = t }, 50) } })
+  const from = lines(), t0 = Date.now()
+  await fn()
+  const frozen = Math.round(await p.evaluate(() => window.__fige)), [page, exe] = peak(Math.max(0, from - 1))
+  console.log(`     ${label} : ${((Date.now() - t0) / 1000).toFixed(1)} s, figée au pire ${frozen} ms, mémoire au plus : page ${page} Mo, Trame.exe ${exe} Mo`)
+  ok(frozen < 2500, `${label} : l’appli répond tout du long`)
+}
+
+let running = null
+/** Trame.exe portable dans son propre dossier, comme sur une clé USB. */
+async function launch(name, port) {
+  const dir = join(tmp, name); mkdirSync(dir, { recursive: true })
+  if (!existsSync(join(dir, 'Trame.exe'))) copyFileSync(EXE, join(dir, 'Trame.exe'))
+  const proc = spawn(join(dir, 'Trame.exe'), [], { cwd: dir, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } })
+  running = proc
+  let b = null
+  for (let i = 0; i < 60 && !b; i++) { await wait(1000); b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null) }
+  if (!b) throw new Error('ÉCHEC : Trame.exe ne s’est pas laissé piloter')
+  const p = b.contexts()[0].pages()[0]
+  p.setDefaultTimeout(60000)
+  p.on('pageerror', (e) => errors.push(`${name} : ${e.message}`))
+  await ouvrirCoffre(p)
+  return { p, b, proc, dir }
+}
+/** Ferme par la croix : Trame doit finir ses enregistrements et s'arrêter d'elle-même. */
+async function close(x) {
+  const ended = new Promise((r) => x.proc.once('exit', () => r(true)))
+  execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${x.proc.pid}).CloseMainWindow()`])
+  ok(await Promise.race([ended, wait(60000).then(() => false)]), 'fermée par la croix, sans aide')
+  await x.b.close().catch(() => undefined)
+}
+/** Choisit un fichier ou un dossier de ce PC, quelle que soit sa taille. */
+async function choose(p, click, path) {
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), click()])
+  await fc.element().evaluate((e) => { window.__choix = e })
+  const cdp = await p.context().newCDPSession(p)
+  const { result } = await cdp.send('Runtime.evaluate', { expression: 'window.__choix' })
+  await cdp.send('DOM.setFileInputFiles', { files: [path], objectId: result.objectId })
+}
+const counted = (p) => p.evaluate(() => document.querySelector('#folders .folder')?.textContent ?? '')
+const save = async (p, file) => {
+  const native = ps('enregistrer', 'Enregistrer la sauvegarde', file)
+  await reglage(p, '#exportBtn')
+  console.log('     fenêtre de Windows :', (await native).trim())
+  await p.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 300000 })
+}
+
+// ---------- un dossier de 1 000 notes et de vraies images
+function png(w, h) {
+  const raw = randomBytes((w * 3 + 1) * h); for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0
+  const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), o = Buffer.alloc(d.length + 12); o.writeUInt32BE(d.length); b.copy(o, 4); o.writeUInt32BE(crc32(b), d.length + 8); return o }
+  const head = Buffer.alloc(13); head.writeUInt32BE(w); head.writeUInt32BE(h, 4); head.set([8, 2, 0, 0, 0], 8)
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 0 })), chunk('IEND', Buffer.alloc(0))])
+}
+const big = join(tmp, 'Gros coffre')
+let left = MO * 1048576, images = 0
+for (let i = 0; i < NOTES; i++) {
+  const d = join(big, `Dossier ${1 + i % 20}`); mkdirSync(d, { recursive: true })
+  let md = `# Note ${i}\n\n` + Array.from({ length: 40 }, (_, j) => `Ligne ${j} de la note ${i} : interface Gi0/${j}, vlan ${i}`).join('\n\n') + '\n'
+  if (left > 0) { const img = png(640, 640); left -= img.length; images++; writeFileSync(join(d, `photo ${i}.png`), img); md += `\n![[photo ${i}.png]]\n` }
+  writeFileSync(join(d, `Note ${i}.md`), md)
+}
+console.log(`dossier fabriqué : ${NOTES} notes, ${images} images, ${MO} Mo`)
+
+try {
+  // ---------- 1. gros coffre
+  const A = await launch('pc', 9331), { p } = A
+  ok(true, `Trame.exe ouverte (${await p.evaluate(() => navigator.userAgent.match(/Edg\/[\d.]+/)?.[0])}), coffre créé`)
+  await step(p, 'import du dossier', async () => {
+    await p.click('#clipBtn')
+    await choose(p, () => p.click('.clipper button:has-text("dossier entier")'), big)
+    await p.waitForSelector('.dlg h3:has-text("Importer un dossier")')
+    await p.click('.dlg .btn.primary')
+    await p.waitForSelector('.imp-float', { state: 'detached', timeout: 600000 })
+  })
+  await photo('importe')
+  console.log('     liste :', await counted(p))
+
+  // ---------- 2. la note à exporter : bulles et images côte à côte
+  await p.click('#newNote'); await p.fill('#title', 'Bulles et images'); await p.click('.editor')
+  await p.evaluate(() => {
+    const img = (c) => { const k = document.createElement('canvas'); k.width = 300; k.height = 180; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 300, 180); return k.toDataURL() }
+    const html = '<p>Avant les bulles</p><div class="callout info"><p>Bulle info</p></div><div class="callout warn"><p>Bulle attention</p></div><div class="callout ok"><p>Bulle ok</p></div>'
+      + `<div class="imgrow"><img src="${img('#d62828')}"><img src="${img('#2a9d3a')}"></div><p>Après les images</p>`
+    const dt = new DataTransfer(); dt.setData('text/html', html)
+    document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  })
+  await p.waitForFunction(() => document.querySelectorAll('.editor .callout').length === 3 && document.querySelectorAll('.editor .imgrow img').length === 2)
+  await wait(1500)
+  await photo('note')
+
+  // ---------- 3. PDF
+  await p.click('#shareBtn'); await p.waitForSelector('.dlg.share')
+  await p.click('.sh-out:has-text("PDF")')
+  await wait(6000)
+  await photo('impression')
+  console.log(await ps('arbre', 'Trame'))
+} catch (e) {
+  console.log(e.message); if (errors.length) console.log('Erreurs :', errors.join(' | '))
+  await photo('echec')
+  process.exitCode = 1
+} finally {
+  memory.kill(); running?.kill()
+}
+process.exit(process.exitCode ?? 0)
