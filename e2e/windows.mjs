@@ -80,6 +80,21 @@ async function alone(x, test, timeout) {
   }
   await attach(x)
 }
+const sizeOf = (d) => readdirSync(d, { withFileTypes: true }).reduce((n, f) => n + (f.isDirectory() ? sizeOf(join(d, f.name)) : statSync(join(d, f.name)).size), 0)
+/** Après un import ou une restauration, Trame range tout le coffre chiffré à côté de Trame.exe : on attend qu'elle ait fini. */
+async function settled(x) {
+  const store = () => readdirSync(x.dir, { withFileTypes: true }).filter((f) => f.isDirectory() && !/webview|donn/i.test(f.name)).map((f) => join(x.dir, f.name))
+  await step(x, 'rangement du coffre à côté de Trame.exe', async () => {
+    await x.p.evaluate(() => {
+      window.__occupe = performance.now()
+      window.__rangement ??= setInterval(() => { if (document.querySelector('#syncBtn').textContent !== '☁') window.__occupe = performance.now() }, 50)
+    })
+    await alone(x, "document.querySelector('#syncBtn').title.includes('Synchronisé avec') && performance.now() - window.__occupe > 8000", 300000)
+  })
+  console.log('     à côté de Trame.exe :', readdirSync(x.dir).join(', '))
+  const size = Math.round(store().reduce((n, d) => n + sizeOf(d), 0) / 1048576)
+  ok(size > MO * 0.95, `coffre rangé en entier à côté de Trame.exe (${size} Mo)`)
+}
 /** Trame.exe portable dans son propre dossier, comme sur une clé USB. */
 async function launch(name, port) {
   const dir = join(tmp, name); mkdirSync(dir, { recursive: true })
@@ -201,6 +216,7 @@ try {
     await p.waitForSelector('.imp-float')
     await alone(A, "!document.querySelector('.imp-float')", 600000)
   })
+  await settled(A)
   p = A.p
   console.log('     liste :', await counted(p))
 
@@ -226,13 +242,16 @@ try {
   const wanted = await p.evaluate(() => [...document.querySelectorAll('.editor .callout')].map((e) => getComputedStyle(e).backgroundColor))
   await ps('agrandir')
   await p.click('#shareBtn'); await p.waitForSelector('.dlg.share')
-  await p.click('.sh-out:has-text("PDF")')
-  await wait(3000)
+  // robot débranché : branché, il détourne les fichiers enregistrés vers un autre nom
+  await p.evaluate(() => { setTimeout(() => [...document.querySelectorAll('.sh-out')].find((b) => b.textContent.includes('PDF')).click(), 1500) })
+  await A.b.close()
+  await wait(4500)
   const pdf = join(tmp, 'note.pdf')
   try { await ps('imprimer') } catch (e) { await photo('impression'); console.log(await ps('arbre', 'Trame')); throw e }
   console.log('     PDF :', (await ps('enregistrer', 'Save', pdf)).trim())
   for (let i = 0; i < 40 && !(existsSync(pdf) && statSync(pdf).size); i++) await wait(500)
   await checkPdf(pdf, wanted)
+  await attach(A)
   await close(A)
 
   // ---------- 5. « Restaurer » dans un coffre neuf, arrêté en route puis relancé
@@ -256,6 +275,7 @@ try {
     await q.waitForSelector('#toast.on:has-text("Sauvegarde restaurée")', { timeout: 300000 })
   })
   const again = join(tmp, 'sauvegarde-du-coffre-restaure.zip')
+  await settled(B)
   await step(B, '« Sauvegarder » le coffre restauré', () => save(B, again))
   await close(B)
   ok(!errors.length, 'aucune erreur ' + errors.join(' | '))
