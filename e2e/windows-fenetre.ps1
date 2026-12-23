@@ -34,12 +34,15 @@ switch ($action) {
     for ($i = 0; $i -lt 120 -and -not ($w = Chercher $a); $i++) { Start-Sleep -Milliseconds 250 }
     if (-not $w) { throw "la fenêtre « $a » ne s'est pas ouverte" }
     Start-Sleep -Milliseconds 700
-    # au clavier, comme quelqu'un : à l'ouverture, le nom proposé est sélectionné, on tape par-dessus
+    # comme quelqu'un au clavier : le chemin est collé (tapé touche à touche, il en manquait parfois une)
+    Set-Clipboard -Value $b
     [void][Trame.Win]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle)
     Start-Sleep -Milliseconds 300
-    [System.Windows.Forms.SendKeys]::SendWait('%n^a' + $b)
+    [System.Windows.Forms.SendKeys]::SendWait('%n^a^v')
     Start-Sleep -Milliseconds 300
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    for ($i = 0; $i -lt 20 -and (Chercher $a); $i++) { Start-Sleep -Milliseconds 250 }
+    if (Chercher $a) { throw "la fenêtre « $a » refuse « $b »" }
     'enregistré'
   }
   'memoire' {
