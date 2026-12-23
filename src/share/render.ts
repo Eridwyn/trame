@@ -97,6 +97,10 @@ export function noteBodyNode(doc: JSONContent, shared: Set<string>, id = ''): HT
   }
   for (const a of box.querySelectorAll<HTMLAnchorElement>('a.pdfatt')) a.setAttribute('download', a.dataset.name || 'document.pdf')
   for (const a of box.querySelectorAll<HTMLAnchorElement>('a.yt')) { a.target = '_blank'; a.rel = 'noopener noreferrer' }
+  // image réglée à une largeur, avec légende : la largeur porte sur l'ensemble, la légende se cale dessous (comme dans la note)
+  for (const img of box.querySelectorAll<HTMLElement>('figure > img')) {
+    if (img.style.width) { img.parentElement!.style.width = img.style.width; img.style.width = '100%' }
+  }
   for (const t of box.querySelectorAll('table')) { const w = box.ownerDocument.createElement('div'); w.className = 'tableWrapper'; t.replaceWith(w); w.append(t) }
   sanitize(box)
   // audit 0.3.8 : chez le lecteur, la case d'une tâche montre l'état mais ne se coche pas (elle n'aurait aucun effet)

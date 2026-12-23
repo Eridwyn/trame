@@ -155,23 +155,20 @@ export class Vault {
     if (!this.master) throw new db.LockedError()
     if (await db.get('meta', ENCRYPTED_FLAG)) return
     const stores: db.StoreName[] = ['meta', 'notes', 'versions', 'assets']
-    const todo: { store: db.StoreName; key: IDBValidKey; rec: unknown }[] = []
-    for (const s of stores) for (const e of await db.rawEntries(s)) {
-      if (!db.isSealed(e.rec) && !(s === 'meta' && db.CLEAR_META.has(String(e.key)))) todo.push({ store: s, ...e })
-    }
-    let n = 0
-    // par petits paquets : chaque paquet est chiffré PUIS écrit en une transaction (tout ou rien)
-    for (let i = 0; i < todo.length; i += 50) {
-      const chunk = todo.slice(i, i + 50)
-      const byStore = new Map<db.StoreName, { key: IDBValidKey; rec: unknown }[]>()
-      for (const t of chunk) {
-        const rec = await db.sealRecord(t.store, t.rec, t.store === 'meta' ? t.key : undefined)
-        if (!byStore.has(t.store)) byStore.set(t.store, [])
-        byStore.get(t.store)!.push({ key: t.key, rec })
-      }
-      for (const [s, items] of byStore) await db.putRaw(s, items)
-      n += chunk.length
-      progress?.(n, todo.length)
+    // ce qui est en clair, repéré sans rien garder en mémoire que les clés (0.3.13)
+    const todo: { store: db.StoreName; key: IDBValidKey }[] = []
+    for (const store of stores) await db.scanRaw(store, (key, rec) => {
+      if (!db.isSealed(rec) && !(store === 'meta' && db.CLEAR_META.has(String(key)))) todo.push({ store, key })
+    })
+    // par petits paquets : chaque paquet est relu, chiffré PUIS écrit en une transaction (tout ou rien)
+    for (let i = 0; i < todo.length;) {
+      const { store } = todo[i], step = store === 'assets' ? 5 : 50
+      const part = todo.slice(i, i + step).filter((t) => t.store === store).map((t) => t.key)
+      const recs = await db.rawMany(store, part), items: { key: IDBValidKey; rec: unknown }[] = []
+      for (let j = 0; j < part.length; j++) if (recs[j] !== undefined && !db.isSealed(recs[j])) items.push({ key: part[j], rec: await db.sealRecord(store, recs[j], store === 'meta' ? part[j] : undefined) })
+      await db.putRaw(store, items)
+      i += part.length
+      progress?.(i, todo.length)
     }
     await db.put('meta', Date.now(), ENCRYPTED_FLAG)
   }
@@ -270,22 +267,21 @@ export class Vault {
     if (h.mac && !(await K.headerSealed(h, m))) return false
     if (!h.mac) h = await K.sealHeader(h, m)
     if (this.header && !this.master) throw new db.LockedError()
-    const content: { store: db.StoreName; key: IDBValidKey; value: unknown }[] = []
-    for (const s of ['meta', 'notes', 'versions', 'assets'] as db.StoreName[]) {
-      for (const e of await db.entries(s)) {
-        if (s === 'meta' && (db.CLEAR_META.has(String(e.key)) || String(e.key).startsWith('sync:'))) continue
-        content.push({ store: s, key: e.key, value: e.value })
-      }
-    }
     const key = await K.dataKey(m)
-    db.setKey(key)
     const puts: { store: db.StoreName; key: IDBValidKey; rec: unknown }[] = []
+    // lu et rechiffré un par un : une seule copie du coffre en mémoire, celle qui sera écrite (0.3.13)
+    for (const s of ['meta', 'notes', 'versions', 'assets'] as db.StoreName[]) {
+      await db.scan(s, async (value, k) => {
+        if (s === 'meta' && (db.CLEAR_META.has(String(k)) || String(k).startsWith('sync:'))) return
+        puts.push({ store: s, key: k, rec: await db.sealRecord(s, value, s === 'meta' ? k : undefined, key) })
+      })
+    }
+    db.setKey(key)
     try {
-      for (const c of content) puts.push({ store: c.store, key: c.key, rec: await db.sealRecord(c.store, c.value, c.store === 'meta' ? c.key : undefined) })
       puts.push({ store: 'meta', key: 'vault', rec: h })
       puts.push({ store: 'meta', key: 'enc:v1', rec: await db.sealRecord('meta', Date.now(), 'enc:v1') })
       // ce qui n'est pas réécrit (PIN de l'ancien coffre, état de synchro) est effacé dans la même transaction
-      const dels = (await db.rawEntries('meta')).map((e) => String(e.key))
+      const dels = (await db.rawKeys('meta')).map(String)
         .filter((k) => k === 'pin' || k === 'bio' || (k.startsWith('sync:') && !db.CLEAR_META.has(k)))
         .map((k) => ({ store: 'meta' as const, key: k }))
       await db.rawTransaction(puts, dels)
@@ -332,25 +328,25 @@ export class Vault {
     const oldKey = await K.dataKey(this.master), newKey = await K.dataKey(master)
     const puts: { store: db.StoreName; key: IDBValidKey; rec: unknown }[] = []
     const dels: { store: db.StoreName; key: IDBValidKey }[] = []
-    const all: { store: db.StoreName; key: IDBValidKey; rec: unknown }[] = []
-    for (const s of ['meta', 'notes', 'versions', 'assets'] as db.StoreName[]) for (const e of await db.rawEntries(s)) all.push({ store: s, ...e })
-    let n = 0
-    for (const e of all) {
-      const k = String(e.key)
-      const meta = e.store === 'meta'
-      if (meta && (k === 'pin' || k === 'bio' || k.startsWith('sync:state'))) { dels.push({ store: 'meta', key: e.key }); continue }
-      if (meta && db.CLEAR_META.has(k)) continue // en clair (en-tête, dossier choisi) : l'en-tête est remplacé plus bas
+    const stores: db.StoreName[] = ['meta', 'notes', 'versions', 'assets']
+    let n = 0, all = 0
+    for (const s of stores) all += (await db.rawKeys(s)).length
+    // lu et rechiffré un par un : une seule copie du coffre en mémoire, celle qui sera écrite (0.3.13, avant : trois)
+    for (const store of stores) await db.scanRaw(store, async (key, rec) => {
+      const k = String(key), meta = store === 'meta'
+      if (meta && (k === 'pin' || k === 'bio' || k.startsWith('sync:state'))) { dels.push({ store, key }); return }
+      if (meta && db.CLEAR_META.has(k)) return // en clair (en-tête, dossier choisi) : l'en-tête est remplacé plus bas
       // un enregistrement illisible avec l'ancienne clé (abîmé) arrête tout : rien n'est écrit
-      const value = await db.openRecord(e.store, e.rec, meta ? e.key : undefined, oldKey)
-      puts.push({ store: e.store, key: e.key, rec: await db.sealRecord(e.store, value, meta ? e.key : undefined, newKey) })
-      if (++n % 50 === 0) progress?.(n, all.length)
-    }
+      const value = await db.openRecord(store, rec, meta ? key : undefined, oldKey)
+      puts.push({ store, key, rec: await db.sealRecord(store, value, meta ? key : undefined, newKey) })
+      if (++n % 50 === 0) progress?.(n, all)
+    })
     puts.push({ store: 'meta', key: 'vault', rec: h })
     // la nouvelle clé de secours est gardée (chiffrée) jusqu'à ce qu'elle ait été montrée : si Trame est
     // fermée avant la fin du remplacement, elle est montrée à la prochaine ouverture (voir pendingRecovery)
     puts.push({ store: 'meta', key: PENDING_REC, rec: await db.sealRecord('meta', K.formatRecovery(code), PENDING_REC, newKey) })
     await db.rawTransaction(puts, dels)
-    progress?.(all.length, all.length)
+    progress?.(all, all)
     db.setKey(newKey)
     this.master.fill(0)
     this.master = master

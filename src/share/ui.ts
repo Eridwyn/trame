@@ -281,7 +281,11 @@ export function askNewPassword(): Promise<string | null> {
 
 /** Ouvre un partage reçu (.trame) : mot de passe, aperçu, puis import sans rien écraser. */
 export async function importPackage(app: App, file: File) {
-  const bytes = await file.arrayBuffer()
+  let bytes: ArrayBuffer
+  try { bytes = await file.arrayBuffer() } catch {
+    await dialog({ title: 'Partage illisible', body: 'Ce fichier n’a pas pu être lu : il a été déplacé, ou il est trop gros pour la mémoire de cet appareil. Essaie sur un ordinateur, ou demande un partage avec moins de notes.', cancel: false })
+    return
+  }
   let r: Awaited<ReturnType<typeof readPackage>> = 'bad-password'
   let first = true
   while (r === 'bad-password') {

@@ -310,7 +310,7 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .tr-media{position:relative;margin:10px 0;max-width:100%;width:fit-content}
 .tr-media[data-align="center"]{margin-left:auto;margin-right:auto}
 .tr-media[data-align="right"]{margin-left:auto}
-.tr-media[style*="width"] img{width:100%}
+.tr-media[style*="width"] :is(img,video){width:100%}
 .tr-media img{max-width:100%;display:block;border-radius:10px;box-shadow:var(--shadow);cursor:default}
 .tr-drawing img{background:#fff;cursor:pointer}
 .tr-media.small{max-width:45%}
@@ -489,6 +489,7 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 /* ---------- coffre : écrans de création / ouverture ---------- */
 .lock-screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);z-index:1000;padding:20px;overflow:auto}
 .lock-veil{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--text);z-index:3000;font-size:1.1rem;padding:20px;text-align:center}
+.lock-stuck{max-width:520px}.lock-stuck p{margin:0 0 12px}
 .lock-card{width:min(440px,100%);background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:28px 30px;box-shadow:0 10px 40px rgba(20,20,60,.12)}
 .lock-card h2{margin:6px 0 10px;font-size:20px}
 .lock-card p{color:var(--muted);line-height:1.5;font-size:14px;margin:0 0 14px}
@@ -1404,7 +1405,7 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 
 /* 0.3.11 : fermeture de Trame.exe (version « B » choisie) : l'appli floutée derrière, sans cadre ; le logo se
    tisse au centre, une phrase dessous, « Fermer sans attendre » discret */
-.cl-ov{z-index:400;cursor:progress;background:color-mix(in srgb,var(--t-bg,var(--bg)) 55%,transparent);backdrop-filter:blur(14px) saturate(.9);-webkit-backdrop-filter:blur(14px) saturate(.9);animation:cl-in .25s ease-out both}
+.cl-ov{z-index:400;cursor:progress;background:color-mix(in srgb,var(--t-bg,var(--bg)) 55%,transparent);backdrop-filter:blur(14px) saturate(.9);animation:cl-in .25s ease-out both}
 @keyframes cl-in{from{opacity:0}}
 .cl-box{cursor:default;text-align:center;color:var(--t-text,var(--text));max-width:min(520px,90vw);padding:20px}
 .cl-logo{width:120px;height:120px;display:block;margin:0 auto 22px;overflow:visible}

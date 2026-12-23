@@ -24,8 +24,7 @@ export async function readTrimmed(): Promise<Trimmed> {
 }
 
 /** Ce qu'on garde d'une version retirée (sans son texte). */
-export function trimEntry(v: Version): TrimmedVersion & { noteId: string } {
-  const a = refsOf(v.doc)
+export function trimEntry(v: Version, a = refsOf(v.doc)): TrimmedVersion & { noteId: string } {
   return { noteId: v.noteId, t: v.t, saved: savedAt(v), title: v.title, why: v.why, ...(a.length ? { a } : {}) }
 }
 

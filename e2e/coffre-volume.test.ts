@@ -4,7 +4,7 @@ import * as db from '../src/store/db'
 import { NoteStore } from '../src/store/notes'
 import { Vault } from '../src/store/vault'
 import { prepare } from '../src/store/assets'
-import { makeZipBackup, readZipBackup } from '../src/store/backup'
+import { makeZipBackup, openZipBackup } from '../src/store/backup'
 it.skipIf(!process.env.E2E)('volume réel', async () => {
   const s = new NoteStore(); await s.load()
   const assets = []
@@ -17,9 +17,9 @@ it.skipIf(!process.env.E2E)('volume réel', async () => {
   let t = Date.now(); await v.create('pw'); const enc = Date.now() - t
   t = Date.now(); const s2 = new NoteStore(); await s2.load(); const load = Date.now() - t
   t = Date.now(); const zip = await makeZipBackup(v); const zt = Date.now() - t
-  t = Date.now(); const c = await readZipBackup(await zip.arrayBuffer(), v); const rt = Date.now() - t
+  t = Date.now(); const c = await openZipBackup(zip, v); if (typeof c === 'object') await c.restore(); const rt = Date.now() - t
   console.log(`chiffrement initial ${enc} ms ; chargement ${load} ms ; zip ${(zip.size / 1e6).toFixed(1)} Mo en ${zt} ms ; relecture ${rt} ms`)
-  expect(typeof c === 'object' && c.notes.length).toBe(42)
+  expect(typeof c === 'object' && c.notes).toBe(42)
   expect(s2.active.length).toBe(42)
   void db
 }, 300000)

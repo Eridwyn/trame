@@ -71,34 +71,36 @@ export const planBytes = (p: LightenPlan) => p.versionBytes + p.assetBytes
  * `sent` (une synchro est réglée) : la version est-elle déjà dans le stockage synchronisé ? Sinon elle est gardée.
  */
 export async function planLighten(keep: number, memory: unknown[] = [], sent?: (key: [string, number], rec: unknown) => Promise<boolean>): Promise<LightenPlan> {
-  const raw = await db.rawEntries('versions')
-  const all: { v: Version; size: number; key: [string, number]; rec: unknown }[] = []
-  for (const { key, rec } of raw) {
-    try { all.push({ v: await db.openRecord<Version>('versions', rec), size: rawSize(rec), key: key as [string, number], rec }) } catch (e) {
+  // 0.3.13 : l'historique est lu par petits paquets ; on n'en garde que de quoi choisir (dates, titre, fichiers), pas les textes
+  const all: { v: Version; refs: string[]; size: number; key: [string, number] }[] = []
+  await db.scanRaw('versions', async (key, rec) => {
+    try {
+      const v = await db.openRecord<Version>('versions', rec)
+      all.push({ v: { ...v, doc: { type: 'doc' } }, refs: [...refsOf(v.doc)], size: rawSize(rec), key: key as [string, number] })
+    } catch (e) {
+      if (e instanceof db.LockedError) throw e
       console.warn('Trame : version illisible, gardée', e) // jamais effacée faute de pouvoir la lire
     }
-  }
+  })
   const dropSet = new Set(versionsToTrim(all.map((x) => x.v), keep))
   let waiting = 0
   if (sent) {
     for (const x of all) {
       if (!dropSet.has(x.v)) continue
       let ok = false
-      try { ok = await sent(x.key, x.rec) } catch (e) { console.warn('Trame : version non vérifiée dans le stockage synchronisé, gardée', e) }
+      try { ok = await sent(x.key, await db.rawGet('versions', x.key)) } catch (e) { console.warn('Trame : version non vérifiée dans le stockage synchronisé, gardée', e) }
       if (!ok) { dropSet.delete(x.v); waiting++ }
     }
   }
   const dropped = all.filter((x) => dropSet.has(x.v))
-  const kept = all.filter((x) => !dropSet.has(x.v))
   // fichiers joints que seules les versions retirées utilisent
-  const candidates = new Set<string>()
-  for (const x of dropped) for (const r of refsOf(x.v.doc)) candidates.add(r)
+  const candidates = new Set(dropped.flatMap((x) => x.refs))
   const plan: LightenPlan = {
-    keep, drop: dropped.map((x) => x.key), marks: dropped.map((x) => trimEntry(x.v)), versions: dropped.length, rescued: all.filter((x) => isRescue(x.v)).length, waiting,
+    keep, drop: dropped.map((x) => x.key), marks: dropped.map((x) => trimEntry(x.v, x.refs)), versions: dropped.length, rescued: all.filter((x) => isRescue(x.v)).length, waiting,
     versionBytes: dropped.reduce((n, x) => n + x.size, 0), assets: [], assetBytes: 0,
   }
   if (candidates.size) {
-    const still = await usedElsewhere(kept.map((x) => x.v), memory)
+    const still = await usedElsewhere(all.filter((x) => !dropSet.has(x.v)).flatMap((x) => x.refs), memory)
     for (const id of candidates) {
       if (still.has(id)) continue
       const rec = await db.rawGet('assets', id).catch(() => undefined)
@@ -110,12 +112,11 @@ export async function planLighten(keep: number, memory: unknown[] = [], sent?: (
   return plan
 }
 
-/** Fichiers joints utilisés par les notes, les réglages, ces versions et ce qui est en mémoire. */
-async function usedElsewhere(versions: Version[], memory: unknown[]): Promise<Set<string>> {
-  const used = new Set<string>()
-  for (const n of await db.getAll<Note>('notes')) for (const r of refsOf(n)) used.add(r)
-  for (const e of await db.entries('meta')) if (!db.CLEAR_META.has(String(e.key))) for (const r of refsOf(e.value)) used.add(r)
-  for (const v of versions) for (const r of refsOf(v.doc)) used.add(r)
+/** Fichiers joints utilisés par les notes, les réglages, les versions gardées (leurs fichiers) et ce qui est en mémoire. */
+async function usedElsewhere(versions: string[], memory: unknown[]): Promise<Set<string>> {
+  const used = new Set<string>(versions)
+  await db.scan<Note>('notes', (n) => { for (const r of refsOf(n)) used.add(r) })
+  await db.scan('meta', (v, k) => { if (!db.CLEAR_META.has(String(k))) for (const r of refsOf(v)) used.add(r) })
   for (const m of memory) for (const r of refsOf(m)) used.add(r)
   return used
 }

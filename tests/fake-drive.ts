@@ -18,7 +18,7 @@ export class FakeDrive {
   private stamp() { return new Date(Date.UTC(2026, 11, 14) + ++this.clock * 1000).toISOString() }
   /** vrai md5, comme Google (la synchro le compare à celui de ses enveloppes) */
   private md5(d: Uint8Array) { return createHash('md5').update(d).digest('hex') + ':' + d.length }
-  private meta(f: F) { return { id: f.id, name: f.name, md5Checksum: f.mime === 'folder' ? undefined : this.md5(f.data).split(':')[0], size: String(f.data.length), modifiedTime: f.modifiedTime } }
+  private meta(f: F) { return { id: f.id, name: f.name, md5Checksum: f.mime === 'folder' ? undefined : this.md5(f.data).split(':')[0], size: String(f.data.length), modifiedTime: f.modifiedTime, trashed: f.trashed } }
   private resp(status: number, body?: unknown) { return new Response(body === undefined ? null : body instanceof Uint8Array ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }) }
 
   fetch: typeof fetch = async (input, init = {}) => {

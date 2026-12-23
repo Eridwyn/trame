@@ -169,7 +169,7 @@ try {
   // ---------------------------------------------------------------- bandeau d'arrêt de synchro (comme safetyStop)
   const banner = async () => page.evaluate(() => {
     const b = window.trame.banner('', 'error', 'syncSafety')
-    b.append('⚠ Synchro arrêtée par sécurité avec « NAS » : elle voudrait supprimer 120 fichiers dans le stockage d’un coup. Si l’endroit est incomplet (non monté, en cours de copie), attends et réessaie. ')
+    b.append('⚠ Synchro arrêtée par sécurité avec « NAS » : elle voudrait supprimer 120 fichiers (12 notes, 100 anciennes versions, 8 images ou fichiers joints) à cet endroit, parce qu’ils ne sont plus dans Trame sur cet appareil. Vérifie d’abord que tes notes sont toutes là ; s’il en manque, ne supprime rien. ')
     const mk = (t, c) => Object.assign(document.createElement('button'), { className: c, type: 'button', textContent: t })
     b.append(mk('Réessayer', 'btn small'), ' ', mk('Supprimer ces 120 fichiers', 'btn small danger'))
     const d = b.querySelector('.danger'), s = getComputedStyle(d)
@@ -207,7 +207,7 @@ try {
   await axe('téléphone : note + barre d’outils', pp)
   const b2 = await pp.evaluate(() => {
     const b = window.trame.banner('', 'error', 'syncSafety')
-    b.append('⚠ Synchro arrêtée par sécurité avec « NAS » : elle voudrait supprimer 120 fichiers dans le stockage d’un coup. Si l’endroit est incomplet (non monté, en cours de copie), attends et réessaie. ')
+    b.append('⚠ Synchro arrêtée par sécurité avec « NAS » : elle voudrait supprimer 120 fichiers (12 notes, 100 anciennes versions, 8 images ou fichiers joints) à cet endroit, parce qu’ils ne sont plus dans Trame sur cet appareil. Vérifie d’abord que tes notes sont toutes là ; s’il en manque, ne supprime rien. ')
     const mk = (t, c) => Object.assign(document.createElement('button'), { className: c, type: 'button', textContent: t })
     b.append(mk('Réessayer', 'btn small'), ' ', mk('Supprimer ces 120 fichiers', 'btn small danger'))
     const t = document.createRange(); t.selectNodeContents(b.firstChild)

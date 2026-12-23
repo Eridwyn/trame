@@ -130,6 +130,25 @@ pub fn lister(racine: &Path) -> std::io::Result<Vec<Fichier>> {
     Ok(out)
 }
 
+/// Donne son nom définitif à un fichier écrit à côté. Sous Windows, un antivirus ou SynologyDrive peut le tenir
+/// une fraction de seconde : on réessaie. En cas d'échec, le fichier temporaire est effacé.
+pub fn renommer(tmp: &Path, cible: &Path) -> std::io::Result<()> {
+    let mut essais = 0;
+    loop {
+        match std::fs::rename(tmp, cible) {
+            Ok(()) => return Ok(()),
+            Err(_) if essais < 8 => {
+                essais += 1;
+                std::thread::sleep(std::time::Duration::from_millis(60 * essais));
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(tmp);
+                return Err(e);
+            }
+        }
+    }
+}
+
 pub fn ecrire(racine: &Path, nom: &str, data: &[u8]) -> std::io::Result<String> {
     use std::io::Write;
     let cible = racine.join(nom);
@@ -142,22 +161,7 @@ pub fn ecrire(racine: &Path, nom: &str, data: &[u8]) -> std::io::Result<String> 
         f.write_all(data)?;
         f.sync_all()?;
     }
-    // sous Windows, un antivirus ou SynologyDrive peut tenir le fichier une fraction de seconde
-    let mut essais = 0;
-    loop {
-        match std::fs::rename(&tmp, &cible) {
-            Ok(()) => break,
-            Err(e) if essais < 8 => {
-                essais += 1;
-                let _ = e;
-                std::thread::sleep(std::time::Duration::from_millis(60 * essais));
-            }
-            Err(e) => {
-                let _ = std::fs::remove_file(&tmp);
-                return Err(e);
-            }
-        }
-    }
+    renommer(&tmp, &cible)?;
     empreinte(&cible)
 }
 
@@ -260,32 +264,30 @@ pub async fn choisir_dossier(app: tauri::AppHandle, lieux: State<'_, Lieux>, cho
     Ok(Some(InfoDossier { chemin: lieux.portable(&p), coffre: p.join("coffre.json").is_file(), vide }))
 }
 
-/// « Enregistrer sous » (sauvegarde .zip ou clé de secours .txt, 0.3.10) : la fenêtre de Windows s'ouvre dans le dernier dossier
-/// utilisé (en-tête x-dossier), avec le nom proposé (x-nom). Rend le chemin choisi, ou rien si on annule.
+/// Clé de secours .txt : « Enregistrer sous » puis écriture d'un coup. Dernier dossier utilisé (en-tête x-dossier),
+/// nom proposé (x-nom). Rend le chemin choisi, ou rien si on annule. (Sauvegarde .zip : voir sauvegarde.rs.)
 #[tauri::command]
-pub async fn enregistrer_sous(app: tauri::AppHandle, request: Request<'_>) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
+pub async fn enregistrer_sous(window: tauri::WebviewWindow, request: Request<'_>) -> Result<Option<String>, String> {
     let InvokeBody::Raw(data) = request.body() else { return Err("contenu attendu en binaire".into()) };
     let h = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(decoder);
-    let nom = h("x-nom").unwrap_or_else(|| "trame-sauvegarde.zip".into());
-    // seulement deux sortes de fichiers : sauvegarde .zip ou clé de secours .txt
-    let (titre, filtre, ext) = if h("x-ext").as_deref() == Some("txt") {
-        ("Enregistrer la clé de secours", "Texte", "txt")
-    } else {
-        ("Enregistrer la sauvegarde", "Sauvegarde Trame", "zip")
-    };
-    let mut d = app.dialog().file().set_title(titre).set_file_name(&nom).add_filter(filtre, &[ext]);
-    if let Some(dir) = h("x-dossier").map(PathBuf::from).filter(|p| p.is_dir()) {
+    let nom = h("x-nom").unwrap_or_else(|| "trame-cle-de-secours.txt".into());
+    let Some(p) = demander_ou(&window, "Enregistrer la clé de secours", ("Texte", "txt"), &nom, h("x-dossier")).await? else { return Ok(None) };
+    // écrit à côté puis renomme : une coupure ne laisse pas un fichier à moitié écrit sous le nom choisi
+    let tmp = p.with_extension("txt.partiel");
+    std::fs::write(&tmp, data).map_err(err)?;
+    renommer(&tmp, &p).map_err(err)?;
+    Ok(Some(p.to_string_lossy().into_owned()))
+}
+
+/// La fenêtre « Enregistrer sous » de Windows, rattachée à celle de Trame (jamais cachée derrière).
+pub async fn demander_ou(window: &tauri::WebviewWindow, titre: &str, (filtre, ext): (&str, &str), nom: &str, dossier: Option<String>) -> Result<Option<PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut d = window.dialog().file().set_parent(window).set_title(titre).set_file_name(nom).add_filter(filtre, &[ext]);
+    if let Some(dir) = dossier.map(PathBuf::from).filter(|p| p.is_dir()) {
         d = d.set_directory(dir);
     }
     let choix = tauri::async_runtime::spawn_blocking(move || d.blocking_save_file()).await.map_err(|e| e.to_string())?;
-    let Some(choix) = choix else { return Ok(None) };
-    let p = choix.into_path().map_err(|e| e.to_string())?;
-    // écrit à côté puis renomme : une coupure ne laisse pas un .zip à moitié écrit sous le nom choisi
-    let tmp = p.with_extension(format!("{ext}.partiel"));
-    std::fs::write(&tmp, data).map_err(err)?;
-    std::fs::rename(&tmp, &p).map_err(err)?;
-    Ok(Some(p.to_string_lossy().into_owned()))
+    choix.map(|c| c.into_path().map_err(|e| e.to_string())).transpose()
 }
 
 #[tauri::command]

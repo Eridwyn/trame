@@ -19,15 +19,18 @@ export function loadNoteCss(): Promise<string> {
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 export const anchor = (id: string) => 'n-' + id.replace(/[^\w-]/g, '_')
 
-/** Les règles de mise en forme des notes, reprises de l'appli (le thème sombre suit celui de l'appareil). */
+/** Règles de l'appli reprises dans une page : celles de `.editor`, et celles des morceaux de note écrites sans `.editor` devant (encadrés, pièces jointes, liens entre notes, police d'un passage). */
+const NOTE_RULE = /(^|,)\s*(\.(editor|callout)\b|a\.(pdfatt|notelink)\b|\[data-font=)/
+
+/** Les règles de mise en forme des notes, reprises de l'appli (le thème sombre suit celui de l'appareil, à l'écran seulement : le papier et le PDF restent clairs). Un oubli ici fait échouer e2e/exports.mjs. */
 export function noteCss(css = appCss ?? ''): string {
   const out: string[] = []
   const re = /([^{}]+)\{([^{}]*)\}/g
   for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '').matchAll(re)) {
     const sel = m[1].trim()
     if (sel === ':root') out.push(`:root{${m[2]}}`)
-    else if (sel === '[data-theme="dark"]') out.push(`@media (prefers-color-scheme:dark){:root{${m[2]}}}`)
-    else if (/(^|,)\s*\.editor\b/.test(sel) && !/ProseMirror|is-editor-empty|selectedCell|column-resize|resize-cursor/.test(sel)) out.push(`${sel}{${m[2]}}`)
+    else if (sel === '[data-theme="dark"]') out.push(`@media screen and (prefers-color-scheme:dark){:root{${m[2]}}}`)
+    else if (NOTE_RULE.test(sel) && !/ProseMirror|is-editor-empty|selectedCell|column-resize|resize-cursor/.test(sel)) out.push(`${sel}{${m[2]}}`)
   }
   return out.join('\n')
 }
@@ -35,7 +38,7 @@ export function noteCss(css = appCss ?? ''): string {
 const PAGE_CSS = `
 /* texte en noir ou en blanc : lisible sur le fond de la page (clair, ou sombre selon l'appareil) */
 .editor :is(span[style^="color: #ffffff"],span[style*="; color: #ffffff"],span[style^="color: rgb(255, 255, 255)"],span[style*="; color: rgb(255, 255, 255)"]){color:var(--text)!important}
-@media (prefers-color-scheme:dark){.editor :is(span[style^="color: #000000"],span[style*="; color: #000000"],span[style^="color: rgb(0, 0, 0)"],span[style*="; color: rgb(0, 0, 0)"]){color:var(--text)!important}}
+@media screen and (prefers-color-scheme:dark){.editor :is(span[style^="color: #000000"],span[style*="; color: #000000"],span[style^="color: rgb(0, 0, 0)"],span[style*="; color: rgb(0, 0, 0)"]){color:var(--text)!important}}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-size:15px}
 .wrap{display:flex;min-height:100vh}
@@ -55,13 +58,25 @@ section>.meta{color:var(--muted);font-size:13px;margin-bottom:18px}
 .back{margin-top:28px;padding-top:12px;border-top:1px solid var(--border);font-size:13.5px;color:var(--muted)}
 .back a{color:var(--accent)}
 main .editor{min-height:0}
-.editor img{max-width:100%;height:auto;border-radius:8px}
-.editor img.center{display:block;margin:8px auto}.editor img.right{display:block;margin:8px 0 8px auto}
-.editor figure{margin:10px 0}.editor figcaption{color:var(--muted);font-size:13px;text-align:center}
-.editor video{max-width:100%}
-.editor .notelink{background:var(--accent-soft);border-radius:5px;padding:0 5px;text-decoration:none}
-.editor .notelink.off{color:var(--muted);background:var(--hover);cursor:help}
-.editor .pdfatt,.editor .yt{display:inline-block;border:1px solid var(--border);border-radius:9px;padding:6px 12px;text-decoration:none;margin:4px 0}
+.editor :is(img,video){display:block;max-width:100%;height:auto;margin:10px 0;border-radius:10px}
+.editor img{box-shadow:var(--shadow)}
+.editor img.ink{background:#fff}
+.editor img.small,.editor figure:has(>img.small){max-width:45%}
+.editor img.center,.editor figure:has(>img.center){margin-left:auto;margin-right:auto}
+.editor img.right,.editor figure:has(>img.right){margin-left:auto}
+.editor figure{margin:10px 0;width:fit-content;max-width:100%}
+.editor figure>img{margin:0;max-width:100%}
+.editor figcaption{color:var(--muted);font-size:13px;font-style:italic;padding:4px 2px 0}
+.editor figure:has(>img.center)>figcaption,.editor .imgrow figcaption{text-align:center}
+.editor .imgrow>:is(img,figure){margin:0;width:auto!important;max-width:100%}
+.editor .imgrow>img[style*="width"]{width:100%!important}
+.editor .raw img{display:inline;margin:0;border-radius:0;box-shadow:none}
+/* bloc dépliant : tout est montré, avec la flèche et le retrait de la note */
+.editor .tr-toggle{position:relative;padding-left:1.6em;margin:.35em 0}
+.editor .tr-toggle::before{content:"▾";position:absolute;left:.3em;top:.1em;color:var(--muted)}
+.editor .tr-toggle>:first-child{margin-top:0}
+.editor .notelink.off{color:var(--muted);background:var(--hover);border-radius:6px;padding:0 6px;cursor:help}
+.editor .yt{display:inline-block;border:1px solid var(--border);border-radius:9px;padding:6px 12px;text-decoration:none;margin:4px 0}
 /* audit 0.3.8 : une seule case par tâche (celle de Tiptap), texte sur la même ligne, case en lecture seule */
 .editor ul[data-type="taskList"]{list-style:none;padding-left:4px}
 .editor li[data-checked]{list-style:none;display:flex;gap:8px;align-items:flex-start}
@@ -79,7 +94,6 @@ main .editor{min-height:0}
 @media print{.editor .tableWrapper{background:none!important;overflow:visible}}
 .editor li[data-checked]>div{flex:1;min-width:0}
 .editor li[data-checked="true"]>div{color:var(--muted);text-decoration:line-through}
-.editor .callout{border-radius:10px;padding:8px 14px;margin:10px 0}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
 .banner{background:var(--accent-soft);border-radius:9px;padding:7px 12px;font-size:13px;margin:0 0 14px}
 .cut{color:var(--muted);font-style:italic}
@@ -92,9 +106,16 @@ main .editor{min-height:0}
   .wrap{display:block} main{padding:0} .foot{display:none}
   main>section,main>section:is(:target,:has(:target)),main:not(:has(:target))>section:first-of-type{display:block;box-shadow:none;border-radius:0;padding:0;max-width:none;break-before:page}
   .back{display:none}
+  /* couleurs de fond de toute la note (encadrés, surlignage, cases de tableau, code…) gardées même si « Graphiques
+     d'arrière-plan » est décoché, le cas par défaut */
+  .editor{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .editor img{box-shadow:none}
+  .editor :is(figure,.imgrow){break-inside:avoid}
+  /* encadrés : pas coupés entre deux pages s'ils tiennent sur une seule, sinon chaque morceau garde ses marges et ses coins */
+  .callout{break-inside:avoid;-webkit-box-decoration-break:clone;box-decoration-break:clone}
   .editor .sommaire.som-pages .som-d{display:block;flex:1;min-width:20px;align-self:baseline;border-bottom:2px dotted var(--muted);opacity:.55;transform:translateY(-3px)}
   .editor .sommaire.som-pages .som-p{display:block;flex:none;min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
-  /* code en foncé sur clair : l'impression retire les fonds, le texte clair du thème serait presque invisible */
+  /* code en foncé sur clair : lisible sur le papier, sans grand aplat d'encre */
   .editor pre{white-space:pre-wrap;background:#f5f6fa!important;color:#1f2333!important;border:1px solid #d3d7e3;break-inside:avoid;
     --hl-key:#7b2fbe;--hl-fn:#1f55c4;--hl-str:#2f6f1e;--hl-num:#a8401a;--hl-com:#5f6680;--hl-meta:#0b6b86;--hl-title:#875a00;--hl-var:#b3261e}
 }`

@@ -21,7 +21,7 @@ const SHOW_AFTER = 300
 const NS = 'http://www.w3.org/2000/svg'
 
 /** Le logo « page tissée », chaque fil prêt à être tiré (pathLength 1 : même vitesse quelle que soit sa longueur). */
-function weave(): SVGSVGElement {
+export function weave(): SVGSVGElement {
   const svg = document.createElementNS(NS, 'svg')
   svg.setAttribute('viewBox', '0 0 64 64'); svg.setAttribute('class', 'cl-logo'); svg.setAttribute('aria-hidden', 'true')
   const el = (tag: string, cls: string, a: Record<string, string | number>) => {

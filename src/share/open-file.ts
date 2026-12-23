@@ -48,8 +48,8 @@ export function wireFileOpening(app: App, ready: Promise<unknown>) {
     const f = e.dataTransfer!.files[0]
     if (!f) return
     // un paquet renommé : on le reconnaît à son contenu
-    void f.arrayBuffer().then((b) => {
-      if (isPackage(b)) open(f)
+    void isPackage(f).then((yes) => {
+      if (yes) open(f)
       else toast('Pour importer ce fichier : ⇪ Importer, ou dépose-le dans une note')
     })
   })

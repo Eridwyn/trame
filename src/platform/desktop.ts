@@ -87,13 +87,42 @@ export async function pickNativeFolder(): Promise<string | null> {
   return info.coffre || info.vide ? info.chemin : info.chemin.replace(/[\\/]*$/, '/Trame-coffre')
 }
 
-/** « Enregistrer sous » de Windows (sauvegarde .zip, clé de secours .txt) : rend le chemin choisi, ou null si annulé. Retient le dossier. */
-export async function saveFileAs(name: string, blob: Blob, ext: 'zip' | 'txt' = 'zip'): Promise<string | null> {
-  const DIR = ext === 'zip' ? 'trame-dossier-sauvegarde' : 'trame-dossier-cle'
-  const dir = localStorage.getItem(DIR) ?? ''
-  const path = await invoke<string | null>('enregistrer_sous', new Uint8Array(await blob.arrayBuffer()), { 'x-nom': encodeURIComponent(name), 'x-ext': ext, ...(dir ? { 'x-dossier': encodeURIComponent(dir) } : {}) })
-  if (path) { try { localStorage.setItem(DIR, path.replace(/[\\/][^\\/]*$/, '')) } catch { /* rien */ } }
+const parentOf = (path: string) => path.replace(/[\\/][^\\/]*$/, '')
+/** Dossier du dernier « Enregistrer sous » de cette sorte. */
+const lastDir = (key: string): Record<string, string> => { const d = localStorage.getItem(key); return d ? { dossier: d } : {} }
+const keepDir = (key: string, path: string) => { try { localStorage.setItem(key, parentOf(path)) } catch { /* rien */ } }
+
+/** « Enregistrer sous » de Windows pour un petit texte (clé de secours .txt) : rend le chemin choisi, ou null si annulé. */
+export async function saveTextAs(name: string, blob: Blob): Promise<string | null> {
+  const DIR = 'trame-dossier-cle'
+  const { dossier } = lastDir(DIR)
+  const path = await invoke<string | null>('enregistrer_sous', new Uint8Array(await blob.arrayBuffer()), { 'x-nom': encodeURIComponent(name), ...(dossier ? { 'x-dossier': encodeURIComponent(dossier) } : {}) })
+  if (path) keepDir(DIR, path)
   return path
+}
+
+/** Un fichier choisi dans « Enregistrer sous », écrit morceau par morceau. Rien n'existe sous ce nom avant `finish`. */
+export interface SaveTarget {
+  where: string
+  write(b: Uint8Array<ArrayBuffer>): Promise<void>
+  /** `bytes` : taille attendue, vérifiée sur le disque avant de donner son nom au fichier */
+  finish(bytes: number): Promise<void>
+  abort(): Promise<void>
+}
+
+/** Sauvegarde .zip : la fenêtre de Windows s'ouvre tout de suite, le contenu suit. null : annulé. */
+export async function openBackupFile(name: string): Promise<SaveTarget | null> {
+  const DIR = 'trame-dossier-sauvegarde'
+  const r = await invoke<{ id: number; chemin: string } | null>('sauvegarde_ouvrir', { nom: name, ...lastDir(DIR) })
+  if (!r) return null
+  keepDir(DIR, r.chemin)
+  const say = (e: unknown) => { throw new Error(String(e)) }
+  return {
+    where: r.chemin,
+    write: (b) => invoke<void>('sauvegarde_ecrire', b, { 'x-id': String(r.id) }).catch(say),
+    finish: (octets) => invoke<void>('sauvegarde_finir', { id: r.id, octets }).catch(say),
+    abort: () => invoke<void>('sauvegarde_abandonner', { id: r.id }).catch((e) => console.warn('Trame : sauvegarde abandonnée', e)),
+  }
 }
 
 /**
@@ -106,6 +135,8 @@ export async function onClose(save: (ui?: CloseUi) => Promise<void>, limit: () =
   // « Quitter » dans la barre des tâches : même chemin que la fermeture (on enregistre), sans se ranger
   const { listen } = await import('@tauri-apps/api/event')
   let quitting = false
+  /** fermeture déjà en cours : un deuxième clic sur la croix ne doit pas la couper (un dessin s'enregistre peut-être) */
+  let closing = false
   await listen('trame-quitter', () => { keepInTray = false; quitting = true; void getCurrentWindow().close() })
   // 0.3.12 : notes ouvertes à part. Fermer cette fenêtre la cache (elle seule enregistre) ; la dernière note fermée
   // ferme Trame, même coffre verrouillé
@@ -114,6 +145,7 @@ export async function onClose(save: (ui?: CloseUi) => Promise<void>, limit: () =
     if (!keepInTray && !(await apart()).length && !(await getCurrentWindow().isVisible())) void getCurrentWindow().close()
   })
   await getCurrentWindow().onCloseRequested(async (e) => {
+    if (closing) { e.preventDefault(); return }
     // « Changer toutes les clés » en cours : on ne ferme pas (la nouvelle clé de secours n'est pas encore montrée)
     const busy = critical()
     if (busy) { e.preventDefault(); void getCurrentWindow().show(); toast(busy, 8000); return }
@@ -127,6 +159,7 @@ export async function onClose(save: (ui?: CloseUi) => Promise<void>, limit: () =
       await solo?.closeAll().catch((x) => console.error('Trame : fermeture des notes à part', x))
       for (const note of await apart()) await invoke('fenetre_fermer', { note }).catch(() => undefined) // coffre verrouillé : rien à y enregistrer
     }
+    closing = true
     const ms = limit() // lu avant : un dessin ouvert demande plus de temps
     const { closingWindow } = await import('../ui/closing')
     const ui = closingWindow(places(), drawing())
@@ -136,7 +169,7 @@ export async function onClose(save: (ui?: CloseUi) => Promise<void>, limit: () =
     await Promise.race([saving, new Promise((r) => setTimeout(r, ms)), ui.skip])
     if (!saved) console.info('Trame : fermeture sans attendre la fin de l’envoi')
     // partages en cours : la fenêtre se range dans la barre des tâches, Trame continue de les servir
-    if (keepInTray) { e.preventDefault(); ui.close(); await getCurrentWindow().hide() }
+    if (keepInTray) { closing = false; e.preventDefault(); ui.close(); await getCurrentWindow().hide() }
   })
 }
 

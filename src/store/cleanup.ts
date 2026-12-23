@@ -5,15 +5,24 @@
  */
 import * as db from './db'
 import type { Asset } from './assets'
+import type { Version } from '../model'
 
 const REF = /asset:([0-9a-f]{40})/g
 export const GRACE_DAYS = 7
 
-export async function usedAssets(extra: unknown[] = []): Promise<Set<string>> {
+/** `without` : versions à ne pas compter (clés `noteId\u0000t`). */
+export async function usedAssets(extra: unknown[] = [], without?: Set<string>): Promise<Set<string>> {
   const used = new Set<string>()
   const scan = (x: unknown) => { for (const m of JSON.stringify(x).matchAll(REF)) used.add(m[1]) }
-  for (const s of ['notes', 'versions'] as db.StoreName[]) for (const r of await db.getAll(s)) scan(r)
-  for (const e of await db.entries('meta')) if (!db.CLEAR_META.has(String(e.key))) scan(e.value)
+  // 0.3.13 : lues par petits paquets (tout l'historique en mémoire d'un coup pouvait faire planter l'appli). Si la
+  // base change pendant la lecture, on relit : une note modifiée derrière nous peut utiliser un fichier de plus.
+  for (let pass = 0; pass < 3; pass++) {
+    const mark = db.changeMark('notes') + db.changeMark('versions')
+    await db.scan('notes', scan)
+    await db.scan<Version>('versions', (v) => { if (!without?.has(`${v.noteId}\u0000${v.t}`)) scan(v) })
+    if (db.changeMark('notes') + db.changeMark('versions') === mark) break
+  }
+  await db.scan('meta', (v, k) => { if (!db.CLEAR_META.has(String(k))) scan(v) })
   extra.forEach(scan)
   return used
 }

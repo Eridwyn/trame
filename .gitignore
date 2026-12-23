@@ -7,6 +7,7 @@ kit
 e2e/out-*.png
 e2e/out-*.zip
 e2e/out-*.pdf
+e2e/out-*.html
 Trame-donnees
 Coffre
 dist-app

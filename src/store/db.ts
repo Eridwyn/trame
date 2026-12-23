@@ -223,10 +223,39 @@ export async function rawEntries(store: StoreName): Promise<{ key: IDBValidKey; 
   return keys.map((k, i) => ({ key: k, rec: recs[i] }))
 }
 
+/** Quelques enregistrements BRUTS (undefined : effacé entre-temps), sans charger tout le magasin. */
+export async function rawMany(store: StoreName, keys: IDBValidKey[]): Promise<unknown[]> {
+  const d = await openDB()
+  const s = d.transaction(store, 'readonly').objectStore(store)
+  return Promise.all(keys.map((k) => req(s.get(k))))
+}
+
 /** Les clés seules d'un magasin (rien n'est lu ni déchiffré : utile pour les gros fichiers joints). */
 export async function rawKeys(store: StoreName): Promise<IDBValidKey[]> {
   const d = await openDB()
   return req(d.transaction(store, 'readonly').objectStore(store).getAllKeys())
+}
+
+/**
+ * 0.3.13 : passe en revue un magasin par petits paquets, sans jamais l'avoir en entier en mémoire (un gros
+ * historique déchiffré d'un coup peut faire planter l'appli). Un enregistrement effacé en route est sauté.
+ */
+export async function scanRaw(store: StoreName, fn: (key: IDBValidKey, rec: unknown) => unknown, step = store === 'assets' ? 1 : 50): Promise<void> {
+  const keys = await rawKeys(store)
+  for (let i = 0; i < keys.length; i += step) {
+    const part = keys.slice(i, i + step), recs = await rawMany(store, part)
+    for (let j = 0; j < part.length; j++) if (recs[j] !== undefined) await fn(part[j], recs[j])
+  }
+}
+
+/** Le même, chaque enregistrement déchiffré. */
+export async function scan<T>(store: StoreName, fn: (value: T, key: IDBValidKey) => unknown): Promise<void> {
+  const keys = await rawKeys(store), step = store === 'assets' ? 1 : 50
+  for (let i = 0; i < keys.length; i += step) {
+    const part = keys.slice(i, i + step), recs = await rawMany(store, part)
+    const open = await Promise.all(recs.map((r, j) => r === undefined ? undefined : openRecord<T>(store, r, store === 'meta' ? part[j] : undefined)))
+    for (let j = 0; j < part.length; j++) if (recs[j] !== undefined) await fn(open[j] as T, part[j])
+  }
 }
 
 /** Écrit des enregistrements déjà préparés (chiffrés ou en clair), en une transaction. */
@@ -240,16 +269,39 @@ export async function putRaw(store: StoreName, items: { key: IDBValidKey; rec: u
   return p.finally(() => bump(items.map((i) => ({ store, key: i.key }))))
 }
 
-/** Écrit des enregistrements déjà préparés dans plusieurs magasins, et en efface d'autres, en UNE transaction. */
+/** Poids confié d'un coup au navigateur : il recopie chaque enregistrement sur place, l'appli attend pendant ce temps. */
+const GROUP = 8 * 1048576
+
+/**
+ * Écrit des enregistrements déjà préparés dans plusieurs magasins, et en efface d'autres, en UNE transaction.
+ * 0.3.13 : confiés par groupes, le suivant quand le précédent est reçu ; un gros coffre d'un bloc figeait l'appli
+ * près de 2 secondes par Go. Tout ou rien quand même : la transaction ne se termine qu'après le dernier groupe.
+ */
 export async function rawTransaction(puts: { store: StoreName; key: IDBValidKey; rec: unknown }[], dels: { store: StoreName; key: IDBValidKey }[] = []): Promise<void> {
   if (!puts.length && !dels.length) return
   const d = await openDB()
   const stores = [...new Set([...puts.map((p) => p.store), ...dels.map((p) => p.store)])]
   const t = d.transaction(stores, 'readwrite')
   const p = done(t)
+  let thrown: unknown = null
+  let at = 0
+  const next = () => {
+    try {
+      let last: IDBRequest | null = null
+      for (let bytes = 0; at < puts.length && bytes < GROUP; at++) {
+        const x = puts[at], s = t.objectStore(x.store)
+        last = x.store === 'meta' ? s.put(x.rec, x.key) : s.put(x.rec)
+        bytes += 1000 + (isSealed(x.rec) ? x.rec[ENC].byteLength : 0)
+      }
+      if (last && at < puts.length) last.onsuccess = next
+    } catch (e) {
+      thrown = e
+      try { t.abort() } catch { /* déjà terminée */ }
+    }
+  }
   for (const x of dels) t.objectStore(x.store).delete(x.key)
-  for (const x of puts) { const s = t.objectStore(x.store); if (x.store === 'meta') s.put(x.rec, x.key); else s.put(x.rec) }
-  return p.finally(() => bump([...puts, ...dels]))
+  next()
+  return p.catch((e) => { throw thrown ? failed(thrown) : e }).finally(() => bump([...puts, ...dels]))
 }
 
 export async function entries<T>(store: StoreName): Promise<{ key: IDBValidKey; value: T }[]> {

@@ -2,6 +2,7 @@
 import type { App } from '../ui/app'
 import type { Note } from '../model'
 import { h, dialog, toast } from '../ui/dom'
+import { whileWorking } from '../ui/critical'
 import { docxToDoc } from './docs'
 import { clipHtml } from './web'
 import {
@@ -79,10 +80,12 @@ export async function openFolderImport(app: App) {
   const ok = await dialog({ title: '📁 Importer un dossier', body, ok: `Importer ${nNotes} note(s)`, wide: true })
   if (!ok) return
   if (changedBox.checked || unsureBox.checked) plan = planImport(files, known, { withChanged: withChanged || changedBox.checked, withUnsure: unsureBox.checked })
-  await runImport(app, plan, { mode: (mode.value as PdfMode) || 'pages', withOriginal: orig.checked })
+  // 0.3.13 : le verrouillage automatique attend la fin (il coupait un long import, sans le dire)
+  const report = await whileWorking(() => runImport(app, plan, { mode: (mode.value as PdfMode) || 'pages', withOriginal: orig.checked }))
+  await report()
 }
 
-async function runImport(app: App, plan: Plan, pdf: { mode: PdfMode; withOriginal: boolean }) {
+async function runImport(app: App, plan: Plan, pdf: { mode: PdfMode; withOriginal: boolean }): Promise<() => Promise<unknown>> {
   app.commitEditor()
   await app.store.flush()
 
@@ -165,15 +168,15 @@ async function runImport(app: App, plan: Plan, pdf: { mode: PdfMode; withOrigina
     await write()
   } catch (err) {
     panel.remove()
-    await dialog({ title: "L'import s'est arrêté", body: `${err instanceof Error ? err.message : err}. ${made} note(s) déjà importée(s) sont gardées ; relance l'import du même dossier pour reprendre (sans doublon).`, cancel: false })
-    return
+    return () => dialog({ title: "L'import s'est arrêté", body: `${err instanceof Error ? err.message : err}. ${made} note(s) déjà importée(s) sont gardées ; relance l'import du même dossier pour reprendre (sans doublon).`, cancel: false })
   }
   panel.remove()
   // ouvre le dossier importé
   if (made) { app.folder = plan.root || app.folder; app.renderSide() }
   const head = stop ? `Import arrêté : ${made} note(s) importée(s). Relance l'import du même dossier pour reprendre (sans doublon).` : `${made} note(s) importée(s) dans « ${plan.root} » ✅`
-  if (errors.length) {
+  return async () => {
+    if (!errors.length) { toast(head, 6000); return }
     await dialog({ title: '📁 Import terminé', wide: true, cancel: false, body: h('div', { class: 'imp-report' }, h('p', { textContent: head }), h('p', { class: 'warn', textContent: `⚠ ${errors.length} fichier(s) non importé(s) :` }),
       h('ul', { class: 'imp-list' }, ...errors.slice(0, 100).map((x) => h('li', { textContent: `${x.rel} — ${x.why}` })))) })
-  } else toast(head, 6000)
+  }
 }
