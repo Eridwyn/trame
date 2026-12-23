@@ -63,6 +63,18 @@ export const BEFORE_SEEN = '0.3.7'
 export async function whatsNewOnStart(existed = false, store: Pick<Storage, 'getItem' | 'setItem'> = localStorage): Promise<boolean> {
   const seen = store.getItem(SEEN) ?? (existed ? BEFORE_SEEN : null)
   store.setItem(SEEN, version)
+  return showIfNews(seen)
+}
+/**
+ * 0.3.11 : tout premier lancement (rien à montrer) : la version est notée TOUT DE SUITE. Avant, elle l'était
+ * 1,5 s après l'ouverture : un coffre créé puis rouvert dans ce délai était pris pour une mise à jour depuis
+ * la 0.3.7 (« Quoi de neuf » montré à tort). Rend la fonction à lancer plus tard (fenêtre, s'il y a du neuf).
+ */
+export function whatsNewLater(existed = false, store: Pick<Storage, 'getItem' | 'setItem'> = localStorage): () => Promise<boolean> {
+  if (store.getItem(SEEN) === null && !existed) { store.setItem(SEEN, version); return async () => false }
+  return () => whatsNewOnStart(existed, store)
+}
+async function showIfNews(seen: string | null): Promise<boolean> {
   if (!seen || cmpVersion(version, seen) <= 0 || !newsSince(seen).length) return false
   await showWhatsNew(seen)
   return true

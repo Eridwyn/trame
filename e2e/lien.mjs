@@ -4,7 +4,7 @@ import { ouvrirCoffre } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 process.env.VITE_PUBLIC_URL = `http://localhost:${PORT}/`
-const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true }, logLevel: 'error' })
+const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true, hmr: false, watch: null }, logLevel: 'error' })
 await srv.listen()
 const browser = await launch()
 const bctx = await browser.newContext({ viewport: { width: 1200, height: 800 } })

@@ -30,3 +30,21 @@ describe('alignement horizontal dans les tableaux', () => {
     expect(aligns(e)).toEqual([null, null, null, null, null])
   })
 })
+
+describe('tableau centré dans la page (0.3.10)', () => {
+  it('le bouton pose data-align="center" sur le tableau, gardé dans le HTML (PDF, partage) et relu', () => {
+    const e = make()
+    let pos = 0; e.state.doc.descendants((n, p) => { if (n.isText && n.text === '2') pos = p })
+    e.commands.setTextSelection(pos)
+    e.chain().updateAttributes('table', { align: 'center' }).run()
+    expect(e.getAttributes('table').align).toBe('center')
+    expect(e.view.dom.querySelector('table')!.getAttribute('data-align')).toBe('center')
+    const html = e.getHTML()
+    expect(html).toContain('data-align="center"')
+    const e2 = new Editor({ extensions: schemaExtensions(), content: html }); open.push(e2)
+    let t: string | null = null; e2.state.doc.descendants((n) => { if (n.type.name === 'table') t = n.attrs.align })
+    expect(t).toBe('center')
+    e.chain().updateAttributes('table', { align: null }).run()
+    expect(e.getHTML()).not.toContain('data-align')
+  })
+})

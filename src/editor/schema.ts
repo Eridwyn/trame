@@ -307,6 +307,8 @@ const TrameTable = Table.extend({
     return {
       ...this.parent?.(),
       cls: { default: null, parseHTML: (el) => el.getAttribute('class') || null, renderHTML: (a) => (a.cls ? { class: a.cls } : {}) },
+      // 0.3.10 : tableau centré dans la page (largeur ajustée au contenu), gardé dans le PDF et le partage
+      align: { default: null, parseHTML: (el) => (el.getAttribute('data-align') === 'center' ? 'center' : null), renderHTML: (a) => (a.align === 'center' ? { 'data-align': 'center' } : {}) },
     }
   },
 })
@@ -339,10 +341,16 @@ const TrameCodeBlock = CodeBlock.extend({
     return {
       ...this.parent?.(),
       keep: { default: false, parseHTML: (el) => el.classList.contains('pkeep'), renderHTML: (a) => (a.keep ? { class: 'pkeep' } : {}) },
+      // 0.3.10 : choix « ▶ Générer » (accolades décochées, textes devenus variables), voir modules/braces.ts
+      vars: { default: null, parseHTML: (el) => el.getAttribute('data-vars'), renderHTML: (a) => (a.vars ? { 'data-vars': a.vars } : {}) },
+      // 0.3.10 : bloc tiré d'une commande de 🧩 (« ⚡ En commande ») : son id, et l'empreinte du texte posé
+      // (différente : retouché à la main depuis, signalé avant toute mise à jour)
+      cmd: { default: null, parseHTML: (el) => el.getAttribute('data-cmd'), renderHTML: (a) => (a.cmd ? { 'data-cmd': a.cmd } : {}) },
+      cmdSum: { default: null, parseHTML: (el) => el.getAttribute('data-cmd-sum'), renderHTML: (a) => (a.cmdSum ? { 'data-cmd-sum': a.cmdSum } : {}) },
     }
   },
   addProseMirrorPlugins() { return [...(this.parent?.() ?? []), codeColors(this.name)] },
-  addNodeView() { return codeBlockView({ toast: (m) => ctx.toast(m), toCommand: () => ctx.codeToCommand }) as never },
+  addNodeView() { return codeBlockView({ toast: (m) => ctx.toast(m), toCommand: () => ctx.codeToCommand, generate: () => ctx.generateCommand, ask: (title, value) => ctx.ask(title, value) }) as never },
 })
 
 /** Le style rendu d'une marque passe la liste blanche CSS (couleur ou taille venues d'un paquet reçu). */

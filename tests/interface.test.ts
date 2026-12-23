@@ -1,7 +1,8 @@
 /** Lot « Interface et accessibilité » : fenêtres, palettes, toast « Annuler », focus des dossiers, vignettes. */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { askNewPassword } from '../src/share/ui'
-import { palette, buildToolbar } from '../src/ui/toolbar'
+import { palette, buildToolbar, FG_COLORS, myColors, saveMyColors } from '../src/ui/toolbar'
+import { readableOn, saveLink, savedLink } from '../src/ui/backdrop'
 import { Editor } from '@tiptap/core'
 import { schemaExtensions } from '../src/editor/schema'
 import { toast, h, dialog } from '../src/ui/dom'
@@ -9,7 +10,8 @@ import { PRESETS, presetProblem } from '../src/sync/webdav-presets'
 import { wireSideKeys, rekeyFocus } from '../src/ui/sidekeys'
 import { keep, _cache } from '../src/ui/thumbs'
 import { newNoteFolder } from '../src/ui/newfolder'
-import { ACCENTS, BG_COLORS, accentVars, contrast, hexRgb, savedTextWidth, saveTextWidth, applyTextWidth, themePicker } from '../src/ui/themes'
+import { ACCENTS, BG_COLORS, accentVars, contrast, hexRgb, savedTextWidth, saveTextWidth, applyTextWidth } from '../src/ui/themes'
+import { themePicker } from '../src/ui/apparence'
 
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) => {
   const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })
@@ -261,5 +263,43 @@ describe('réglage « Largeur du texte »', () => {
     const again = box.querySelectorAll<HTMLButtonElement>('[aria-label="Largeur du texte des notes"] [role=radio]')
     expect(again[1].getAttribute('aria-checked')).toBe('true')
     expect(document.activeElement).toBe(again[1])
+  })
+})
+
+describe('0.3.10 : couleurs du texte et des liens', () => {
+  it('palette du texte : noir et blanc proposés, « Auto » écrit en toutes lettres', () => {
+    const w = palette('A', 'Couleur du texte', FG_COLORS, vi.fn(), 'fgpal-essai', true, 'Auto')
+    const labels = [...w.querySelectorAll('.pal button')].map((b) => b.getAttribute('aria-label'))
+    expect(labels.slice(0, 2)).toEqual(['Noir', 'Blanc'])
+    expect(w.querySelector('.pal-none')!.textContent).toBe('Auto')
+  })
+
+  it('« Autre couleur » est gardée dans « Mes couleurs », et se retire', () => {
+    localStorage.removeItem('trame-mes-couleurs-essai2')
+    const apply = vi.fn()
+    const w = palette('A', 'Couleur du texte', FG_COLORS, apply, 'essai2', true, 'Auto')
+    document.body.append(w)
+    const input = w.querySelector<HTMLInputElement>('input[type=color]')!
+    input.value = '#123456'; input.dispatchEvent(new Event('change'))
+    expect(apply).toHaveBeenCalledWith('#123456')
+    expect(myColors('essai2')).toEqual(['#123456'])
+    expect(w.querySelector<HTMLElement>('.pal-mine')!.hidden).toBe(false)
+    w.querySelector<HTMLButtonElement>('.pal-del')!.click()
+    expect(myColors('essai2')).toEqual([])
+    expect(w.querySelector<HTMLElement>('.pal-mine')!.hidden).toBe(true)
+    saveMyColors('essai2', Array.from({ length: 14 }, (_, i) => '#0000' + String(i).padStart(2, '0')))
+    expect(myColors('essai2').length).toBe(10)
+  })
+
+  it('couleur des liens : rapprochée juste assez pour se lire sur fond clair et sombre', () => {
+    const light = readableOn('#ffd400', '#f6f7fb'), dark = readableOn('#1e3a8a', '#1c1e2b')
+    expect(contrast(hexRgb(light), hexRgb('#f6f7fb'))).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(hexRgb(dark), hexRgb('#1c1e2b'))).toBeGreaterThanOrEqual(4.5)
+    expect(readableOn('#2563eb', '#f6f7fb')).toBe('#2563eb') // déjà lisible : gardée telle quelle
+    saveLink('#16a34a')
+    expect(savedLink()).toBe('#16a34a')
+    expect(document.documentElement.dataset.lookLink).toBe('1')
+    saveLink('auto')
+    expect(document.documentElement.dataset.lookLink).toBeUndefined()
   })
 })

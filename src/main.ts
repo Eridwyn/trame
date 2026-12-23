@@ -5,6 +5,7 @@ import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
 import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks, reportSmoke } from './platform/desktop'
 import { watchUpdates } from './ui/update'
+import type { CloseUi } from './ui/closing'
 import { updateBadge } from './ui/whatsnew'
 import { askPersist } from './store/persist'
 import { wireFileOpening } from './share/open-file'
@@ -47,14 +48,27 @@ else {
 // audit 0.3.8 v5 (données C1) : le dessin ouvert est d'abord versé dans la note (ou gardé en copie de secours) ;
 // v6 (code-perfs I1) : versé, on attend que la note soit enregistrée (une photo lourde sur un PC lent prend du
 // temps) : la fenêtre attend alors jusqu'à 20 s au lieu de 6
-const saveOnClose = async () => { await app.finishDrawing(4000, 15_000).catch(() => undefined); app.commitEditor(); app.store.writeJournalNow(); await app.store.flush(); await app.sync.syncNow() }
+// 0.3.11 : chaque étape est montrée dans la fenêtre « Trame se ferme… » (closing.ts)
+const saveOnClose = async (ui?: CloseUi) => {
+  const drawing = drawingPending()
+  if (drawing) ui?.step('dessin', 'run')
+  await app.finishDrawing(4000, 15_000).catch(() => undefined)
+  if (drawing) ui?.step('dessin', 'ok')
+  ui?.step('note', 'run')
+  app.commitEditor(); app.store.writeJournalNow(); await app.store.flush()
+  ui?.step('note', 'ok')
+  ui?.step('synchro', 'run', 'Ce que tu as écrit depuis le dernier envoi')
+  const r = await app.sync.closeSync((done, total) => ui?.step('synchro', 'run', `${done} / ${total} fichier${total > 1 ? 's' : ''}`))
+  ui?.step('synchro', r === 'erreur' ? 'warn' : r === 'a-jour' ? 'skip' : 'ok',
+    r === 'a-jour' ? 'Déjà à jour : rien à envoyer' : r === 'erreur' ? 'Pas pu tout envoyer : ce sera fait au prochain lancement' : 'Envoyé')
+}
 const closeLimit = () => drawingPending() ? 20_000 : 6000
 // essais e2e : la fermeture de Trame.exe est rejouée dans le navigateur (e2e/dessin-fermeture.mjs)
 if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') Object.assign(window, { trame: app, trameClose: { save: saveOnClose, limit: closeLimit } })
 
 if (isDesktop()) {
   // Trame.exe : l'appli est dans l'exe (pas de service worker)
-  void onClose(saveOnClose, closeLimit)
+  void onClose(saveOnClose, closeLimit, () => app.sync.rotatePlaces(), drawingPending)
   watchUpdates(app)
 } else {
   const updateSW = registerSW({

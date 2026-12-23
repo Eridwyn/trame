@@ -7,7 +7,7 @@ vi.mock('../src/ui/dom', async (orig) => ({
   dialog: vi.fn(async (o: { title: string }) => { shown.push(o.title); return 'ok' }),
 }))
 
-const { cmpVersion, newsSince, whatsNewOnStart, updateBadge, SEEN, appVersion } = await import('../src/ui/whatsnew')
+const { cmpVersion, newsSince, whatsNewOnStart, whatsNewLater, updateBadge, SEEN, appVersion } = await import('../src/ui/whatsnew')
 const list = (await import('virtual:nouveautes')).default
 
 beforeEach(() => { shown.length = 0; localStorage.clear() })
@@ -74,5 +74,16 @@ describe('quoi de neuf', () => {
     expect(b.textContent).toContain('Nouvelle version')
     updateBadge(null)
     expect(b.hidden).toBe(true)
+  })
+})
+
+describe('0.3.11 : tout premier lancement', () => {
+  it('la version est notée tout de suite : un coffre rouvert aussitôt n’est pas pris pour une mise à jour', async () => {
+    const m = new Map<string, string>()
+    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
+    whatsNewLater(false, store) // premier lancement : la fenêtre n'a pas encore eu le temps de passer
+    expect(store.getItem('trame-vu')).toBe(appVersion)
+    // rouvert dans la foulée (coffre qui existe maintenant) : rien à montrer
+    expect(await whatsNewLater(true, store)()).toBe(false)
   })
 })

@@ -1,7 +1,7 @@
 // Essai des interfaces réseau dans le dessin (fiche, liaisons, vérifications, plan, config) : node e2e/interfaces.mjs
 import { createServer } from 'vite'
 import { ROOT, PORT, launch } from './env.mjs'
-const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true }, logLevel: 'error' }); await srv.listen()
+const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true, hmr: false, watch: null }, logLevel: 'error' }); await srv.listen()
 const b = await launch()
 const p = await b.newPage({ viewport: { width: 1300, height: 850 } })
 const errs = [], fails = []

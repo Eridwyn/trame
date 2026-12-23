@@ -111,6 +111,8 @@ export interface SyncReport {
    * plus ; `password` : le mot de passe choisi ici non plus (c'est celui de l'autre appareil qui compte).
    */
   headerLost: ('recovery' | 'password')[]
+  /** l'ancien coffre (avant « Changer toutes les clés ») a été effacé de cet endroit et remplacé */
+  replaced?: boolean
   /** rien n'avait changé, ni ici ni là-bas : rien n'a été relu */
   quick: boolean
 }
@@ -157,6 +159,10 @@ export interface SyncHooks {
   storeDone?(store: db.StoreName, rep: SyncReport): Promise<void> | void
   /** un premier fichier part ou arrive vraiment (pour n'afficher ⟳ que dans ce cas) */
   busy?(): void
+  /** l'endroit a été listé : nombre de fichiers du coffre, et leur taille totale si connue */
+  listed?(files: number, bytes: number | undefined): void
+  /** « Changer toutes les clés » : effacement de l'ancien coffre, fichiers effacés / total */
+  erasing?(done: number, total: number): void
   /** beaucoup de suppressions d'un coup : la personne les a-t-elle confirmées ? (sinon : MassDeletion) */
   allowMassDeletion?(count: number, where: 'ici' | 'là-bas'): boolean
 }
@@ -395,6 +401,9 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     const remoteList = await st.list()
     const rinfo = new Map(remoteList.filter((f) => f.name === HEADER_FILE || NAME_RE.test(f.name)).map((f) => [f.name, f]))
     const remote = new Map([...rinfo].map(([n, f]) => [n, f.fp]))
+    // panneau Synchronisation : ce que contient l'endroit (taille seulement si le stockage la donne pour tout)
+    const sized = [...rinfo.values()]
+    hooks.listed?.(sized.length, sized.every((f) => f.size !== undefined) ? sized.reduce((n, f) => n + (f.size ?? 0), 0) : undefined)
     let again = false
     // audit 0.3.8 : une base rangée pour un AUTRE endroit (autre onglet, ou endroit changé ailleurs) n'est pas
     // utilisée : un fichier présent ici et absent de cet endroit y passerait pour « supprimé là-bas », et serait
@@ -431,7 +440,24 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
       // coffre passé à un format plus récent (par une Trame plus récente, ailleurs) : on s'arrête AVANT
       // de lire ou d'écrire quoi que ce soit d'autre
       K.assertReadable(rh)
-      if (rh.id !== vault.header.id) throw new VaultMismatch(rh)
+      if (rh.id !== vault.header.id) {
+        // 0.3.10 « Changer toutes les clés » : l'endroit contient encore l'ANCIEN coffre (celui que ce coffre
+        // remplace). Tout ce qu'il contenait est ici (synchronisé juste avant, ou ajouté en rejoignant) : ses
+        // fichiers, illisibles désormais, sont effacés, puis le tour suivant y range le nouveau coffre.
+        if (vault.header.from && rh.id === vault.header.from) {
+          hooks.busy?.()
+          const old = remoteList.filter((f) => f.name !== HEADER_FILE && VAULT_FILE(f.name)).map((f) => f.name)
+          let i = 0, gone = 0
+          hooks.erasing?.(0, old.length)
+          const worker = async () => { while (i < old.length) { const n = old[i++]; await st.remove(n); hooks.erasing?.(++gone, old.length) } }
+          await Promise.all(Array.from({ length: Math.min(st.parallel ?? 6, old.length) }, worker))
+          await st.remove(HEADER_FILE) // en dernier : coupé avant, le prochain passage reprend l'effacement
+          await forgetState(stateKey)
+          rep.replaced = true
+          return true
+        }
+        throw new VaultMismatch(rh)
+      }
       const rfp = remote.get(HEADER_FILE)!
       const when = (x: K.VaultHeader) => x.changed ?? x.created
       if (JSON.stringify(rh) === JSON.stringify(vault.header)) state.files[HEADER_FILE] = { l: lh, r: rfp, k: headerMark(rh) }

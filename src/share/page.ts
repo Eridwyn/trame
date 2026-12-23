@@ -33,6 +33,9 @@ export function noteCss(css = appCss ?? ''): string {
 }
 
 const PAGE_CSS = `
+/* texte en noir ou en blanc : lisible sur le fond de la page (clair, ou sombre selon l'appareil) */
+.editor :is(span[style^="color: #ffffff"],span[style*="; color: #ffffff"],span[style^="color: rgb(255, 255, 255)"],span[style*="; color: rgb(255, 255, 255)"]){color:var(--text)!important}
+@media (prefers-color-scheme:dark){.editor :is(span[style^="color: #000000"],span[style*="; color: #000000"],span[style^="color: rgb(0, 0, 0)"],span[style*="; color: rgb(0, 0, 0)"]){color:var(--text)!important}}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-size:15px}
 .wrap{display:flex;min-height:100vh}
@@ -70,6 +73,7 @@ main .editor{min-height:0}
 /* audit 0.3.8 ter : nom à tirets gardé d'un bloc dans un tableau (voir keepHyphenated) */
 .editor td .nw,.editor th .nw{white-space:nowrap}
 /* audit 0.3.8 ter : ombre au bord du tableau qui défile, sur le fond de la carte (et non celui de l'appli : bande grise) */
+.editor table[data-align="center"]{width:auto;min-width:0;margin-left:auto;margin-right:auto}
 .editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}
 @media print{.editor .tableWrapper{background:none!important;overflow:visible}}
 .editor li[data-checked]>div{flex:1;min-width:0}

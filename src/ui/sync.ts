@@ -6,7 +6,7 @@
 import * as db from '../store/db'
 import { h, dialog, toast } from './dom'
 import { storageInfo, askPersist, nearFull, describe as describeStorage } from '../store/persist'
-import { syncOnce, fetchVersion, fetchAsset, sentTest, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
+import { syncOnce, forgetMemory, fetchVersion, fetchAsset, sentTest, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
 import { FolderStorage, folderSupported, permission, pickFolder } from '../sync/folder'
 import { WebDavStorage, relayAvailable, type WebDavConfig } from '../sync/webdav'
 import { PRESETS, presetOf, serverOf, presetError, presetProblem, TRAME_DIR } from '../sync/webdav-presets'
@@ -78,6 +78,8 @@ export function conflictMessage(titles: string[]): string {
     : `Une version de ${names} a été gardée dans l’historique de chaque note (conflit de synchro avec un autre appareil) : 🕘 Versions pour les retrouver.`
 }
 
+type Live = { phase: 'synchro' | 'efface'; done: number; total: number; start: number }
+interface PlaceInfo { files?: number; bytes?: number; live?: Live | null; lastOk?: number }
 type Status = { kind: 'off' } | { kind: 'wait' } | { kind: 'busy' } | { kind: 'ok'; at: number } | { kind: 'error'; msg: string } | { kind: 'reconnect' }
 
 /**
@@ -234,6 +236,20 @@ export class SyncManager {
     b.append(btn)
   }
 
+  /** « Changer toutes les clés » : suit l'avancement de chaque endroit (voir rotate) */
+  watch: ((w: { place: string; phase: 'efface' | 'synchro'; done: number; total: number }) => void) | null = null
+  private placeOf(stateKey: string) { return stateKey === LOCAL_STATE_KEY && this.local ? `coffre local « ${this.local.label} »` : this.placeName() }
+
+  /** panneau Synchronisation : ce qu'on sait de chaque endroit (contenu, avancement, dernière réussite) */
+  private info: Record<'local' | 'plus', PlaceInfo> = { local: {}, plus: {} }
+  private panelUpdate: (() => void) | null = null
+  private track(stateKey: string, live: Live | null | undefined, extra: Partial<PlaceInfo> = {}) {
+    const i = this.info[stateKey === LOCAL_STATE_KEY ? 'local' : 'plus']
+    if (live !== undefined) i.live = live && live.done < live.total ? { ...live, start: i.live?.phase === live.phase && i.live.total === live.total ? i.live.start : Date.now() } : null
+    Object.assign(i, extra)
+    this.panelUpdate?.()
+  }
+
   private progStart = 0
   private progShown = 0
   /** « Synchro : 120 / 1 450 fichiers », seulement si ça dure (première synchro, gros rattrapage). */
@@ -261,6 +277,12 @@ export class SyncManager {
   }
 
   render() {
+    // panneau : dernière réussite retenue, avancement oublié une fois le passage fini
+    for (const [k, x] of [['local', this.localStatus], ['plus', this.status]] as const) {
+      if (x.kind === 'ok') this.info[k].lastOk = x.at
+      if (x.kind !== 'busy') this.info[k].live = null
+    }
+    this.panelUpdate?.()
     const b = document.getElementById('syncBtn')
     if (!b) return
     const s = this.status, l = this.localStatus
@@ -323,6 +345,39 @@ export class SyncManager {
     return this.running
   }
 
+  /** Endroits réglés (coffre local de Trame.exe, endroit en plus) : leurs noms, pour « Changer toutes les clés ». */
+  rotatePlaces(): string[] {
+    const out: string[] = []
+    if (this.local) out.push(`coffre local « ${this.local.label} »`)
+    if (this.storage) out.push(this.placeName())
+    return out
+  }
+
+  /**
+   * « Changer toutes les clés » : synchronise d'abord avec l'ancienne clé (les notes écrites ailleurs arrivent
+   * ici, sinon elles seraient perdues avec l'ancien coffre), puis, synchro en pause, lance `fn` (le
+   * rechiffrement), puis synchronise avec la nouvelle clé (chaque endroit est vidé puis rempli à nouveau).
+   * Rend un message d'erreur si la première synchro a échoué (rien n'est alors changé).
+   */
+  async rotate<T>(fn: () => Promise<T>, step?: (s: 'avant' | 'rechiffre' | 'remplace') => void): Promise<{ error: string } | { value: T; replaced: string[]; failed: string[] }> {
+    const err = (x: Status) => (x.kind === 'error' ? x.msg : x.kind === 'reconnect' ? 'accès à réautoriser' : null)
+    if (this.local || this.storage) {
+      step?.('avant')
+      await this.syncNow()
+      const e = (this.local ? err(this.localStatus) : null) ?? (this.storage ? err(this.status) : null)
+      if (e) return { error: e }
+    }
+    step?.('rechiffre')
+    const value = await this.paused(async () => { forgetMemory(); return fn() })
+    if (!this.local && !this.storage) return { value, replaced: [], failed: [] }
+    step?.('remplace')
+    await this.syncNow()
+    const replaced: string[] = [], failed: string[] = []
+    if (this.local) (err(this.localStatus) ? failed : replaced).push(`coffre local « ${this.local.label} »`)
+    if (this.storage) (err(this.status) ? failed : replaced).push(this.placeName())
+    return { value, replaced, failed }
+  }
+
   private held: Promise<void> | null = null
   /**
    * audit 0.3.8 : `fn` tourne synchro en pause. Le passage en cours est attendu, le suivant attend la fin
@@ -361,10 +416,31 @@ export class SyncManager {
       },
       isDirty: (id: string) => this.app.store.isDirty(id) || this.app.isEditing(id),
       usedAssets: () => usedAssets([...this.app.store.notes.values()]),
-      progress: (done: number, total: number) => this.progress(done, total),
+      progress: (done: number, total: number) => { this.progress(done, total); this.track(stateKey, { phase: 'synchro', done, total, start: 0 }); this.watch?.({ place: this.placeOf(stateKey), phase: 'synchro', done, total }) },
+      erasing: (done: number, total: number) => { this.track(stateKey, { phase: 'efface', done, total, start: 0 }); this.watch?.({ place: this.placeOf(stateKey), phase: 'efface', done, total }) },
+      listed: (files: number, bytes: number | undefined) => this.track(stateKey, undefined, { files, bytes }),
       // les notes arrivent avant l'historique : on les montre sans attendre la fin
       storeDone: async (store: string, r: SyncReport) => { if (store === 'notes') await this.refreshChanged(r) },
     }
+  }
+
+  /** Écritures déjà envoyées partout par le dernier passage réussi (-1 : pas encore) : voir closeSync. */
+  private sentWrites = -1
+  private closing = false
+  /**
+   * 0.3.11 : synchro de la fermeture. Rien d'écrit depuis le dernier passage réussi : rien à envoyer, la fenêtre
+   * se ferme tout de suite (avant, un passage complet relisait tout l'endroit, plusieurs secondes avec Drive).
+   * Sinon, un passage sans le ménage du jour. `progress` : fichiers envoyés / à envoyer.
+   */
+  async closeSync(progress?: (done: number, total: number) => void): Promise<'aucune' | 'a-jour' | 'envoye' | 'erreur'> {
+    if (this.ro() || !this.active(false)) return 'aucune'
+    if (!this.running && !this.held && this.app.store.writes === this.sentWrites) return 'a-jour'
+    this.closing = true
+    const before = this.watch
+    this.watch = (w) => { before?.(w); if (w.phase === 'synchro') progress?.(w.done, w.total) }
+    try { await this.syncNow() } finally { this.watch = before }
+    const bad = (x: Status) => x.kind === 'error' || x.kind === 'reconnect'
+    return (this.local && bad(this.localStatus)) || (this.storage && bad(this.status)) ? 'erreur' : 'envoye'
   }
 
   private async run(auto: boolean) {
@@ -372,6 +448,7 @@ export class SyncManager {
       if (!this.app.vault.unlocked || this.ro()) return
       this.app.commitEditor()
       await this.app.store.flush()
+      const writes = this.app.store.writes
       // ce qui vient d'être écrit part avec ce passage : l'envoi prévu après l'enregistrement est inutile
       if (this.timer) { clearTimeout(this.timer); this.timer = null }
       this.seenWrites = this.app.store.writes
@@ -380,7 +457,11 @@ export class SyncManager {
       const okPlus = await this.runPlus(auto)
       // ménage des fichiers joints : seulement quand TOUT est à jour (jamais pendant une synchro, ni après
       // une synchro ratée : un nouvel appareil n'a pas encore reçu les notes qui utilisent ses images)
-      if (okLocal && okPlus) { this.background = this.dailyCleanup(); await this.background }
+      if (okLocal && okPlus) {
+        this.sentWrites = writes
+        // à la fermeture, pas de ménage : il attendra le prochain lancement
+        if (!this.closing) { this.background = this.dailyCleanup(); await this.background }
+      }
     } catch (e) {
       // rien ne doit passer inaperçu (enregistrement impossible avant la synchro…)
       this.setStatus({ kind: 'error', msg: e instanceof Error ? e.message : String(e) })
@@ -737,13 +818,19 @@ export class SyncManager {
   /** Le dossier contient un autre coffre : on propose de le rejoindre (les notes d'ici y sont ajoutées). */
   async offerJoin(remote: VaultHeader) {
     if (this.refuse()) return
-    const body = h('div', {},
-      h('p', { textContent: `${this.storage instanceof WebDavStorage ? 'Le NAS' : this.storage instanceof DriveStorage ? 'Ton Google Drive' : 'Ce dossier'} contient un autre coffre Trame (créé le ${new Date(remote.created).toLocaleDateString('fr-FR')}, sans doute sur un autre PC).` }),
+    const where = this.storage instanceof WebDavStorage ? 'Le NAS' : this.storage instanceof DriveStorage ? 'Ton Google Drive' : 'Ce dossier'
+    // 0.3.10 : le coffre d'ici a été remplacé ailleurs par « Changer toutes les clés »
+    const rotated = !!remote.from && remote.from === this.app.vault.header?.id
+    const body = rotated ? h('div', {},
+      h('p', { textContent: `Les clés de ton coffre ont été changées sur un autre appareil (« Changer toutes les clés »). ${where} contient maintenant le coffre avec les nouvelles clés.` }),
+      h('p', { textContent: 'Tape le mot de passe du coffre (le nouveau, s’il a été changé en même temps) ou la NOUVELLE clé de secours : les notes d’ici y seront ajoutées (rien n’est perdu). Le PIN et l’empreinte de cet appareil seront à refaire.' }),
+    ) : h('div', {},
+      h('p', { textContent: `${where} contient un autre coffre Trame (créé le ${new Date(remote.created).toLocaleDateString('fr-FR')}, sans doute sur un autre PC).` }),
       h('p', { textContent: 'Pour synchroniser, ce navigateur doit le rejoindre : tes notes d’ici y seront ajoutées (rien n’est perdu), et Trame s’ouvrira ensuite ici avec le mot de passe de ce coffre. Le PIN de ce PC sera à refaire.' }),
     )
     let label = 'Mot de passe de ce coffre (ou sa clé de secours)'
     for (;;) {
-      const pw = await dialog({ title: 'Rejoindre ce coffre', body, input: '', placeholder: label, password: true, ok: 'Rejoindre' })
+      const pw = await dialog({ title: rotated ? 'Nouvelles clés du coffre' : 'Rejoindre ce coffre', body, input: '', placeholder: label, password: true, ok: 'Rejoindre' })
       if (pw === null) { await this.disconnect(); return }
       this.app.commitEditor(); await this.app.store.flush()
       if (await this.app.vault.join(remote, pw)) break
@@ -761,74 +848,137 @@ export class SyncManager {
 
   async openPanel() {
     if (this.ro()) return this.openPanelReadOnly()
-    const s = this.status, l = this.localStatus
+    // repères gardés de la dernière synchro réussie (avant que ce passage ne les complète)
+    for (const [k, key] of [['local', LOCAL_STATE_KEY], ['plus', STATE_KEY]] as const) {
+      const st = await db.get<{ files?: Record<string, unknown>; full?: number }>('meta', key).catch(() => undefined)
+      if (st) { this.info[k].files ??= Object.keys(st.files ?? {}).length; this.info[k].lastOk ??= st.full }
+    }
     const orphans = this.app.vault.unlocked ? await findOrphans(undefined, [...this.app.store.notes.values()]) : []
-    const last = await db.get<number>('meta', 'sync:last').catch(() => undefined)
-    const where = this.storage instanceof WebDavStorage ? `NAS : « ${this.storage.label} »` : this.storage instanceof DriveStorage ? 'Google Drive (dossier « Trame-coffre »)' : this.storage ? `Dossier : « ${this.storage.label} »` : ''
-    const act = (label: string, f: () => Promise<void>, cls = 'btn') => h('button', { class: cls, type: 'button', textContent: label, onclick: () => { document.querySelector('.overlay')?.remove(); void f() } })
-    const state = (x: Status) => x.kind === 'error' ? '⚠ ' + x.msg : x.kind === 'reconnect' ? '⚠ accès à réautoriser' : x.kind === 'ok' ? '✅ à jour (' + new Date(x.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ')' : x.kind === 'busy' ? '⟳ en cours…' : ''
-    const syncBtn = act('Synchroniser maintenant', async () => {
+    const browser = !this.local && !isDesktop() ? await storageInfo() : null
+    const opened = new Set<string>()
+    let showAdd = !this.local && !this.storage, showClean = false, showHow = false
+    const close = () => document.querySelector('.overlay')?.remove()
+    const act = (label: string, f: () => Promise<void>, cls = 'btn small') => h('button', { class: cls, type: 'button', textContent: label, onclick: () => { close(); void f() } })
+    const fmt = (n: number) => n.toLocaleString('fr-FR')
+    const mo = (b: number) => b < 1e6 ? `${Math.max(1, Math.round(b / 1e3))} Ko` : `${(b / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: b < 1e8 ? 1 : 0 })} Mo`
+    const when = (t: number) => {
+      const d = new Date(t), today = new Date().toDateString() === d.toDateString()
+      const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+      return today ? hm : new Date(Date.now() - 864e5).toDateString() === d.toDateString() ? `hier ${hm}` : `${d.toLocaleDateString('fr-FR')} ${hm}`
+    }
+    const left = (l: Live) => {
+      if (l.done < 5) return ''
+      const s = (Date.now() - l.start) / l.done * (l.total - l.done) / 1000
+      return s > 20 ? ` · encore ~${s < 90 ? Math.round(s) + ' s' : Math.round(s / 60) + ' min'}` : ''
+    }
+    const kindOf = (x: Status) => x.kind === 'error' || x.kind === 'reconnect' ? 'r' : x.kind === 'busy' ? 'o' : x.kind === 'ok' ? 'g' : 'n'
+    const errText = (x: Status) => x.kind === 'error' ? x.msg : x.kind === 'reconnect' ? (this.storage instanceof DriveStorage ? 'connexion à Google Drive à renouveler' : 'accès au dossier à réautoriser') : ''
+    const syncNow = async () => {
       const rc = this.reconnect()
       if (this.status.kind === 'reconnect' && rc) { if (await rc()) document.getElementById('syncBanner')?.remove(); else return }
       await this.syncNow()
       if (this.status.kind !== 'error' && this.localStatus.kind !== 'error') toast('Synchro faite ✅')
-    })
-    const pick = (primary: boolean) => [
-      act('☁ Google Drive…', () => this.chooseDrive(), primary ? 'btn primary' : 'btn'),
-      act('🖧 Mon NAS ou mon cloud (kDrive, Nextcloud…)…', () => this.chooseWebDav(), primary ? 'btn primary' : 'btn'),
-      act(this.local ? '📁 Autre dossier (SynologyDrive, OneDrive…)…' : '📁 Dossier…', () => this.choose(), primary ? 'btn primary' : 'btn'),
-    ]
-    const head = this.local
-      ? [
-        h('h3', { textContent: '💾 Coffre local (toujours actif)' }),
-        h('p', { textContent: `Dossier : « ${this.local.label} ». ${state(l)}` }),
-        h('div', { class: 'lock-btns left' }, syncBtn, act('Ranger le coffre local ailleurs…', () => this.moveLocal())),
-        h('h3', { textContent: '➕ Copie en plus' }),
-        h('p', { textContent: this.storage
-          ? `${where}. ${state(s)}`
-          : 'Aucune. Ajoute Google Drive, ton NAS (WebDAV) ou un dossier synchronisé : ton coffre y est copié EN PLUS du coffre local, pour le retrouver sur tes autres appareils.' }),
-        h('div', { class: 'lock-btns left' }, ...pick(!this.storage), this.storage ? act('Arrêter cette copie', () => this.disconnect()) : null),
-      ]
-      : [
-        h('p', { textContent: this.storage
-          ? `${where}. ${s.kind === 'error' ? '⚠ ' + s.msg : s.kind === 'reconnect' ? '⚠ accès à réautoriser' : last ? 'Dernière synchro : ' + new Date(last).toLocaleString('fr-FR') : ''}`
-          : 'Pas de synchro. Choisis un dossier (clé USB, dossier SynologyDrive), ton NAS ou ton cloud, ou Google Drive : Trame y range ton coffre (chiffré), et tes autres appareils peuvent s’y synchroniser.' }),
-        h('div', { class: 'lock-btns left' },
-          act('📁 Dossier…', () => this.choose(), this.storage ? 'btn' : 'btn primary'),
-          act('🖧 Mon NAS ou mon cloud (kDrive, Nextcloud…)…', () => this.chooseWebDav(), this.storage ? 'btn' : 'btn primary'),
-          act('☁ Google Drive…', () => this.chooseDrive(), this.storage ? 'btn' : 'btn primary'),
-          this.storage ? syncBtn : null,
-          this.storage ? act('Arrêter la synchro', () => this.disconnect()) : null,
-        ),
-      ]
-    // navigateur seulement : le coffre vit dans IndexedDB (dans Trame.exe, il est dans un vrai dossier)
-    let browserPart: (HTMLElement | null)[] = []
-    if (!this.local && !isDesktop()) {
-      const info = await storageInfo()
-      const d = describeStorage(info, !!this.storage)
-      if (d.text) browserPart = [
-        h('h3', { textContent: '🗄 Stockage de ce navigateur' }),
-        h('p', { class: d.warn ? 'warn-text' : 'muted', textContent: d.text }),
-        info.persisted === false ? h('div', { class: 'lock-btns left' }, act('Demander la protection', async () => {
-          toast(await askPersist() ? 'Stockage protégé 🔒' : 'Le navigateur a refusé pour l’instant. Installer Trame (icône ⊕ dans la barre d’adresse) ou la mettre en favori aide souvent.')
-        })) : null,
-        this.app.freeSpace && (nearFull(info) || (this.app.spaceLevel?.() ?? 'ok') !== 'ok') ? h('div', { class: 'lock-btns left' }, act('Libérer de la place…', async () => { this.app.freeSpace?.() })) : null,
-      ]
     }
-    const body = h('div', { class: 'vault-settings' },
-      ...head,
-      ...browserPart,
-      h('p', { class: 'muted', textContent: 'Les fichiers synchronisés sont chiffrés et ont des noms sans signification : sans ton mot de passe, ils sont illisibles. Si une note est modifiée sur deux appareils, la plus récente gagne et l’autre version va dans l’historique.' }),
-      h('p', { class: 'muted', textContent: orphans.length
-        ? `Ménage : ${orphans.length} fichier(s) joint(s) inutilisé(s) depuis plus de 7 jours (${(orphans.reduce((n, a) => n + a.size, 0) / 1e6).toFixed(1)} Mo). Fait automatiquement une fois par jour.`
-        : 'Ménage : aucun fichier joint inutilisé.' }),
-      orphans.length ? h('div', { class: 'lock-btns left' }, act('Faire le ménage maintenant', async () => {
-        const r = await cleanOrphans(undefined, [...this.app.store.notes.values()], this.app.store)
-        toast(`${r.removed} fichier(s) supprimé(s), ${(r.bytes / 1e6).toFixed(1)} Mo libérés`)
-        void this.syncNow()
-      })) : null,
-    )
-    await dialog({ title: 'Synchronisation', body, ok: 'Fermer', cancel: false, wide: true })
+    type Place = { k: 'local' | 'plus'; icon: string; name: string; where: string; st: Status; actions: () => HTMLElement[] }
+    const places = (): Place[] => {
+      const out: Place[] = []
+      if (this.local) out.push({ k: 'local', icon: '💾', name: isDesktop() ? 'Ce PC' : 'Coffre local', where: `Dossier « ${this.local.label} » · toujours actif`, st: this.localStatus,
+        actions: () => [act('Synchroniser', syncNow), act('Déplacer…', () => this.moveLocal(), 'btn small ap-link')] })
+      if (this.storage) {
+        const st = this.storage
+        const name = st instanceof DriveStorage ? 'Google Drive' : st instanceof WebDavStorage ? 'NAS ou cloud' : 'Dossier'
+        const where = st instanceof DriveStorage ? 'Dossier « Trame-coffre » de ton Google Drive' : `« ${st.label} »`
+        out.push({ k: 'plus', icon: st instanceof DriveStorage ? '☁' : st instanceof WebDavStorage ? '🖧' : '📁', name, where: where + (this.local ? ' · copie en plus, pour tes autres appareils' : ''), st: this.status,
+          actions: () => [act(this.status.kind === 'reconnect' ? 'Reconnecter' : 'Synchroniser', syncNow), act(this.local ? 'Arrêter cette copie' : 'Arrêter la synchro', () => this.disconnect(), 'btn small ap-link')] })
+      }
+      return out
+    }
+    const hero = () => {
+      const ps = places()
+      const bad = ps.find((p) => kindOf(p.st) === 'r'), busy = ps.find((p) => p.st.kind === 'busy')
+      const live = busy ? this.info[busy.k].live : null
+      let dot = 'g', big = 'Tout est à jour', small = ''
+      if (!ps.length) { dot = 'o'; big = 'Une seule copie : ce navigateur'; small = 'Ajoute Google Drive, ton NAS ou un dossier pour retrouver tes notes ailleurs et ne pas les perdre avec ce navigateur.' }
+      else if (bad) { dot = 'r'; big = `${bad.name} : synchro arrêtée`; small = `${errText(bad.st)}. Tes notes restent sur cet appareil.` }
+      else if (busy) {
+        dot = 'o'
+        big = live?.phase === 'efface' ? `${busy.name} : effacement de l’ancien coffre…` : `Synchro avec ${busy.name}…`
+        small = live && live.total ? `${fmt(live.done)} sur ${fmt(live.total)} fichiers${left(live)}` : 'Vérification des fichiers…'
+      } else {
+        const last = Math.max(...ps.map((p) => p.st.kind === 'ok' ? p.st.at : this.info[p.k].lastOk ?? 0))
+        if (last) small = `Dernière synchro : ${when(last)} · ${ps.map((p) => p.name).join(' et ')}`
+      }
+      let bar: HTMLElement | null = null
+      if (live && live.total) { const i = h('i'); i.style.width = `${Math.round(live.done / live.total * 100)}%`; bar = h('div', { class: 'sy-bar' }, i) }
+      return h('div', { class: 'sy-hero' }, h('span', { class: `sy-dot ${dot} big` }), h('div', { class: 'sy-ht' }, h('b', { textContent: big }), small ? h('small', { textContent: small }) : null, bar))
+    }
+    const row = (p: Place) => {
+      const inf = this.info[p.k], live = p.st.kind === 'busy' ? inf.live : null, k = kindOf(p.st)
+      const state = p.st.kind === 'busy' ? (live && live.total ? `en cours · ${Math.round(live.done / live.total * 100)} %` : 'en cours…')
+        : p.st.kind === 'ok' ? `à jour · ${when(p.st.at)}` : k === 'r' ? (inf.lastOk ? `arrêtée · réussie ${when(inf.lastOk)}` : 'arrêtée') : p.st.kind === 'wait' ? 'en attente' : inf.lastOk ? `réussie ${when(inf.lastOk)}` : '—'
+      const kv: (Node | string)[] = []
+      const add = (a: string, b: string) => kv.push(h('span', { textContent: a }), h('b', { textContent: b }))
+      add('Endroit', p.where)
+      if (live && live.total) add(live.phase === 'efface' ? 'Ancien coffre effacé' : 'Fichiers', `${fmt(live.done)} / ${fmt(live.total)}${left(live)}`)
+      else if (inf.files !== undefined) add('Fichiers', fmt(inf.files))
+      if (inf.bytes !== undefined) add('Taille', mo(inf.bytes))
+      if (inf.lastOk) add('Dernière réussie', when(inf.lastOk))
+      const d = h('details', { class: 'sy-place' + (k === 'r' ? ' bad' : '') }) as HTMLDetailsElement
+      d.open = opened.has(p.k) || k === 'r'
+      d.ontoggle = () => { if (d.open) opened.add(p.k); else opened.delete(p.k) }
+      d.append(h('summary', {}, h('span', { class: `sy-dot ${k}` }), h('span', { class: 'sy-n', textContent: `${p.icon} ${p.name}` }), h('span', { class: 'sy-s', textContent: state })),
+        h('div', { class: 'sy-kv' }, ...kv))
+      if (k === 'r') d.append(h('p', { class: 'sy-err', textContent: `⚠ ${errText(p.st)}` }))
+      d.append(h('div', { class: 'sy-acts' }, ...p.actions()))
+      return d
+    }
+    const toggle = (label: string, on: boolean, flip: () => void) => h('button', { type: 'button', class: 'link' + (on ? ' on' : ''), textContent: label, onclick: () => { flip(); paint() } })
+    const box = h('div', { class: 'vault-settings sy' })
+    const paint = () => {
+      const ps = places()
+      const sections: (Node | null)[] = []
+      if (showAdd) sections.push(h('div', { class: 'sy-more' },
+        h('p', { class: 'muted small', textContent: this.storage ? 'Changer d’endroit (ton coffre y est recopié, l’ancien endroit n’est pas effacé) :' : this.local ? 'Une copie en plus, pour retrouver ton coffre sur tes autres appareils :' : 'Trame y range ton coffre (chiffré), et tes autres appareils peuvent s’y synchroniser :' }),
+        h('div', { class: 'lock-btns left' }, ...(() => {
+          const cls = ps.length ? 'btn' : 'btn primary'
+          const drive = act('☁ Google Drive…', () => this.chooseDrive(), cls)
+          const nas = act('🖧 NAS ou cloud (kDrive, Nextcloud…)…', () => this.chooseWebDav(), cls)
+          // navigateur : le dossier d'abord (clé USB, dossier SynologyDrive) ; Trame.exe : Drive d'abord
+          return this.local ? [drive, nas, act('📁 Autre dossier (SynologyDrive, OneDrive…)…', () => this.choose(), cls)] : [act('📁 Dossier…', () => this.choose(), cls), nas, drive]
+        })())))
+      if (showClean) sections.push(h('div', { class: 'sy-more' },
+        h('p', { class: 'muted small', textContent: orphans.length
+          ? `${fmt(orphans.length)} fichier(s) joint(s) inutilisé(s) depuis plus de 7 jours (${mo(orphans.reduce((n, a) => n + a.size, 0))}). Trame les supprime d’elle-même une fois par jour.`
+          : 'Aucun fichier joint inutilisé. Trame fait ce ménage d’elle-même une fois par jour.' }),
+        orphans.length ? h('div', { class: 'lock-btns left' }, act('Faire le ménage maintenant', async () => {
+          const r = await cleanOrphans(undefined, [...this.app.store.notes.values()], this.app.store)
+          toast(`${r.removed} fichier(s) supprimé(s), ${(r.bytes / 1e6).toFixed(1)} Mo libérés`)
+          void this.syncNow()
+        })) : null))
+      if (showHow) sections.push(h('div', { class: 'sy-more' }, h('p', { class: 'muted small', textContent: 'Les fichiers synchronisés sont chiffrés et ont des noms sans signification : sans ton mot de passe, ils sont illisibles. Si une note est modifiée sur deux appareils, la plus récente gagne et l’autre version va dans l’historique.' })))
+      // navigateur : la place prise ici, à part (visible d'office seulement si elle demande une action)
+      if (browser) {
+        const dsc = describeStorage(browser, !!this.storage)
+        if (dsc.text && (dsc.warn || showHow || !this.storage)) sections.push(h('div', { class: 'sy-more' },
+          h('p', { class: dsc.warn ? 'warn-text' : 'muted small', textContent: '🗄 Stockage de ce navigateur : ' + dsc.text }),
+          browser.persisted === false ? h('div', { class: 'lock-btns left' }, act('Demander la protection', async () => {
+            toast(await askPersist() ? 'Stockage protégé 🔒' : 'Le navigateur a refusé pour l’instant. Installer Trame (icône ⊕ dans la barre d’adresse) ou la mettre en favori aide souvent.')
+          })) : null,
+          this.app.freeSpace && (nearFull(browser) || (this.app.spaceLevel?.() ?? 'ok') !== 'ok') ? h('div', { class: 'lock-btns left' }, act('Libérer de la place…', async () => { this.app.freeSpace?.() })) : null))
+      }
+      box.replaceChildren(hero(),
+        ...(ps.length ? [h('div', { class: 'sy-list' }, ...ps.map(row))] : []),
+        h('div', { class: 'sy-links' },
+          toggle(this.storage || this.local ? '＋ Ajouter ou changer d’endroit' : '＋ Choisir un endroit', showAdd, () => { showAdd = !showAdd }),
+          toggle('🧹 Ménage', showClean, () => { showClean = !showClean }),
+          toggle('🔐 Comment c’est protégé', showHow, () => { showHow = !showHow })),
+        ...sections.filter((x): x is Node => !!x))
+    }
+    paint()
+    // l'état bouge pendant que la fenêtre est ouverte : on la redessine (au plus 3 fois par seconde)
+    let queued = false
+    this.panelUpdate = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; if (box.isConnected) paint() }, 300) }
+    try { await dialog({ title: '☁ Synchronisation', body: box, ok: 'Fermer', cancel: false, wide: true }) } finally { this.panelUpdate = null }
   }
 
   /**

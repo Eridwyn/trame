@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import { showWhatsNew, whatsNewOnStart, appVersion } from './whatsnew'
+import { showWhatsNew, whatsNewLater, appVersion } from './whatsnew'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { isPhone, phoneQuery, setView, view } from './phone'
 import { NoteStore } from '../store/notes'
@@ -15,6 +15,8 @@ import { Search, snippet } from './search'
 import { AfterPaint, appendInChunks } from './later'
 import { FindBar } from './findbar'
 import { $, h, toast, dialog, fold, fmtDate, popMenu } from './dom'
+import { critical } from './critical'
+import { syncCommandNotes } from './cmd-sync'
 import { openImport } from './import'
 import { openVersions } from './versions'
 import { openDrawing, drawingPending, finishDrawing, backupDrawing, readDrafts, forgetDrafts, type Draft } from '../drawing/bridge'
@@ -22,7 +24,7 @@ import { storedForm } from '../store/externalize'
 import { sealLooseMeta } from '../drawing/ink-prefs'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
-import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, takeLockSpot, listenOtherTabsLock, lockedElsewhere, clearLockedElsewhere, lockFromOtherTab, type LockSpot } from './lock'
+import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, offerPendingRecovery, takeLockSpot, listenOtherTabsLock, lockedElsewhere, clearLockedElsewhere, lockFromOtherTab, type LockSpot } from './lock'
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
 import { startThemes } from './themes'
@@ -35,13 +37,13 @@ import { openClipper, watchClips, type Pending } from '../clip/ui'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
 import { renderTemplateBar, openTemplatePicker, openOrganize, openAI } from './lazy'
-import { openCodeToCommand } from '../modules/ui'
+import { openCodeToCommand, openGenerate } from '../modules/ui'
 import { isTemplateFolder, userTemplates, instantiate, autoValues, JOURNAL_TPL } from '../templates/templates'
 import { openShare, startLinkPurge, keepFileLinks } from '../share/ui'
 import { openExplorer, wireSide } from './explorer'
 import { wireShortcuts } from './shortcuts'
 import { wireSideKeys, rekeyFocus } from './sidekeys'
-import { letter, ctrlKey, altKey } from './keys'
+import { letter, ctrlKey, altKey, deleteNoteKey } from './keys'
 import { Dashboard, settingsBlock, dayTitle, JOURNAL } from './dashboard'
 import { attachPalette, openPalette, setCommands, wirePalette } from './palette'
 import { appCommands } from './commands'
@@ -210,11 +212,13 @@ export class App {
     addEventListener('beforeunload', (e) => {
       const ink = drawingPending()
       if (ink) void backupDrawing()
-      if (keep() || ink) e.preventDefault()
+      if (keep() || ink || critical()) e.preventDefault()
     })
     addEventListener('pagehide', () => { if (drawingPending()) void backupDrawing(); keep() })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (drawingPending()) void backupDrawing(); keep() } })
     if (!this.readOnly) setTimeout(() => void this.offerDrafts(), 800)
+    // « Changer toutes les clés » coupé avant la fin : la nouvelle clé de secours n'a pas encore été montrée
+    if (!this.readOnly) setTimeout(() => void offerPendingRecovery(this.vault), 1200)
     const clipVis = () => { $('#clipBtn').hidden = !isOn('web') }
     clipVis(); onModules(clipVis)
     if (!this.readOnly) watchClips(this, clip)
@@ -224,7 +228,7 @@ export class App {
     listenOtherTabsLock(this, this.vault)
     if (!this.readOnly) this.startWriting()
     // premier lancement après une mise à jour : ce qui a changé, en quelques lignes (une seule fois)
-    if (!this.readOnly) setTimeout(() => void whatsNewOnStart(existed), 1500)
+    if (!this.readOnly) { const later = whatsNewLater(existed); setTimeout(() => void later(), 1500) }
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 
@@ -361,11 +365,27 @@ export class App {
     }
     ctx.displayUrl = (src) => media.displayUrl(src)
     ctx.toast = toast
+    ctx.ask = (title, value) => dialog({ title: 'Nouvelle variable', body: title, input: value, ok: 'Créer la variable' })
     ctx.openAI = () => openAI(this)
     ctx.focusEditor = () => { if (this.current) this.editor.commands.focus(null, { scrollIntoView: false }) }
     ctx.readOnly = () => this.store.readOnly
     ctx.codeToCommand = null
-    const syncCodeCmd = () => { ctx.codeToCommand = isOn('commandes') ? (code) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }) : null }
+    const syncCodeCmd = () => {
+      ctx.codeToCommand = isOn('commandes') ? (code, update) => void openCodeToCommand(code, { noteId: this.current?.id, title: this.current?.title }, update) : null
+      ctx.syncCommandNotes = isOn('commandes') ? (id, body) => syncCommandNotes({
+        notes: () => [...this.store.notes.values()],
+        commitEditor: () => this.commitEditor(),
+        update: (nid, doc) => this.store.update(nid, { doc }),
+        refresh: async (ids) => {
+          await this.store.flush()
+          await this.refreshAfterSync(ids)
+          // la note ouverte est redessinée même si on y tapait (sinon l'éditeur réécrirait l'ancien bloc)
+          const cur = this.current
+          if (cur && ids.includes(cur.id)) { const sc = $('#scroll'), top = sc.scrollTop; this.showDoc(this.store.get(cur.id)!.doc); sc.scrollTop = top }
+        },
+      }, id, body) : null
+      ctx.generateCommand = isOn('commandes') ? (code, prefs, save) => void openGenerate(code, prefs, save) : null
+    }
     syncCodeCmd(); onModules(syncCodeCmd)
     ctx.isMainEditor = (e) => e === this.editor
     ctx.editDrawing = (src, done) => {
@@ -431,7 +451,7 @@ export class App {
       <button class="iconbtn" id="tocBtn" title="Sommaire" aria-label="Sommaire" hidden>📑<span class="lbl"> Sommaire</span></button>
       <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note" aria-label="Versions">🕘<span class="lbl"> Versions</span></button>
       <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF" aria-label="Partager">📤<span class="lbl"> Partager</span></button>
-      <button class="iconbtn danger" id="delBtn" title="Mettre à la corbeille" aria-label="Mettre à la corbeille">🗑</button>
+      <button class="iconbtn trashbtn" id="delBtn" title="Supprimer la note : mise à la corbeille, annulable (Ctrl+Maj+Suppr)" aria-label="Supprimer la note"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h1.6v-8H10zm2.4 0v8H14v-8h-1.6z"/></svg><span class="lbl"> Supprimer</span></button>
       <span class="status" id="status" aria-live="off"></span>
       <button class="iconbtn phone-only" id="moreBtn" title="Plus d’actions sur la note" aria-label="Plus d’actions sur la note" aria-haspopup="menu">⋯</button>
       <button class="iconbtn phone-only" id="editBtn" title="Modifier la note" aria-label="Modifier la note">✏️</button>
@@ -516,6 +536,16 @@ export class App {
     $('#pinBtn').onclick = () => { if (this.current) { this.store.update(this.current.id, { pinned: !this.current.pinned }); this.renderTop() } }
     $('#shareBtn').onclick = () => openShare(this)
     $('#delBtn').onclick = () => void this.trashCurrent()
+    // 0.3.10 : Ctrl+Maj+Suppr (partout) ou Ctrl+Suppr (hors du texte) : supprimer la note ouverte, après confirmation
+    document.addEventListener('keydown', (e) => {
+      const el = document.activeElement as HTMLElement | null
+      const inText = !!el && (el.matches('input,textarea,select') || el.isContentEditable)
+      if (!deleteNoteKey(e, inText) || document.querySelector('.overlay')) return
+      const del = $('#delBtn') as HTMLButtonElement
+      if (!this.current || del.disabled) return
+      e.preventDefault()
+      void this.trashCurrent(true)
+    })
     $('#versionsBtn').onclick = () => { if (this.current) { this.commitEditor(); void openVersions(this, this.current) } }
     $('#backBtn').onclick = () => this.go(-1)
     $('#fwdBtn').onclick = () => this.go(1)
@@ -1019,10 +1049,13 @@ export class App {
     if (isPhone()) { this.setEditing(true, false); ($('#title') as HTMLTextAreaElement).focus() }
   }
 
-  private async trashCurrent() {
+  private async trashCurrent(askFirst = false) {
     const n = this.current
     if (!n) return
     this.commitEditor()
+    // au clavier : une confirmation (une touche ratée ne supprime rien) ; la corbeille reste annulable ensuite
+    if (askFirst && !n.trashed && !(await dialog({ title: 'Supprimer cette note ?', body: `« ${n.title || 'Sans titre'} » part dans la corbeille. Tu pourras l’annuler juste après (Ctrl+Z) ou la restaurer depuis la corbeille.`, ok: '🗑 Supprimer', danger: true }))) return
+    if (this.current?.id !== n.id) return
     if (n.trashed) {
       const ok = await dialog({ title: 'Supprimer définitivement ?', body: `« ${n.title || 'Sans titre'} » et ses versions seront effacées. Impossible d'annuler.`, ok: 'Supprimer', danger: true })
       if (!ok) return
@@ -1032,7 +1065,7 @@ export class App {
     }
     this.store.update(n.id, { trashed: Date.now() })
     await this.store.flush()
-    toast('Note mise à la corbeille', 8000, { label: 'Annuler', run: () => { if (this.store.get(n.id)?.trashed) this.restoreFromTrash(n) } })
+    toast('Note mise à la corbeille', 8000, { label: 'Annuler', anywhere: true, run: () => { if (this.store.get(n.id)?.trashed) this.restoreFromTrash(n) } })
     const next = this.visibleNotes().find((x) => x.id !== n.id)
     if (next) this.open(next.id); else this.showEmpty()
     this.renderSide()
@@ -1380,7 +1413,7 @@ export class App {
     ;($('#shareBtn') as HTMLButtonElement).disabled = !n || !!n.trashed
     $('#pinBtn').classList.toggle('on', !!n?.pinned)
     $('#pinBtn').setAttribute('aria-pressed', String(!!n?.pinned))
-    $('#delBtn').title = n?.trashed ? 'Supprimer définitivement' : 'Mettre à la corbeille'
+    $('#delBtn').title = n?.trashed ? 'Supprimer définitivement (Ctrl+Maj+Suppr)' : 'Supprimer la note : mise à la corbeille, annulable (Ctrl+Maj+Suppr)'
     $('#delBtn').setAttribute('aria-label', $('#delBtn').title)
     ;($('#moreBtn') as HTMLButtonElement).disabled = !n
     renderTemplateBar(this, $('#tplbar'))

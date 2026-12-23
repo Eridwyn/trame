@@ -6,7 +6,7 @@
 import type { Editor } from '@tiptap/core'
 import { h } from './dom'
 import { FONTS, SPAN_SIZES, fontStack } from './fonts'
-import { openThemes } from './themes'
+import { openThemes } from './apparence'
 
 export function textMenu(editor: Editor): HTMLElement {
   const wrap = h('span', { class: 'tb-pal tb-aa' })

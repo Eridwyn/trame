@@ -2,6 +2,29 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.11
+
+### En bref
+
+- **Une vraie poubelle rouge** : le bouton pour supprimer la note, en haut à droite de « Partager », est maintenant un bouton rouge « Supprimer » qu'on ne peut pas rater. La note part dans la corbeille et tu peux annuler juste après. Au clavier : **Ctrl+Maj+Suppr** (ou Ctrl+Suppr quand tu n'es pas en train d'écrire), avec une confirmation.
+- **Tes commandes, remplies depuis la note** : un bloc de code qui contient des `{variables}` (comme `interface {interface=Gi0/1}`) a un bouton **▶ Générer**. Tu remplis les champs, tu vois la commande complète, et **📋 Copier** la met dans le presse-papiers. Tu choisis ce qui est à remplir, et **{ } Variable** fait d'un texte choisi une variable. **⚡ En commande** garde la note et la commande identiques, et Trame te propose de mettre la note à jour quand la commande change.
+- **Trame à tes couleurs, zone par zone** : dans « 🎨 Apparence », choisis le fond des notes, du tableau de bord, de la barre de gauche et de la barre du haut (couleur unie, dégradé, texture ou ta propre image), la couleur et la transparence des cartes du tableau de bord, et la couleur des fenêtres et des menus. Dix nouvelles textures, dessinées par Trame et utilisables hors ligne : grain de papier, papier ancien, lin, ardoise, bois clair, béton, circuit imprimé, topologie réseau, courbes de niveau et nid d'abeille, avec leur intensité et la taille du motif réglables. Chaque zone peut avoir sa couleur de texte, et Trame te prévient si le texte devient peu lisible. Tout s'applique en direct.
+- **Mes thèmes** : enregistre ton mélange sous un nom et remets-le en un clic. Un bouton te ramène au thème d'origine.
+- **Tableau centré** : nouveau bouton **⇔ Centrer** dans la barre du tableau. Le tableau prend la largeur de son contenu et se place au milieu de la page, dans la note comme dans le PDF et les liens partagés.
+- **Changer toutes les clés** : dans « Coffre et sécurité », si ton mot de passe, ta clé de secours ou un appareil ont pu tomber entre de mauvaises mains. Trame fabrique une toute nouvelle clé, rechiffre tout ton coffre avec, le remplace dans ta synchro (Drive, NAS, dossier) et te donne une nouvelle clé de secours.
+
+### Détails
+
+- Changer toutes les clés : Trame synchronise d'abord (sinon des notes écrites sur un autre appareil seraient perdues avec l'ancien coffre). Si la synchro échoue, rien n'est changé. Tu peux garder ton mot de passe ou en choisir un nouveau. Le PIN et l'empreinte de cet appareil sont retirés, à refaire. Tes autres appareils te demandent le mot de passe à leur prochaine synchro ; leurs notes pas encore envoyées sont gardées et ajoutées. Restent lisibles avec l'ancienne clé : les sauvegardes .zip faites avant, et les copies gardées dans la corbeille ou l'historique de Drive ou du NAS.
+- Si le remplacement dans la synchro est coupé en route (réseau, PC éteint), Trame le termine à la synchro suivante.
+- ▶ Générer : les valeurs tapées sont gardées jusqu'à la fermeture de Trame, d'une commande à l'autre (même nom de variable, même valeur). Entrée copie directement. Par défaut, les accolades des autres outils restent telles quelles : `${HOME}` (shell), `%{REQUEST_FILENAME}` (Apache), `@{…}` (PowerShell), `#{…}` (Ruby) et `{{ … }}` (Ansible, Jinja). Tu peux quand même cocher celles que tu veux remplir.
+- Couleurs par zone, images et « Mes thèmes » : réglages propres à chaque appareil, comme le thème. Une image choisie est réduite pour rester légère, avec un voile réglable pour garder le texte lisible. Les textures prennent les couleurs du thème, clair comme sombre. Le PDF et les liens partagés gardent leur fond blanc.
+- Couleur du texte : noir et blanc sont proposés, et restent lisibles si le fond change (un texte noir passé en thème sombre s'éclaircit). Une couleur choisie avec « Autre couleur » est gardée dans « Mes couleurs » et se retire d'un clic. Le bouton « Auto » rend la couleur du thème. Curseur posé dans un passage coloré, sans rien sélectionner : tout le passage change de couleur.
+- Couleur des liens dans les notes : nouveau réglage dans « 🎨 Apparence », ajusté au besoin pour rester lisible sur un fond clair ou sombre.
+- Trame.exe se ferme plus vite : quand rien n'a changé depuis le dernier envoi, elle ne relance pas de synchro. Sinon, ton appli se floute, le logo de Trame se tisse au milieu et une phrase dit ce qu'elle fait (notes enregistrées sur ce PC, puis envoi vers ta synchro). « Fermer sans attendre » laisse partir l'envoi au prochain lancement.
+- « À propos » donne le lien vers le site de l'auteur, et un lien pour soutenir Trame (Ko-fi), si tu en as envie. Rien ne s'ouvre jamais tout seul.
+- Dans le texte d'une note, Ctrl+Suppr efface toujours le mot suivant : c'est Ctrl+Maj+Suppr qui supprime la note. La liste des raccourcis (F1) le dit, tout en haut, et la palette Ctrl+K le propose aussi (tape « supprimer »).
+
 ## 0.3.9
 
 ### En bref

@@ -114,12 +114,12 @@ function inlineKey(store: StoreName, v: Record<string, unknown>): IDBValidKey {
 }
 
 /** Chiffre un objet pour son magasin (à faire AVANT d'ouvrir la transaction). */
-export async function sealRecord(store: StoreName, value: unknown, k?: IDBValidKey): Promise<unknown> {
+export async function sealRecord(store: StoreName, value: unknown, k?: IDBValidKey, withKey: CryptoKey | null = key): Promise<unknown> {
   const id = k ?? inlineKey(store, value as Record<string, unknown>)
   if (isClear(store, id)) return value
-  if (!key) { if (locked) throw new LockedError(); return value }
+  if (!withKey) { if (locked) throw new LockedError(); return value }
   const compress = !(store === 'assets' && /^(image\/(jpe?g|png|webp|gif|avif)|video\/|audio\/|application\/(zip|pdf))/.test(String((value as { type?: string }).type)))
-  const e = await envelope.seal(key, encode({ s: store, k: keyString(store, id), v: value }), compress)
+  const e = await envelope.seal(withKey, encode({ s: store, k: keyString(store, id), v: value }), compress)
   if (store === 'meta') return { [ENC]: e }
   if (store === 'versions') return { noteId: (value as { noteId: string }).noteId, t: (value as { t: number }).t, [ENC]: e }
   return { id, [ENC]: e }
@@ -129,10 +129,10 @@ export const isSealed = (r: unknown): r is Record<string, unknown> & { [ENC]: Ui
   !!r && typeof r === 'object' && (r as Record<string, unknown>)[ENC] instanceof Uint8Array
 
 /** Ouvre un enregistrement lu dans un magasin (un enregistrement en clair est rendu tel quel). */
-export async function openRecord<T>(store: StoreName, rec: unknown, k?: IDBValidKey): Promise<T> {
+export async function openRecord<T>(store: StoreName, rec: unknown, k?: IDBValidKey, withKey: CryptoKey | null = key): Promise<T> {
   if (!isSealed(rec)) return rec as T
-  if (!key) throw new LockedError()
-  const r = decode(await envelope.open(key, rec[ENC]))
+  if (!withKey) throw new LockedError()
+  const r = decode(await envelope.open(withKey, rec[ENC]))
   const id = k ?? inlineKey(store, rec as Record<string, unknown>)
   if (r.s !== store || r.k !== keyString(store, id)) throw new envelope.CorruptError('Enregistrement déplacé ou échangé : refusé')
   return r.v as T

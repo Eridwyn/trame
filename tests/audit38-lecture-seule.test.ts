@@ -196,8 +196,9 @@ describe('réglages du coffre dans l’onglet en lecture seule', () => {
     for (let i = 0; i < 100 && !document.querySelector('.dlg'); i++) await tick()
     const dlg = document.querySelector('.dlg')!
     expect(dlg.textContent).toMatch(/ferme-le pour changer le mot de passe/)
-    const btn = (t: RegExp) => [...dlg.querySelectorAll<HTMLButtonElement>('button')].find((b) => t.test(b.textContent!))!
-    for (const t of [/Changer le mot de passe/, /PIN/, /Nouvelle clé de secours/]) expect(btn(t).disabled).toBe(true)
+    // 0.3.10 : une ligne par réglage (titre à gauche, bouton à droite)
+    const btn = (row: RegExp) => [...dlg.querySelectorAll<HTMLElement>('.sx-row')].find((r) => row.test(r.querySelector('b')!.textContent!))!.querySelector('button')!
+    for (const t of [/Mot de passe/, /PIN/, /Clé de secours/]) expect(btn(t).disabled).toBe(true)
     expect(btn(/Verrouiller maintenant/).disabled).toBe(false)
     ;(dlg.querySelector('.dlg-btns .btn') as HTMLButtonElement).click()
     await shown

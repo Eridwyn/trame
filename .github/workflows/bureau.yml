@@ -230,6 +230,8 @@ jobs:
           TRAME_GOOGLE_DESKTOP_SECRET: ${{ secrets.GOOGLE_DESKTOP_CLIENT_SECRET }}
           # clé publique de signature des mises à jour (publique : une variable, pas un secret)
           TRAME_UPDATE_PUBKEY: ${{ vars.TRAME_UPDATE_PUBKEY }}
+          # exe d'essai : la version publiée sous le même numéro lui sera proposée en mise à jour (maj.rs)
+          TRAME_APERCU: ${{ needs.version.outputs.mode == 'apercu' && '1' || '' }}
       - name: Rangement
         shell: pwsh
         run: |

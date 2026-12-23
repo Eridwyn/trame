@@ -59,6 +59,9 @@ export class ReauthError extends Error {
   constructor() { super('Retape ton mot de passe pour continuer.') }
 }
 
+/** meta : nouvelle clé de secours pas encore montrée (« Changer toutes les clés » coupé avant la fin) */
+const PENDING_REC = 'rec:pending'
+
 export class Vault {
   header: K.VaultHeader | null = null
   private master: Uint8Array | null = null
@@ -288,6 +291,69 @@ export class Vault {
     this.grantReauth() // secret du coffre tapé à l'instant : le PIN proposé ensuite ne le redemande pas
     return true
   }
+
+  /**
+   * « Changer toutes les clés » : nouvelle clé maître, nouvel identifiant, nouvelle clé de secours, et TOUT ce
+   * qui est rangé ici rechiffré avec la nouvelle clé, en UNE transaction (jamais un mélange des deux clés).
+   * L'ancienne clé maître est effacée de la mémoire : l'ancien mot de passe et l'ancienne clé de secours
+   * n'ouvrent plus rien de ce qui sera écrit ensuite. Le PIN et l'empreinte (enveloppes de l'ancienne clé)
+   * sont retirés ; les réglages de synchro sont gardés (rechiffrés). Les stockages sont remplacés à la
+   * synchro suivante (en-tête `from`, voir sync/engine.ts).
+   * `password` : le mot de passe actuel (vérifié) ; `newPassword` : facultatif, sinon le même.
+   * Rend la nouvelle clé de secours (à montrer UNE fois), ou null si le mot de passe est faux.
+   */
+  async rotate(password: string, newPassword?: string, progress?: (done: number, total: number) => void): Promise<string | null> {
+    this.assertWritable()
+    if (!this.header || !this.master) throw new db.LockedError()
+    const check = await K.unwrap(await K.passwordKey(password, this.header.kdf), this.header.pw, this.aad('pw'))
+    const same = !!check && check.length === this.master.length && check.every((b, i) => b === this.master![i])
+    check?.fill(0)
+    if (!same) return null
+    const master = random(32), code = random(K.RECOVERY_BYTES)
+    const id = toB64(random(12)).replace(/[+/=]/g, '')
+    const kdf: K.Kdf = { alg: 'argon2id', salt: K.newSalt(), ...this.kdfParams }
+    const aad = (w: string) => `trame:${id}:${w}`
+    let h: K.VaultHeader = {
+      format: 'trame-vault', v: 1, id, created: this.header.created, changed: Date.now(), from: this.header.id, kdf,
+      pw: await K.wrap(await K.passwordKey(newPassword || password, kdf), master, aad('pw')),
+      rec: await K.wrap(await K.recoveryKey(code, id), master, aad('rec')),
+    }
+    h = await K.sealHeader(h, master)
+    const oldKey = await K.dataKey(this.master), newKey = await K.dataKey(master)
+    const puts: { store: db.StoreName; key: IDBValidKey; rec: unknown }[] = []
+    const dels: { store: db.StoreName; key: IDBValidKey }[] = []
+    const all: { store: db.StoreName; key: IDBValidKey; rec: unknown }[] = []
+    for (const s of ['meta', 'notes', 'versions', 'assets'] as db.StoreName[]) for (const e of await db.rawEntries(s)) all.push({ store: s, ...e })
+    let n = 0
+    for (const e of all) {
+      const k = String(e.key)
+      const meta = e.store === 'meta'
+      if (meta && (k === 'pin' || k === 'bio' || k.startsWith('sync:state'))) { dels.push({ store: 'meta', key: e.key }); continue }
+      if (meta && db.CLEAR_META.has(k)) continue // en clair (en-tête, dossier choisi) : l'en-tête est remplacé plus bas
+      // un enregistrement illisible avec l'ancienne clé (abîmé) arrête tout : rien n'est écrit
+      const value = await db.openRecord(e.store, e.rec, meta ? e.key : undefined, oldKey)
+      puts.push({ store: e.store, key: e.key, rec: await db.sealRecord(e.store, value, meta ? e.key : undefined, newKey) })
+      if (++n % 50 === 0) progress?.(n, all.length)
+    }
+    puts.push({ store: 'meta', key: 'vault', rec: h })
+    // la nouvelle clé de secours est gardée (chiffrée) jusqu'à ce qu'elle ait été montrée : si Trame est
+    // fermée avant la fin du remplacement, elle est montrée à la prochaine ouverture (voir pendingRecovery)
+    puts.push({ store: 'meta', key: PENDING_REC, rec: await db.sealRecord('meta', K.formatRecovery(code), PENDING_REC, newKey) })
+    await db.rawTransaction(puts, dels)
+    progress?.(all.length, all.length)
+    db.setKey(newKey)
+    this.master.fill(0)
+    this.master = master
+    this.header = h
+    this.reauthUntil = 0
+    await this.deriveJournalKey()
+    return K.formatRecovery(code)
+  }
+
+  /** Clé de secours d'un « Changer toutes les clés » pas encore montrée (Trame fermée avant la fin). */
+  async pendingRecovery(): Promise<string | null> { return (await db.get<string>('meta', PENDING_REC).catch(() => undefined)) ?? null }
+  /** La personne a vu (et rangé) sa nouvelle clé de secours. */
+  async clearPendingRecovery() { await db.del('meta', [PENDING_REC]).catch(() => {}) }
 
   /** Nouveau mot de passe sans l'ancien (après ouverture par la clé de secours). */
   async resetPassword(newPassword: string) {

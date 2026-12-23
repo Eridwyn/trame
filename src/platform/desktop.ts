@@ -3,6 +3,9 @@
  * Dans un navigateur, rien de tout ça n'est chargé (imports à la demande).
  */
 import type { RemoteFile, Storage } from '../sync/storage'
+import type { CloseUi } from '../ui/closing'
+import { critical } from '../ui/critical'
+import { toast } from '../ui/dom'
 
 export const isDesktop = (): boolean => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -84,17 +87,39 @@ export async function pickNativeFolder(): Promise<string | null> {
   return info.coffre || info.vide ? info.chemin : info.chemin.replace(/[\\/]*$/, '/Trame-coffre')
 }
 
-/** Fermeture de la fenêtre : on laisse le temps d'enregistrer (et de ranger dans le coffre). */
-export async function onClose(save: () => Promise<void>, limit: () => number = () => 6000) {
+/** « Enregistrer sous » de Windows (sauvegarde .zip, clé de secours .txt) : rend le chemin choisi, ou null si annulé. Retient le dossier. */
+export async function saveFileAs(name: string, blob: Blob, ext: 'zip' | 'txt' = 'zip'): Promise<string | null> {
+  const DIR = ext === 'zip' ? 'trame-dossier-sauvegarde' : 'trame-dossier-cle'
+  const dir = localStorage.getItem(DIR) ?? ''
+  const path = await invoke<string | null>('enregistrer_sous', new Uint8Array(await blob.arrayBuffer()), { 'x-nom': encodeURIComponent(name), 'x-ext': ext, ...(dir ? { 'x-dossier': encodeURIComponent(dir) } : {}) })
+  if (path) { try { localStorage.setItem(DIR, path.replace(/[\\/][^\\/]*$/, '')) } catch { /* rien */ } }
+  return path
+}
+
+/**
+ * Fermeture de la fenêtre : on laisse le temps d'enregistrer (et de ranger dans le coffre). 0.3.11 : une
+ * fenêtre dit ce qui se passe (closing.ts) ; « Fermer sans attendre l'envoi » coupe l'attente de la synchro,
+ * jamais celle de l'enregistrement sur ce PC.
+ */
+export async function onClose(save: (ui?: CloseUi) => Promise<void>, limit: () => number = () => 6000, places: () => string[] = () => [], drawing: () => boolean = () => false) {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   // « Quitter » dans la barre des tâches : même chemin que la fermeture (on enregistre), sans se ranger
   const { listen } = await import('@tauri-apps/api/event')
   await listen('trame-quitter', () => { keepInTray = false; void getCurrentWindow().close() })
   await getCurrentWindow().onCloseRequested(async (e) => {
+    // « Changer toutes les clés » en cours : on ne ferme pas (la nouvelle clé de secours n'est pas encore montrée)
+    const busy = critical()
+    if (busy) { e.preventDefault(); void getCurrentWindow().show(); toast(busy, 8000); return }
     const ms = limit() // lu avant : un dessin ouvert demande plus de temps
-    await Promise.race([save().catch((e) => console.error('Trame : enregistrement à la fermeture', e)), new Promise((r) => setTimeout(r, ms))])
+    const { closingWindow } = await import('../ui/closing')
+    const ui = closingWindow(places(), drawing())
+    let saved = false
+    const saving = save(ui).catch((e) => console.error('Trame : enregistrement à la fermeture', e)).finally(() => { saved = true })
+    // « sans attendre » : seulement une fois tout enregistré sur ce PC (l'étape synchro est la dernière)
+    await Promise.race([saving, new Promise((r) => setTimeout(r, ms)), ui.skip])
+    if (!saved) console.info('Trame : fermeture sans attendre la fin de l’envoi')
     // partages en cours : la fenêtre se range dans la barre des tâches, Trame continue de les servir
-    if (keepInTray) { e.preventDefault(); await getCurrentWindow().hide() }
+    if (keepInTray) { e.preventDefault(); ui.close(); await getCurrentWindow().hide() }
   })
 }
 

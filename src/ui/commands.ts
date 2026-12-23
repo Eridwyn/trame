@@ -7,7 +7,8 @@ import { openVaultSettings, lockNow } from './lock'
 import { openModules, openCommandes } from '../modules/ui'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { FONTS, TEXT_SIZES, saveFonts, savedFont, savedSize } from './fonts'
-import { openThemes, saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENTS, TEXT_WIDTHS, type Bg } from './themes'
+import { openThemes } from './apparence'
+import { saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENTS, TEXT_WIDTHS, type Bg } from './themes'
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
@@ -25,7 +26,8 @@ function openCalendar(a: App) {
 const openGraph = (a: App, o?: { local?: boolean }) => void import('../graph/page').then((m) => m.openGraph(a, o)).catch((e) => toast('Graphe indisponible : ' + (e instanceof Error ? e.message : String(e))))
 import { ctx } from '../editor/context'
 import { isPhone } from './phone'
-import { isDesktop } from '../platform/desktop'
+import { isDesktop, lieux } from '../platform/desktop'
+import { manualUpdateCheck } from './update'
 import { fold } from './dom'
 import { version } from '../../package.json'
 import { showWhatsNew } from './whatsnew'
@@ -125,21 +127,45 @@ export function appCommands(): Command[] {
     { name: 'epingler', icon: '📌', label: 'Épingler / désépingler la note', when: note, run: click('#pinBtn') },
     { name: 'versions', icon: '🕘', label: 'Versions précédentes de la note', also: ['historique'], when: note, run: click('#versionsBtn') },
     { name: 'partager', icon: '📤', label: 'Partager la note (page, paquet chiffré, PDF)', also: ['pdf', 'imprimer'], when: note, run: click('#shareBtn') },
-    { name: 'corbeille', icon: '🗑', label: 'Mettre la note à la corbeille', also: ['supprimer'], when: (a) => note(a) && !a.current?.trashed, run: click('#delBtn') },
+    { name: 'corbeille', icon: '🗑', label: 'Supprimer la note : corbeille (Ctrl+Maj+Suppr)', also: ['supprimer', 'effacer', 'poubelle'], when: (a) => note(a) && !a.current?.trashed, run: click('#delBtn') },
     { name: 'chercher', icon: '🔎', label: 'Chercher dans la note (Ctrl+F)', also: ['remplacer'], when: note, run: (a) => a.find.open() },
     { name: 'raccourcis', icon: '⌨', label: 'Raccourcis clavier (F1)', also: ['aide', 'clavier'], run: () => openShortcuts() },
     { name: 'reglages', icon: '⚙', label: 'Réglages et outils', also: ['parametres', 'options'], run: (a) => a.openSettings() },
     { name: 'version-bureau', icon: '🖥', label: 'Télécharger Trame pour Windows', also: ['windows', 'exe'], run: () => openDesktopDownload() },
     { name: 'nouveautes', icon: '✨', label: 'Quoi de neuf dans Trame', also: ['mise-a-jour', 'changements'], run: () => void showWhatsNew() },
-    { name: 'a-propos', icon: 'ℹ', label: 'À propos de Trame', also: ['version', 'licence'], run: () => openAbout() },
+    { name: 'a-propos', icon: 'ℹ', label: 'À propos de Trame', also: ['version', 'licence'], run: (a) => void openAbout(a) },
   ])
 }
 
-export function openAbout() {
-  const body = h('div', { class: 'about' },
-    h('p', {}, h('b', { textContent: `Trame ${version}` }), isDesktop() ? ' · version bureau' : ' · version web', ' · ', h('button', { class: 'link', type: 'button', textContent: '✨ Quoi de neuf', onclick: () => void showWhatsNew() })),
+export async function openAbout(app?: App) {
+  const row = (icon: string, title: string, text: Node | string, ...end: (Node | null)[]) =>
+    h('div', { class: 'sx-row' }, h('span', { class: 'sx-i', textContent: icon }),
+      h('div', { class: 'sx-t' }, h('b', { textContent: title }), typeof text === 'string' ? h('small', { textContent: text }) : h('small', {}, text)), ...end)
+  const btn = (label: string, run: () => void) => h('button', { type: 'button', class: 'btn small', textContent: label, onclick: run })
+  const close = () => document.querySelector('.overlay')?.remove()
+  const ext = (href: string, text: string) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: text })
+  const rows: (Node | null)[] = []
+  if (isDesktop()) {
+    // 0.3.10 : version, dossier des données et mises à jour, venus de « Coffre et sécurité »
+    const l = await lieux().catch(() => null)
+    rows.push(row('🖥', `Trame.exe ${version}`, l?.portable ? 'Portable : tout est rangé à côté de l’exe.' : l?.installe ? 'Installée sur ce PC.' : 'Version bureau.',
+      app ? btn('Rechercher une mise à jour', () => { close(); void manualUpdateCheck(app as unknown as Parameters<typeof manualUpdateCheck>[0]) }) : null))
+    if (l) {
+      const copy = btn('Copier', () => { void navigator.clipboard.writeText(l.racine).then(() => toast('Chemin copié')) })
+      copy.classList.add('ap-link')
+      rows.push(row('📁', 'Dossier des données', h('span', { class: 'sx-path', textContent: l.racine }), copy))
+    }
+  } else rows.push(row('🌐', `Trame ${version}`, 'Version web : elle se met à jour toute seule.'))
+  rows.push(row('📰', 'Quoi de neuf', 'Les nouveautés de chaque version.', btn('Voir', () => { close(); void showWhatsNew() })))
+  const body = h('div', { class: 'about sx' },
     h('p', { textContent: 'Carnet de notes chiffré, local d’abord : tes notes restent chez toi (ce navigateur, ton PC, ton Drive ou ton NAS), personne d’autre ne peut les lire.' }),
-    h('p', {}, 'Logiciel libre sous licence AGPL-3.0. Code source : ', h('a', { href: REPO, target: '_blank', rel: 'noopener noreferrer', textContent: 'github.com/Eridwyn/trame' })),
+    h('div', { class: 'sx-card' }, ...rows),
+    h('div', { class: 'tp-label', textContent: 'Liens' }),
+    h('div', { class: 'sx-card' },
+      row('💻', 'Code source', h('span', {}, 'Logiciel libre (AGPL-3.0) · ', ext(REPO, 'github.com/Eridwyn/trame'))),
+      row('🌐', 'Site de l’auteur', ext('https://www.markcha.fr', 'www.markcha.fr')),
+      // 0.3.10 : soutien facultatif, discret (jamais de fenêtre qui s'ouvre toute seule)
+      row('☕', 'Soutenir Trame', h('span', {}, 'Gratuite et elle le restera. Si elle te rend service : ', ext('https://ko-fi.com/markcha', 'ko-fi.com/markcha')))),
   )
   void dialog({ title: 'ℹ À propos', body, ok: 'Fermer', cancel: false })
 }

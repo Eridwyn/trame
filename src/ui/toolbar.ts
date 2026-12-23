@@ -18,7 +18,7 @@ import { closeAI } from './lazy'
 import { textMenu } from './textmenu'
 
 export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
-export const FG_COLORS = ['#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
+export const FG_COLORS = ['#000000', '#ffffff', '#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
 export const CELL_COLORS = ['#fef3c7', '#dcfce7', '#dbeafe', '#fce7f3', '#ffedd5', '#f3f4f6']
 
 interface Btn { label: string; title: string; run: (e: Editor) => unknown; active?: (e: Editor) => boolean; enabled?: (e: Editor) => boolean; cls?: string; /** module qui fournit ce bouton */ mod?: ModuleId }
@@ -46,8 +46,21 @@ function blockSelect(editor: Editor) {
 /** Nom français des couleurs proposées (lecteur d'écran, info-bulle) à la place du code hexadécimal. */
 export const COLOR_NAMES: Record<string, string> = {
   '#fde68a': 'Jaune', '#bbf7d0': 'Vert', '#bfdbfe': 'Bleu', '#fbcfe8': 'Rose', '#fed7aa': 'Orange',
+  '#000000': 'Noir', '#ffffff': 'Blanc',
   '#dc2626': 'Rouge', '#ea580c': 'Orange', '#16a34a': 'Vert', '#2563eb': 'Bleu', '#9333ea': 'Violet',
   '#fef3c7': 'Jaune pâle', '#dcfce7': 'Vert pâle', '#dbeafe': 'Bleu pâle', '#fce7f3': 'Rose pâle', '#ffedd5': 'Orange pâle', '#f3f4f6': 'Gris pâle',
+}
+
+/** Couleurs à soi d'une palette (cet appareil), la plus récente d'abord, 10 au plus. */
+const MINE_KEY = (cls: string) => 'trame-mes-couleurs-' + cls
+export function myColors(cls: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(MINE_KEY(cls)) || '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x)).slice(0, 10) : []
+  } catch { return [] }
+}
+export function saveMyColors(cls: string, list: string[]) {
+  try { localStorage.setItem(MINE_KEY(cls), JSON.stringify(list.slice(0, 10))) } catch { /* plein : pas gardée */ }
 }
 
 /**
@@ -56,7 +69,7 @@ export const COLOR_NAMES: Record<string, string> = {
  * Souris : `mousedown` + preventDefault garde la sélection du texte ; clavier : `click` (Entrée, Espace).
  * Échap referme et rend le focus au bouton.
  */
-export function palette(label: string, title: string, colors: string[], apply: (col: string | null) => void, cls: string, quick = false) {
+export function palette(label: string, title: string, colors: string[], apply: (col: string | null) => void, cls: string, quick = false, noneLabel = 'Aucune') {
   const wrap = h('span', { class: 'tb-pal ' + cls + (quick ? ' quick' : '') })
   // « quick » : le bouton applique tout de suite la dernière couleur utilisée, ▾ ouvre la palette
   const KEY = 'trame-pal-' + cls
@@ -114,26 +127,44 @@ export function palette(label: string, title: string, colors: string[], apply: (
     b.onmousedown = (e) => { e.preventDefault(); use(col) }
     b.onclick = (e) => { if (e.detail === 0) use(col) } // detail 0 : Entrée / Espace, pas un clic souris
   }
-  for (const col of colors) {
-    const name = COLOR_NAMES[col.toLowerCase()] ?? col
-    const b = h('button', { type: 'button', title: name })
+  const swatchBtn = (col: string, name: string) => {
+    const b = h('button', { type: 'button', title: name, class: 'pal-sw' })
     b.setAttribute('aria-label', name)
     b.style.background = col
     pick(b, col)
-    pal.append(b)
+    return b
   }
-  const none = h('button', { type: 'button', textContent: '∅', title: 'Aucune couleur' })
-  none.setAttribute('aria-label', 'Aucune couleur')
+  for (const col of colors) pal.append(swatchBtn(col, COLOR_NAMES[col.toLowerCase()] ?? col))
+  // « aucune couleur » : un vrai bouton avec son libellé (le ∅ seul ne se voyait pas)
+  const noneTitle = noneLabel === 'Auto' ? 'Couleur automatique (celle du thème)' : 'Aucune couleur'
+  const none = h('button', { type: 'button', class: 'pal-none', textContent: noneLabel, title: noneTitle })
+  none.setAttribute('aria-label', noneTitle)
   pick(none, null)
   pal.append(none)
-  const custom = h('input', { type: 'color', title: 'Autre couleur' })
+  const custom = h('input', { type: 'color', title: 'Autre couleur (gardée dans « Mes couleurs »)' })
   custom.setAttribute('aria-label', 'Autre couleur')
-  if (quick) custom.value = last
-  custom.onchange = () => use(custom.value)
-  pal.append(custom)
+  if (quick) custom.value = /^#[0-9a-f]{6}$/i.test(last) ? last : '#000000'
+  // couleurs à soi : une couleur choisie avec « Autre couleur » est gardée (cet appareil), retirable par ×
+  const mine = h('div', { class: 'pal-mine' })
+  const drawMine = () => {
+    const list = myColors(cls)
+    mine.hidden = !list.length
+    mine.replaceChildren(h('span', { class: 'pal-mine-t', textContent: 'Mes couleurs' }), ...list.map((col) => {
+      const b = swatchBtn(col, 'Ma couleur ' + col)
+      const x = h('button', { type: 'button', class: 'pal-del', textContent: '×', title: 'Retirer cette couleur' })
+      x.setAttribute('aria-label', 'Retirer ma couleur ' + col)
+      x.onmousedown = (e) => { e.preventDefault(); e.stopPropagation() }
+      x.onclick = (e) => { e.stopPropagation(); saveMyColors(cls, myColors(cls).filter((c2) => c2 !== col)); drawMine(); if (isOpen()) place() }
+      b.addEventListener('keydown', (e) => { if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); x.click() } })
+      return h('span', { class: 'pal-mi' }, b, x)
+    }))
+  }
+  custom.onchange = () => { saveMyColors(cls, [custom.value, ...myColors(cls).filter((c2) => c2 !== custom.value)]); drawMine(); use(custom.value) }
+  pal.append(custom, mine)
+  drawMine()
   pal.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return }
-    const items = [...pal.querySelectorAll<HTMLElement>('button,input')]
+    const items = [...pal.querySelectorAll<HTMLElement>('button:not(.pal-del),input')]
     const i = items.indexOf(document.activeElement as HTMLElement)
     const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
     if (d && i >= 0) { e.preventDefault(); items[(i + d + items.length) % items.length].focus() }
@@ -145,6 +176,24 @@ export function palette(label: string, title: string, colors: string[], apply: (
   wrap.append(main, pal)
   document.addEventListener('mousedown', (e) => { if (!wrap.contains(e.target as Node)) close() })
   return wrap
+}
+
+/**
+ * Couleur du texte ou surlignage. Sans sélection, le curseur dans un passage déjà coloré : tout ce passage change
+ * (avant, rien ne bougeait à l'écran : seul le texte tapé ensuite prenait la couleur, d'où « le bouton ne marche pas »).
+ * Dans un bloc de code, pas de couleur possible : on le dit au lieu de ne rien faire.
+ */
+export function markColor(editor: Editor, mark: 'textStyle' | 'highlight', col: string | null) {
+  const { selection } = editor.state
+  if (selection.$from.parent.type.spec.code) { toast('Pas de couleur dans un bloc de code'); return }
+  let ch = c(editor)
+  if (selection.empty) {
+    const m = selection.$from.marks().find((x) => x.type.name === mark && (mark === 'highlight' || x.attrs.color))
+    if (m) ch = ch.extendMarkRange(mark, mark === 'textStyle' ? { color: m.attrs.color } : {})
+  }
+  if (mark === 'textStyle') ch = col ? ch.setColor(col) : ch.unsetColor()
+  else ch = col ? ch.setHighlight({ color: col }) : ch.unsetHighlight()
+  ch.run()
 }
 
 async function askLink(editor: Editor) {
@@ -195,9 +244,9 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: 'x²', title: 'Exposant', run: (e) => c(e).toggleSuperscript().run(), active: (e) => e.isActive('superscript') },
     { label: 'x₂', title: 'Indice', run: (e) => c(e).toggleSubscript().run(), active: (e) => e.isActive('subscript') },
     textMenu(editor),
-    palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => (col ? c(editor).setColor(col).run() : c(editor).unsetColor().run()), 'fgpal', true),
+    palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => markColor(editor, 'textStyle', col), 'fgpal', true, 'Auto'),
     { label: '💬', title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
-    palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => (col ? c(editor).setHighlight({ color: col }).run() : c(editor).unsetHighlight().run()), 'hlpal', true),
+    palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => markColor(editor, 'highlight', col), 'hlpal', true),
     { label: '⌫<small>A</small>', title: 'Effacer la mise en forme', run: (e) => c(e).unsetAllMarks().run() },
     '|',
     { label: alignIcon('left'), title: 'Aligner à gauche (Ctrl+Maj+L)', run: (e) => c(e).setTextAlign('left').run(), active: (e) => e.isActive({ textAlign: 'left' }) },
@@ -247,6 +296,8 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: 'En-tête ligne', title: 'Première ligne en en-tête', run: (e) => c(e).toggleHeaderRow().run() },
     { label: 'En-tête col.', title: 'Première colonne en en-tête', run: (e) => c(e).toggleHeaderColumn().run() },
     palette('🎨', 'Couleur de fond des cellules', CELL_COLORS, (col) => c(editor).setCellAttribute('background', col).run(), 'cellpal'),
+    '|',
+    { label: '⇔ Centrer', title: 'Centrer le tableau dans la page (sa largeur s’ajuste au contenu ; gardé dans le PDF)', run: (e) => c(e).updateAttributes('table', { align: e.getAttributes('table').align === 'center' ? null : 'center' }).run(), active: (e) => e.getAttributes('table').align === 'center' },
     '|',
     { label: alignIcon('left'), title: 'Contenu des cellules à gauche', run: (e) => alignCells(e, null), active: (e) => cellsAlign(e) === null },
     { label: alignIcon('center'), title: 'Contenu des cellules centré horizontalement', run: (e) => alignCells(e, 'center'), active: (e) => cellsAlign(e) === 'center' },

@@ -3,8 +3,8 @@
  * (boutons, liens, sélection). Réglage propre à chaque appareil (localStorage), comme avant.
  * L'accent par défaut (indigo) garde exactement les couleurs d'origine : rien n'est forcé tant qu'on n'a rien choisi.
  */
-import { h, dialog } from './dom'
-import { FONTS, TEXT_SIZES, applyFonts, saveFonts, savedFont, savedSize, fontStack } from './fonts'
+import { applyFonts } from './fonts'
+import { applyLook } from './backdrop'
 
 export type Bg = 'auto' | 'light' | 'dark' | 'sepia' | 'black'
 export const BGS: [Bg, string][] = [
@@ -135,6 +135,7 @@ export function startThemes() {
   applyTheme()
   applyTextWidth()
   applyFonts()
+  applyLook()
   if (watching) return
   watching = true
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (savedBg() === 'auto') applyTheme() })
@@ -144,95 +145,4 @@ export function startThemes() {
 export function toggleDark() {
   const isDark = document.documentElement.dataset.theme === 'dark'
   saveTheme(isDark ? 'light' : 'dark', savedAccent())
-}
-
-// ------------------------------------------------------------------ choix
-/** Le choix du thème, sur place : un clic = aperçu immédiat, « Fermer » garde. */
-export function themePicker(): HTMLElement {
-  const box = h('div', { class: 'theme-pick' })
-  const render = () => {
-    // le focus reste sur la pastille cliquée (même titre) après le nouveau rendu
-    const had = box.contains(document.activeElement) ? (document.activeElement as HTMLElement).title : null
-    box.replaceChildren()
-    const bg = savedBg(), acc = savedAccent()
-    const bgRow = h('div', { class: 'tp-row', role: 'radiogroup' })
-    bgRow.setAttribute('aria-label', 'Fond')
-    for (const [b, label] of BGS) {
-      const eff = b === 'auto' ? (dark() ? 'dark' : 'light') : b
-      const sw = h('button', { type: 'button', class: 'tp-bg' + (b === bg ? ' on' : ''), title: label })
-      sw.setAttribute('role', 'radio'); sw.setAttribute('aria-checked', String(b === bg))
-      const c = BG_COLORS[eff]
-      const chip = h('span', { class: 'tp-chip' + (b === 'auto' ? ' auto' : '') })
-      chip.style.background = c.bg
-      sw.append(chip, h('span', { textContent: label }))
-      sw.onclick = () => { saveTheme(b, acc); render() }
-      bgRow.append(sw)
-    }
-    const accRow = h('div', { class: 'tp-row tp-acc', role: 'radiogroup' })
-    accRow.setAttribute('aria-label', 'Couleur d’accent')
-    for (const [a, label, hex] of ACCENTS) {
-      const dot = h('button', { type: 'button', class: 'tp-dot' + (a === acc ? ' on' : ''), title: label })
-      dot.style.background = hex
-      dot.setAttribute('role', 'radio'); dot.setAttribute('aria-checked', String(a === acc)); dot.setAttribute('aria-label', label)
-      dot.onclick = () => { saveTheme(bg, a); render() }
-      accRow.append(dot)
-    }
-    const custom = h('input', { type: 'color', class: 'tp-custom', title: 'Autre couleur…', value: /^#/.test(acc) ? acc : '#4343bf' })
-    custom.setAttribute('aria-label', 'Autre couleur d’accent')
-    if (/^#/.test(acc)) custom.classList.add('on')
-    custom.oninput = () => saveTheme(bg, custom.value.toLowerCase())
-    custom.onchange = () => render()
-    accRow.append(custom)
-    const tw = savedTextWidth()
-    const twRow = h('div', { class: 'tp-row tp-tw', role: 'radiogroup' })
-    twRow.setAttribute('aria-label', 'Largeur du texte des notes')
-    for (const [w, label, help] of TEXT_WIDTHS) {
-      const b = h('button', { type: 'button', class: 'tp-bg tp-w' + (w === tw ? ' on' : ''), title: help })
-      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(w === tw))
-      const ico = h('span', { class: 'tp-wico tp-wico-' + w }); ico.setAttribute('aria-hidden', 'true')
-      b.append(ico, h('span', { textContent: label }))
-      b.onclick = () => { saveTextWidth(w); render() }
-      twRow.append(b)
-    }
-    // taille et police de tout le texte des notes (sur cet appareil)
-    const fs = savedSize(), ff = savedFont()
-    const sizeRow = h('div', { class: 'tp-row tp-fs', role: 'radiogroup' })
-    sizeRow.setAttribute('aria-label', 'Taille du texte des notes')
-    for (const [id, label, scale] of TEXT_SIZES) {
-      const b = h('button', { type: 'button', class: 'tp-bg tp-w' + (id === fs ? ' on' : ''), title: 'Texte des notes : ' + label.toLowerCase() })
-      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(id === fs))
-      const ico = h('span', { class: 'tp-fsico', textContent: 'Aa' }); ico.setAttribute('aria-hidden', 'true')
-      ico.style.fontSize = Math.round(15 * scale * scale) + 'px'
-      b.append(ico, h('span', { textContent: label }))
-      b.onclick = () => { saveFonts(ff, id); render() }
-      sizeRow.append(b)
-    }
-    const fontRow = h('div', { class: 'tp-row tp-ff', role: 'radiogroup' })
-    fontRow.setAttribute('aria-label', 'Police du texte des notes')
-    for (const [id, label] of FONTS) {
-      const b = h('button', { type: 'button', class: 'tp-bg tp-w' + (id === ff ? ' on' : ''), title: 'Police des notes : ' + label })
-      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(id === ff))
-      const ico = h('span', { class: 'tp-fsico', textContent: 'Aa' }); ico.setAttribute('aria-hidden', 'true')
-      ico.style.fontFamily = fontStack(id)
-      b.append(ico, h('span', { textContent: label }))
-      b.onclick = () => { saveFonts(id, fs); render() }
-      fontRow.append(b)
-    }
-    box.append(h('div', { class: 'tp-label', textContent: 'Fond' }), bgRow, h('div', { class: 'tp-label', textContent: 'Couleur des boutons et des liens' }), accRow,
-      h('div', { class: 'tp-label', textContent: 'Taille du texte des notes' }), sizeRow,
-      h('div', { class: 'tp-label', textContent: 'Police du texte des notes' }), fontRow,
-      h('p', { class: 'tp-hint', textContent: 'Pour un seul passage : sélectionne-le, puis le bouton Aa de la barre. Ce réglage-ci vaut pour cet appareil.' }),
-      h('div', { class: 'tp-label', textContent: 'Largeur du texte des notes' }), twRow,
-      h('p', { class: 'tp-hint', textContent: 'Si le sommaire n’a plus la place à côté du texte, il passe dans le bouton 📑 Sommaire.' }))
-    if (had) [...box.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
-  }
-  render()
-  return box
-}
-
-/** Fenêtre « Thème » (depuis la palette ou les réglages). */
-export function openThemes() {
-  // une seule fenêtre « Thème » (le sélecteur replié du tableau de bord, lui, ne compte pas)
-  if (document.querySelector('.dlg .theme-pick')) return
-  void dialog({ title: '🎨 Apparence : couleurs et texte', body: themePicker(), ok: 'Fermer', cancel: false })
 }

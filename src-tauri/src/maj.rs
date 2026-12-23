@@ -92,6 +92,21 @@ pub fn version(s: &str) -> (u64, u64, u64) {
     )
 }
 
+/// Trame.exe d'essai (aperçu d'une PR ou de main) : fabriquée avec TRAME_APERCU=1. Elle porte déjà le numéro
+/// de la version à venir : la version publiée sous ce même numéro doit pourtant lui être proposée.
+fn est_apercu() -> bool {
+    matches!(option_env!("TRAME_APERCU"), Some(v) if !v.is_empty())
+}
+
+/// La version publiée `tag` remplace-t-elle `actuelle` ? Plus haute ; ou la même, pour un exe d'essai.
+pub fn depasse(tag: &str, actuelle: &str, apercu: bool) -> bool {
+    if apercu {
+        version(tag) >= version(actuelle)
+    } else {
+        version(tag) > version(actuelle)
+    }
+}
+
 /// « v1.2.3 » strict (chiffres seulement, aucun suffixe) → (1, 2, 3).
 fn tag_strict(tag: &str) -> Option<(u64, u64, u64)> {
     let reste = tag.strip_prefix('v')?;
@@ -310,7 +325,7 @@ pub async fn maj_verifier(app: AppHandle, lieux: State<'_, Lieux>) -> Result<Inf
         .map(|a| a.browser_download_url.clone())
         .filter(|u| analyser_url(u).is_ok_and(|c| c.tag == rel.tag_name));
     Ok(InfoMaj {
-        plus_recente: version(&rel.tag_name) > version(&actuelle) && url.is_some(),
+        plus_recente: depasse(&rel.tag_name, &actuelle, est_apercu()) && url.is_some(),
         derniere: rel.tag_name.trim_start_matches('v').to_string(),
         actuelle,
         notes: rel.body.unwrap_or_default(),
@@ -493,7 +508,11 @@ pub async fn maj_installer(
     if cible.fichier != voulu {
         return Err("adresse de mise à jour refusée".into());
     }
-    if version(&cible.tag) <= version(&app.package_info().version.to_string()) {
+    if !depasse(
+        &cible.tag,
+        &app.package_info().version.to_string(),
+        est_apercu(),
+    ) {
         return Err("cette version n’est pas plus récente que celle-ci".into());
     }
     let donnees = telecharger_verifie(&cible).await?;
@@ -530,6 +549,17 @@ pub async fn maj_installer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn essai_remplace_par_la_version_du_meme_numero() {
+        // exe d'essai 0.3.11 : la 0.3.11 publiée lui est proposée ; une plus ancienne, jamais
+        assert!(depasse("v0.3.11", "0.3.11", true));
+        assert!(!depasse("v0.3.10", "0.3.11", true));
+        assert!(depasse("v0.3.12", "0.3.11", true));
+        // exe publié : seulement une version plus haute
+        assert!(!depasse("v0.3.11", "0.3.11", false));
+        assert!(depasse("v0.3.12", "0.3.11", false));
+    }
 
     #[test]
     fn comparaison_des_versions() {

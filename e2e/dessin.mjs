@@ -1,7 +1,7 @@
 // Vérifie que le module de dessin extrait démarre sans erreur et rend un dessin : node e2e/dessin.mjs
 import { createServer } from 'vite'
 import { ROOT, PORT, launch } from './env.mjs'
-const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true } }); await srv.listen()
+const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true, hmr: false, watch: null } }); await srv.listen()
 const b = await launch()
 const p = await b.newPage({ viewport: { width: 1300, height: 850 } })
 const errs = []

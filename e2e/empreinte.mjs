@@ -34,7 +34,7 @@ try {
 
   // activation
   await reglage(page, '#vaultBtn')
-  await page.click('.dlg button:has-text("Activer l’empreinte")')
+  await page.click('.dlg .sx-row:has-text("Empreinte") button:has-text("Activer")')
   await page.waitForSelector('.dlg:has-text("Créer la passkey")')
   // le mot de passe est redemandé (une session ouverte ne suffit pas) : faux d'abord, puis le bon
   await page.fill('.dlg input[type=password]', 'pas le bon')
@@ -76,7 +76,7 @@ try {
 
   // retrait
   await reglage(page, '#vaultBtn')
-  await page.click('.dlg button:has-text("Retirer l’empreinte")')
+  await page.click('.dlg .sx-row:has-text("Empreinte") button:has-text("Retirer")')
   await page.waitForTimeout(300)
   const gone = await page.evaluate(async () => {
     const d = await new Promise((r) => { const q = indexedDB.open('trame'); q.onsuccess = () => r(q.result) })
