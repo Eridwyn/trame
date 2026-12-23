@@ -5,14 +5,19 @@
  */
 import * as db from './db'
 import type { Asset } from './assets'
+import type { Version } from '../model'
 
 const REF = /asset:([0-9a-f]{40})/g
 export const GRACE_DAYS = 7
 
-export async function usedAssets(extra: unknown[] = []): Promise<Set<string>> {
+/** `without` : versions à ne pas compter (clés `noteId\u0000t`). */
+export async function usedAssets(extra: unknown[] = [], without?: Set<string>): Promise<Set<string>> {
   const used = new Set<string>()
   const scan = (x: unknown) => { for (const m of JSON.stringify(x).matchAll(REF)) used.add(m[1]) }
-  for (const s of ['notes', 'versions'] as db.StoreName[]) for (const r of await db.getAll(s)) scan(r)
+  for (const s of ['notes', 'versions'] as db.StoreName[]) for (const r of await db.getAll(s)) {
+    if (without?.size && s === 'versions') { const v = r as Version; if (without.has(`${v.noteId}\u0000${v.t}`)) continue }
+    scan(r)
+  }
   for (const e of await db.entries('meta')) if (!db.CLEAR_META.has(String(e.key))) scan(e.value)
   extra.forEach(scan)
   return used

@@ -2,6 +2,10 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## Non publié
+
+- **Synchro : moins de fausses alertes.** Trame ne s'arrête plus quand elle range d'anciennes versions ou quand tu supprimes toi-même une note de la corbeille. Elle s'arrête toujours si des notes disparaissent, et dit maintenant ce que sont les fichiers (notes, anciennes versions, images) et quoi vérifier avant d'accepter.
+
 ## 0.3.12
 
 ### En bref
