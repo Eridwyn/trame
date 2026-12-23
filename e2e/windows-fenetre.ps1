@@ -16,7 +16,6 @@ function Chercher($titre) {
     if ($w.Current.Name -like '*Trame*') { foreach ($x in $w.FindAll($TS::Children, $tout)) { if ($x.Current.Name -like "*$titre*") { return $x } } }
   }
 }
-function ParId($w, $id) { $w.FindFirst($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, $id))) }
 switch ($action) {
   'voir' {
     $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -34,11 +33,13 @@ switch ($action) {
     for ($i = 0; $i -lt 120 -and -not ($w = Chercher $a); $i++) { Start-Sleep -Milliseconds 250 }
     if (-not $w) { throw "la fenêtre « $a » ne s'est pas ouverte" }
     Start-Sleep -Milliseconds 700
-    $champ = ParId $w '1001'
+    # deux éléments portent le numéro 1001 (la barre d'adresse aussi) : celui où l'on écrit
+    $champ = $w.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, '1001'))) | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit } | Select-Object -First 1
     if (-not $champ) { throw 'champ du nom de fichier introuvable' }
     $champ.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($b)
     Start-Sleep -Milliseconds 300
-    (ParId $w '1').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $bouton = $w.FindAll($TS::Children, (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, '1'))) | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button } | Select-Object -First 1
+    $bouton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     'enregistré'
   }
   'memoire' {
