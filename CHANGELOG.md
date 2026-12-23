@@ -7,7 +7,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### En bref
 
 - **Une note dans sa propre fenêtre** (Trame.exe) : clic droit sur une note puis « Ouvrir dans une nouvelle fenêtre », ou le bouton **⧉** en haut de la note. Tu peux lire un cours sur un écran et écrire sur l'autre, avec autant de notes ouvertes que tu veux. « ↙ Ramener dans Trame » la remet dans la fenêtre principale.
-- **Le sommaire dans la note** : le nouveau bouton **📑** de la barre d'outils (ou `/sommaire` dans la palette) pose la liste numérotée de tes titres là où tu écris. Elle se met à jour toute seule, et chaque ligne t'amène au titre. Elle reste cliquable dans le PDF, la page web et les liens partagés.
+- **Le sommaire dans la note** : le nouveau bouton **📑** de la barre d'outils (ou « ＋ Dans la note » en haut du panneau Sommaire, ou `/sommaire` dans la palette) pose la liste numérotée de tes titres là où tu écris. Elle se met à jour toute seule, et chaque ligne t'amène au titre. Elle reste cliquable dans le PDF, la page web et les liens partagés.
 - **Le code se lit mieux dans le PDF** : les blocs de code s'impriment en foncé sur clair, avec un cadre, au lieu d'un gris presque invisible.
 
 ### Détails

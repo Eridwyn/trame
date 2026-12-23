@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import { Selection } from '@tiptap/pm/state'
 import { headings, depths, headingEl, flashHeading, type TocItem } from '../editor/toc'
 import { reveal } from '../editor/fold'
 import { isPhone } from './phone'
@@ -192,11 +193,30 @@ export class Toc {
     const head = h('div', { class: 'toc-t' }, h('span', { textContent: 'Sommaire' }))
     const hide = h('button', { class: 'toc-x', textContent: '⟩', title: 'Masquer le sommaire' })
     hide.onclick = () => this.toggle()
-    head.append(hide)
+    head.append(...this.insertBtn(), hide)
     this.dock.replaceChildren(head, list(false))
-    this.pop.replaceChildren(h('div', { class: 'toc-t' }, h('span', { textContent: 'Sommaire' })), list(true))
+    this.pop.replaceChildren(h('div', { class: 'toc-t' }, h('span', { textContent: 'Sommaire' }), ...this.insertBtn()), list(true))
     this.paintState()
     this.paintActive()
+  }
+
+  /** « ＋ Dans la note » : pose le bloc Sommaire dans le texte. Absent si la note en a déjà un. */
+  private insertBtn(): HTMLElement[] {
+    let there = false
+    this.editor()?.state.doc.descendants((n) => { if (n.type.name === 'sommaire') there = true; return !there && !n.isTextblock })
+    if (there) return []
+    const b = h('button', { type: 'button', class: 'toc-in', textContent: '＋ Dans la note', title: 'Mettre ce sommaire dans la note : à l’endroit du curseur, ou en haut si tu n’es pas en train d’écrire' })
+    // le curseur reste dans la note pendant le clic : c'est lui qui dit où poser le sommaire
+    b.onmousedown = (e) => e.preventDefault()
+    b.onclick = () => {
+      const ed = this.editor()
+      if (!ed?.isEditable) return
+      if (!ed.view.hasFocus()) ed.commands.setTextSelection(Selection.atStart(ed.state.doc).from)
+      this.closePop()
+      ed.chain().focus().insertSommaire().run()
+      this.refresh()
+    }
+    return [b]
   }
 
   /** L'élément affiché du titre i (relu si l'éditeur l'a redessiné entre-temps). */

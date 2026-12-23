@@ -70,6 +70,19 @@ try {
   ok((await lines()).length === 6, 'Ctrl+Z le remet, avec ses lignes')
   await p.screenshot({ path: 'e2e/out-somnote-1.png' })
 
+  // bouton du panneau Sommaire : en haut si on n'écrit pas, sinon à l'endroit du curseur ; absent si le bloc est déjà là
+  ok(!await p.$('#toc .toc-in'), 'panneau : pas de bouton quand la note a déjà son sommaire')
+  await p.click('.editor .som-t'); await p.keyboard.press('Delete')
+  await p.click('#title'); await p.waitForSelector('#toc .toc-in')
+  await p.screenshot({ path: 'e2e/out-somnote-panneau.png' })
+  await p.click('#toc .toc-in')
+  ok((await types()).indexOf('sommaire') === 0 && !await p.$('#toc .toc-in'), 'panneau : « Dans la note » le pose en haut, puis le bouton disparaît')
+  await p.click('.editor .som-t'); await p.keyboard.press('Delete')
+  await p.click('.editor h2:has-text("Matériel")'); await p.keyboard.press('End'); await p.click('#toc .toc-in')
+  const put = await types()
+  ok(put.indexOf('sommaire') > 1 && put[put.indexOf('sommaire') - 1] === 'heading', 'panneau : le pose à l’endroit du curseur')
+  await p.keyboard.press('Control+z'); await p.click('#title'); await p.click('#toc .toc-in')
+
   // relue après rechargement de la note, et dans les versions
   await p.click('#newNote'); await p.fill('#title', 'Autre note'); await p.click('.editor')
   await p.keyboard.type('[[Guide'); await p.waitForTimeout(250); await p.keyboard.press('Enter')
