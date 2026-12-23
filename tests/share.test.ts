@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import type { Note } from '../src/model'
 import { collect, linksOf, backlinks, cleanForShare } from '../src/share/collect'
@@ -74,6 +75,12 @@ describe('page web autonome', () => {
     expect(css).toContain('prefers-color-scheme:dark')
     expect(css).toContain('.editor h1{x:1}')
     expect(css).not.toContain('.side')
+  })
+  it('encadrés : fond, trait et marges de l’appli repris (page web, PDF, liens)', () => {
+    const css = noteCss(readFileSync('src/styles.css', 'utf8'))
+    for (const k of ['info', 'warn', 'ok']) expect(css).toContain(`.callout.${k}{background:var(--${k});border-color:var(--${k}-b)}`)
+    expect(css).toMatch(/\.callout\{[^}]*border-left:4px solid/)
+    expect(css).toContain('@media screen and (prefers-color-scheme:dark)') // le papier reste clair
   })
 })
 
