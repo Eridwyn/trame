@@ -21,8 +21,10 @@ import { pendingRevokes } from './p2p/served'
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
 const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'partage').slice(0, 80)
 
-export function openShare(app: App) {
-  const cur = app.current
+export function openShare(app: App, id?: string) {
+  // fenêtre séparée : le partage (liens, synchro) se fait dans la fenêtre principale
+  if (app.solo) { const { solo } = app; void solo.saveAll().then(() => solo.ask('share', solo.note)); return }
+  const cur = id ? app.store.get(id) : app.current
   if (!cur) { toast('Ouvre d’abord une note'); return }
   void linkUi().catch(() => undefined) // chargé pendant qu'on choisit
   app.commitEditor()
@@ -45,7 +47,7 @@ export function openShare(app: App) {
   const bHtml = btn('🌐', 'Page web (.html)', 'Un seul fichier, lisible dans n’importe quel navigateur, même sans Trame. Liens [[ ]] cliquables, images et dessins compris.')
   const bPkg = btn('🔒', 'Paquet chiffré (.trame)', 'Protégé par un mot de passe. S’ouvre dans Trame (⇪ Importer), dessins toujours modifiables.')
   const bLink = btn('🔗', 'Lien à envoyer', 'Un lien qui ouvre la page directement. Chiffré : la clé n’est que dans le lien, ton stockage ne voit rien.')
-  const bPdf = btn('🖨', 'PDF', 'Ouvre l’impression : choisis « Enregistrer au format PDF ». Les liens renvoient aux bonnes pages.')
+  const bPdf = btn('🖨', 'PDF', 'Ouvre l’impression : choisis « Enregistrer au format PDF ». Les liens et le sommaire renvoient aux bonnes pages (pas avec « Microsoft Print to PDF »).')
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const mine = h('div', { class: 'sh-links' })
   const box = h('div', { class: 'dlg wide share' },

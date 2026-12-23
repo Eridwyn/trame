@@ -129,6 +129,8 @@ export function saveTheme(bg: Bg, accent: string) {
   applyTheme(bg, accent)
 }
 
+/** réglages d'apparence rangés dans localStorage (thème, police, largeur, zones et leurs images) */
+const WATCHED = /^trame-(theme|accent|textw|font|fsize|look|lien)/
 let watching = false
 /** Au démarrage : applique, puis suit le système quand le fond est « Comme le système ». */
 export function startThemes() {
@@ -139,6 +141,8 @@ export function startThemes() {
   if (watching) return
   watching = true
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { if (savedBg() === 'auto') applyTheme() })
+  // changé dans une autre fenêtre de Trame : pareil ici
+  addEventListener('storage', (e) => { if (e.key && WATCHED.test(e.key)) { applyTheme(); applyTextWidth(); applyFonts(); applyLook() } })
 }
 
 /** Bascule rapide clair ↔ sombre (garde l'accent). */

@@ -9,14 +9,14 @@ Carnet de notes **local-first** et **chiffré** : tes notes restent chez toi (to
   <img src="site/captures/accueil-clair.webp" alt="Le tableau de bord de Trame : recherche, raccourcis, notes épinglées, notes à reprendre et tâches à échéance">
 </picture>
 
-- **Notes reliées** avec `[[liens]]`, graphe des liens, sommaire, sections pliables, recherche instantanée (Ctrl+K).
+- **Notes reliées** avec `[[liens]]`, graphe des liens, sommaire (à côté du texte, ou dans la note et cliquable jusque dans le PDF), sections pliables, recherche instantanée (Ctrl+K).
 - **Schémas réseau** où chaque équipement a ses interfaces et ses adresses IP, avec vérifications et génération de configuration (Cisco IOS, Debian, Windows).
 - **Commandes à variables** : un bouton « Générer » demande les valeurs et copie la commande complète.
 - **Tableau de bord**, calendrier, tâches à échéance, modèles de notes.
 - **Assistant IA** avec ta propre clé (Claude, OpenAI, Ollama…) : questions à tes notes, résumés, tutoriels à partir de captures.
 - **Chiffré, sans compte** : rien ne passe par un serveur de Trame. Synchro sur ton Google Drive, ton NAS (WebDAV), kDrive ou un simple dossier.
 - **Partage par lien** en direct, d'appareil à appareil, révocable.
-- **Windows** (installable ou portable sur clé USB) et **navigateur** (installable, fonctionne hors ligne).
+- **Windows** (installable ou portable sur clé USB, une note par fenêtre si tu veux) et **navigateur** (installable, fonctionne hors ligne).
 
 <table><tr>
 <td><img src="site/captures/schema-clair.webp" alt="Un schéma réseau dans une note : pare-feu, switch, serveur, poste et borne Wi-Fi avec leurs interfaces et adresses"></td>

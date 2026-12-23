@@ -3,6 +3,7 @@
 
 mod claude;
 mod coffre;
+mod fenetres;
 mod google;
 mod lieux;
 mod maj;
@@ -53,6 +54,37 @@ fn ouvrir_dehors(url: &Url) {
     }
 }
 
+/// Une fenêtre de Trame (la principale, ou une note ouverte à part) : mêmes données, mêmes garde-fous. Les options du
+/// navigateur intégré doivent être identiques partout, sinon WebView2 refuse d'ouvrir la deuxième.
+fn fenetre<'a, R: tauri::Runtime>(app: &'a tauri::AppHandle<R>, nom: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, R, tauri::AppHandle<R>> {
+    WebviewWindowBuilder::new(app, nom, url)
+        .title("Trame")
+        // la copie de travail du navigateur intégré reste sur la clé, pas dans le profil Windows
+        .data_directory(app.state::<lieux::Lieux>().donnees.clone())
+        // sous Windows, le glisser-déposer natif de Tauri avale les événements HTML5 :
+        // sans ça, glisser un dossier ou une note dans l'appli affiche 🚫 et rien ne se passe
+        .disable_drag_drop_handler()
+        // partage direct : WebView2 masque les adresses locales derrière un nom « .local » que le PC
+        // d'en face ne sait pas résoudre ; on les montre (sinon pas d'ouverture de port possible).
+        // Les trois premiers sont les réglages par défaut de Tauri, à garder.
+        .additional_browser_args(NAVIGATEUR)
+        // jamais de page étrangère dans la fenêtre : le lien part dans le navigateur par défaut
+        .on_navigation(|url| {
+            if navigation_permise(url) {
+                return true;
+            }
+            ouvrir_dehors(url);
+            false
+        })
+        .on_new_window(|url, _| {
+            if navigation_permise(&url) {
+                return NewWindowResponse::Allow;
+            }
+            ouvrir_dehors(&url);
+            NewWindowResponse::Deny
+        })
+}
+
 pub fn run() {
     // relancé par une mise à jour : on laisse à l'ancien exe le temps de se fermer
     if std::env::args().any(|a| a == maj::APRES_MAJ) {
@@ -60,10 +92,9 @@ pub fn run() {
     }
     maj::menage_au_lancement();
     let lieux = lieux::Lieux::detecter();
-    let donnees = lieux.donnees.clone();
     // dossiers choisis dans la fenêtre « Choisir un dossier » : seuls permis au coffre (avec @cle)
     // audit 0.3.8 bis : témoin de reprise des anciens réglages écrit dès le démarrage (premier lancement seulement)
-    let choisis = lieux::Choisis::au_demarrage(donnees.join("dossiers-choisis.json"));
+    let choisis = lieux::Choisis::au_demarrage(lieux.donnees.join("dossiers-choisis.json"));
     // Trame.exe lancé par un double-clic sur un .trame (ou « Ouvrir avec ») : le paquet attend le coffre
     let au_lancement = ouvrir::AOuvrir::default();
     let args: Vec<String> = std::env::args().collect();
@@ -112,37 +143,19 @@ pub fn run() {
             partage::barre_taches,
             partage::upnp_ouvrir,
             partage::upnp_fermer,
+            fenetres::fenetre_ouvrir,
+            fenetres::fenetre_devant,
+            fenetres::fenetre_fermer,
+            fenetres::fenetres_ouvertes,
+            fenetres::fenetre_principale,
             essai_rapport,
         ])
-        .setup(move |app| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+        .on_window_event(fenetres::evenement)
+        .setup(|app| {
+            fenetre(app.handle(), fenetres::PRINCIPALE, WebviewUrl::default())
                 .title("Trame")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(640.0, 480.0)
-                // la copie de travail du navigateur intégré reste sur la clé, pas dans le profil Windows
-                .data_directory(donnees.clone())
-                // sous Windows, le glisser-déposer natif de Tauri avale les événements HTML5 :
-                // sans ça, glisser un dossier ou une note dans l'appli affiche 🚫 et rien ne se passe
-                .disable_drag_drop_handler()
-                // partage direct : WebView2 masque les adresses locales derrière un nom « .local » que le PC
-                // d'en face ne sait pas résoudre ; on les montre (sinon pas d'ouverture de port possible).
-                // Les trois premiers sont les réglages par défaut de Tauri, à garder.
-                .additional_browser_args(NAVIGATEUR)
-                // jamais de page étrangère dans la fenêtre : le lien part dans le navigateur par défaut
-                .on_navigation(|url| {
-                    if navigation_permise(url) {
-                        return true;
-                    }
-                    ouvrir_dehors(url);
-                    false
-                })
-                .on_new_window(|url, _| {
-                    if navigation_permise(&url) {
-                        return NewWindowResponse::Allow;
-                    }
-                    ouvrir_dehors(&url);
-                    NewWindowResponse::Deny
-                })
                 .build()?;
             // ports de la box laissés ouverts par une session précédente (plantage…) : refermés
             tauri::async_runtime::spawn(partage::menage_au_lancement());

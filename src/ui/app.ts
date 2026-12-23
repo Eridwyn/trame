@@ -2,7 +2,7 @@ import type { Editor } from '@tiptap/core'
 import { showWhatsNew, whatsNewLater, appVersion } from './whatsnew'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { isPhone, phoneQuery, setView, view } from './phone'
-import { NoteStore } from '../store/notes'
+import { NoteStore, sameJSON } from '../store/notes'
 import * as media from '../store/media'
 import { migrateInlineFiles } from '../store/migrate-assets'
 import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
@@ -24,6 +24,9 @@ import { storedForm } from '../store/externalize'
 import { sealLooseMeta } from '../drawing/ink-prefs'
 import type { Note } from '../model'
 import { Vault } from '../store/vault'
+import { Solo } from './solo'
+import { Windows } from './windows'
+import { soloNote, windowsOk, WINDOW_ICON } from './solo-state'
 import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, offerPendingRecovery, takeLockSpot, listenOtherTabsLock, lockedElsewhere, clearLockedElsewhere, lockFromOtherTab, type LockSpot } from './lock'
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
@@ -46,7 +49,7 @@ import { wireSideKeys, rekeyFocus } from './sidekeys'
 import { letter, ctrlKey, altKey, deleteNoteKey } from './keys'
 import { Dashboard, settingsBlock, dayTitle, JOURNAL } from './dashboard'
 import { attachPalette, openPalette, setCommands, wirePalette } from './palette'
-import { appCommands } from './commands'
+import { appCommands, soloCommands } from './commands'
 import { loadGraphPrefsFromVault, setGraphPrefsWritable } from '../graph/prefs'
 import { peekUndo } from '../ai/organize-undo'
 import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
@@ -67,7 +70,11 @@ function noneMsg(text: string) { const d = h('div', { class: 'none', textContent
 function toggleFolder(f: string) { const s = openFolders(); if (s.has(f)) s.delete(f); else s.add(f); localStorage.setItem(OPEN_KEY, JSON.stringify([...s])) }
 
 export class App {
-  store = new NoteStore()
+  /** 0.3.12 : cette fenêtre est une note ouverte à part (Trame.exe) ; null dans la fenêtre principale */
+  readonly solo = soloNote ? new Solo(soloNote) : null
+  /** fenêtre principale de Trame.exe : les notes ouvertes à part */
+  windows: Windows | null = null
+  store: NoteStore = this.solo?.store ?? new NoteStore()
   /** Place disponible : presque plein (alerte), plein (lecture seule, rien n'est perdu). */
   space = new Space()
   vault = new Vault()
@@ -114,33 +121,43 @@ export class App {
   async start(clip: Pending | null = null) {
     // rien n'est lu avant l'ouverture du coffre (création au premier lancement)
     startThemes()
-    await this.vault.init()
-    // coffre déjà là avant ce lancement (pas un tout premier lancement) : sert à « Quoi de neuf »
-    const existed = this.vault.exists
-    await gate(this.vault)
-    clearLockedElsewhere()
-    this.store.crypt = this.vault
+    const solo = this.solo
+    let existed = true
+    if (solo) await solo.connect(this.vault)
+    else {
+      await this.vault.init()
+      // coffre déjà là avant ce lancement (pas un tout premier lancement) : sert à « Quoi de neuf »
+      existed = this.vault.exists
+      await gate(this.vault)
+      clearLockedElsewhere()
+      this.store.crypt = this.vault
+    }
     this.layout()
     this.wireSpace()
     this.store.onOrphan = () => this.banner('⚠ Un journal de secours n’a pas pu être lu (il vient d’un autre coffre, ou il est abîmé). Il est gardé à part dans ce navigateur (« trame-journal-orphelin ») : rien n’est effacé.', 'warn', 'journalOrphan')
-    this.readOnly = !(await this.takeWriterLock())
+    // une fenêtre séparée n'écrit pas elle-même : elle confie ses modifications à la principale (solo-store.ts)
+    this.readOnly = !solo && !(await this.takeWriterLock())
     this.store.readOnly = this.readOnly
     // audit 0.3.8 : le coffre (mot de passe, PIN, clé de secours, synchro) suit la lecture seule du magasin
-    this.vault.isReadOnly = () => this.store.readOnly
+    this.vault.isReadOnly = () => !!solo || this.store.readOnly
+    if (!solo && !this.readOnly && windowsOk()) {
+      this.windows = new Windows(this)
+      await this.windows.start().catch((e) => console.warn('Trame : fenêtres séparées', e))
+    }
     this.store.onReadOnly = () => {
       if (Date.now() - this.roToast < 3000) return
       this.roToast = Date.now()
       toast('Lecture seule : Trame est déjà ouverte dans un autre onglet')
     }
     // une fois : les fichiers encore intégrés au texte des notes partent dans le magasin de fichiers
-    if (!this.readOnly) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
+    if (!this.readOnly && !solo) await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
     // audit 0.3.8 v4 (données I1) : réglages du dessin laissés en clair par Trame ≤ 0.3.8 → chiffrés
-    if (!this.readOnly) await sealLooseMeta().catch((e) => console.warn('Trame : réglages du dessin', e))
+    if (!this.readOnly && !solo) await sealLooseMeta().catch((e) => console.warn('Trame : réglages du dessin', e))
     await this.store.load()
     // audit 0.3.8 bis : « Annuler le dernier rangement par l'IA » reste proposé après un rechargement
-    await peekUndo(!this.readOnly).catch((e) => console.warn('Trame : annulation du rangement', e))
+    await peekUndo(!this.readOnly && !solo).catch((e) => console.warn('Trame : annulation du rangement', e))
     await loadModules()
-    setGraphPrefsWritable(!this.readOnly)
+    setGraphPrefsWritable(!this.readOnly && !solo)
     await loadGraphPrefsFromVault().catch((e) => console.warn('Trame : réglages du graphe', e))
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
@@ -170,8 +187,10 @@ export class App {
       this.banner('Trame est déjà ouverte dans un autre onglet : celui-ci est en lecture seule pour éviter d’écraser tes notes. Ce que tu modifies là-bas s’affiche ici tout de suite.', 'warn', 'readOnlyTab')
       this.followWriterTab()
     }
+    if (solo) this.followWrites()
 
     this.store.onChange(() => {
+      solo?.title()
       // frappe dans le titre : seul l'élément de la liste change tout de suite, la liste entière un peu après
       if (this.typingTitle) { this.renderSideSoon(); return }
       this.renderSide(); repaintNoteLinks()
@@ -183,18 +202,21 @@ export class App {
     this.renderSide()
     this.renderStatus()
 
+    this.windows?.ready()
     let last: string | null = null
     try { last = localStorage.getItem('trame-last') } catch { /* stockage illisible : première note */ }
-    const first = (last && this.store.get(last) && !this.store.get(last)!.trashed) ? last : this.sorted(this.store.active)[0]?.id
+    const free = (id: string | null | undefined): id is string => !!id && !!this.store.get(id) && !this.store.get(id)!.trashed && !this.windows?.has(id)
+    const first = solo ? solo.note : free(last) ? last : this.sorted(this.store.active).find((n) => free(n.id))?.id
     // audit 0.3.8 : après un verrouillage, on revient à la note où on était, au même endroit
     const spot = takeLockSpot()
-    const back = spot && this.store.get(spot.note) && !this.store.get(spot.note)!.trashed ? spot : null
+    const back = spot && free(spot.note) && (!solo || spot.note === solo.note) ? spot : null
     if (back) this.open(back.note)
+    else if (solo) { if (free(solo.note)) this.open(solo.note); else this.showEmpty() }
     else if (isOn('tableau') && (this.home.startOnHome || !first)) this.showHome()
     else if (first) this.open(first)
     else this.showEmpty()
     // sur téléphone, on arrive sur la liste (sauf lien direct vers une note, ou retour après verrouillage)
-    const direct = /^#note=(.+)$/.exec(location.hash)
+    const direct = solo ? null : /^#note=(.+)$/.exec(location.hash)
     if (direct && this.store.get(decodeURIComponent(direct[1]))) this.open(decodeURIComponent(direct[1]))
     else if (back) this.restoreScroll(back.top, back.pos)
     else if (isPhone()) setView('list')
@@ -216,19 +238,20 @@ export class App {
     })
     addEventListener('pagehide', () => { if (drawingPending()) void backupDrawing(); keep() })
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (drawingPending()) void backupDrawing(); keep() } })
-    if (!this.readOnly) setTimeout(() => void this.offerDrafts(), 800)
+    if (!this.readOnly && !solo) setTimeout(() => void this.offerDrafts(), 800)
     // « Changer toutes les clés » coupé avant la fin : la nouvelle clé de secours n'a pas encore été montrée
-    if (!this.readOnly) setTimeout(() => void offerPendingRecovery(this.vault), 1200)
+    if (!this.readOnly && !solo) setTimeout(() => void offerPendingRecovery(this.vault), 1200)
     const clipVis = () => { $('#clipBtn').hidden = !isOn('web') }
     clipVis(); onModules(clipVis)
-    if (!this.readOnly) watchClips(this, clip)
+    if (solo) solo.attach(this)
+    else if (!this.readOnly) watchClips(this, clip)
     else if (clip) toast('Trame est déjà ouverte dans un autre onglet : la capture se fait là-bas')
     startAutoLock(this, this.vault)
     // audit 0.3.8 v4 (sécurité n°1) : un verrouillage fait dans un autre onglet verrouille aussi celui-ci
     listenOtherTabsLock(this, this.vault)
-    if (!this.readOnly) this.startWriting()
+    if (!this.readOnly && !solo) this.startWriting()
     // premier lancement après une mise à jour : ce qui a changé, en quelques lignes (une seule fois)
-    if (!this.readOnly) { const later = whatsNewLater(existed); setTimeout(() => void later(), 1500) }
+    if (!this.readOnly && !solo) { const later = whatsNewLater(existed); setTimeout(() => void later(), 1500) }
     addEventListener('hashchange', () => { const m = /^#note=(.+)$/.exec(location.hash); if (m) this.open(decodeURIComponent(m[1])) })
   }
 
@@ -275,6 +298,26 @@ export class App {
    * il ne peut rien écraser. Quand l'onglet qui écrivait se ferme, celui-ci prend le relais.
    */
   private followWriterTab() {
+    const { stop, settled } = this.followWrites()
+    if (!navigator.locks) return
+    // en file d'attente : le verrou arrive quand l'onglet qui écrit se ferme (ou se recharge)
+    void navigator.locks.request('trame-writer', async () => {
+      // audit 0.3.8 v4 : l'onglet qui écrivait a lâché la main parce qu'il se verrouillait : on se verrouille
+      // aussi, sans jamais reprendre l'écriture d'un coffre verrouillé (le message du canal peut arriver après)
+      if (lockedElsewhere() || !this.vault.unlocked) {
+        stop()
+        lockFromOtherTab(this, this.vault)
+        return new Promise<void>(() => {})
+      }
+      stop()
+      await settled()
+      await this.becomeWriter()
+      return new Promise<void>(() => {}) // garde le verrou tant que l'onglet vit
+    })
+  }
+
+  /** Relit ici ce qu'une autre fenêtre (ou un autre onglet) vient d'enregistrer. */
+  private followWrites() {
     const pending = new Set<string>()
     let timer: ReturnType<typeof setTimeout> | null = null
     let busy: Promise<void> = Promise.resolve()
@@ -291,22 +334,9 @@ export class App {
       // plusieurs enregistrements rapprochés (frappe continue) : une seule relecture (au plus ≈ 4 par seconde)
       timer ??= setTimeout(flush, 250)
     })
-    if (!navigator.locks) return
-    // en file d'attente : le verrou arrive quand l'onglet qui écrit se ferme (ou se recharge)
-    void navigator.locks.request('trame-writer', async () => {
-      // audit 0.3.8 v4 : l'onglet qui écrivait a lâché la main parce qu'il se verrouillait : on se verrouille
-      // aussi, sans jamais reprendre l'écriture d'un coffre verrouillé (le message du canal peut arriver après)
-      if (lockedElsewhere() || !this.vault.unlocked) {
-        stop()
-        lockFromOtherTab(this, this.vault)
-        return new Promise<void>(() => {})
-      }
-      stop()
-      if (timer) { clearTimeout(timer); timer = null }
-      await busy
-      await this.becomeWriter()
-      return new Promise<void>(() => {}) // garde le verrou tant que l'onglet vit
-    })
+    /** arrête d'attendre d'autres écritures, et finit la relecture en cours */
+    const settled = () => { if (timer) { clearTimeout(timer); timer = null } return busy }
+    return { stop, settled }
   }
 
   /** L'onglet qui écrivait s'est fermé : celui-ci relit tout depuis la base, puis devient modifiable. */
@@ -388,6 +418,7 @@ export class App {
     }
     syncCodeCmd(); onModules(syncCodeCmd)
     ctx.isMainEditor = (e) => e === this.editor
+    ctx.goToHeading = (i) => { this.toc.refresh(); return this.toc.go(i) }
     ctx.editDrawing = (src, done) => {
       if (this.readOnly) { toast('Lecture seule'); return }
       // audit 0.3.8 v6 (données M1) : la note ne serait pas enregistrée (commitEditor l'ignore), le dessin serait perdu
@@ -450,9 +481,11 @@ export class App {
       <button class="iconbtn" id="findBtn" title="Chercher dans la note (Ctrl+F), remplacer (Ctrl+H)" aria-label="Chercher dans la note">🔎</button>
       <button class="iconbtn" id="tocBtn" title="Sommaire" aria-label="Sommaire" hidden>📑<span class="lbl"> Sommaire</span></button>
       <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note" aria-label="Versions">🕘<span class="lbl"> Versions</span></button>
+      <button class="iconbtn" id="detachBtn" title="Ouvrir dans une nouvelle fenêtre" aria-label="Ouvrir dans une nouvelle fenêtre" hidden>${WINDOW_ICON}</button>
       <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF" aria-label="Partager">📤<span class="lbl"> Partager</span></button>
       <button class="iconbtn trashbtn" id="delBtn" title="Supprimer la note : mise à la corbeille, annulable (Ctrl+Maj+Suppr)" aria-label="Supprimer la note"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h1.6v-8H10zm2.4 0v8H14v-8h-1.6z"/></svg><span class="lbl"> Supprimer</span></button>
       <span class="status" id="status" aria-live="off"></span>
+      <button class="iconbtn" id="backBtnMain" title="Fermer cette fenêtre et rouvrir la note dans la fenêtre principale" hidden>↙<span class="lbl-back"> Ramener dans Trame</span></button>
       <button class="iconbtn phone-only" id="moreBtn" title="Plus d’actions sur la note" aria-label="Plus d’actions sur la note" aria-haspopup="menu">⋯</button>
       <button class="iconbtn phone-only" id="editBtn" title="Modifier la note" aria-label="Modifier la note">✏️</button>
     </div>
@@ -474,6 +507,11 @@ export class App {
     </div>
   </main>
 </div>`
+    document.body.classList.toggle('solo', !!this.solo)
+    $('#backBtnMain').hidden = !this.solo
+    $('#backBtnMain').onclick = () => void this.solo?.back()
+    $('#detachBtn').hidden = !!this.solo || !windowsOk()
+    $('#detachBtn').onclick = () => { if (this.current) void this.windows?.detach(this.current.id) }
     $('#newNote').onclick = $('#emptyNew').onclick = () => this.newNote()
     $('#emptyImport').onclick = () => void openImport(this)
     $('#addFolder').onclick = () => void this.addFolder()
@@ -482,7 +520,7 @@ export class App {
     $('#settingsBtn').onclick = () => this.openSettings()
     $('#verBtn').onclick = () => void showWhatsNew()
     $('#paletteBtn').onclick = () => openPalette(this)
-    setCommands(appCommands())
+    setCommands(this.solo ? soloCommands(this.solo) : appCommands())
     wirePalette(this)
     $('#clipBtn').onclick = () => void openClipper(this)
     $('#xpBtn').onclick = () => openExplorer(this)
@@ -512,13 +550,14 @@ export class App {
         e.preventDefault()
         // Ctrl+F : dans la note ; Ctrl+Maj+F, ou Ctrl+F une 2e fois : dans toutes les notes
         const inFind = this.find.el.contains(document.activeElement)
-        if (e.shiftKey || inFind || !this.current || (isPhone() && view() === 'list')) { q.focus(); q.select() } else this.find.open()
+        if (this.solo && e.shiftKey) this.solo.ask('search')
+        else if (!this.solo && (e.shiftKey || inFind || !this.current || (isPhone() && view() === 'list'))) { q.focus(); q.select() } else this.find.open()
       }
       if (mod && k === 'h' && !e.shiftKey && !e.altKey && this.current) { e.preventDefault(); this.find.open(true) }
       if (mod && !e.altKey && k === 's') { e.preventDefault(); this.commitEditor(); void this.store.flush() }
       if (ctrlKey(e, 'l')) { e.preventDefault(); void lockNow(this, this.vault) }
       if (mod && e.altKey && !e.shiftKey && k === 'n') { e.preventDefault(); this.newNote() }
-      if (altKey(e, 'g') && isOn('graphe') && !document.querySelector('.overlay:not(.gp-ov)')) { e.preventDefault(); void import('../graph/page').then((m) => m.openGraph(this)) }
+      if (altKey(e, 'g') && isOn('graphe') && !document.querySelector('.overlay:not(.gp-ov)')) { e.preventDefault(); if (this.solo) this.solo.ask('command', 'graphe'); else void import('../graph/page').then((m) => m.openGraph(this)) }
     })
     // audit 0.3.8 : le titre est une zone d'une seule ligne logique qui passe à la ligne au lieu d'être coupée net
     const title = $('#title') as HTMLTextAreaElement
@@ -604,6 +643,9 @@ export class App {
   }
 
   open(id: string, fromLink = false) {
+    // une fenêtre séparée ne montre que sa note ; les autres s'ouvrent dans la principale (une fois rangées)
+    if (this.solo && id !== this.solo.note) { void this.store.flush().then(() => this.solo!.ask('open', id)); return }
+    if (this.windows?.has(id)) { void this.windows.front(id); return }
     const n = this.store.get(id)
     if (!n) { toast('Note introuvable'); return }
     if (this.current?.id === id && !this.atHome) { this.showNoteView(); if (this.query.trim()) this.searchMarksInNote(); return }
@@ -623,7 +665,7 @@ export class App {
     fitTitle()
     this.showDoc(n.doc)
     // après l'affichage, et sans jamais bloquer l'ouverture (stockage plein : tant pis pour « dernière note »)
-    try { localStorage.setItem('trame-last', id) } catch (e) { console.warn('Trame : dernière note non retenue', e) }
+    try { if (!this.solo) localStorage.setItem('trame-last', id) } catch (e) { console.warn('Trame : dernière note non retenue', e) }
     if (this.query.trim()) this.searchMarksInNote()
     else this.find.refresh()
     this.editing = false
@@ -770,6 +812,7 @@ export class App {
   }
 
   showEmpty() {
+    if (this.solo) { this.current = null; void this.solo.gone(); return }
     if (isOn('tableau')) { this.showHome(); return }
     this.leaveHome()
     this.current = null
@@ -785,6 +828,7 @@ export class App {
   // ------------------------------------------------------------------ accueil
   /** Tableau de bord : la note ouverte est enregistrée et devient « précédente » (← y revient). */
   showHome() {
+    if (this.solo) { this.solo.ask('command', 'accueil'); return }
     if (!this.editor) return // démarrage pas fini (clic sur « Trame » pendant le chargement)
     if (!isOn('tableau')) { if (!this.current) this.showEmpty(); return }
     this.commitEditor()
@@ -829,6 +873,7 @@ export class App {
 
   /** Lance une recherche dans la barre latérale (clic sur un tag du graphe…). */
   searchFor(text: string) {
+    if (this.solo) { this.solo.ask('search', text); return }
     const q = $('#q') as HTMLInputElement
     q.value = text; this.query = text
     if (document.body.classList.contains('sidecol')) $('#sideOpen').click()
@@ -864,6 +909,7 @@ export class App {
 
   /** Réglages et outils : sur le tableau de bord quand il est affiché, sinon dans une fenêtre (la note reste ouverte). */
   openSettings() {
+    if (this.solo) { this.solo.ask('command', 'reglages'); return }
     if (this.atHome && this.home.focusSettings()) return
     if (document.querySelector('.settings-dlg')) return
     let close = () => {}
@@ -921,8 +967,8 @@ export class App {
       fitTitle()
       // la lecture reste où elle en était (la note change sous les yeux, la page ne saute pas en haut)
       const sc = $('#scroll'), top = sc.scrollTop
-      this.showDoc(fresh.doc)
-      sc.scrollTop = top
+      // texte inchangé (dossier, épingle, ou retour de ce qu'on vient d'enregistrer d'une fenêtre séparée) : le curseur reste
+      if (fresh.doc !== cur.doc && !sameJSON(fresh.doc, cur.doc)) { this.showDoc(fresh.doc); sc.scrollTop = top }
       this.applyEditable()
       this.renderTop()
     }
@@ -930,6 +976,15 @@ export class App {
 
   /** Verrouillage, fermeture de Trame.exe : le dessin ouvert est versé dans la note (audit 0.3.8 v5, données C1). */
   finishDrawing(ms?: number, settle?: number) { return finishDrawing(ms, settle) }
+  /** Verrouillage : ce qui est tapé dans les fenêtres séparées est enregistré d'abord. */
+  async collectWindows() { await this.windows?.collect() }
+  /** Quitter, mise à jour, clés changées : les fenêtres séparées se ferment, enregistrées. */
+  async closeWindows() { await this.windows?.closeAll() }
+  /** Verrouiller depuis une fenêtre séparée : la principale verrouille tout. Faux : elle ne répond pas. */
+  async lockElsewhere(): Promise<boolean> {
+    if (!this.solo) return false
+    return this.solo.call('lock').then(() => true, () => false)
+  }
 
   /** Un dessin dont la note n'est plus là : rangé dans une note « Dessin récupéré » (rend son identifiant). */
   rescueDrawing(src: string, folder: string): string {
@@ -986,6 +1041,7 @@ export class App {
     for (const d of [...list].reverse()) {
       let n = d.note ? this.store.get(d.note) : undefined
       if (!n || n.trashed) n = this.store.create(this.current?.folder ?? 'Général', 'Dessin récupéré')
+      await this.windows?.close(n.id) // ouverte à part : ramenée ici, le dessin s'insère dans l'éditeur
       this.open(n.id)
       const want = await storedForm(d.src)
       const orig = d.orig ? await storedForm(d.orig) : null
@@ -1040,6 +1096,7 @@ export class App {
   }
 
   newNote(title = '') {
+    if (this.solo) { this.solo.ask('new', title); return }
     if (!this.roomToWrite()) return
     this.commitEditor()
     const folder = newNoteFolder(this.folder !== ALL && this.folder !== TRASH ? this.folder : null, this.current?.folder, this.store.folders)
@@ -1063,11 +1120,47 @@ export class App {
       this.showEmpty(); this.renderSide()
       return
     }
-    this.store.update(n.id, { trashed: Date.now() })
-    await this.store.flush()
-    toast('Note mise à la corbeille', 8000, { label: 'Annuler', anywhere: true, run: () => { if (this.store.get(n.id)?.trashed) this.restoreFromTrash(n) } })
+    if (this.solo) { // sa fenêtre se ferme avec elle ; « Annuler » est proposé dans la principale
+      if (await this.solo.saveAll()) this.solo.ask('trash', n.id)
+      return
+    }
+    await this.trashNote(n.id)
     const next = this.visibleNotes().find((x) => x.id !== n.id)
     if (next) this.open(next.id); else this.showEmpty()
+    this.renderSide()
+  }
+
+  /** Met une note à la corbeille, annulable (sa fenêtre séparée se ferme). */
+  async trashNote(id: string) {
+    await this.windows?.close(id)
+    this.store.update(id, { trashed: Date.now() })
+    await this.store.flush()
+    toast('Note mise à la corbeille', 8000, { label: 'Annuler', anywhere: true, run: () => { const n = this.store.get(id); if (n?.trashed) this.restoreFromTrash(n) } })
+  }
+
+  /** Clic droit (ou touche Menu) sur une note de la liste. */
+  noteMenu(id: string, x: number, y: number) {
+    const n = this.store.get(id)
+    if (!n) return
+    const ro = this.readOnly
+    if (n.trashed) {
+      popMenu(x, y, [{ label: '↗ Ouvrir', act: () => this.open(id) }, ro ? null : { label: '↺ Restaurer', act: () => this.restoreFromTrash(n) }])
+      return
+    }
+    popMenu(x, y, [
+      ...(this.windows
+        ? this.windows.has(id)
+          ? [{ label: 'Montrer sa fenêtre', icon: WINDOW_ICON, act: () => void this.windows!.front(id) }, { label: '↙ Ramener ici', act: () => void this.windows!.close(id).then(() => this.open(id)) }, null]
+          : [{ label: 'Ouvrir dans une nouvelle fenêtre', icon: WINDOW_ICON, act: () => void this.windows!.detach(id) }, null]
+        : [{ label: '↗ Ouvrir', act: () => this.open(id) }, null]),
+      ro ? null : { label: n.pinned ? '📌 Désépingler' : '📌 Épingler en haut de la liste', act: () => { this.store.update(id, { pinned: !this.store.get(id)?.pinned }); this.renderTop() } },
+      { label: '📤 Partager', act: () => openShare(this, id) },
+      ...(ro ? [] : [null, { label: '🗑 Mettre à la corbeille', danger: true, act: () => void this.trashFromList(id) }]),
+    ])
+  }
+  private async trashFromList(id: string) {
+    if (this.current?.id === id) { await this.trashCurrent(); return }
+    await this.trashNote(id)
     this.renderSide()
   }
 
@@ -1342,6 +1435,13 @@ export class App {
         it.append(r)
       }
       it.onclick = () => this.open(n.id)
+      it.oncontextmenu = (e) => { e.preventDefault(); this.noteMenu(n.id, e.clientX, e.clientY) }
+      if (this.windows?.has(n.id)) {
+        it.classList.add('detached')
+        const mark = h('span', { class: 'win-mark', title: 'Ouverte dans sa fenêtre : un clic la ramène devant', innerHTML: WINDOW_ICON })
+        mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', 'Ouverte dans sa fenêtre')
+        it.prepend(mark)
+      }
       if (!n.trashed && !this.readOnly) {
         it.draggable = true
         it.addEventListener('dragstart', (e) => {
@@ -1409,6 +1509,7 @@ export class App {
     sel.innerHTML = ''
     for (const f of [...new Set([...this.store.folders, ...(n ? [n.folder] : [])])]) sel.append(h('option', { value: f, textContent: '📁 ' + f }))
     if (n) sel.value = n.folder
+    $('#detachBtn').toggleAttribute('disabled', !n || !!n.trashed || this.readOnly)
     for (const id of ['#noteFolder', '#pinBtn', '#versionsBtn', '#delBtn']) ($(id) as HTMLButtonElement).disabled = !n || this.readOnly
     ;($('#shareBtn') as HTMLButtonElement).disabled = !n || !!n.trashed
     $('#pinBtn').classList.toggle('on', !!n?.pinned)

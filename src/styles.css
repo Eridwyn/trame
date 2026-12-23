@@ -159,7 +159,7 @@ a.btn{color:var(--text);text-decoration:none}
 .tb-select{padding:4px 6px;border-radius:7px;border:1px solid var(--border);background:var(--bg);color:var(--text);font:inherit;font-size:13px}
 .ctx-label{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);font-weight:700;margin-right:6px}
 .tb-pal{position:relative;display:inline-flex}
-.tb-pal .fg{color:var(--pal-last,#dc2626);font-weight:700;border-bottom:3px solid var(--pal-last,#dc2626);line-height:1}
+.tb-pal .fg{color:var(--text);font-weight:700;border-bottom:3px solid var(--pal-last,#dc2626);line-height:1}
 .tb-pal .hl{background:var(--pal-last,#fde68a);color:#1d2033;border-radius:3px;padding:0 3px}
 .tb-pal.quick>button.pal-open{min-width:16px;padding:0 2px;font-size:10px;opacity:.75}
 /* fixed (placée par toolbar.ts) : la rangée d'outils défile sur téléphone, une palette absolute y serait coupée */
@@ -859,6 +859,10 @@ body.toc-has:not(.toc-off) .toc{display:flex}
 body.toc-float .toc{display:none!important}
 .toc-t{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px 16px}
 .toc-x{border:none;background:none;color:var(--muted);font-size:13px;padding:2px 6px;border-radius:6px;cursor:pointer;letter-spacing:-2px}
+.toc-in{margin-left:auto;font-weight:600;border:1px solid var(--border);background:none;color:var(--accent);font:inherit;font-size:11.5px;text-transform:none;letter-spacing:0;padding:2px 8px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.toc-in:hover{background:var(--hover)}
+/* note en lecture seule : rien à y poser */
+body:has(.paper .editor[contenteditable="false"]) .toc-in:not(.there){display:none}
 .toc-x:hover{color:var(--accent);background:var(--hover)}
 .toc-list{overflow:auto;min-height:0;border-left:1px solid var(--border);padding-left:2px}
 .toc-i{display:flex;align-items:center;padding-left:calc(var(--d,0)*14px)}
@@ -1436,3 +1440,45 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 .cl-skip:hover,.cl-skip:focus-visible{opacity:1;color:var(--t-text,var(--text));text-decoration-color:currentColor}
 .cl-skip[hidden]{display:none}
 .cl-warn .cl-now{color:#b2441f}
+
+/* ---------- 0.3.12 : note ouverte dans sa propre fenêtre (Trame.exe) ---------- */
+body.solo :is(.side,.sideopen,.sgrip,#listBtn,#backBtn,#fwdBtn,#pinBtn,#delBtn,#moreBtn,#editBtn,#homeHost){display:none!important}
+#backBtnMain{color:var(--accent);border-color:var(--accent);font-weight:600;white-space:nowrap;flex:none}
+#detachBtn svg{vertical-align:-2px}
+/* place prise dans la barre du haut par les boutons qui ne sont pas toujours là (📑 Sommaire, ⧉) : retirée au menu
+   des dossiers, pour que la barre tienne sur une ligne. Barre très étroite : ⧉ reste dans le clic droit */
+@media (min-width:761px){
+  body:not(.solo) .topbar{--tb-plus:0px}
+  body:not(.solo) .topbar:has(#tocBtn:not([hidden])){--tb-plus:120px}
+  body:not(.solo) .topbar:has(#detachBtn:not([hidden])){--tb-plus:46px}
+  body:not(.solo) .topbar:has(#tocBtn:not([hidden])):has(#detachBtn:not([hidden])){--tb-plus:166px}
+  body:not(.solo) .topbar select{max-width:min(300px,22vw,100cqw - 630px - var(--tb-plus))}
+  @container (max-width:899px){body.toc-has:not(.solo) .topbar .lbl{display:none}body.toc-has:not(.solo) .topbar select{max-width:min(300px,100cqw - 522px)}}
+  @container (max-width:819px){body:not(.solo) .topbar select{max-width:min(300px,100cqw - 476px)}body.toc-has:not(.solo) .topbar select{max-width:min(300px,100cqw - 522px)}}
+  @container (max-width:639px){body:not(.solo) #detachBtn{display:none}body:not(.solo) .topbar select,body.toc-has:not(.solo) .topbar select{max-width:min(300px,100cqw - 430px)}}
+  @container (max-width:599px){body:not(.solo) .topbar select,body.toc-has:not(.solo) .topbar select{max-width:min(300px,100cqw - 372px)}}
+  @container (max-width:469px){body:not(.solo) .topbar select,body.toc-has:not(.solo) .topbar select{max-width:min(300px,100cqw - 332px)}}
+}
+.ctxmenu button svg{vertical-align:-3px;margin-right:4px}
+.win-mark{float:right;color:var(--accent);margin-left:6px;line-height:1}
+body.solo .topbar{container-type:inline-size}
+@container (max-width:719px){body.solo .lbl-back{display:none}}
+body.solo .topbar select{max-width:min(300px,34cqw)}
+
+/* 0.3.12 : bloc « Sommaire » dans la note (style « Rapport » choisi) ; ces règles servent aussi au PDF et aux partages */
+.editor .sommaire{margin:18px 0 28px;line-height:1.5}
+.editor .sommaire .som-t{font-size:1.9em;line-height:1.2;font-weight:800;letter-spacing:-.01em;color:var(--accent);border-bottom:3px solid var(--accent);padding-bottom:.3em;margin-bottom:.2em;break-after:avoid}
+.editor .sommaire a.som-a{display:flex;align-items:baseline;gap:.6em;padding:.12em 0 .18em;text-decoration:none;color:inherit!important;break-inside:avoid;overflow-wrap:anywhere}
+.editor .sommaire a.som-a:hover{text-decoration:underline;text-underline-offset:3px}
+.editor .sommaire a.som-1{font-weight:700;font-size:1.08em;padding:.7em 0 .3em;border-top:1px solid var(--border);break-after:avoid}
+.editor .sommaire .som-t+a.som-1{border-top:none}
+.editor .sommaire a.som-2{padding-left:2.5em}
+.editor .sommaire a.som-3{padding-left:5.1em;font-size:.95em}
+.editor .sommaire a:not(.som-1):has(+.som-1){padding-bottom:.8em}
+.editor .sommaire .som-n{flex:none;font-variant-numeric:tabular-nums}
+.editor .sommaire .som-1 .som-n{color:var(--accent);font-size:1.3em;font-weight:800;line-height:1;min-width:1.3em}
+.editor .sommaire :is(.som-2,.som-3) .som-n{color:var(--muted);font-size:.9em;min-width:2.2em}
+.editor .sommaire .som-3 .som-n{min-width:3em}
+.editor .sommaire :is(.som-d,.som-p){display:none}
+.editor .sommaire .som-vide{color:var(--muted);font-style:italic;padding-top:.5em}
+.editor .sommaire.ProseMirror-selectednode{outline:2px solid var(--accent);outline-offset:8px;border-radius:4px}

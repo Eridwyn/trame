@@ -267,7 +267,7 @@ jobs:
           if (-not (Test-Path $rapport)) { Write-Output "::error::Trame.exe n'a rien affiché en 90 s (code de sortie $($p.ExitCode))."; exit 1 }
           $r = Get-Content -Raw $rapport
           Write-Output "Rapport de Trame.exe : $r"
-          if ($r -notmatch '^ok : ' -or $r -notmatch 'dessin ok') { Write-Output "::error::Essai de Trame.exe en échec : $r"; exit 1 }
+          if ($r -notmatch '^ok : ' -or $r -notmatch 'dessin ok' -or $r -notmatch 'fenêtre séparée ok') { Write-Output "::error::Essai de Trame.exe en échec : $r"; exit 1 }
           if ($r -match 'erreurs : ') { Write-Output "::warning::Erreurs dans la page pendant l'essai : $r" }
       - name: Empreintes
         id: empreintes

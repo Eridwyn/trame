@@ -57,6 +57,8 @@ export interface SyncHost {
   isEditing(id: string): boolean
   refreshAfterSync(ids: string[], full?: boolean): Promise<void>
   banner(msg: string, kind: 'warn' | 'error', id?: string, action?: { label: string; run: () => void }): HTMLElement
+  /** 0.3.12 : ferme les notes ouvertes à part (enregistrées), avant de changer de clé. */
+  closeWindows?(): Promise<void>
   /** Ouvre l'écran « Nouvelle clé de secours » (mot de passe redemandé, comme depuis les réglages du coffre). */
   newRecovery?(): void
   /** « Libérer de la place » (stockage du navigateur presque plein ou plein). */
@@ -832,6 +834,7 @@ export class SyncManager {
     for (;;) {
       const pw = await dialog({ title: rotated ? 'Nouvelles clés du coffre' : 'Rejoindre ce coffre', body, input: '', placeholder: label, password: true, ok: 'Rejoindre' })
       if (pw === null) { await this.disconnect(); return }
+      await this.app.closeWindows?.()
       this.app.commitEditor(); await this.app.store.flush()
       if (await this.app.vault.join(remote, pw)) break
       label = 'Incorrect : réessaie'

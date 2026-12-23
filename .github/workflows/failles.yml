@@ -1,0 +1,53 @@
+name: Failles
+# Failles connues des dépendances : Rust (Trame.exe) avec cargo audit et la base RustSec, npm avec les outils de
+# fabrication compris (tests.yml, lui, ne regarde que ce qui est livré). Une faille peut être publiée sans que le
+# code bouge : d'où le passage chaque lundi, en plus des PR. À part de tests.yml, pour qu'une faille publiée
+# entre-temps ne retienne pas un correctif urgent.
+on:
+  pull_request:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: failles-${{ github.event.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_AUDIT: 0.23.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: cargo-audit en cache
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-${{ env.CARGO_AUDIT }}
+      # hors de src-tauri : la version de Rust du runner suffit pour cet outil
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-audit --locked --version "$CARGO_AUDIT"
+        working-directory: ${{ runner.temp }}
+      # échoue sur une vraie faille ; « plus maintenu » reste un simple avertissement
+      - name: Failles des dépendances Rust
+        run: cargo-audit audit --file src-tauri/Cargo.lock
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - name: Failles npm, outils de fabrication compris
+        run: |
+          code=0
+          for d in . tools/lint tools/deploy; do
+            echo "── $d"
+            npm audit --package-lock-only --audit-level=moderate --prefix "$d" || code=1
+          done
+          exit $code

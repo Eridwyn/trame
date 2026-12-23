@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core'
+import { Selection } from '@tiptap/pm/state'
 import { headings, depths, headingEl, flashHeading, type TocItem } from '../editor/toc'
 import { reveal } from '../editor/fold'
 import { isPhone } from './phone'
@@ -192,11 +193,47 @@ export class Toc {
     const head = h('div', { class: 'toc-t' }, h('span', { textContent: 'Sommaire' }))
     const hide = h('button', { class: 'toc-x', textContent: '⟩', title: 'Masquer le sommaire' })
     hide.onclick = () => this.toggle()
-    head.append(hide)
+    head.append(this.noteBtn(), hide)
     this.dock.replaceChildren(head, list(false))
-    this.pop.replaceChildren(h('div', { class: 'toc-t' }, h('span', { textContent: 'Sommaire' })), list(true))
+    this.pop.replaceChildren(h('div', { class: 'toc-t' }, h('span', { textContent: 'Sommaire' }), this.noteBtn()), list(true))
     this.paintState()
     this.paintActive()
+  }
+
+  /** Où est le bloc Sommaire dans la note (-1 : nulle part). */
+  private blockPos() {
+    let at = -1
+    this.editor()?.state.doc.descendants((n, pos) => { if (at < 0 && n.type.name === 'sommaire') at = pos; return at < 0 && !n.isTextblock })
+    return at
+  }
+
+  /** Toujours là : « ＋ Dans la note » pose le bloc Sommaire dans le texte ; s'il y est déjà, « Voir dans la note » y amène. */
+  private noteBtn(): HTMLElement {
+    const there = this.blockPos() >= 0
+    const b = h('button', {
+      type: 'button', class: 'toc-in' + (there ? ' there' : ''), textContent: there ? 'Voir dans la note' : '＋ Dans la note',
+      title: there ? 'Le sommaire est déjà dans la note : y aller' : 'Mettre ce sommaire dans la note : à l’endroit du curseur, ou en haut si tu n’es pas en train d’écrire',
+    })
+    // le curseur reste dans la note pendant le clic : c'est lui qui dit où poser le sommaire
+    b.onmousedown = (e) => e.preventDefault()
+    b.onclick = () => {
+      const ed = this.editor(), pos = this.blockPos()
+      if (!ed) return
+      if (pos >= 0) {
+        this.closePop()
+        this.stopFollow(); this.pinned = -1
+        reveal(ed, pos)
+        headingEl(ed, pos)?.scrollIntoView({ block: 'center' })
+        flashHeading(ed, pos)
+        return
+      }
+      if (!ed.isEditable) return
+      if (!ed.view.hasFocus()) ed.commands.setTextSelection(Selection.atStart(ed.state.doc).from)
+      this.closePop()
+      ed.chain().focus().insertSommaire().run()
+      this.refresh()
+    }
+    return b
   }
 
   /** L'élément affiché du titre i (relu si l'éditeur l'a redessiné entre-temps). */
@@ -210,13 +247,13 @@ export class Toc {
   }
 
   /** Défile jusqu'au titre i (et le fait clignoter brièvement). */
-  go(i: number) {
+  go(i: number): boolean {
     const ed = this.editor()
-    if (!ed || !this.items[i]) return
+    if (!ed || !this.items[i]) return false
     // titre dans une partie pliée : on la déplie d'abord
     reveal(ed, this.items[i].pos)
     const el = this.el(i)
-    if (!el) return
+    if (!el) return false
     this.stopFollow()
     this.active = i
     this.pinned = i
@@ -225,6 +262,7 @@ export class Toc {
     el.scrollIntoView({ behavior: this.smooth(el) ? 'smooth' : 'auto', block: 'start' })
     flashHeading(ed, this.items[i].pos)
     this.startFollow(i)
+    return true
   }
 
   /**

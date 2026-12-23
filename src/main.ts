@@ -11,24 +11,28 @@ import { askPersist } from './store/persist'
 import { wireFileOpening } from './share/open-file'
 import { installErrorNet } from './ui/errors'
 import { startSharing } from './share/p2p/service'
+import { soloNote, WINDOWS_CHANNEL } from './ui/solo-state'
+import { windowHost } from './platform/windows'
+import { keepDesktopLayout } from './ui/phone'
 
 // filet global : erreurs et promesses rejetées sans catch → journal + bandeau discret
 installErrorNet()
 
 // demande au navigateur de ne pas effacer le coffre tout seul (état visible dans ☁ Synchronisation)
-void askPersist()
+if (soloNote) keepDesktopLayout(); else void askPersist()
 if (isDesktop()) { await setupDesktopRelay(); routeExternalLinks() }
 // partages par lien en cours : servis dès maintenant, même avant l'ouverture du coffre (et coffre verrouillé)
-void startSharing().catch((e) => console.warn('Trame : partages', e))
+// (une note ouverte à part laisse ça à la fenêtre principale)
+if (!soloNote) void startSharing().catch((e) => console.warn('Trame : partages', e))
 const app = new App()
 // favori « Envoyer à Trame » : si Trame est déjà ouverte ailleurs, la page lui est passée et cet onglet se ferme
-const clip = await takeEarlyClip()
+const clip = soloNote ? null : await takeEarlyClip()
 const handed = clip ? await handToOpenTab(clip) : false
 if (handed) showHandedOff()
 else {
   const started = app.start(clip)
   // .trame ouvert d'un double-clic (Trame.exe) ou glissé sur la fenêtre : mot de passe du partage une fois le coffre ouvert
-  wireFileOpening(app, started)
+  if (!soloNote) wireFileOpening(app, started)
   void started.then(() => setTimeout(preloadDrawing, 1500)).catch((e) => {
     // message d'erreur en texte brut (jamais interprété comme du HTML)
     const fatal = document.createElement('div')
@@ -66,9 +70,14 @@ const closeLimit = () => drawingPending() ? 20_000 : 6000
 // essais e2e : la fermeture de Trame.exe est rejouée dans le navigateur (e2e/dessin-fermeture.mjs)
 if (import.meta.env.DEV || import.meta.env.VITE_E2E === '1') Object.assign(window, { trame: app, trameClose: { save: saveOnClose, limit: closeLimit } })
 
-if (isDesktop()) {
+if (soloNote) {
+  // fenêtre d'une note : sa fermeture est gérée par ui/solo.ts, les mises à jour par la fenêtre principale
+} else if (isDesktop()) {
   // Trame.exe : l'appli est dans l'exe (pas de service worker)
-  void onClose(saveOnClose, closeLimit, () => app.sync.rotatePlaces(), drawingPending)
+  void onClose(saveOnClose, closeLimit, () => app.sync.rotatePlaces(), drawingPending, {
+    keep: async () => { await app.finishDrawing().catch(() => undefined); app.commitEditor(); await app.store.flush() },
+    closeAll: () => app.closeWindows(),
+  })
   watchUpdates(app)
 } else {
   const updateSW = registerSW({
@@ -86,9 +95,25 @@ if (isDesktop()) {
   })
 }
 
+/** Essai en CI : une vraie fenêtre de note s'ouvre, sa page parle à celle-ci, puis elle se ferme. */
+async function smokeWindow() {
+  const host = windowHost(), ch = new BroadcastChannel(WINDOWS_CHANNEL), note = 'essai'
+  try {
+    const hello = new Promise<void>((ok, ko) => {
+      const t = setTimeout(() => ko(new Error('pas de réponse en 15 s')), 15_000)
+      ch.onmessage = (e) => { if (e.data?.t === 'hello' && e.data.note === note) { clearTimeout(t); ok() } }
+    })
+    await host.open(note, 700, 500)
+    await hello
+    if (!(await host.list()).includes(note)) throw new Error('pas dans la liste')
+    await host.close(note)
+    for (let i = 0; (await host.list()).includes(note); i++) { if (i > 20) throw new Error('ne se ferme pas'); await new Promise((r) => setTimeout(r, 100)) }
+  } finally { ch.close() }
+}
+
 // Essai de Trame.exe en CI (bureau.yml) : l'écran d'accueil s'affiche-t-il, et le module de dessin démarre-t-il ?
 // La commande ne fait rien chez un utilisateur (pas de variable TRAME_ESSAI).
-if (isDesktop()) {
+if (isDesktop() && !soloNote) {
   const errors: string[] = []
   addEventListener('error', (e) => errors.push(String(e.message)))
   addEventListener('unhandledrejection', (e) => errors.push(String((e.reason as Error)?.message ?? e.reason)))
@@ -101,7 +126,8 @@ if (isDesktop()) {
       if (fatal) return void reportSmoke('erreur : ' + fatal.textContent).catch(() => undefined)
       if (document.getElementById('lockScreen') || document.querySelector('.app')) {
         const dessin = await drawingReady().then(() => 'dessin ok', (e) => 'dessin en échec : ' + (e instanceof Error ? e.message : e))
-        return void reportSmoke(`ok : ${document.getElementById('lockScreen') ? 'écran du coffre' : 'appli'} ; ${dessin}${errors.length ? ' ; erreurs : ' + errors.join(' | ') : ''}`).catch(() => undefined)
+        const fenetre = await smokeWindow().then(() => 'fenêtre séparée ok', (e) => 'fenêtre séparée en échec : ' + (e instanceof Error ? e.message : e))
+        return void reportSmoke(`ok : ${document.getElementById('lockScreen') ? 'écran du coffre' : 'appli'} ; ${dessin} ; ${fenetre}${errors.length ? ' ; erreurs : ' + errors.join(' | ') : ''}`).catch(() => undefined)
       }
     }
     void reportSmoke('erreur : rien affiché au bout de 30 s').catch(() => undefined)

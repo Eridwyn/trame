@@ -532,6 +532,11 @@ function rotateProgress(places: string[]) {
 export interface Lockable {
   /** audit 0.3.8 v5 (données C1) : verse dans la note le dessin pas encore « Terminé » (voir drawing/bridge.ts finishDrawing) */
   finishDrawing?(): Promise<'none' | 'done' | 'draft' | 'lost'>
+  /** 0.3.12, fenêtres de note séparées : enregistrées avant un verrouillage, fermées avant un changement de clés */
+  collectWindows?(): Promise<void>
+  closeWindows?(): Promise<void>
+  /** depuis une fenêtre séparée : demande à la principale de tout verrouiller (faux : à faire ici) */
+  lockElsewhere?(): Promise<boolean>
   commitEditor(): void; lockSpot?(): LockSpot | null; store: { flush(): Promise<void>; isDirty(): boolean; writeJournal(): Promise<boolean>; readOnly?: boolean }
   /** « Changer toutes les clés » : synchro avant / pendant / après (voir SyncManager.rotate) */
   sync?: {
@@ -581,7 +586,7 @@ export function lockFromOtherTab(app: Lockable, v: Vault) {
     for (const el of Array.from(document.body.children)) (el as HTMLElement).inert = true
     const active = document.activeElement as HTMLElement | null
     active?.blur?.()
-    document.body.append(h('div', { id: 'lockVeil', class: 'lock-veil', role: 'alert', textContent: '🔒 Trame a été verrouillée dans un autre onglet…' }))
+    document.body.append(h('div', { id: 'lockVeil', class: 'lock-veil', role: 'alert', textContent: isDesktop() ? '🔒 Trame se verrouille…' : '🔒 Trame a été verrouillée dans un autre onglet…' }))
   }
   if (lockRetry) return
   const tryLock = async () => {
@@ -610,6 +615,8 @@ export async function lockNow(app: Lockable, v: Vault, relay = true, quiet = fal
   if (locking) return false
   locking = true
   try {
+    if (relay && (await app.lockElsewhere?.())) return true
+    await app.collectWindows?.()
     // audit 0.3.8 v5 (données C1) : le dessin ouvert est d'abord versé dans la note (comme « Terminer »), sinon gardé
     // en copie de secours ; s'il n'a pu être ni l'un ni l'autre, on ne verrouille pas (on le perdrait sans un mot)
     const ink = app.finishDrawing ? await app.finishDrawing().catch(() => 'lost' as const) : 'none'
@@ -820,6 +827,7 @@ export async function rotateKeysDialog(app: Lockable, v: Vault) {
   }
   const ink = app.finishDrawing ? await app.finishDrawing().catch(() => 'lost' as const) : 'none'
   if (ink === 'lost') { toast('Le dessin ouvert n’a pas pu être enregistré : clique « Terminer » dans le dessin, puis recommence.'); return }
+  await app.closeWindows?.()
   app.commitEditor()
   await app.store.flush()
   const WAIT = '🔑 Changement des clés en cours : attends la fin avant de fermer Trame (ta nouvelle clé de secours s’affichera).'

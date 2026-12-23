@@ -1,6 +1,6 @@
 {
   "name": "trame",
-  "version": "0.3.11",
+  "version": "0.3.12",
   "description": "Trame : carnet de notes local-first",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,7 @@
     "format:check": "node tools/lint/run.mjs prettier --check .",
     "kit": "npm run build && node scripts/kit.mjs",
     "e2e": "node e2e/run.mjs",
-    "e2e:ci": "node e2e/run.mjs coffre synchro ouverture deux-onglets fermeture plein dessin-appli explorateur recherche stockage modeles agenda empreinte ia nas pdf smoke partage-direct nouveautes tableaux polices sommaire pliage dossier sous-dossiers dessin mobile v0310",
+    "e2e:ci": "node e2e/run.mjs coffre synchro ouverture deux-onglets fermeture plein dessin-appli explorateur recherche stockage modeles agenda empreinte ia nas pdf smoke partage-direct nouveautes tableaux polices sommaire sommaire-note pliage dossier sous-dossiers dessin mobile v0310 fenetres",
     "tauri": "tauri",
     "bureau": "tauri build --no-bundle"
   },
@@ -57,6 +57,11 @@
     "vite": "^8.4.2",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "^15.0.10"
+    }
   },
   "private": true,
   "type": "module"

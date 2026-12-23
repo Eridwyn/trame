@@ -182,7 +182,7 @@ export async function buildLite(notes: Note[], opts: { title: string; expires: n
   const bodies: LiteNote[] = []
   for (const n of notes) {
     const doc = markImages(await inlineDoc(n.doc, opts.inline), srcs)
-    bodies.push({ id: n.id, title: n.title || 'Sans titre', folder: n.folder, updated: n.updated, html: noteBody(doc, shared), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })
+    bodies.push({ id: n.id, title: n.title || 'Sans titre', folder: n.folder, updated: n.updated, html: noteBody(doc, shared, n.id), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })
   }
   const base = (list: LiteNote[], thumbs?: Thumbs, dropped = 0): LiteMeta => ({ v: 2, title: opts.title, when: Date.now(), expires: opts.expires, notes: list, thumbs, dropped, pdf: opts.pdf })
   const size = async (m: LiteMeta, d?: Uint8Array) => (await opts.seal(packLite(m, d))).length

@@ -18,6 +18,7 @@ import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table
 import { CodeBlock } from '@tiptap/extension-code-block'
 import { codeColors, codeBlockView } from './code'
 import { FoldAttrs, FoldBlock } from './fold'
+import { Sommaire } from './sommaire'
 import { ctx } from './context'
 import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView, ytUrl } from './views'
 
@@ -431,6 +432,7 @@ export function schemaExtensions(): AnyExtension[] {
     Callout,
     FoldAttrs,
     FoldBlock,
+    Sommaire,
     Image,
     Drawing,
     ImageRow,

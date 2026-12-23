@@ -6,6 +6,7 @@ test-results
 kit
 e2e/out-*.png
 e2e/out-*.zip
+e2e/out-*.pdf
 Trame-donnees
 Coffre
 dist-app

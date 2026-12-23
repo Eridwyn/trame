@@ -6,13 +6,17 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 /** Un titre de la note (H1 à H3) : position dans le document, niveau, texte. */
 export interface TocItem { pos: number; level: number; text: string }
 
+/** Texte d'un titre, liens vers des notes compris (un retour à la ligne vaut une espace). */
+const titleText = (n: PMNode) =>
+  n.textBetween(0, n.content.size, '', (leaf) => (leaf.type.name === 'noteLink' ? String(leaf.attrs.title || 'Note') : leaf.type.name === 'hardBreak' ? ' ' : ''))
+
 /** Les titres H1-H3 du document, dans l'ordre (les titres vides sont ignorés). */
 export function headings(doc: PMNode): TocItem[] {
   const out: TocItem[] = []
   doc.descendants((node, pos) => {
     if (node.type.name === 'heading') {
       const level = Number(node.attrs.level) || 1
-      const text = node.textContent.replace(/\s+/g, ' ').trim()
+      const text = titleText(node).replace(/\s+/g, ' ').trim()
       if (level <= 3 && text) out.push({ pos, level, text })
       return false
     }

@@ -85,7 +85,16 @@ export class Vault {
   private assertWritable() { if (this.isReadOnly()) throw new db.ReadOnlyError() }
 
   get exists() { return !!this.header }
-  get unlocked() { return !!this.master }
+  /** 0.3.12 : fenêtre de note séparée, ouverte avec la clé (non extractible) prêtée par la fenêtre principale. */
+  private guest = false
+  get unlocked() { return !!this.master || this.guest }
+
+  /** Ouvre la base avec la clé prêtée ; la clé maître reste dans la fenêtre principale. */
+  adopt(header: K.VaultHeader, key: CryptoKey) {
+    this.header = header
+    this.guest = true
+    db.setKey(key)
+  }
 
   /** Lit l'en-tête : s'il existe, la base est considérée verrouillée jusqu'à l'ouverture. */
   async init() {
@@ -169,6 +178,7 @@ export class Vault {
 
   /** Oublie la clé (l'appli doit ensuite effacer ce qu'elle affiche : on recharge la page). */
   lock() {
+    this.guest = false
     this.reauthUntil = 0
     this.master?.fill(0)
     this.master = null

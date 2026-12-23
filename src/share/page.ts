@@ -47,8 +47,9 @@ nav a{display:block;padding:5px 8px;border-radius:7px;color:var(--text);text-dec
 nav a:hover{background:var(--hover)}
 main{flex:1;min-width:0;padding:28px clamp(16px,5vw,60px) 80px}
 main>section{display:none;max-width:860px;margin:0 auto;background:var(--panel);border-radius:14px;box-shadow:var(--shadow);padding:28px clamp(16px,4vw,44px)}
-main>section:target{display:block}
-main:not(:has(>section:target))>section:first-of-type{display:block}
+/* la note visée, ou celle qui contient le titre visé (clic dans un sommaire) */
+main>section:is(:target,:has(:target)){display:block}
+main:not(:has(:target))>section:first-of-type{display:block}
 section>h1.title{font-size:28px;margin:0 0 4px}
 section>.meta{color:var(--muted);font-size:13px;margin-bottom:18px}
 .back{margin-top:28px;padding-top:12px;border-top:1px solid var(--border);font-size:13.5px;color:var(--muted)}
@@ -89,8 +90,13 @@ main .editor{min-height:0}
 @media print{
   nav{position:static;height:auto;width:auto;border:none;background:none;break-after:page}
   .wrap{display:block} main{padding:0} .foot{display:none}
-  main>section,main>section:target,main:not(:has(>section:target))>section:first-of-type{display:block;box-shadow:none;border-radius:0;padding:0;max-width:none;break-before:page}
-  .back{display:none} .editor pre{white-space:pre-wrap}
+  main>section,main>section:is(:target,:has(:target)),main:not(:has(:target))>section:first-of-type{display:block;box-shadow:none;border-radius:0;padding:0;max-width:none;break-before:page}
+  .back{display:none}
+  .editor .sommaire.som-pages .som-d{display:block;flex:1;min-width:20px;align-self:baseline;border-bottom:2px dotted var(--muted);opacity:.55;transform:translateY(-3px)}
+  .editor .sommaire.som-pages .som-p{display:block;flex:none;min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
+  /* code en foncé sur clair : l'impression retire les fonds, le texte clair du thème serait presque invisible */
+  .editor pre{white-space:pre-wrap;background:#f5f6fa!important;color:#1f2333!important;border:1px solid #d3d7e3;break-inside:avoid;
+    --hl-key:#7b2fbe;--hl-fn:#1f55c4;--hl-str:#2f6f1e;--hl-num:#a8401a;--hl-com:#5f6680;--hl-meta:#0b6b86;--hl-title:#875a00;--hl-var:#b3261e}
 }`
 
 export interface PageOpts { title: string; when?: Date; /** bandeau en haut de chaque note (version allégée…) */ banner?: string }

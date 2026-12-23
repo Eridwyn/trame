@@ -275,6 +275,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { mod: 'pdf', label: '📎', title: 'Joindre un fichier PDF ou une vidéo (sans conversion)', run: async (e) => { const f = await pickFiles('application/pdf,video/*'); if (f.length) insertFiles(e, f, true) } },
     { label: '🔗', title: 'Lien web (Ctrl+K)', run: (e) => askLink(e), active: (e) => e.isActive('link') },
     { label: '📝', title: 'Lien vers une note (ou tape [[ )', run: (e) => c(e).insertContent('[[').run() },
+    { label: '📑', title: 'Sommaire dans la note : la liste numérotée des titres, cliquable et toujours à jour (aussi dans le PDF et les partages)', run: (e) => c(e).insertSommaire().run() },
     '|',
     { mod: 'reseau', label: '🧰', title: 'Outils réseau : calcul IP, VLSM, ports, OSI, masques (Alt+O)', run: (e) => openTools(e) },
     { mod: 'commandes', label: '🧩', title: 'Commandes à variables : tes modèles de commandes et de configs (Alt+M)', run: (e) => openCommandes(e) },
