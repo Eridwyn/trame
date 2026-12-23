@@ -2,6 +2,7 @@
 #   voir <image.jpg>                 photo de l'écran
 #   arbre <texte du titre>           contenu de la fenêtre (pour comprendre un échec)
 #   enregistrer <titre> <fichier>    attend la fenêtre « Enregistrer sous », tape le chemin, valide
+#   touche <touches>                frappe envoyée à la fenêtre active (SendKeys)
 #   memoire <fichier>                écrit toutes les 400 ms la mémoire (Mo) de la plus grosse page et de Trame.exe
 param([string]$action, [string]$a, [string]$b)
 $ErrorActionPreference = 'Stop'
@@ -28,6 +29,7 @@ switch ($action) {
     $w = Chercher $a
     if ($w) { foreach ($e in $w.FindAll($TS::Descendants, $tout)) { "$($e.Current.ControlType.ProgrammaticName) id=$($e.Current.AutomationId) « $($e.Current.Name) »" } }
   }
+  'touche' { [System.Windows.Forms.SendKeys]::SendWait($a) }
   'enregistrer' {
     for ($i = 0; $i -lt 120 -and -not ($w = Chercher $a); $i++) { Start-Sleep -Milliseconds 250 }
     if (-not $w) { throw "la fenêtre « $a » ne s'est pas ouverte" }

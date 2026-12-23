@@ -71,11 +71,12 @@ async function close(x) {
 }
 /** Choisit un fichier ou un dossier de ce PC, quelle que soit sa taille. */
 async function choose(p, click, path) {
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), click()])
-  await fc.element().evaluate((e) => { window.__choix = e })
-  const cdp = await p.context().newCDPSession(p)
-  const { result } = await cdp.send('Runtime.evaluate', { expression: 'window.__choix' })
-  await cdp.send('DOM.setFileInputFiles', { files: [path], objectId: result.objectId })
+const cdp = await p.context().newCDPSession(p)
+  await cdp.send('Page.enable'); await cdp.send('Page.setInterceptFileChooserDialog', { enabled: true })
+  const asked = new Promise((r) => cdp.once('Page.fileChooserOpened', r))
+  await click()
+  await cdp.send('DOM.setFileInputFiles', { files: [path], backendNodeId: (await asked).backendNodeId })
+  await cdp.send('Page.setInterceptFileChooserDialog', { enabled: false }); await cdp.detach()
 }
 const counted = (p) => p.evaluate(() => document.querySelector('#folders .folder')?.textContent ?? '')
 const save = async (p, file) => {
@@ -129,12 +130,51 @@ try {
   await wait(1500)
   await photo('note')
 
-  // ---------- 3. PDF
-  await p.click('#shareBtn'); await p.waitForSelector('.dlg.share')
-  await p.click('.sh-out:has-text("PDF")')
-  await wait(6000)
-  await photo('impression')
-  console.log(await ps('arbre', 'Trame'))
+  // ---------- 3. « Sauvegarder », avec la fenêtre « Enregistrer sous » de Windows
+  const zip = join(tmp, 'sauvegarde.zip')
+  await step(p, '« Sauvegarder »', () => save(p, zip))
+  ok(statSync(zip).size > MO * 0.95 * 1048576 && !existsSync(zip + '.partiel'), `sauvegarde de ${Math.round(statSync(zip).size / 1048576)} Mo sur le disque`)
+
+  // ---------- 4. PDF, par la fenêtre d'impression
+  await p.click('#shareBtn').catch(() => undefined)
+  if (await p.isVisible('.dlg.share')) {
+    await p.click('.sh-out:has-text("PDF")')
+    await wait(6000)
+    await photo('impression')
+    console.log(await ps('arbre', 'Trame'))
+  } else await photo('partage')
+  await ps('touche', '{ESC}'); await wait(1500)
+  await close(A)
+
+  // ---------- 5. « Restaurer » dans un coffre neuf, arrêté en route puis relancé
+  const B = await launch('neuf', 9332), q = B.p
+  const restore = async () => {
+    await choose(q, () => reglage(q, '#importBtn'), zip)
+    await q.waitForSelector('.dlg:has-text("Sauvegarde d’un autre coffre")')
+    await q.fill('.dlg input[type=password]', MDP); await q.click('.dlg .btn.primary')
+    await q.waitForSelector('.dlg:has-text("note(s)"):has-text("Restaurer une sauvegarde")')
+    await q.click('.dlg .btn.primary')
+    await q.waitForSelector('.cl-ov .cl-logo')
+  }
+  await step(q, '« Restaurer », arrêté en route', async () => {
+    await restore()
+    await q.waitForFunction(() => parseInt(document.querySelector('.cl-ov .cl-det')?.textContent) >= 20, null, { timeout: 300000, polling: 20 })
+    await photo('restauration')
+    await q.click('.cl-ov .cl-skip')
+    await q.waitForSelector('#toast.on:has-text("Restauration arrêtée")')
+  })
+  await step(q, '« Restaurer » jusqu’au bout', async () => {
+    await restore()
+    await q.waitForSelector('#toast.on:has-text("Sauvegarde restaurée")', { timeout: 300000 })
+  })
+  await photo('restaure')
+  const again = join(tmp, 'sauvegarde-du-coffre-restaure.zip')
+  await step(q, '« Sauvegarder » le coffre restauré', () => save(q, again))
+  await close(B)
+  ok(!errors.length, 'aucune erreur ' + errors.join(' | '))
+
+  // ---------- 6. les deux coffres, ouverts et comparés note par note, image par image
+  execFileSync(process.execPath, [join(ROOT, 'node_modules/vitest/vitest.mjs'), 'run', 'e2e/windows-comparer.test.ts'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, E2E: '1', ZIP_AVANT: zip, ZIP_APRES: again, ZIP_MDP: MDP } })
 } catch (e) {
   console.log(e.message); if (errors.length) console.log('Erreurs :', errors.join(' | '))
   await photo('echec')
