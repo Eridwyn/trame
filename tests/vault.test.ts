@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import * as db from '../src/store/db'
 import { NoteStore } from '../src/store/notes'
 import { Vault, PIN_TRIES, ReauthError, REAUTH_MS } from '../src/store/vault'
-import { makeZipBackup, readZipBackup, restoreVaultContent } from '../src/store/backup'
+import { makeZipBackup, openZipBackup } from '../src/store/backup'
 import { readZip, writeZip } from '../src/store/zip'
 import { fromDataUrl, load } from '../src/store/assets'
 import { formatRecovery, parseRecovery } from '../src/crypto/keys'
@@ -172,12 +172,12 @@ describe('sauvegarde .zip chiffrée', () => {
     // restauration dans un AUTRE navigateur (base vide, autre coffre) : il faut le mot de passe d'origine
     await wipe(); localStorage.clear()
     const other = await newVault(); await other.create('autre')
-    expect(await readZipBackup(bytes, other)).toBe('need-secret')
-    expect(await readZipBackup(bytes, other, 'faux')).toBe('bad-secret')
-    const c = await readZipBackup(bytes, other, 'pw')
+    expect(await openZipBackup(new Blob([bytes]), other)).toBe('need-secret')
+    expect(await openZipBackup(new Blob([bytes]), other, 'faux')).toBe('bad-secret')
+    const c = await openZipBackup(new Blob([bytes]), other, 'pw')
     if (typeof c === 'string') throw new Error(c)
-    expect(c.rejected).toEqual([])
-    await restoreVaultContent(c)
+    expect(c).toMatchObject({ notes: 1, assets: 1 })
+    expect(await c.restore()).toEqual({ notes: 1, rejected: [] })
     const s2 = new NoteStore(); await s2.load()
     expect(JSON.stringify(s2.get(n.id)!.doc)).toContain('192.168.10.0/24')
     expect(s2.folders).toContain('VLAN')
@@ -193,10 +193,9 @@ describe('sauvegarde .zip chiffrée', () => {
     const files = readZip(await (await makeZipBackup(v)).arrayBuffer())
     const victim = files.find((f) => f.name.startsWith('n/'))!
     victim.data[victim.data.length - 3] ^= 0xff
-    const c = await readZipBackup(await writeZip(files).arrayBuffer(), v)
+    const c = await openZipBackup(writeZip(files), v)
     if (typeof c === 'string') throw new Error(c)
-    expect(c.rejected).toEqual([victim.name])
-    expect(c.notes.length).toBe(1)
+    expect(await c.restore()).toEqual({ notes: 1, rejected: [victim.name] })
   })
 })
 

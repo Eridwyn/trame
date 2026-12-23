@@ -7,7 +7,7 @@ import { Editor, type JSONContent } from '@tiptap/core'
 import * as db from '../src/store/db'
 import { NoteStore, JOURNAL_ORPHAN, type TextCrypt } from '../src/store/notes'
 import { versionsToDrop, VersionSlots } from '../src/store/versions'
-import { makeZipBackup, readZipBackup, restoreVaultContent, restoreParts } from '../src/store/backup'
+import { makeZipBackup, openZipBackup, restoreParts } from '../src/store/backup'
 import { Vault } from '../src/store/vault'
 import { schemaExtensions } from '../src/editor/schema'
 import { canRead, loadDoc } from '../src/editor/editor'
@@ -192,9 +192,9 @@ describe('restauration d’un .zip dans un navigateur vierge (code.md I2, I3, te
     const bytes = await (await makeZipBackup(v)).arrayBuffer()
     await wipe(); localStorage.clear()
     const other = await newVault(); await other.create('autre')
-    const c = await readZipBackup(bytes, other, 'pw')
+    const c = await openZipBackup(new Blob([bytes]), other, 'pw')
     if (typeof c === 'string') throw new Error(c)
-    await restoreVaultContent(c)
+    await c.restore()
     for (const [k, x] of Object.entries(meta)) expect(await db.get('meta', k)).toEqual(x)
   })
 

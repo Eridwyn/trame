@@ -93,7 +93,7 @@ describe('paquet chiffré .trame', () => {
     const { blob, missing } = await makePackage([withImg, C], 'Mon partage', 'motdepasse1', FAST, async (id) => (id === a.id ? a : undefined))
     expect(missing).toBe(0)
     const bytes = await blob.arrayBuffer()
-    expect(isPackage(bytes)).toBe(true)
+    expect(await isPackage(new Blob([bytes]))).toBe(true)
     for (const f of readZip(bytes)) expect(fromUtf8(f.data)).not.toMatch(/Secret|STP|Mon partage/)
     expect(await readPackage(bytes, 'mauvais')).toBe('bad-password')
     const r = await readPackage(bytes, 'motdepasse1')
@@ -112,8 +112,8 @@ describe('paquet chiffré .trame', () => {
     if (r === 'bad-password') throw new Error()
     expect(r.assets).toEqual([]); expect(r.rejected).toBe(1)
   })
-  it('un fichier zip quelconque n’est pas un partage', () => {
-    expect(isPackage(new Uint8Array([1, 2, 3]).buffer)).toBe(false)
+  it('un fichier zip quelconque n’est pas un partage', async () => {
+    expect(await isPackage(new Blob([new Uint8Array([1, 2, 3])]))).toBe(false)
   })
   it('nouveaux identifiants à l’import : les liens entre notes reçues suivent', () => {
     const [a2, b2] = withNewIds([A, B])

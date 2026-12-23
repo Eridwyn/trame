@@ -8,7 +8,7 @@ import * as K from '../crypto/keys'
 import * as envelope from '../crypto/envelope'
 import { encode, decode } from '../crypto/codec'
 import { fromUtf8, utf8 } from '../crypto/bytes'
-import { writeZip, readZip } from '../store/zip'
+import { writeZip, readZip, ZipReader } from '../store/zip'
 import * as db from '../store/db'
 import { prepare, type Asset } from '../store/assets'
 import { uid } from '../model'
@@ -46,9 +46,12 @@ export async function makePackage(notes: Note[], title: string, password: string
   return { blob: writeZip(files), missing }
 }
 
-/** Est-ce un paquet de partage Trame ? (sans mot de passe) */
-export function isPackage(bytes: ArrayBuffer): boolean {
-  try { return readHead(readZip(bytes)) !== null } catch { return false }
+/** Est-ce un paquet de partage Trame ? Sans mot de passe, et sans lire tout le fichier (il peut être énorme). */
+export async function isPackage(file: Blob): Promise<boolean> {
+  try {
+    const data = await (await ZipReader.open(file)).get('partage.json')
+    return !!data && readHead([{ name: 'partage.json', data }]) !== null
+  } catch { return false }
 }
 
 function readHead(files: { name: string; data: Uint8Array }[]): Head | null {
@@ -96,29 +99,37 @@ export const ID_OK = /^[\w-]{1,64}$/
 
 /**
  * Notes reçues (partage, sauvegarde) dont l'identifiant n'a pas la forme attendue : renommées (toujours de la même
- * façon, pour qu'une deuxième restauration retrouve la note), liens [[ ]] et historique suivis.
+ * façon, pour qu'une deuxième restauration retrouve la note), liens [[ ]] et historique suivis. Marche par
+ * paquets : un identifiant est renommé pareil d'un paquet à l'autre.
  */
-export function safeIds(notes: Note[], versions: Version[] = []): { notes: Note[]; versions: Version[]; renamed: number } {
-  const map = new Map<unknown, string>()
-  const fix = (id: unknown): string => {
+export class SafeIds {
+  private map = new Map<unknown, string>()
+  get renamed() { return this.map.size }
+  private fix(id: unknown): string {
     if (typeof id === 'string' && ID_OK.test(id)) return id
-    let out = map.get(id)
-    if (!out) { out = (typeof id === 'string' ? id.replace(/[^\w-]/g, '_').slice(0, 64) : '') || uid(); map.set(id, out) }
+    let out = this.map.get(id)
+    if (!out) { out = (typeof id === 'string' ? id.replace(/[^\w-]/g, '_').slice(0, 64) : '') || uid(); this.map.set(id, out) }
     return out
   }
-  const fixed = notes.map((n) => ({ ...n, id: fix(n.id) }))
-  const vers = versions.map((v) => ({ ...v, noteId: fix(v.noteId) }))
-  if (!map.size) return { notes: fixed, versions: vers, renamed: 0 }
-  const walk = (x: unknown): unknown => {
-    if (Array.isArray(x)) return x.map(walk)
+  /** Liens [[ ]] vers un identifiant renommé. Un document sans rien à changer est rendu tel quel. */
+  private links<T>(x: T): T {
+    if (Array.isArray(x)) {
+      let out: unknown[] | null = null
+      x.forEach((c, i) => { const y = this.links(c); if (y !== c) (out ??= [...x])[i] = y })
+      return (out ?? x) as T
+    }
     if (!x || typeof x !== 'object') return x
-    const o = x as { type?: string; attrs?: { id?: unknown } }
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(o)) out[k] = walk(v)
-    if (o.type === 'noteLink' && o.attrs && map.has(o.attrs.id)) out.attrs = { ...(out.attrs as object), id: map.get(o.attrs.id) }
-    return out
+    const o = x as { type?: string; attrs?: { id?: unknown }; content?: unknown }
+    if (o.type === 'noteLink' && o.attrs?.id != null && !(typeof o.attrs.id === 'string' && ID_OK.test(o.attrs.id))) return { ...o, attrs: { ...o.attrs, id: this.fix(o.attrs.id) } } as T
+    const content = this.links(o.content)
+    return content === o.content ? x : ({ ...o, content } as T)
   }
-  return { notes: fixed.map((n) => ({ ...n, doc: walk(n.doc) as Note['doc'] })), versions: vers.map((v) => ({ ...v, doc: walk(v.doc) as Version['doc'] })), renamed: map.size }
+  notes(list: Note[]): Note[] { return list.map((n) => ({ ...n, id: this.fix(n.id), doc: this.links(n.doc) })) }
+  versions(list: Version[]): Version[] { return list.map((v) => ({ ...v, noteId: this.fix(v.noteId), doc: this.links(v.doc) })) }
+}
+export function safeIds(notes: Note[], versions: Version[] = []): { notes: Note[]; versions: Version[]; renamed: number } {
+  const s = new SafeIds()
+  return { notes: s.notes(notes), versions: s.versions(versions), get renamed() { return s.renamed } }
 }
 
 const WEB = /^\s*https?:/i

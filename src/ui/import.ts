@@ -8,7 +8,7 @@ import { h, dialog, toast, modal } from './dom'
 import * as db from '../store/db'
 import { importPackage } from '../share/ui'
 import { isPackage } from '../share/package'
-import { isTrameBackup, restoreBackup, makeZipBackup, writeBackup, readZipBackup, restoreVaultContent, downloadBlob } from '../store/backup'
+import { isTrameBackup, restoreBackup, makeZipBackup, writeBackup, openZipBackup, downloadBlob, type ZipBackup } from '../store/backup'
 
 const tooBig = () => dialog({ title: 'Fichier trop gros pour ce navigateur', body: 'Ce fichier n’a pas pu être lu : il est peut-être trop gros pour être ouvert en une fois ici, ou il a été déplacé. Vérifie qu’il est toujours là, puis essaie un autre navigateur récent (Firefox par exemple) ou un appareil avec plus de mémoire.', cancel: false })
 
@@ -17,12 +17,11 @@ export async function openImport(app: App) {
   if (!app.roomToWrite()) return // stockage plein : rien de nouveau n'est écrit
   const [file] = await pickFiles('.json,application/json,.zip,application/zip,.trame', false)
   if (!file) return
-  let all: ArrayBuffer
-  try { all = await file.arrayBuffer() } catch { await tooBig(); return }
-  if (/\.trame$/i.test(file.name) || isPackage(all)) return importPackage(app, file)
+  if (/\.trame$/i.test(file.name) || (await isPackage(file))) return importPackage(app, file)
   if (/\.zip$/i.test(file.name) || file.type.includes('zip')) return restoreZip(app, file)
-  let data: unknown
-  try { data = JSON.parse(await file.text()) } catch { await dialog({ title: 'Fichier illisible', body: "Ce fichier n'est pas une sauvegarde JSON valide.", cancel: false }); return }
+  let data: unknown, text: string
+  try { text = await file.text() } catch { await tooBig(); return }
+  try { data = JSON.parse(text) } catch { await dialog({ title: 'Fichier illisible', body: "Ce fichier n'est pas une sauvegarde JSON valide.", cancel: false }); return }
   if (isTrameBackup(data)) {
     const ok = await dialog({ title: 'Restaurer une sauvegarde Trame', body: `${data.notes.length} note(s) du ${new Date(data.saved).toLocaleString('fr-FR')}. Les notes plus récentes déjà présentes sont gardées ; rien n'est supprimé.`, ok: 'Restaurer' })
     if (!ok) return
@@ -149,13 +148,16 @@ export async function exportBackup(app: App) {
   }
 }
 
-/** Restaure une sauvegarde .zip (de ce coffre, ou d'un autre avec son mot de passe). */
+/**
+ * Restaure une sauvegarde .zip (de ce coffre, ou d'un autre avec son mot de passe). 0.3.13 : lue morceau par
+ * morceau, avec l'avancement à l'écran ; on peut l'arrêter, ce qui est déjà ajouté reste.
+ */
 async function restoreZip(app: App, file: File) {
-  let bytes: ArrayBuffer
-  try { bytes = await file.arrayBuffer() } catch { await tooBig(); return }
-  let r
+  if (backingUp) return
+  if (critical()) { toast('Changement des clés en cours : restaure ta sauvegarde juste après.', 7000); return }
+  let r: ZipBackup | 'need-secret' | 'bad-secret'
   try {
-    r = await readZipBackup(bytes, app.vault)
+    r = await openZipBackup(file, app.vault)
     while (r === 'need-secret' || r === 'bad-secret') {
       const secret = await dialog({
         title: 'Sauvegarde d’un autre coffre',
@@ -163,13 +165,40 @@ async function restoreZip(app: App, file: File) {
         input: '', placeholder: 'Mot de passe de la sauvegarde', password: true, ok: 'Ouvrir',
       })
       if (secret === null) return
-      r = await readZipBackup(bytes, app.vault, secret)
+      r = await openZipBackup(file, app.vault, secret)
     }
-  } catch (e) { await dialog({ title: 'Sauvegarde illisible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
-  const warn = r.rejected.length ? ` ⚠ ${r.rejected.length} fichier(s) abîmé(s) ou modifié(s) dans le .zip : ignorés.` : ''
-  const ok = await dialog({ title: 'Restaurer une sauvegarde Trame', body: `${r.notes.length} note(s), ${r.assets.length} fichier(s) joint(s). Les notes plus récentes déjà présentes sont gardées ; rien n'est supprimé.${warn}`, ok: 'Restaurer' })
+  } catch (e) { await dialog({ title: 'Sauvegarde illisible', body: whyUnread(e), cancel: false }); return }
+  const ok = await dialog({ title: 'Restaurer une sauvegarde Trame', body: `${r.notes} note(s), ${r.assets} fichier(s) joint(s). Les notes plus récentes déjà présentes sont gardées ; rien n'est supprimé.`, ok: 'Restaurer' })
   if (!ok) return
-  app.commitEditor(); await app.store.flush()
-  try { await restoreVaultContent(r) } catch (e) { await dialog({ title: 'Restauration impossible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
-  await app.refreshAfterSync(app.current ? [app.current.id] : [], true); toast('Sauvegarde restaurée ✅') // recharge aussi la note affichée
+  backingUp = true
+  setCritical('↩ Restauration en cours : attends la fin, ou arrête-la, avant de fermer Trame.')
+  const ui = savingWindow('restore')
+  let done: { rejected: string[] } | null = null, failed: unknown = null
+  try {
+    app.commitEditor()
+    await app.store.flush()
+    const backup = r
+    // synchro en pause : elle ne voit que le résultat, et son ménage n'efface pas une image arrivée avant sa note
+    done = await app.sync.paused(() => backup.restore({ progress: ui.progress, signal: ui.signal }))
+  } catch (e) { failed = e }
+  try {
+    await app.refreshAfterSync(app.current ? [app.current.id] : [], true) // même arrêtée : montre ce qui a été ajouté
+    if (done) await ui.done()
+  } catch (e) { failed ??= e } finally {
+    ui.close(); setCritical(null)
+    backingUp = false
+  }
+  if (failed && aborted(failed)) { toast('Restauration arrêtée : ce qui a déjà été ajouté est gardé, rien n’a été supprimé. Relance-la pour finir, sans doublon.', 9000); return }
+  if (failed) { await dialog({ title: 'Restauration incomplète', body: `${whyUnread(failed)} Rien n’a été supprimé, et ce qui a déjà été ajouté est gardé. Tu peux la relancer : elle finira sans rien mettre en double.`, cancel: false }); return }
+  const bad = done!.rejected.length
+  if (!bad) { toast('Sauvegarde restaurée ✅'); return }
+  const what = ([['n/', 'note(s)'], ['v/', 'ancienne(s) version(s)'], ['a/', 'fichier(s) joint(s)'], ['m/', 'réglage(s)']] as const)
+    .map(([d, name]) => [done!.rejected.filter((x) => x.startsWith(d)).length, name] as const).filter(([n]) => n).map(([n, name]) => `${n} ${name}`).join(', ')
+  await dialog({ title: '⚠ Sauvegarde restaurée, sauf une partie abîmée', body: `${what} : illisible(s) dans le .zip (fichier abîmé ou modifié), donc ignoré(s). Tout le reste a été restauré. Si tu as une autre sauvegarde, restaure-la aussi : Trame complétera ce qui manque.`, cancel: false })
+}
+
+/** Pourquoi un fichier choisi n'a pas pu être lu, en clair (le navigateur ne dit que « NotReadableError »). */
+function whyUnread(e: unknown): string {
+  if (e instanceof DOMException && (e.name === 'NotReadableError' || e.name === 'NotFoundError')) return 'Le fichier n’a pas pu être lu : il a été déplacé, modifié ou débranché entre-temps (clé USB ?), ou il est sur un disque en ligne pas encore téléchargé.'
+  return `${(e instanceof Error ? e.message : String(e)).replace(/\.$/, '')}.`
 }

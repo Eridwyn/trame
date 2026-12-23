@@ -4,6 +4,7 @@
  * retour sur l'onglet.
  */
 import * as db from '../store/db'
+import { critical } from './critical'
 import { h, dialog, toast } from './dom'
 import { storageInfo, askPersist, nearFull, describe as describeStorage } from '../store/persist'
 import { syncOnce, forgetMemory, fetchVersion, fetchAsset, sentTest, forgetState, samePlace, reportOf, VaultMismatch, StorageEmptied, MassDeletion, STATE_KEY, type SyncReport } from '../sync/engine'
@@ -624,7 +625,7 @@ export class SyncManager {
   private async dailyCleanup() {
     try {
       const last = (await db.get<number>('meta', 'cleanup:last')) ?? 0
-      if (Date.now() - last < 864e5 || !this.app.vault.unlocked || this.ro()) return
+      if (Date.now() - last < 864e5 || !this.app.vault.unlocked || this.ro() || critical()) return // restauration en cours : une image peut attendre sa note
       await this.app.store.flush()
       const r = await cleanOrphans(undefined, [...this.app.store.notes.values()], this.app.store)
       if (r.removed) console.info(`Trame : ménage de ${r.removed} fichier(s) orphelin(s), ${(r.bytes / 1e6).toFixed(1)} Mo`)
@@ -867,7 +868,8 @@ export class SyncManager {
       const st = await db.get<{ files?: Record<string, unknown>; full?: number }>('meta', key).catch(() => undefined)
       if (st) { this.info[k].files ??= Object.keys(st.files ?? {}).length; this.info[k].lastOk ??= st.full }
     }
-    const orphans = this.app.vault.unlocked ? await findOrphans(undefined, [...this.app.store.notes.values()]) : []
+    // 0.3.13 : cherchés pendant que la fenêtre est déjà ouverte (relire tout un gros historique prend du temps)
+    let orphans: Awaited<ReturnType<typeof findOrphans>> | null = null
     const browser = !this.local && !isDesktop() ? await storageInfo() : null
     const opened = new Set<string>()
     let showAdd = !this.local && !this.storage, showClean = false, showHow = false
@@ -961,10 +963,10 @@ export class SyncManager {
           return this.local ? [drive, nas, act('📁 Autre dossier (SynologyDrive, OneDrive…)…', () => this.choose(), cls)] : [act('📁 Dossier…', () => this.choose(), cls), nas, drive]
         })())))
       if (showClean) sections.push(h('div', { class: 'sy-more' },
-        h('p', { class: 'muted small', textContent: orphans.length
+        h('p', { class: 'muted small', textContent: !orphans ? 'Recherche des fichiers joints inutilisés…' : orphans.length
           ? `${fmt(orphans.length)} fichier(s) joint(s) inutilisé(s) depuis plus de 7 jours (${mo(orphans.reduce((n, a) => n + a.size, 0))}). Trame les supprime d’elle-même une fois par jour.`
           : 'Aucun fichier joint inutilisé. Trame fait ce ménage d’elle-même une fois par jour.' }),
-        orphans.length ? h('div', { class: 'lock-btns left' }, act('Faire le ménage maintenant', async () => {
+        orphans?.length ? h('div', { class: 'lock-btns left' }, act('Faire le ménage maintenant', async () => {
           const r = await cleanOrphans(undefined, [...this.app.store.notes.values()], this.app.store)
           toast(`${r.removed} fichier(s) supprimé(s), ${(r.bytes / 1e6).toFixed(1)} Mo libérés`)
           void this.syncNow()
@@ -989,6 +991,8 @@ export class SyncManager {
         ...sections.filter((x): x is Node => !!x))
     }
     paint()
+    if (this.app.vault.unlocked) void findOrphans(undefined, [...this.app.store.notes.values()]).catch((e) => { console.warn('Trame : fichiers inutilisés', e); return [] })
+      .then((o) => { orphans = o; if (showClean && box.isConnected) paint() })
     // l'état bouge pendant que la fenêtre est ouverte : on la redessine (au plus 3 fois par seconde)
     let queued = false
     this.panelUpdate = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; if (box.isConnected) paint() }, 300) }

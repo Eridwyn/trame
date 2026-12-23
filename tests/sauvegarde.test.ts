@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import * as db from '../src/store/db'
 import { NoteStore } from '../src/store/notes'
 import { Vault } from '../src/store/vault'
-import { makeZipBackup, readZipBackup, writeBackup } from '../src/store/backup'
+import { makeZipBackup, openZipBackup, writeBackup } from '../src/store/backup'
 import { ZipWriter, readZip, writeZip } from '../src/store/zip'
 
 const MO = 1048576
@@ -34,11 +34,9 @@ describe('sauvegarde morceau par morceau', () => {
     expect(file.byteLength).toBe(bytes)
     expect(seen).toEqual([...seen].sort((a, b) => a - b))
     expect(seen.at(-1)).toBe(total)
-    const c = await readZipBackup(file, v)
+    const c = await openZipBackup(new Blob([file]), v)
     if (typeof c === 'string') throw new Error(c)
-    expect(c.rejected).toEqual([])
-    expect(c.notes.length).toBe(120)
-    expect(c.assets.map((a) => a.data.byteLength)).toEqual([5 * MO, 5 * MO])
+    expect(c).toMatchObject({ notes: 120, assets: 2 })
     expect(new Uint8Array(await (await makeZipBackup(v)).arrayBuffer()).length).toBe(bytes)
   })
 

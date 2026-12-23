@@ -7,8 +7,8 @@ import { bytesToDataUrl, dataUrlToBytes, type Asset } from './assets'
 import { externalizeDoc, type Sink } from './externalize'
 import type { Note, Version } from '../model'
 import { masterOf, type Vault } from './vault'
-import { ZipWriter, readZip } from './zip'
-import { readHeader, readVaultFiles, vaultFiles, type VaultContent } from './vault-files'
+import { ZipReader, ZipWriter, type ZipItem } from './zip'
+import { HEADER_FILE, fileName, openFile, readHeader, vaultFiles, vaultKeys, type VaultKeys } from './vault-files'
 import { VersionSlots } from './versions'
 import { LOG_KEY, mergeLogs, type FolderLog } from './folder-log'
 import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modules'
@@ -27,7 +27,7 @@ const MERGED_META: Record<string, (mine: never, theirs: never) => unknown> = {
   [INK_ICONS]: (m: unknown, t: unknown) => mergeInkList(m, t),
   [INK_LIB]: (m: unknown, t: unknown) => mergeInkList(m, t),
 }
-import { safeIds } from '../share/package'
+import { SafeIds } from '../share/package'
 import { INK_ICONS, INK_LIB, mergeInkList } from '../drawing/ink-prefs'
 
 export interface TrameBackup {
@@ -72,48 +72,84 @@ export async function restoreBackup(b: TrameBackup): Promise<{ notes: number }> 
 export interface Parts { notes: Note[]; versions: Version[]; assets: Asset[]; folders: string[]; meta: Record<string, unknown> }
 
 /**
- * Fusionne un contenu venu d'ailleurs (sauvegarde .json ou .zip) :
- * la plus récente de deux notes gagne, l'autre va dans l'historique. Rien n'est supprimé.
+ * Fusionne un contenu venu d'ailleurs (sauvegarde .json ou .zip), par paquets, dans l'ordre : fichiers joints,
+ * versions, notes, réglages. La plus récente de deux notes gagne, l'autre va dans l'historique. Rien n'est
+ * supprimé, et recommencer (après une coupure) n'ajoute rien en double.
  */
-export async function restoreParts(b: Parts): Promise<{ notes: number }> {
-  // identifiants de notes reçus : seulement [\w-]{1,64} (ils finissent dans des attributs HTML, le module de dessin…)
-  const sur = safeIds(b.notes, b.versions)
-  b = { ...b, notes: sur.notes, versions: sur.versions }
-  const items: { store: db.StoreName; value: unknown; key?: IDBValidKey }[] = []
-  for (const a of b.assets) items.push({ store: 'assets', value: a })
-  // une sauvegarde ancienne peut contenir des fichiers intégrés dans le texte : on les range à part
-  const sink: Sink = new Map()
-  b = { ...b, notes: await Promise.all(b.notes.map(async (n) => ({ ...n, doc: await externalizeDoc(n.doc, sink) }))), versions: await Promise.all(b.versions.map(async (v) => ({ ...v, doc: await externalizeDoc(v.doc, sink) }))) }
-  for (const a of sink.values()) items.push({ store: 'assets', value: a })
-  const existing = new Map((await db.getAll<Note>('notes')).map((n) => [n.id, n]))
-  // une version déjà présente n'est jamais écrasée : celle du fichier prend une heure libre
-  const slots = new VersionSlots(await db.getAll<Version>('versions'))
-  const now = Date.now()
-  for (const v of b.versions) {
-    if (slots.same(v)) continue // déjà là, identique
-    slots.add(v)
-    items.push({ store: 'versions', value: { ...v, t: slots.take(v.noteId, v.t) } satisfies Version })
+class Merger {
+  private ids = new SafeIds()
+  private now = Date.now()
+  private constructor(private slots: VersionSlots) {}
+
+  static async start(): Promise<Merger> {
+    const slots = new VersionSlots()
+    await db.scan<Version>('versions', (v) => slots.seen(v))
+    return new Merger(slots)
   }
-  for (const n of b.notes) {
-    const cur = existing.get(n.id)
-    if (cur && cur.updated >= n.updated) {
-      // la version déjà présente est plus récente : on la garde, celle du fichier va dans l'historique
-      const differs = cur.updated !== n.updated || cur.title !== n.title || JSON.stringify(cur.doc) !== JSON.stringify(n.doc)
-      if (differs && !slots.same({ noteId: n.id, title: n.title, doc: n.doc })) items.push({ store: 'versions', value: { noteId: n.id, t: slots.take(n.id, n.updated), saved: now, title: n.title, doc: n.doc, why: 'Depuis une sauvegarde' } satisfies Version })
-      continue
+
+  /** Une sauvegarde ancienne peut contenir des fichiers intégrés dans le texte : on les range à part, avant le texte. */
+  private async outside<T extends { doc: Note['doc'] }>(list: T[]): Promise<{ list: T[]; assets: Item[] }> {
+    const sink: Sink = new Map()
+    const out = await Promise.all(list.map(async (x) => ({ ...x, doc: await externalizeDoc(x.doc, sink) })))
+    return { list: out, assets: [...sink.values()].map((value) => ({ store: 'assets', value })) }
+  }
+
+  /** Un fichier joint : écrit seulement s'il n'est pas déjà là (adressé par son contenu) et lisible. */
+  async asset(a: Asset) { if (!(await hasAsset(a.id))) await db.put('assets', a) }
+
+  async versions(list: Version[]) {
+    const { list: vs, assets: items } = await this.outside(this.ids.versions(list))
+    for (const v of vs) {
+      if (this.slots.same(v)) continue // déjà là, identique
+      this.slots.add(v)
+      // une version déjà présente n'est jamais écrasée : celle du fichier prend une heure libre
+      items.push({ store: 'versions', value: { ...v, t: this.slots.take(v.noteId, v.t) } satisfies Version })
     }
-    if (cur) items.push({ store: 'versions', value: { noteId: cur.id, t: slots.take(cur.id, now), title: cur.title, doc: cur.doc, why: 'Avant restauration de sauvegarde' } satisfies Version })
-    items.push({ store: 'notes', value: n })
+    await db.putMany(items)
   }
-  const folders = [...new Set([...((await db.get<string[]>('meta', 'folders')) ?? []), ...b.folders])]
-  items.push({ store: 'meta', value: folders, key: 'folders' })
-  for (const [k, v] of Object.entries(b.meta ?? {})) {
-    if (MERGED_META[k] && v) items.push({ store: 'meta', value: MERGED_META[k]((await db.get('meta', k)) as never, v as never), key: k })
-    else if (k.startsWith('ink:') && (await db.get('meta', k).catch(() => null)) === undefined) items.push({ store: 'meta', value: v, key: k })
+
+  async notes(list: Note[]) {
+    const { list: ns, assets: items } = await this.outside(this.ids.notes(list))
+    for (const n of ns) {
+      const cur = await db.get<Note>('notes', n.id)
+      if (cur && cur.updated >= n.updated) {
+        // la version déjà présente est plus récente : on la garde, celle du fichier va dans l'historique
+        const differs = cur.updated !== n.updated || cur.title !== n.title || JSON.stringify(cur.doc) !== JSON.stringify(n.doc)
+        const old = { noteId: n.id, title: n.title, doc: n.doc }
+        if (differs && !this.slots.same(old)) {
+          this.slots.add(old)
+          items.push({ store: 'versions', value: { ...old, t: this.slots.take(n.id, n.updated), saved: this.now, why: 'Depuis une sauvegarde' } satisfies Version })
+        }
+        continue
+      }
+      if (cur) items.push({ store: 'versions', value: { noteId: cur.id, t: this.slots.take(cur.id, this.now), title: cur.title, doc: cur.doc, why: 'Avant restauration de sauvegarde' } satisfies Version })
+      items.push({ store: 'notes', value: n })
+    }
+    await db.putMany(items)
   }
-  for (let i = 0; i < items.length; i += 200) await db.putMany(items.slice(i, i + 200))
+
+  async meta(meta: Record<string, unknown>, folders: string[]) {
+    const items: Item[] = [{ store: 'meta', value: [...new Set([...((await db.get<string[]>('meta', 'folders')) ?? []), ...folders])], key: 'folders' }]
+    for (const [k, v] of Object.entries(meta)) {
+      if (MERGED_META[k] && v) items.push({ store: 'meta', value: MERGED_META[k]((await db.get('meta', k)) as never, v as never), key: k })
+      else if (k.startsWith('ink:') && (await db.get('meta', k).catch(() => null)) === undefined) items.push({ store: 'meta', value: v, key: k })
+    }
+    await db.putMany(items)
+  }
+}
+type Item = { store: db.StoreName; value: unknown; key?: IDBValidKey }
+const hasAsset = async (id: string) => (await db.get<Asset>('assets', id).catch(() => undefined)) !== undefined
+
+export async function restoreParts(b: Parts): Promise<{ notes: number }> {
+  const m = await Merger.start()
+  for (const a of b.assets) await m.asset(a)
+  for (let i = 0; i < b.versions.length; i += BATCH) await m.versions(b.versions.slice(i, i + BATCH))
+  for (let i = 0; i < b.notes.length; i += BATCH) await m.notes(b.notes.slice(i, i + BATCH))
+  await m.meta(b.meta ?? {}, b.folders)
   return { notes: b.notes.length }
 }
+/** Notes et versions fusionnées à la fois. */
+const BATCH = 100
 
 // ---------------------------------------------------------------- sauvegarde .zip chiffrée
 /** Taille des morceaux envoyés à l'écriture : assez gros pour aller vite, assez petits pour la mémoire. */
@@ -162,21 +198,71 @@ export async function makeZipBackup(v: Vault, opts: Parameters<typeof writeBacku
   return new Blob(parts, { type: 'application/zip' })
 }
 
-/** Lit une sauvegarde .zip. `secret` (mot de passe ou clé de secours) n'est utile que si elle vient d'un AUTRE coffre. */
-export async function readZipBackup(file: ArrayBuffer, v: Vault, secret?: string): Promise<VaultContent | 'need-secret' | 'bad-secret'> {
-  const files = readZip(file)
-  const h = readHeader(files)
+export interface RestoreOpts { progress?: (done: number, total: number, bytes: number) => void; signal?: AbortSignal }
+export interface ZipBackup {
+  /** combien il y en a dans la sauvegarde */
+  notes: number
+  assets: number
+  /** rend le nombre de notes lues et les fichiers refusés (abîmés, modifiés) ; `signal` arrête (AbortError) */
+  restore(opts?: RestoreOpts): Promise<{ notes: number; rejected: string[] }>
+}
+
+/**
+ * Ouvre une sauvegarde .zip sans la charger (0.3.13 : avant, tout le fichier passait plusieurs fois par la
+ * mémoire). `secret` (mot de passe ou clé de secours) n'est utile que si elle vient d'un AUTRE coffre.
+ */
+export async function openZipBackup(file: Blob, v: Vault, secret?: string): Promise<ZipBackup | 'need-secret' | 'bad-secret'> {
+  const zip = await ZipReader.open(file)
+  const head = await zip.get(HEADER_FILE)
+  const h = head && readHeader([{ name: HEADER_FILE, data: head }])
   if (!h) throw new Error('Ce .zip n’est pas une sauvegarde Trame')
   let master: Uint8Array | null
   if (v.header && h.id === v.header.id && v.unlocked) master = v.masterCopy()
   else if (secret === undefined) return 'need-secret'
   else master = await masterOf(h, secret)
   if (!master) return 'bad-secret'
-  try { return await readVaultFiles(files, h, master) } finally { master.fill(0) }
+  let keys: VaultKeys
+  try { keys = await vaultKeys(master) } finally { master.fill(0) }
+  const of = (d: string) => zip.items.filter((f) => f.name.startsWith(d + '/'))
+  return { notes: of('n').length, assets: of('a').length, restore: (opts) => restoreZip(zip, keys, of, opts) }
 }
 
-export async function restoreVaultContent(c: VaultContent) {
-  return restoreParts({ notes: c.notes, versions: c.versions, assets: c.assets, folders: (c.meta.folders as string[]) ?? [], meta: c.meta })
+async function restoreZip(zip: ZipReader, keys: VaultKeys, of: (dir: string) => ZipItem[], { progress, signal }: RestoreOpts = {}): Promise<{ notes: number; rejected: string[] }> {
+  const rejected: string[] = []
+  const total = zip.items.reduce((n, f) => n + f.size, 0)
+  let done = 0
+  const step = (n: number) => { done += n; progress?.(done, total, done); signal?.throwIfAborted() }
+  /** les fichiers d'une famille, vérifiés et déchiffrés, par paquets de `size` (et 4 Mo au plus) */
+  const each = async (items: ZipItem[], size: number, use: (list: unknown[], names: string[]) => Promise<void>) => {
+    let list: unknown[] = [], names: string[] = [], bytes = 0
+    const flush = async () => { if (list.length) await use(list, names); list = []; names = []; const n = bytes; bytes = 0; step(n) }
+    for await (const { item, data } of zip.read(items)) {
+      const r = data && (await openFile(keys, item.name, data).catch(() => null))
+      bytes += item.size
+      if (r) { list.push(r.v); names.push(r.k) } else rejected.push(item.name)
+      if (list.length >= size || bytes >= CHUNK) await flush()
+    }
+    await flush()
+  }
+
+  // fichiers joints d'abord : une note restaurée a toujours ses images. Ceux déjà ici ne sont même pas relus.
+  const here = new Map<string, string>()
+  for (const k of await db.rawKeys('assets')) here.set(await fileName(keys.names, 'assets', String(k)), String(k))
+  const todo: ZipItem[] = []
+  for (const f of of('a')) {
+    const id = here.get(f.name)
+    if (id !== undefined && (await hasAsset(id))) step(f.size)
+    else todo.push(f)
+  }
+  await each(todo, 1, async ([a]) => { await db.put('assets', a) })
+  const m = await Merger.start()
+  await each(of('v'), BATCH, (list) => m.versions(list as Version[]))
+  let notes = 0
+  await each(of('n'), BATCH, async (list) => { await m.notes(list as Note[]); notes += list.length })
+  const meta: Record<string, unknown> = {}
+  await each(of('m'), BATCH, async (list, names) => { names.forEach((k, i) => { meta[k] = list[i] }) })
+  await m.meta(meta, (meta.folders as string[]) ?? [])
+  return { notes, rejected }
 }
 
 export function downloadBlob(name: string, blob: Blob) {

@@ -15,7 +15,7 @@
 import * as db from './db'
 import * as K from '../crypto/keys'
 import * as envelope from '../crypto/envelope'
-import { decode } from '../crypto/codec'
+import { decode, type Rec } from '../crypto/codec'
 import { buf, fromUtf8, hex, utf8 } from '../crypto/bytes'
 import type { ZipEntry } from './zip'
 import type { Asset } from './assets'
@@ -89,17 +89,28 @@ export function readHeader(files: ZipEntry[]): K.VaultHeader | null {
   return h
 }
 
-/** Déchiffre les fichiers d'un coffre avec sa clé maître. */
+/** Les clés qui servent à lire les fichiers d'un coffre (la clé maître, elle, peut être oubliée ensuite). */
+export interface VaultKeys { data: CryptoKey; names: CryptoKey }
+export const vaultKeys = async (master: Uint8Array): Promise<VaultKeys> => ({ data: await K.dataKey(master), names: await K.nameKey(master) })
+
+/** Déchiffre UN fichier du coffre et vérifie qu'il est bien à sa place. Lève s'il est abîmé, modifié ou déplacé. */
+export async function openFile(keys: VaultKeys, name: string, data: Uint8Array): Promise<Rec> {
+  const store = STORE[name.split('/')[0]]
+  const r = decode(await envelope.open(keys.data, data))
+  if (r.s !== store || (await fileName(keys.names, store, r.k)) !== name) throw new envelope.CorruptError('déplacé')
+  return r
+}
+
+/** Déchiffre les fichiers d'un coffre avec sa clé maître (tout en mémoire : essais, petits coffres). */
 export async function readVaultFiles(files: ZipEntry[], header: K.VaultHeader, master: Uint8Array): Promise<VaultContent> {
-  const data = await K.dataKey(master), names = await K.nameKey(master)
+  const keys = await vaultKeys(master)
   const c: VaultContent = { header, notes: [], versions: [], assets: [], meta: {}, rejected: [] }
   for (const f of files) {
     if (f.name === HEADER_FILE) continue
     const store = STORE[f.name.split('/')[0]]
     if (!store) continue
     try {
-      const r = decode(await envelope.open(data, f.data))
-      if (r.s !== store || (await fileName(names, store, r.k)) !== f.name) throw new envelope.CorruptError('déplacé')
+      const r = await openFile(keys, f.name, f.data)
       if (store === 'notes') c.notes.push(r.v as Note)
       else if (store === 'versions') c.versions.push(r.v as Version)
       else if (store === 'assets') c.assets.push(r.v as Asset)

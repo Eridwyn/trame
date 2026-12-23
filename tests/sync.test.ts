@@ -248,7 +248,7 @@ describe('examen de la base mémorisé', () => {
     const aName = [...st.files.keys()].find((k) => k.startsWith('a/'))!
     const before = st.files.get(aName)!.data
     // une note change ici (les images, non) : le magasin des images n'est pas relu
-    const spy = vi.spyOn(db, 'rawEntries')
+    const spy = vi.spyOn(db, 'scanRaw')
     try {
       await A.use(); A.store.create('Général', 'Autre', para('x')); await A.store.flush()
       st.files.delete(aName) // supprimée ailleurs, encore utilisée ici
@@ -273,7 +273,7 @@ describe('examen de la base mémorisé', () => {
     await A.use()
     const r2 = (await fromDataUrl('data:image/png;base64,' + 'iVBORw0KGgo'.padEnd(400, 'E')))!
     const n2 = A.store.create('Général', 'Img2', img(r2)); await A.store.flush()
-    const entries = vi.spyOn(db, 'rawEntries'), one = vi.spyOn(db, 'rawGet')
+    const entries = vi.spyOn(db, 'scanRaw'), one = vi.spyOn(db, 'rawGet')
     try {
       const r = await A.sync(st)
       expect(entries.mock.calls.filter((c) => c[0] === 'assets').length).toBe(0)
