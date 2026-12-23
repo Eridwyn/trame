@@ -66,11 +66,20 @@ switch ($action) {
     if (-not $w) { throw "la fenêtre « $a » ne s'est pas ouverte" }
     Start-Sleep -Milliseconds 700
     # comme quelqu'un au clavier : le chemin est collé (tapé touche à touche, il en manquait parfois une)
-    Set-Clipboard -Value $b
-    [void][Trame.Win]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle)
-    Start-Sleep -Milliseconds 300
-    [System.Windows.Forms.SendKeys]::SendWait('%n^a^v')
-    Start-Sleep -Milliseconds 300
+    # puis relu : la fenêtre prend parfois la main en retard, et le nom proposé resterait en place
+    for ($i = 0; $i -lt 8; $i++) {
+      [void][Trame.Win]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle)
+      Start-Sleep -Milliseconds 300
+      Set-Clipboard -Value $b
+      [System.Windows.Forms.SendKeys]::SendWait('%n^a^v')
+      Start-Sleep -Milliseconds 300
+      Set-Clipboard -Value '-'
+      [System.Windows.Forms.SendKeys]::SendWait('^a^c')
+      Start-Sleep -Milliseconds 200
+      $lu = Get-Clipboard -Raw
+      if ($lu -eq $b) { break }
+    }
+    if ($lu -ne $b) { throw "le nom du fichier n'a pas pu être saisi (lu : « $lu »)" }
     [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
     for ($i = 0; $i -lt 20 -and (Chercher $a); $i++) { Start-Sleep -Milliseconds 250 }
     if (Chercher $a) { throw "la fenêtre « $a » refuse « $b »" }

@@ -58,6 +58,28 @@ async function attach(x) {
   p.on('pageerror', (e) => errors.push(`${x.name} : ${e.message}`))
   x.b = b; x.p = p
 }
+/**
+ * Débranche le robot, puis attend que `test` (une expression) soit vrai dans la page, par une simple question de temps en
+ * temps. Branché, il recopie tout ce que la page lit et envoie : à 300 Mo il s'étouffe et perd le contact.
+ */
+async function alone(x, test, timeout) {
+  await x.b.close()
+  const t0 = Date.now()
+  for (;;) {
+    const page = (await fetch(`http://127.0.0.1:${x.port}/json/list`).then((r) => r.json()).catch(() => [])).find((t) => t.type === 'page')
+    const yes = page && await new Promise((done) => {
+      const ws = new WebSocket(page.webSocketDebuggerUrl), end = (v) => { clearTimeout(late); ws.close(); done(v) }
+      const late = setTimeout(() => end(false), 10000)
+      ws.onerror = () => end(false)
+      ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `Boolean(${test})`, returnByValue: true } }))
+      ws.onmessage = (m) => end(JSON.parse(m.data).result?.result?.value === true)
+    })
+    if (yes) break
+    if (Date.now() - t0 > timeout) throw new Error(`ÉCHEC : toujours pas « ${test} » après ${timeout / 1000} s`)
+    await wait(500)
+  }
+  await attach(x)
+}
 /** Trame.exe portable dans son propre dossier, comme sur une clé USB. */
 async function launch(name, port) {
   const dir = join(tmp, name); mkdirSync(dir, { recursive: true })
@@ -176,8 +198,10 @@ try {
     await choose(p, () => p.click('.clipper button:has-text("dossier entier")'), big)
     await p.waitForSelector('.dlg h3:has-text("Importer un dossier")')
     await p.click('.dlg .btn.primary')
-    await p.waitForSelector('.imp-float', { state: 'detached', timeout: 600000 })
+    await p.waitForSelector('.imp-float')
+    await alone(A, "!document.querySelector('.imp-float')", 600000)
   })
+  p = A.p
   console.log('     liste :', await counted(p))
 
   // ---------- 2. la note à exporter : bulles et images côte à côte
