@@ -128,9 +128,10 @@ try {
   console.log('     liste :', await counted(p))
 
   // MISE AU POINT : débit page → exe selon la taille des morceaux
-  console.log(await p.evaluate(async () => {
+  p.on('crash', () => console.log('PAGE PLANTÉE')); A.proc.on('exit', (c) => console.log('TRAME.EXE FERMÉE, code', c))
+  for (const size of [4096, 4096, 256, 512, 1024, 2048]) console.log(await p.evaluate(async (size) => {
     const out = []
-    for (const k of [256, 512, 1024, 1536, 2048, 4096, 8192]) {
+    for (const k of [size]) {
       const t = []
       for (let i = 0; i < Math.max(6, 16384 / k); i++) {
         const b = crypto.getRandomValues(new Uint8Array(65536)), x = new Uint8Array(k * 1024); for (let o = 0; o < x.length; o += 65536) x.set(b, o)
@@ -140,7 +141,9 @@ try {
       out.push(`${k} Ko : ${Math.round(k / 1024 * t.length / sum * 1000)} Mo/s (${t.slice(0, 8).map(Math.round).join(', ')})`)
     }
     return out.join('\n')
-  }))
+  }, size).catch((e) => size + ' ' + e.message.split('\n')[0]))
+  await wait(1500)
+  console.log(await ps('journal').catch((e) => e.message))
 
   // ---------- 2. la note à exporter : bulles et images côte à côte
   await p.click('#newNote'); await p.fill('#title', 'Bulles et images'); await p.click('.editor')

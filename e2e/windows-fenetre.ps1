@@ -29,6 +29,7 @@ switch ($action) {
     $w = Chercher $a
     if ($w) { foreach ($e in $w.FindAll($TS::Descendants, $tout)) { "$($e.Current.ControlType.ProgrammaticName) id=$($e.Current.AutomationId) « $($e.Current.Name) »" } }
   }
+  'journal' { Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'Trame|webview' } | Select-Object -First 3 | ForEach-Object { $_.Message } }
   'touche' { [System.Windows.Forms.SendKeys]::SendWait($a) }
   'enregistrer' {
     for ($i = 0; $i -lt 120 -and -not ($w = Chercher $a); $i++) { Start-Sleep -Milliseconds 250 }
