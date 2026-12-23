@@ -83,17 +83,18 @@ async function alone(x, test, timeout) {
 const sizeOf = (d) => readdirSync(d, { withFileTypes: true }).reduce((n, f) => n + (f.isDirectory() ? sizeOf(join(d, f.name)) : statSync(join(d, f.name)).size), 0)
 /** Après un import ou une restauration, Trame range tout le coffre chiffré à côté de Trame.exe : on attend qu'elle ait fini. */
 async function settled(x) {
-  const store = () => readdirSync(x.dir, { withFileTypes: true }).filter((f) => f.isDirectory() && !/webview|donn/i.test(f.name)).map((f) => join(x.dir, f.name))
+  const store = join(x.dir, 'Coffre'), mo = () => { try { return Math.round(sizeOf(store) / 1048576) } catch { return 0 } } // un fichier peut changer de nom pendant le compte
   await step(x, 'rangement du coffre à côté de Trame.exe', async () => {
     await x.p.evaluate(() => {
       window.__occupe = performance.now()
       window.__rangement ??= setInterval(() => { if (document.querySelector('#syncBtn').textContent !== '☁') window.__occupe = performance.now() }, 50)
     })
-    await alone(x, "document.querySelector('#syncBtn').title.includes('Synchronisé avec') && performance.now() - window.__occupe > 8000", 300000)
+    await x.b.close()
+    // sans rien modifier, le passage suivant part dans la minute
+    for (const t0 = Date.now(); mo() < MO * 0.95 && Date.now() - t0 < 300000;) await wait(1000)
+    await alone(x, "document.querySelector('#syncBtn').title.includes('Synchronisé avec') && performance.now() - window.__occupe > 5000", 300000)
   })
-  console.log('     à côté de Trame.exe :', readdirSync(x.dir).join(', '))
-  const size = Math.round(store().reduce((n, d) => n + sizeOf(d), 0) / 1048576)
-  ok(size > MO * 0.95, `coffre rangé en entier à côté de Trame.exe (${size} Mo)`)
+  ok(mo() > MO * 0.95, `coffre rangé en entier à côté de Trame.exe (${mo()} Mo)`)
 }
 /** Trame.exe portable dans son propre dossier, comme sur une clé USB. */
 async function launch(name, port) {
