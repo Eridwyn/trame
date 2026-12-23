@@ -25,9 +25,9 @@ const atTop = (text) => p.waitForFunction((text) => {
   const top = document.querySelector('#scroll').getBoundingClientRect().top
   return h && h.getBoundingClientRect().height > 0 && Math.abs(h.getBoundingClientRect().top - top) < 60
 }, text, { timeout: 5000 }).then(() => true, () => false)
-/** Sélectionne le bloc et l'enlève (après la pose, l'éditeur reprend le curseur à l'image suivante : on attend). */
+/** Sélectionne le bloc et l'enlève (moins d'une demi-seconde après le clic d'avant, au même endroit, ce serait un double-clic). */
 const remove = async () => {
-  await p.waitForTimeout(150)
+  await p.waitForTimeout(600)
   await p.click('.editor .som-t'); await p.waitForSelector('.editor .sommaire.ProseMirror-selectednode'); await p.keyboard.press('Delete')
 }
 try {
