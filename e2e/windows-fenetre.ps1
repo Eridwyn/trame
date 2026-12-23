@@ -4,6 +4,7 @@
 #   enregistrer <titre> <fichier>    attend la fenêtre « Enregistrer sous », tape le chemin, valide
 #   agrandir                         fenêtre de Trame en plein écran
 #   imprimer                         dans la fenêtre d'impression : « Enregistrer au format PDF », puis « Enregistrer »
+#   compter <titre>                  nombre de fenêtres ouvertes portant ce titre (dans Trame ou à côté)
 #   touche <touches>                frappe envoyée à la fenêtre active (SendKeys)
 #   memoire <fichier>                écrit toutes les 400 ms la mémoire (Mo) de la plus grosse page et de Trame.exe
 param([string]$action, [string]$a, [string]$b)
@@ -59,6 +60,14 @@ switch ($action) {
     Cliquer @('Save as PDF', 'Enregistrer au format PDF') 'ListItem'
     Start-Sleep -Milliseconds 2500
     Cliquer @('Save', 'Enregistrer') 'Button'
+  }
+  'compter' {
+    $n = 0
+    foreach ($w in $AE::RootElement.FindAll($TS::Children, $tout)) {
+      if ($w.Current.Name -like "*$a*") { $n++ }
+      if ($w.Current.Name -like '*Trame*') { foreach ($x in $w.FindAll($TS::Children, $tout)) { if ($x.Current.Name -like "*$a*") { $n++ } } }
+    }
+    $n
   }
   'touche' { [System.Windows.Forms.SendKeys]::SendWait($a) }
   'enregistrer' {

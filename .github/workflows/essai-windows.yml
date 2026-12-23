@@ -1,0 +1,30 @@
+name: Essai Windows
+# Le vrai Trame.exe d'aperçu de la PR, piloté comme par quelqu'un sur une machine Windows (e2e/windows.mjs).
+on:
+  pull_request:
+    paths: ['e2e/windows*', '.github/workflows/essai-windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: essai-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  essai:
+    strategy: { fail-fast: false, matrix: { v: [v0.3.12, apercu], clics: [1, 6, 0], exclude: [{ v: v0.3.12, clics: 0 }] } }
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Trame.exe d'aperçu
+        shell: pwsh
+        env:
+          V: ${{ matrix.v == 'apercu' && format('apercu-pr{0}', github.event.pull_request.number) || matrix.v }}
+        run: |
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:V/Trame-windows.zip" -OutFile exe.zip
+          Expand-Archive exe.zip exe
+      - run: node e2e/windows.mjs exe/Trame
+        env: { CLICS: "${{ matrix.clics || '' }}", VRAI_MO: "${{ matrix.clics && 500 || 300 }}" }

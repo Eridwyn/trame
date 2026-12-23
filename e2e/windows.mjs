@@ -140,9 +140,17 @@ const save = async (x, file) => {
       const on = [...document.querySelectorAll('#toast.on, .cl-ov .cl-now, .cl-ov .cl-det, .dlg')].map((e) => e.textContent.slice(0, 160)).join(' / ')
       if (on !== seen.at(-1)?.[1]) note(on)
     }, 50)
-    setTimeout(() => document.querySelector('#exportBtn').click(), 2000)
+    // quelqu'un qui insiste : des clics sans arrêt, avant « Enregistrer sous » et pendant l'écriture (une seule sauvegarde doit partir)
+    const b = document.querySelector('#exportBtn')
+    setTimeout(() => {
+      window.__clics = 0
+      const again = setInterval(() => { if (document.querySelector('.cl-ov .cl-done, #toast.on')) clearInterval(again); else { window.__clics++; b.click() } }, 100)
+    }, 2000)
   })
   await x.b.close()
+  await wait(5000)
+  const open = Number(await ps('compter', 'Enregistrer la sauvegarde'))
+  ok(open === 1, `clics répétés : une seule fenêtre « Enregistrer sous » (${open})`)
   console.log('     fenêtre de Windows :', (await ps('enregistrer', 'Enregistrer la sauvegarde', file)).trim())
   const t0 = Date.now()
   while (!existsSync(file) && Date.now() - t0 < 180000) await wait(100)
@@ -150,6 +158,8 @@ const save = async (x, file) => {
   await wait(2000)
   await attach(x)
   const seen = await x.p.evaluate(() => { clearInterval(window.__regard); return window.__vu })
+  const left = Number(await ps('compter', 'Enregistrer la sauvegarde')), clicks = await x.p.evaluate(() => window.__clics)
+  ok(clicks > 20 && left === 0, `${clicks} clics pendant la sauvegarde, tous ignorés`)
   const said = seen.some(([, t]) => t.includes('Sauvegarde chiffrée enregistrée')), failed = seen.filter(([, t]) => t.startsWith('ERREUR'))
   if (!existsSync(file) || !said || failed.length) {
     console.log('     vu à l’écran :\n' + (seen.length > 30 ? [...seen.slice(0, 15), ...seen.slice(-15)] : seen).map(([t, m]) => `       ${t} ms : ${m || '(rien)'}`).join('\n'))
@@ -218,6 +228,41 @@ try {
     await alone(A, "!document.querySelector('.imp-float')", 600000)
   })
   await settled(A)
+  // PROVISOIRE
+  if (process.env.CLICS) {
+    p = A.p
+    await p.click('#homeBtn'); await p.waitForSelector('#exportBtn', { state: 'visible' })
+    let dead = null; A.proc.once('exit', (c) => { dead = c })
+    await p.evaluate((n) => {
+      window.__fige = 0; window.__faits = 0; window.__vu = []
+      addEventListener('unhandledrejection', (e) => window.__vu.push(String(e.reason)))
+      const b = document.querySelector('#exportBtn')
+      setTimeout(() => { const t = setInterval(() => { if (window.__faits++ >= n) { clearInterval(t); return } b.click() }, 400) }, 2000)
+    }, Number(process.env.CLICS))
+    await A.b.close()
+    const ask = async (expression) => {
+      const page = (await fetch(`http://127.0.0.1:${A.port}/json/list`).then((r) => r.json()).catch(() => [])).find((t) => t.type === 'page')
+      if (!page) return 'pas de page'
+      return new Promise((done) => {
+        const ws = new WebSocket(page.webSocketDebuggerUrl), end = (v) => { clearTimeout(late); ws.close(); done(v) }, late = setTimeout(() => end('ne répond pas'), 3000)
+        ws.onerror = () => end('injoignable'); ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
+        ws.onmessage = (m) => end(JSON.parse(m.data).result?.result?.value)
+      })
+    }
+    const from = lines(), t0 = Date.now()
+    let crash = null
+    for (let i = 0; Date.now() - t0 < 100000; i++) {
+      const s = await ask("[window.__faits, Math.round(window.__fige), window.__vu.join('|'), !!document.querySelector('#lockScreen'), [...document.querySelectorAll('.dlg')].map((e) => e.textContent.slice(0, 200)).join('/')].join(' ; ')")
+      const m = readFileSync(memFile, 'utf8').trim().split('\n').at(-1)
+      console.log(`     t=${Math.round((Date.now() - t0) / 1000)} s : clics, gel, erreurs, verrou, messages = ${s} | mémoire page/exe ${m} Mo | fenêtres ${i % 3 ? '-' : (await ps('compter', 'Enregistrer la sauvegarde').catch((e) => e.message)).trim()} | exe ${dead === null ? 'ouverte' : 'FERMÉE ' + dead}`)
+      if (i === 6) await photo('milieu')
+      if (dead !== null) { crash = true; break }
+      await wait(3000)
+    }
+    console.log('BILAN', process.env.CLICS, 'clics : mémoire au plus', peak(from).join(' / '), 'Mo ; exe fermée :', !!crash)
+    await photo('echec')
+    memory.kill(); running?.kill(); process.exit(0)
+  }
   p = A.p
   console.log('     liste :', await counted(p))
 
