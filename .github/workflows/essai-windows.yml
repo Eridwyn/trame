@@ -25,5 +25,7 @@ jobs:
         run: |
           Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/apercu-pr$env:PR/Trame-windows.zip" -OutFile exe.zip
           Expand-Archive exe.zip exe
-      - run: node e2e/windows.mjs exe/Trame
+      - run: node e2e/windows-debit.mjs exe/Trame
+      - if: false
+        run: node e2e/windows.mjs exe/Trame
         env: { VRAI_MO: 40, VRAI_NOTES: 200 }
