@@ -223,6 +223,13 @@ export async function rawEntries(store: StoreName): Promise<{ key: IDBValidKey; 
   return keys.map((k, i) => ({ key: k, rec: recs[i] }))
 }
 
+/** Quelques enregistrements BRUTS (undefined : effacé entre-temps), sans charger tout le magasin. */
+export async function rawMany(store: StoreName, keys: IDBValidKey[]): Promise<unknown[]> {
+  const d = await openDB()
+  const s = d.transaction(store, 'readonly').objectStore(store)
+  return Promise.all(keys.map((k) => req(s.get(k))))
+}
+
 /** Les clés seules d'un magasin (rien n'est lu ni déchiffré : utile pour les gros fichiers joints). */
 export async function rawKeys(store: StoreName): Promise<IDBValidKey[]> {
   const d = await openDB()

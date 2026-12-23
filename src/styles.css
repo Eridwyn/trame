@@ -1404,7 +1404,7 @@ code.recovery .rg{display:inline-block;white-space:nowrap}
 
 /* 0.3.11 : fermeture de Trame.exe (version « B » choisie) : l'appli floutée derrière, sans cadre ; le logo se
    tisse au centre, une phrase dessous, « Fermer sans attendre » discret */
-.cl-ov{z-index:400;cursor:progress;background:color-mix(in srgb,var(--t-bg,var(--bg)) 55%,transparent);backdrop-filter:blur(14px) saturate(.9);-webkit-backdrop-filter:blur(14px) saturate(.9);animation:cl-in .25s ease-out both}
+.cl-ov{z-index:400;cursor:progress;background:color-mix(in srgb,var(--t-bg,var(--bg)) 55%,transparent);backdrop-filter:blur(14px) saturate(.9);animation:cl-in .25s ease-out both}
 @keyframes cl-in{from{opacity:0}}
 .cl-box{cursor:default;text-align:center;color:var(--t-text,var(--text));max-width:min(520px,90vw);padding:20px}
 .cl-logo{width:120px;height:120px;display:block;margin:0 auto 22px;overflow:visible}

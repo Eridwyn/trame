@@ -7,7 +7,7 @@ import { bytesToDataUrl, dataUrlToBytes, type Asset } from './assets'
 import { externalizeDoc, type Sink } from './externalize'
 import type { Note, Version } from '../model'
 import { masterOf, type Vault } from './vault'
-import { readZip, writeZip } from './zip'
+import { ZipWriter, readZip } from './zip'
 import { readHeader, readVaultFiles, vaultFiles, type VaultContent } from './vault-files'
 import { VersionSlots } from './versions'
 import { LOG_KEY, mergeLogs, type FolderLog } from './folder-log'
@@ -116,11 +116,50 @@ export async function restoreParts(b: Parts): Promise<{ notes: number }> {
 }
 
 // ---------------------------------------------------------------- sauvegarde .zip chiffrée
-/** Sauvegarde complète = le coffre tel quel (chiffré) dans un .zip. Rien n'est déchiffré. */
-export async function makeZipBackup(v: Vault): Promise<Blob> {
+/** Taille des morceaux envoyés à l'écriture : assez gros pour aller vite, assez petits pour la mémoire. */
+const CHUNK = 4 * 1048576
+
+/**
+ * Sauvegarde complète = le coffre tel quel (chiffré) dans un .zip. Rien n'est déchiffré. Écrite morceau par
+ * morceau (0.3.13) : avant, tout le coffre était copié plusieurs fois en mémoire avant même la fenêtre
+ * « Enregistrer sous ». Rend le nombre d'octets écrits ; `signal` annule (AbortError).
+ */
+export async function writeBackup(v: Vault, write: (b: Uint8Array<ArrayBuffer>) => Promise<void>, opts: { progress?: (done: number, total: number, bytes: number) => void; signal?: AbortSignal } = {}): Promise<number> {
   if (!v.header) throw new Error('Pas de coffre')
+  const zip = new ZipWriter()
+  let buf = new Uint8Array(CHUNK), used = 0, bytes = 0
+  const flush = async () => {
+    if (!used) return
+    opts.signal?.throwIfAborted()
+    await write(buf.subarray(0, used))
+    bytes += used
+    buf = new Uint8Array(CHUNK); used = 0 // un tampon neuf : celui d'avant peut encore être lu par qui écrit
+  }
+  const push = async (parts: Uint8Array[]) => {
+    for (const p of parts) for (let at = 0; at < p.length;) {
+      const n = Math.min(p.length - at, CHUNK - used)
+      buf.set(p.subarray(at, at + n), used)
+      used += n; at += n
+      if (used === CHUNK) await flush()
+    }
+  }
   const master = v.masterCopy()
-  try { return writeZip(await vaultFiles(v.header, master)) } finally { master.fill(0) }
+  try {
+    for await (const f of vaultFiles(v.header, master, (d, t) => opts.progress?.(d, t, bytes + used))) {
+      opts.signal?.throwIfAborted()
+      await push(zip.add(f))
+    }
+    await push(zip.end())
+    await flush()
+    return bytes
+  } finally { master.fill(0) }
+}
+
+/** La même, d'un bloc : pour les navigateurs sans « Enregistrer sous » (le navigateur la range sur le disque s'il le faut). */
+export async function makeZipBackup(v: Vault, opts: Parameters<typeof writeBackup>[2] = {}): Promise<Blob> {
+  const parts: Blob[] = []
+  await writeBackup(v, async (b) => { parts.push(new Blob([b])) }, opts)
+  return new Blob(parts, { type: 'application/zip' })
 }
 
 /** Lit une sauvegarde .zip. `secret` (mot de passe ou clé de secours) n'est utile que si elle vient d'un AUTRE coffre. */

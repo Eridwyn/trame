@@ -10,6 +10,7 @@ mod maj;
 mod ouvrir;
 mod partage;
 mod relais;
+mod sauvegarde;
 
 use tauri::webview::NewWindowResponse;
 use tauri::{Emitter, Manager, Url, WebviewUrl, WebviewWindowBuilder};
@@ -119,12 +120,17 @@ pub fn run() {
         .manage(choisis)
         .manage(au_lancement)
         .manage(partage::Barre::default())
+        .manage(sauvegarde::Sauvegarde::default())
         .invoke_handler(tauri::generate_handler![
             coffre::trame_lieux,
             coffre::dossier_info,
             coffre::dossiers_anciens,
             coffre::choisir_dossier,
             coffre::enregistrer_sous,
+            sauvegarde::sauvegarde_ouvrir,
+            sauvegarde::sauvegarde_ecrire,
+            sauvegarde::sauvegarde_finir,
+            sauvegarde::sauvegarde_abandonner,
             coffre::coffre_lister,
             coffre::coffre_lire,
             coffre::coffre_ecrire,

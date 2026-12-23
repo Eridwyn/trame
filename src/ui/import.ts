@@ -1,13 +1,14 @@
 import type { App } from './app'
-import { critical } from './critical'
-import { isDesktop, saveFileAs } from '../platform/desktop'
+import { critical, setCritical } from './critical'
+import { savingWindow, type SavingUi } from './saving'
+import { isDesktop, openBackupFile, type SaveTarget } from '../platform/desktop'
 import { convertBackup, isLegacyBackup, type NoteReport } from '../migration/legacy'
 import { pickFiles } from '../editor/editor'
 import { h, dialog, toast, modal } from './dom'
 import * as db from '../store/db'
 import { importPackage } from '../share/ui'
 import { isPackage } from '../share/package'
-import { isTrameBackup, restoreBackup, makeZipBackup, readZipBackup, restoreVaultContent, downloadBlob } from '../store/backup'
+import { isTrameBackup, restoreBackup, makeZipBackup, writeBackup, readZipBackup, restoreVaultContent, downloadBlob } from '../store/backup'
 
 const tooBig = () => dialog({ title: 'Fichier trop gros pour ce navigateur', body: 'Ce fichier n’a pas pu être lu : il est peut-être trop gros pour être ouvert en une fois ici, ou il a été déplacé. Vérifie qu’il est toujours là, puis essaie un autre navigateur récent (Firefox par exemple) ou un appareil avec plus de mémoire.', cancel: false })
 
@@ -79,42 +80,73 @@ function reportList(list: NoteReport[]) {
   return ul
 }
 
-/** Télécharge une sauvegarde complète de Trame : le coffre chiffré, dans un .zip. */
+const aborted = (e: unknown) => e instanceof DOMException && e.name === 'AbortError'
+
+/** « Enregistrer sous » : fenêtre de Windows (Trame.exe) ou du navigateur (Chrome, Edge, Vivaldi). 'none' : il n'y en a pas ici. */
+async function pickBackupFile(name: string): Promise<SaveTarget | null | 'none'> {
+  if (isDesktop()) return openBackupFile(name)
+  if (!('showSaveFilePicker' in window)) return 'none'
+  const pick = (window as unknown as { showSaveFilePicker(o: object): Promise<FileSystemFileHandle> }).showSaveFilePicker
+  let fh: FileSystemFileHandle
+  try { fh = await pick.call(window, { id: 'trame-sauvegarde', suggestedName: name, types: [{ description: 'Sauvegarde Trame', accept: { 'application/zip': ['.zip'] } }] }) } catch (e) {
+    if (aborted(e)) return null
+    throw e
+  }
+  const w = await fh.createWritable()
+  // le navigateur écrit à côté : le fichier choisi n'est remplacé qu'à close()
+  return { where: `« ${fh.name} »`, write: (b) => w.write(b), finish: () => w.close(), abort: () => w.abort().catch(() => undefined) }
+}
+
+let backingUp = false
+/**
+ * Sauvegarde complète de Trame : le coffre chiffré, dans un .zip. 0.3.13 : on choisit d'abord où la ranger (la
+ * fenêtre s'ouvre tout de suite), puis elle s'écrit morceau par morceau avec l'avancement à l'écran.
+ */
 export async function exportBackup(app: App) {
+  if (backingUp) return
   // pendant « Changer toutes les clés », une sauvegarde mélangerait l'avant et l'après : on attend la fin
   if (critical()) { toast('Changement des clés en cours : fais ta sauvegarde juste après, elle s’ouvrira avec les nouvelles clés.', 7000); return }
-  app.commitEditor()
-  await app.store.flush()
-  let zip: Blob
-  try { zip = await makeZipBackup(app.vault) } catch (e) { await dialog({ title: 'Sauvegarde impossible', body: String(e instanceof Error ? e.message : e), cancel: false }); return }
-  const name = `trame-sauvegarde-${new Date().toISOString().slice(0, 10)}.zip`
-  const size = `${(zip.size / 1048576).toFixed(1)} Mo`
-  // « Enregistrer sous » : Trame.exe (fenêtre de Windows, dossier retenu), ou navigateur qui le permet
-  // (Chrome, Edge, Vivaldi : le navigateur retient le dossier) ; sinon, téléchargement habituel
-  let where: string | null = null
+  backingUp = true
+  let target: SaveTarget | null | 'none' = null
+  let ui: SavingUi | null = null
   try {
-    if (isDesktop()) {
-      where = await saveFileAs(name, zip)
-      if (!where) return // annulé
-    } else if ('showSaveFilePicker' in window) {
-      const pick = (window as unknown as { showSaveFilePicker(o: object): Promise<FileSystemFileHandle> }).showSaveFilePicker
-      let fh: FileSystemFileHandle
-      try { fh = await pick.call(window, { id: 'trame-sauvegarde', suggestedName: name, types: [{ description: 'Sauvegarde Trame', accept: { 'application/zip': ['.zip'] } }] }) } catch (e) {
-        if (e instanceof DOMException && e.name === 'AbortError') return // annulé
-        throw e
-      }
-      const w = await fh.createWritable(); await w.write(zip); await w.close()
-      where = `« ${fh.name} »`
+    const d = new Date(), two = (n: number) => String(n).padStart(2, '0')
+    const name = `trame-sauvegarde-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.zip`
+    target = await pickBackupFile(name)
+    if (!target) return // annulé
+    setCritical('💾 Sauvegarde en cours : attends la fin, ou annule-la, avant de fermer Trame.')
+    ui = savingWindow()
+    app.commitEditor()
+    await app.store.flush()
+    let bytes: number
+    if (target === 'none') {
+      const zip = await makeZipBackup(app.vault, { progress: ui.progress, signal: ui.signal })
+      bytes = zip.size
+      downloadBlob(name, zip)
+    } else {
+      bytes = await writeBackup(app.vault, target.write, { progress: ui.progress, signal: ui.signal })
+      ui.finishing()
+      await target.finish(bytes)
     }
+    const where = target === 'none' ? null : target.where
+    target = null // écrit en entier : plus rien à effacer
+    try { localStorage.setItem('trame-last-export', String(Date.now())) } catch { /* stockage plein : la sauvegarde, elle, est faite */ }
+    app.home.refreshState() // « Sauvegarde » de la carte État
+    await ui.done()
+    const size = `${(bytes / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
+    toast(where
+      ? `Sauvegarde chiffrée enregistrée (${size}) 💾 dans ${where}. Il faudra ton mot de passe pour la rouvrir.`
+      : `Sauvegarde chiffrée téléchargée (${size}) 💾 dans ton dossier Téléchargements. Il faudra ton mot de passe pour la rouvrir.`, 9000)
   } catch (e) {
+    if (target && target !== 'none') await target.abort()
+    ui?.close()
+    if (aborted(e)) { toast('Sauvegarde annulée : aucun fichier n’a été enregistré.'); return }
     await dialog({ title: 'Sauvegarde non enregistrée', body: `${e instanceof Error ? e.message : e}. Rien n’a changé dans ton coffre : réessaie, ou choisis un autre dossier.`, cancel: false })
-    return
+  } finally {
+    ui?.close()
+    if (ui) setCritical(null)
+    backingUp = false
   }
-  if (!where) downloadBlob(name, zip)
-  localStorage.setItem('trame-last-export', String(Date.now()))
-  toast(where
-    ? `Sauvegarde chiffrée enregistrée (${size}) 💾 dans ${where}. Il faudra ton mot de passe pour la rouvrir.`
-    : `Sauvegarde chiffrée téléchargée (${size}) 💾 dans ton dossier Téléchargements. Il faudra ton mot de passe pour la rouvrir.`, 9000)
 }
 
 /** Restaure une sauvegarde .zip (de ce coffre, ou d'un autre avec son mot de passe). */

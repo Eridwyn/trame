@@ -37,20 +37,35 @@ export async function fileName(names: CryptoKey, store: db.StoreName, k: string)
   return `${DIR[store]}/${hex(mac.subarray(0, 16))}`
 }
 
-/** Tous les fichiers du coffre, tels qu'ils sont (chiffrés). */
-export async function vaultFiles(header: K.VaultHeader, master: Uint8Array): Promise<ZipEntry[]> {
+/**
+ * Tous les fichiers du coffre, tels qu'ils sont (chiffrés), lus au fur et à mesure : seuls quelques-uns sont en
+ * mémoire à la fois. `progress` : éléments lus / à lire. Un élément effacé pendant la lecture est simplement sauté.
+ */
+export async function* vaultFiles(header: K.VaultHeader, master: Uint8Array, progress?: (done: number, total: number) => void): AsyncGenerator<ZipEntry> {
   const names = await K.nameKey(master)
-  const out: ZipEntry[] = [{ name: HEADER_FILE, data: utf8.encode(JSON.stringify(header, null, 1)) }]
-  for (const store of ['meta', 'notes', 'versions', 'assets'] as db.StoreName[]) {
-    for (const { key, rec } of await db.rawEntries(store)) {
-      if (store === 'meta' && isLocalOnly(String(key))) continue
-      let sealed = rec
-      if (!db.isSealed(sealed)) sealed = await db.sealRecord(store, rec, store === 'meta' ? key : undefined)
-      if (!db.isSealed(sealed)) throw new db.LockedError()
-      out.push({ name: await fileName(names, store, keyString(key)), data: sealed[db.ENC] })
+  yield { name: HEADER_FILE, data: utf8.encode(JSON.stringify(header, null, 1)) }
+  // fichiers joints en dernier : ceux des notes déjà lues y sont forcément
+  const order: db.StoreName[] = ['meta', 'notes', 'versions', 'assets']
+  let done = 0, total = 0
+  for (const store of order) total += (await db.rawKeys(store)).length
+  for (const store of order) {
+    const keys = await db.rawKeys(store) // relues ici : une image ajoutée depuis le début est prise aussi
+    const step = store === 'assets' ? 1 : 50 // un fichier joint peut peser des centaines de Mo : un seul à la fois
+    for (let i = 0; i < keys.length; i += step) {
+      const part = keys.slice(i, i + step)
+      const recs = await db.rawMany(store, part)
+      for (let j = 0; j < part.length; j++) {
+        const key = part[j]
+        let sealed = recs[j]
+        if (sealed === undefined || (store === 'meta' && isLocalOnly(String(key)))) continue
+        if (!db.isSealed(sealed)) sealed = await db.sealRecord(store, sealed, store === 'meta' ? key : undefined)
+        if (!db.isSealed(sealed)) throw new db.LockedError()
+        yield { name: await fileName(names, store, keyString(key)), data: sealed[db.ENC] }
+      }
+      done += part.length
+      progress?.(Math.min(done, total), total)
     }
   }
-  return out
 }
 
 export interface VaultContent {

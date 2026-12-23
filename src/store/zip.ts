@@ -20,28 +20,34 @@ export interface ZipEntry { name: string; data: Uint8Array }
 const MAX16 = 0xffff
 const MAX32 = 0xffffffff
 /**
+ * Écrit un .zip morceau par morceau : `add` rend les octets d'un fichier, `end` ceux de la fin. Seul le
+ * répertoire (une centaine d'octets par fichier) reste en mémoire : un gros coffre n'y est jamais en entier.
  * audit 0.3.8 v4 (M1) : au-delà de 65 535 fichiers ou de 4 Go, le format zip d'origine ne suffit plus
  * (compteurs sur 16 bits, positions sur 32 bits) : on passe alors en ZIP64, lu par tous les outils actuels.
  * `force64` : seulement pour les essais (ZIP64 même pour un petit fichier).
  */
-export function writeZip(files: ZipEntry[], when = new Date(), force64 = false): Blob {
-  const dosTime = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1)
-  const dosDate = ((when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate()
-  const parts: BlobPart[] = []
-  const central: Uint8Array[] = []
-  let offset = 0
-  for (const f of files) {
+export class ZipWriter {
+  private central: Uint8Array[] = []
+  private offset = 0
+  private dosTime: number
+  private dosDate: number
+  constructor(when = new Date(), private force64 = false) {
+    this.dosTime = (when.getHours() << 11) | (when.getMinutes() << 5) | (when.getSeconds() >> 1)
+    this.dosDate = ((when.getFullYear() - 1980) << 9) | ((when.getMonth() + 1) << 5) | when.getDate()
+  }
+
+  add(f: ZipEntry): Uint8Array[] {
     if (f.data.length >= MAX32) throw new Error(`« ${f.name} » dépasse 4 Go : impossible de le mettre dans une sauvegarde`)
+    const { dosTime, dosDate, offset } = this
     const name = utf8.encode(f.name)
     const crc = crc32(f.data)
-    const big = force64 || offset >= MAX32 // position du fichier au-delà de 4 Go : notée en ZIP64
+    const big = this.force64 || offset >= MAX32 // position du fichier au-delà de 4 Go : notée en ZIP64
     const h = new Uint8Array(30 + name.length)
     const v = new DataView(h.buffer)
     v.setUint32(0, 0x04034b50, true); v.setUint16(4, big ? 45 : 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true)
     v.setUint16(10, dosTime, true); v.setUint16(12, dosDate, true); v.setUint32(14, crc, true)
     v.setUint32(18, f.data.length, true); v.setUint32(22, f.data.length, true); v.setUint16(26, name.length, true)
     h.set(name, 30)
-    parts.push(h, f.data as Uint8Array<ArrayBuffer>)
     const extra = big ? 12 : 0
     const c = new Uint8Array(46 + name.length + extra)
     const w = new DataView(c.buffer)
@@ -56,30 +62,42 @@ export function writeZip(files: ZipEntry[], when = new Date(), force64 = false):
       w.setUint16(46 + name.length, 0x0001, true); w.setUint16(48 + name.length, 8, true)
       w.setBigUint64(50 + name.length, BigInt(offset), true)
     }
-    central.push(c)
-    offset += h.length + f.data.length
+    this.central.push(c)
+    this.offset += h.length + f.data.length
+    return [h, f.data]
   }
-  const size = central.reduce((n, c) => n + c.length, 0)
-  const tail: Uint8Array[] = []
-  const z64 = force64 || files.length > MAX16 || offset >= MAX32 || size >= MAX32
-  if (z64) {
-    // fin de répertoire ZIP64 (56 octets) + son repère (20 octets), avant la fin classique
-    const r = new Uint8Array(56)
-    const x = new DataView(r.buffer)
-    x.setUint32(0, 0x06064b50, true); x.setBigUint64(4, 44n, true); x.setUint16(12, 45, true); x.setUint16(14, 45, true)
-    x.setBigUint64(24, BigInt(files.length), true); x.setBigUint64(32, BigInt(files.length), true)
-    x.setBigUint64(40, BigInt(size), true); x.setBigUint64(48, BigInt(offset), true)
-    const loc = new Uint8Array(20)
-    const y = new DataView(loc.buffer)
-    y.setUint32(0, 0x07064b50, true); y.setBigUint64(8, BigInt(offset + size), true); y.setUint32(16, 1, true)
-    tail.push(r, loc)
+
+  end(): Uint8Array[] {
+    const { central, offset } = this, count = central.length
+    const size = central.reduce((n, c) => n + c.length, 0)
+    const tail: Uint8Array[] = []
+    const z64 = this.force64 || count > MAX16 || offset >= MAX32 || size >= MAX32
+    if (z64) {
+      // fin de répertoire ZIP64 (56 octets) + son repère (20 octets), avant la fin classique
+      const r = new Uint8Array(56)
+      const x = new DataView(r.buffer)
+      x.setUint32(0, 0x06064b50, true); x.setBigUint64(4, 44n, true); x.setUint16(12, 45, true); x.setUint16(14, 45, true)
+      x.setBigUint64(24, BigInt(count), true); x.setBigUint64(32, BigInt(count), true)
+      x.setBigUint64(40, BigInt(size), true); x.setBigUint64(48, BigInt(offset), true)
+      const loc = new Uint8Array(20)
+      const y = new DataView(loc.buffer)
+      y.setUint32(0, 0x07064b50, true); y.setBigUint64(8, BigInt(offset + size), true); y.setUint32(16, 1, true)
+      tail.push(r, loc)
+    }
+    const end = new Uint8Array(22)
+    const e = new DataView(end.buffer)
+    e.setUint32(0, 0x06054b50, true)
+    e.setUint16(8, z64 ? MAX16 : count, true); e.setUint16(10, z64 ? MAX16 : count, true)
+    e.setUint32(12, z64 ? MAX32 : size, true); e.setUint32(16, z64 ? MAX32 : offset, true)
+    return [...central, ...tail, end]
   }
-  const end = new Uint8Array(22)
-  const e = new DataView(end.buffer)
-  e.setUint32(0, 0x06054b50, true)
-  e.setUint16(8, z64 ? MAX16 : files.length, true); e.setUint16(10, z64 ? MAX16 : files.length, true)
-  e.setUint32(12, z64 ? MAX32 : size, true); e.setUint32(16, z64 ? MAX32 : offset, true)
-  return new Blob([...parts, ...(central as Uint8Array<ArrayBuffer>[]), ...(tail as Uint8Array<ArrayBuffer>[]), end], { type: 'application/zip' })
+}
+
+/** Un petit .zip en une fois (partage, essais). */
+export function writeZip(files: ZipEntry[], when = new Date(), force64 = false): Blob {
+  const w = new ZipWriter(when, force64)
+  const parts = files.flatMap((f) => w.add(f))
+  return new Blob([...parts, ...w.end()] as Uint8Array<ArrayBuffer>[], { type: 'application/zip' })
 }
 
 /** Lit un zip SANS compression (celui que Trame écrit), ZIP64 compris. Vérifie l'empreinte CRC de chaque fichier. */

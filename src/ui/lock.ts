@@ -3,14 +3,14 @@
  * automatique, réglages.
  */
 import { h, dialog, toast, $ } from './dom'
-import { setCritical } from './critical'
+import { critical, setCritical } from './critical'
 import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
 import { PIN_TRIES, ReauthError } from '../store/vault'
 import { tooNew } from '../crypto/keys'
 import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
-import { isDesktop, defaultVaultHere, lieux, inTray, saveFileAs } from '../platform/desktop'
+import { isDesktop, defaultVaultHere, lieux, inTray, saveTextAs } from '../platform/desktop'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { bioAvailable, enroll, prfSecret, BioError } from '../crypto/bio'
 import { passphrase, bits } from '../crypto/passphrase'
@@ -183,7 +183,7 @@ export function recoveryBox(code: string) {
   const save = async () => {
     const blob = new Blob([text], { type: 'text/plain' })
     try {
-      if (isDesktop()) { const where = await saveFileAs(name, blob, 'txt'); if (where) toast(`Clé enregistrée dans ${where}`, 8000); return }
+      if (isDesktop()) { const where = await saveTextAs(name, blob); if (where) toast(`Clé enregistrée dans ${where}`, 8000); return }
       if ('showSaveFilePicker' in window) {
         const pick = (window as unknown as { showSaveFilePicker(o: object): Promise<FileSystemFileHandle> }).showSaveFilePicker
         let fh: FileSystemFileHandle
@@ -664,6 +664,7 @@ export function startAutoLock(app: Lockable, v: Vault) {
     let elsewhere = 0
     try { elsewhere = Number(localStorage.getItem(ACTIVITY)) || 0 } catch { /* rien */ }
     const seenLast = Math.max(last, elsewhere <= Date.now() ? elsewhere : 0)
+    if (critical()) return // sauvegarde ou changement des clés en cours : on verrouille juste après
     if (min > 0 && v.unlocked && Date.now() - seenLast > min * 60_000) void lockNow(app, v)
   }, 15_000)
 }

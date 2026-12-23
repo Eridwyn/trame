@@ -2,6 +2,22 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.13
+
+### En bref
+
+- **La sauvegarde ne fait plus attendre dans le vide** : « 💾 Sauvegarder » ouvre tout de suite la fenêtre « Enregistrer sous ». Ensuite, le logo de Trame se tisse à l'écran pendant l'écriture, avec l'avancement et un bouton « Annuler ».
+- **Plus légère, même avec un gros coffre** : le fichier s'écrit petit à petit au lieu de passer en entier par la mémoire, ce qui pouvait ralentir Trame ou la faire planter.
+
+### Détails
+
+- Le fichier ne prend son nom qu'une fois complet et vérifié. Si tu annules ou si l'écriture échoue, rien ne traîne, et une ancienne sauvegarde du même nom reste intacte.
+- Trame ne se ferme pas et ne se verrouille pas toute seule pendant une sauvegarde.
+- La fenêtre « Enregistrer sous » reste devant Trame.
+- Le fond est vraiment flouté derrière l'animation, à la sauvegarde comme à la fermeture.
+- La date de la dernière sauvegarde, dans la carte « État », change dès que la sauvegarde est faite.
+- Une sauvegarde faite juste après minuit porte la bonne date dans son nom.
+
 ## 0.3.12
 
 ### En bref
