@@ -2,6 +2,19 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.14
+
+### En bref
+
+- **Les encadrés 💡 ⚠️ ✅ sortent enfin comme dans la note** : dans le PDF, la page web et les liens partagés, ils retrouvent leur fond de couleur, leur trait à gauche et leurs marges, au lieu d'un simple paragraphe.
+
+### Détails
+
+- PDF : la couleur des encadrés s'imprime même si « Graphiques d'arrière-plan » est décoché dans la fenêtre d'impression.
+- PDF : un encadré n'est plus coupé entre deux pages, sauf s'il est plus haut qu'une page.
+- PDF : il reste clair même si l'ordinateur est en thème sombre.
+- Un fichier déjà exporté ne change pas : refais l'export pour en profiter.
+
 ## 0.3.12
 
 ### En bref

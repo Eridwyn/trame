@@ -19,15 +19,15 @@ export function loadNoteCss(): Promise<string> {
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 export const anchor = (id: string) => 'n-' + id.replace(/[^\w-]/g, '_')
 
-/** Les règles de mise en forme des notes, reprises de l'appli (le thème sombre suit celui de l'appareil). */
+/** Les règles de mise en forme des notes (et des encadrés, qui servent aussi hors de l'éditeur), reprises de l'appli (le thème sombre suit celui de l'appareil, à l'écran seulement : le papier et le PDF restent clairs). */
 export function noteCss(css = appCss ?? ''): string {
   const out: string[] = []
   const re = /([^{}]+)\{([^{}]*)\}/g
   for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '').matchAll(re)) {
     const sel = m[1].trim()
     if (sel === ':root') out.push(`:root{${m[2]}}`)
-    else if (sel === '[data-theme="dark"]') out.push(`@media (prefers-color-scheme:dark){:root{${m[2]}}}`)
-    else if (/(^|,)\s*\.editor\b/.test(sel) && !/ProseMirror|is-editor-empty|selectedCell|column-resize|resize-cursor/.test(sel)) out.push(`${sel}{${m[2]}}`)
+    else if (sel === '[data-theme="dark"]') out.push(`@media screen and (prefers-color-scheme:dark){:root{${m[2]}}}`)
+    else if (/(^|,)\s*\.(editor|callout)\b/.test(sel) && !/ProseMirror|is-editor-empty|selectedCell|column-resize|resize-cursor/.test(sel)) out.push(`${sel}{${m[2]}}`)
   }
   return out.join('\n')
 }
@@ -35,7 +35,7 @@ export function noteCss(css = appCss ?? ''): string {
 const PAGE_CSS = `
 /* texte en noir ou en blanc : lisible sur le fond de la page (clair, ou sombre selon l'appareil) */
 .editor :is(span[style^="color: #ffffff"],span[style*="; color: #ffffff"],span[style^="color: rgb(255, 255, 255)"],span[style*="; color: rgb(255, 255, 255)"]){color:var(--text)!important}
-@media (prefers-color-scheme:dark){.editor :is(span[style^="color: #000000"],span[style*="; color: #000000"],span[style^="color: rgb(0, 0, 0)"],span[style*="; color: rgb(0, 0, 0)"]){color:var(--text)!important}}
+@media screen and (prefers-color-scheme:dark){.editor :is(span[style^="color: #000000"],span[style*="; color: #000000"],span[style^="color: rgb(0, 0, 0)"],span[style*="; color: rgb(0, 0, 0)"]){color:var(--text)!important}}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-size:15px}
 .wrap{display:flex;min-height:100vh}
@@ -79,7 +79,6 @@ main .editor{min-height:0}
 @media print{.editor .tableWrapper{background:none!important;overflow:visible}}
 .editor li[data-checked]>div{flex:1;min-width:0}
 .editor li[data-checked="true"]>div{color:var(--muted);text-decoration:line-through}
-.editor .callout{border-radius:10px;padding:8px 14px;margin:10px 0}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
 .banner{background:var(--accent-soft);border-radius:9px;padding:7px 12px;font-size:13px;margin:0 0 14px}
 .cut{color:var(--muted);font-style:italic}
@@ -92,6 +91,9 @@ main .editor{min-height:0}
   .wrap{display:block} main{padding:0} .foot{display:none}
   main>section,main>section:is(:target,:has(:target)),main:not(:has(:target))>section:first-of-type{display:block;box-shadow:none;border-radius:0;padding:0;max-width:none;break-before:page}
   .back{display:none}
+  /* encadrés : couleur gardée même si « Graphiques d'arrière-plan » est décoché (le cas par défaut) ; pas coupés
+     entre deux pages s'ils tiennent sur une seule, sinon chaque morceau garde ses marges et ses coins */
+  .callout{-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid;-webkit-box-decoration-break:clone;box-decoration-break:clone}
   .editor .sommaire.som-pages .som-d{display:block;flex:1;min-width:20px;align-self:baseline;border-bottom:2px dotted var(--muted);opacity:.55;transform:translateY(-3px)}
   .editor .sommaire.som-pages .som-p{display:block;flex:none;min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
   /* code en foncé sur clair : l'impression retire les fonds, le texte clair du thème serait presque invisible */
