@@ -46,11 +46,16 @@ let running = null
 async function launch(name, port) {
   const dir = join(tmp, name); mkdirSync(dir, { recursive: true })
   if (!existsSync(join(dir, 'Trame.exe'))) copyFileSync(EXE, join(dir, 'Trame.exe'))
-  const proc = spawn(join(dir, 'Trame.exe'), [], { cwd: dir, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } })
+  // réglage de CE PC, pas de l'exe : elle est essayée telle que tout le monde la reçoit
+  for (const root of ['HKLM', 'HKCU']) execFileSync('reg', ['add', `${root}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, '/v', 'Trame.exe', '/t', 'REG_SZ', '/d', `--remote-debugging-port=${port}`, '/f'], { stdio: 'ignore' })
+  const proc = spawn(join(dir, 'Trame.exe'), [], { cwd: dir, stdio: 'ignore' })
   running = proc
   let b = null
   for (let i = 0; i < 60 && !b; i++) { await wait(1000); b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null) }
-  if (!b) throw new Error('ÉCHEC : Trame.exe ne s’est pas laissé piloter')
+  if (!b) {
+    console.log(execFileSync('powershell', ['-NoProfile', '-Command', "(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object CommandLine -NotLike '*--type=*').CommandLine"], { encoding: 'utf8' }))
+    throw new Error('ÉCHEC : Trame.exe ne s’est pas laissé piloter')
+  }
   const p = b.contexts()[0].pages()[0]
   p.setDefaultTimeout(60000)
   p.on('pageerror', (e) => errors.push(`${name} : ${e.message}`))
