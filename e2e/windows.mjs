@@ -1,8 +1,6 @@
 // Le VRAI Trame.exe, sous Windows, piloté comme par quelqu'un : gros coffre importé d'un dossier, « Sauvegarder » avec la
 // fenêtre « Enregistrer sous » de Windows, « Restaurer » dans un coffre neuf (arrêté puis relancé), PDF par la fenêtre
 // d'impression. À la fin, les deux coffres sont comparés (e2e/windows-comparer.test.ts).
-// Les durées de « Sauvegarder » affichées ici sont celles du robot (il recopie tout ce qui passe entre la page et l'exe) :
-// sans lui, un coffre de 40 Mo part en moins d'une seconde.
 //   node e2e/windows.mjs <dossier contenant Trame.exe>      (machine Windows seulement ; données fabriquées)
 import { chromium } from '@playwright/test'
 import { spawn, execFileSync, execFile } from 'node:child_process'
@@ -34,26 +32,20 @@ const memFile = join(tmp, 'memoire.txt'); writeFileSync(memFile, '')
 const memory = spawn('powershell', psArgs('memoire', memFile), { stdio: 'ignore' })
 const peak = (from) => { const l = readFileSync(memFile, 'utf8').trim().split('\n').slice(from).map((x) => x.split(' ').map(Number)); return [Math.max(0, ...l.map((x) => x[0])), Math.max(0, ...l.map((x) => x[1]))] }
 const lines = () => readFileSync(memFile, 'utf8').trim().split('\n').length
-async function step(p, label, fn) {
-  await p.evaluate(() => { window.__fige = 0; if (!window.__suivi) { let last = performance.now(); window.__suivi = setInterval(() => { const t = performance.now(); window.__fige = Math.max(window.__fige, t - last - 50); last = t }, 50) } })
+async function step(x, label, fn) {
+  await x.p.evaluate(() => { window.__fige = 0; if (!window.__suivi) { let last = performance.now(); window.__suivi = setInterval(() => { const t = performance.now(); window.__fige = Math.max(window.__fige, t - last - 50); last = t }, 50) } })
   const from = lines(), t0 = Date.now()
   await fn()
-  const frozen = Math.round(await p.evaluate(() => window.__fige)), [page, exe] = peak(Math.max(0, from - 1))
+  const frozen = Math.round(await x.p.evaluate(() => window.__fige)), [page, exe] = peak(Math.max(0, from - 1))
   console.log(`     ${label} : ${((Date.now() - t0) / 1000).toFixed(1)} s, figée au pire ${frozen} ms, mémoire au plus : page ${page} Mo, Trame.exe ${exe} Mo`)
   ok(frozen < 2500, `${label} : l’appli répond tout du long`)
 }
 
 let running = null
-/** Trame.exe portable dans son propre dossier, comme sur une clé USB. */
-async function launch(name, port) {
-  const dir = join(tmp, name); mkdirSync(dir, { recursive: true })
-  if (!existsSync(join(dir, 'Trame.exe'))) copyFileSync(EXE, join(dir, 'Trame.exe'))
-  // réglage de CE PC, pas de l'exe : elle est essayée telle que tout le monde la reçoit
-  for (const root of ['HKLM', 'HKCU']) execFileSync('reg', ['add', `${root}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, '/v', 'Trame.exe', '/t', 'REG_SZ', '/d', `--remote-debugging-port=${port}`, '/f'], { stdio: 'ignore' })
-  const proc = spawn(join(dir, 'Trame.exe'), [], { cwd: dir, stdio: 'ignore' })
-  running = proc
+/** Branche (ou rebranche) le robot sur la fenêtre de Trame. */
+async function attach(x) {
   let b = null
-  for (let i = 0; i < 60 && !b; i++) { await wait(1000); b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null) }
+  for (let i = 0; i < 60 && !b; i++) { await wait(1000); b = await chromium.connectOverCDP(`http://127.0.0.1:${x.port}`).catch(() => null) }
   if (!b) {
     console.log(execFileSync('powershell', ['-NoProfile', '-Command', "(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object CommandLine -NotLike '*--type=*').CommandLine"], { encoding: 'utf8' }))
     throw new Error('ÉCHEC : Trame.exe ne s’est pas laissé piloter')
@@ -63,9 +55,21 @@ async function launch(name, port) {
   for (let i = 0; i < 60 && !p; i++) { p = b.contexts()[0]?.pages()[0] ?? null; if (!p) await wait(1000) }
   if (!p) throw new Error('ÉCHEC : la fenêtre de Trame.exe est restée sans page pendant une minute')
   p.setDefaultTimeout(60000)
-  p.on('pageerror', (e) => errors.push(`${name} : ${e.message}`))
-  await ouvrirCoffre(p)
-  return { p, b, proc, dir }
+  p.on('pageerror', (e) => errors.push(`${x.name} : ${e.message}`))
+  x.b = b; x.p = p
+}
+/** Trame.exe portable dans son propre dossier, comme sur une clé USB. */
+async function launch(name, port) {
+  const dir = join(tmp, name); mkdirSync(dir, { recursive: true })
+  if (!existsSync(join(dir, 'Trame.exe'))) copyFileSync(EXE, join(dir, 'Trame.exe'))
+  // réglage de CE PC, pas de l'exe : elle est essayée telle que tout le monde la reçoit
+  for (const root of ['HKLM', 'HKCU']) execFileSync('reg', ['add', `${root}\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments`, '/v', 'Trame.exe', '/t', 'REG_SZ', '/d', `--remote-debugging-port=${port}`, '/f'], { stdio: 'ignore' })
+  const proc = spawn(join(dir, 'Trame.exe'), [], { cwd: dir, stdio: 'ignore' })
+  running = proc
+  const x = { name, port, dir, proc }
+  await attach(x)
+  await ouvrirCoffre(x.p)
+  return x
 }
 /** Ferme par la croix : Trame doit finir ses enregistrements et s'arrêter d'elle-même. */
 async function close(x) {
@@ -84,27 +88,36 @@ async function choose(p, click, path) {
   await cdp.send('Page.setInterceptFileChooserDialog', { enabled: false }); await cdp.detach()
 }
 const counted = (p) => p.evaluate(() => document.querySelector('#folders .folder')?.textContent ?? '')
-/** Ce que l'appli affiche pendant la sauvegarde (message, fenêtre), relevé en continu : dit pourquoi un essai échoue. */
-const follow = (p) => p.evaluate(() => {
-  const t0 = performance.now(), seen = window.__vu = []
-  clearInterval(window.__regard)
-  window.__regard = setInterval(() => {
-    const on = [...document.querySelectorAll('#toast.on, .cl-ov .cl-now, .cl-ov .cl-det, .dlg')].map((e) => e.textContent.slice(0, 160)).join(' / ')
-    if (on !== seen.at(-1)?.[1]) seen.push([Math.round(performance.now() - t0), on])
-  }, 100)
-})
-const save = async (p, file) => {
-  await follow(p)
-  const native = ps('enregistrer', 'Enregistrer la sauvegarde', file)
-  native.catch(() => undefined) // l'échec est relevé juste après, avec la photo de l'écran
-  await reglage(p, '#exportBtn')
-  console.log('     fenêtre de Windows :', (await native).trim())
-  try { await p.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 120000 }) } catch (e) {
-    const seen = await p.evaluate(() => window.__vu)
-    console.log('     vu à l’écran :\n' + [...seen.slice(0, 15), ...seen.slice(15).slice(-15)].map(([t, x]) => `       ${t} ms : ${x || '(rien)'}`).join('\n'))
+/**
+ * « Sauvegarder », le robot DÉBRANCHÉ : branché, il recopie tout ce que la page envoie à l'exe, ce qui l'étouffe à 300 Mo et
+ * fausse la mémoire. La page note elle-même ce qu'elle affiche ; on se rebranche une fois le fichier sur le disque.
+ */
+const save = async (x, file) => {
+  if (!(await x.p.isVisible('#exportBtn'))) { await x.p.click('#settingsBtn'); await x.p.waitForSelector('#exportBtn', { state: 'visible' }) }
+  await x.p.evaluate(() => {
+    const t0 = performance.now(), seen = window.__vu = [], note = (t) => seen.push([Math.round(performance.now() - t0), t])
+    if (!window.__ecoute) { window.__ecoute = true; addEventListener('error', (e) => window.__vu.push([-1, 'ERREUR ' + e.message])); addEventListener('unhandledrejection', (e) => window.__vu.push([-1, 'ERREUR ' + e.reason])) }
+    clearInterval(window.__regard)
+    window.__regard = setInterval(() => {
+      const on = [...document.querySelectorAll('#toast.on, .cl-ov .cl-now, .cl-ov .cl-det, .dlg')].map((e) => e.textContent.slice(0, 160)).join(' / ')
+      if (on !== seen.at(-1)?.[1]) note(on)
+    }, 50)
+    setTimeout(() => document.querySelector('#exportBtn').click(), 2000)
+  })
+  await x.b.close()
+  console.log('     fenêtre de Windows :', (await ps('enregistrer', 'Enregistrer la sauvegarde', file)).trim())
+  const t0 = Date.now()
+  while (!existsSync(file) && Date.now() - t0 < 180000) await wait(100)
+  const took = Date.now() - t0
+  await wait(2000)
+  await attach(x)
+  const seen = await x.p.evaluate(() => { clearInterval(window.__regard); return window.__vu })
+  const said = seen.some(([, t]) => t.includes('Sauvegarde chiffrée enregistrée')), failed = seen.filter(([, t]) => t.startsWith('ERREUR'))
+  if (!existsSync(file) || !said || failed.length) {
+    console.log('     vu à l’écran :\n' + (seen.length > 30 ? [...seen.slice(0, 15), ...seen.slice(-15)] : seen).map(([t, m]) => `       ${t} ms : ${m || '(rien)'}`).join('\n'))
     console.log('     sur le disque :', readdirSync(dirname(file)).map((f) => `${f} ${statSync(join(dirname(file), f)).size}`).join(' ; '))
-    throw e
   }
+  ok(existsSync(file) && said && !failed.length, `sauvegarde écrite en moins de ${(took / 1000 + 1).toFixed(0)} s, et l’appli le dit`)
 }
 
 /** Le PDF rangé par Windows : textes présents, fond de chaque bulle à la bonne couleur, images à la même hauteur. */
@@ -155,9 +168,10 @@ console.log(`dossier fabriqué : ${NOTES} notes, ${images} images, ${MO} Mo`)
 
 try {
   // ---------- 1. gros coffre
-  const A = await launch('pc', 9331), { p } = A
+  const A = await launch('pc', 9331)
+  let p = A.p
   ok(true, `Trame.exe ouverte (${await p.evaluate(() => navigator.userAgent.match(/Edg\/[\d.]+/)?.[0])}), coffre créé`)
-  await step(p, 'import du dossier', async () => {
+  await step(A, 'import du dossier', async () => {
     await p.click('#clipBtn')
     await choose(p, () => p.click('.clipper button:has-text("dossier entier")'), big)
     await p.waitForSelector('.dlg h3:has-text("Importer un dossier")')
@@ -180,7 +194,8 @@ try {
 
   // ---------- 3. « Sauvegarder », avec la fenêtre « Enregistrer sous » de Windows
   const zip = join(tmp, 'sauvegarde.zip')
-  await step(p, '« Sauvegarder »', () => save(p, zip))
+  await step(A, '« Sauvegarder »', () => save(A, zip))
+  p = A.p
   ok(statSync(zip).size > MO * 0.95 * 1048576 && !existsSync(zip + '.partiel'), `sauvegarde de ${Math.round(statSync(zip).size / 1048576)} Mo sur le disque`)
 
   // ---------- 4. PDF, par la fenêtre d'impression
@@ -206,18 +221,18 @@ try {
     await q.click('.dlg .btn.primary')
     await q.waitForSelector('.cl-ov .cl-logo')
   }
-  await step(q, '« Restaurer », arrêté en route', async () => {
+  await step(B, '« Restaurer », arrêté en route', async () => {
     await restore()
     await q.waitForFunction(() => parseInt(document.querySelector('.cl-ov .cl-det')?.textContent) >= 20, null, { timeout: 300000, polling: 20 })
     await q.click('.cl-ov .cl-skip')
     await q.waitForSelector('#toast.on:has-text("Restauration arrêtée")')
   })
-  await step(q, '« Restaurer » jusqu’au bout', async () => {
+  await step(B, '« Restaurer » jusqu’au bout', async () => {
     await restore()
     await q.waitForSelector('#toast.on:has-text("Sauvegarde restaurée")', { timeout: 300000 })
   })
   const again = join(tmp, 'sauvegarde-du-coffre-restaure.zip')
-  await step(q, '« Sauvegarder » le coffre restauré', () => save(q, again))
+  await step(B, '« Sauvegarder » le coffre restauré', () => save(B, again))
   await close(B)
   ok(!errors.length, 'aucune erreur ' + errors.join(' | '))
 
