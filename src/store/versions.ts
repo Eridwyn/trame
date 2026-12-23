@@ -15,13 +15,33 @@ export function isRescue(v: Version): boolean {
 /** Date d'enregistrement d'une version (`t` peut être l'heure, ancienne, de la note sauvée). */
 export const savedAt = (v: Version): number => v.saved ?? v.t
 
-const contentOf = (v: Pick<Version, 'title' | 'doc'>) => v.title + '\u0000' + JSON.stringify(v.doc)
+/**
+ * Empreinte courte du titre et du texte d'une version (106 bits et la longueur). 0.3.13 : garder les textes
+ * eux-mêmes mettait tout l'historique du coffre en mémoire pendant une restauration.
+ */
+function contentOf(v: Pick<Version, 'title' | 'doc'>): string {
+  const s = v.title + '\u0000' + JSON.stringify(v.doc)
+  return `${hash53(s, 0)}.${hash53(s, 0x9e3779b9)}.${s.length}`
+}
+/** cyrb53 (domaine public) : rapide, pas cryptographique ; il ne sert qu'à reconnaître un texte déjà là. */
+function hash53(s: string, seed: number): number {
+  let a = 0xdeadbeef ^ seed, b = 0x41c6ce57 ^ seed
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i)
+    a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677)
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return 4294967296 * (2097151 & b) + (a >>> 0)
+}
 
 /** Heures déjà prises, note par note (base + ce qu'on s'apprête à écrire). */
 export class VersionSlots {
   private taken = new Map<string, Set<number>>()
   private contents = new Map<string, Set<string>>()
-  constructor(existing: Version[] = []) { for (const v of existing) { this.at(this.taken, v.noteId).add(v.t); this.at(this.contents, v.noteId).add(contentOf(v)) } }
+  constructor(existing: Version[] = []) { for (const v of existing) this.seen(v) }
+  /** Une version déjà rangée : son heure est prise, son contenu connu. */
+  seen(v: Version) { this.at(this.taken, v.noteId).add(v.t); this.add(v) }
   private at<T>(m: Map<string, Set<T>>, noteId: string): Set<T> {
     let x = m.get(noteId)
     if (!x) m.set(noteId, (x = new Set()))

@@ -12,8 +12,14 @@ export const GRACE_DAYS = 7
 export async function usedAssets(extra: unknown[] = []): Promise<Set<string>> {
   const used = new Set<string>()
   const scan = (x: unknown) => { for (const m of JSON.stringify(x).matchAll(REF)) used.add(m[1]) }
-  for (const s of ['notes', 'versions'] as db.StoreName[]) for (const r of await db.getAll(s)) scan(r)
-  for (const e of await db.entries('meta')) if (!db.CLEAR_META.has(String(e.key))) scan(e.value)
+  // 0.3.13 : lues par petits paquets (tout l'historique en mémoire d'un coup pouvait faire planter l'appli). Si la
+  // base change pendant la lecture, on relit : une note modifiée derrière nous peut utiliser un fichier de plus.
+  for (let pass = 0; pass < 3; pass++) {
+    const mark = db.changeMark('notes') + db.changeMark('versions')
+    for (const s of ['notes', 'versions'] as db.StoreName[]) await db.scan(s, scan)
+    if (db.changeMark('notes') + db.changeMark('versions') === mark) break
+  }
+  await db.scan('meta', (v, k) => { if (!db.CLEAR_META.has(String(k))) scan(v) })
   extra.forEach(scan)
   return used
 }

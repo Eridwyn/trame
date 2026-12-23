@@ -511,14 +511,16 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
         cache.set(store, { mark: smark, entries })
         continue
       }
-      for (const { key, rec } of await db.rawEntries(store)) {
-        if (store === 'meta' && isLocalOnly(String(key))) continue
-        const env = await sealedEnv(store, key, rec)
-        const L: Local = { store, key, env, hash: await envSha(env) }
-        const n = await memoName(vault.header.id, names, store, keyString(key))
-        local.set(n, L)
-        entries.push([n, { store, key, hash: L.hash }]) // gardé sans l'enveloppe (la mémoire)
-      }
+      const headerId = vault.header.id
+      await db.scanRaw(store, async (key, rec) => {
+        if (store === 'meta' && isLocalOnly(String(key))) return
+        const env = await sealedEnv(store, key, rec), hash = await envSha(env)
+        const n = await memoName(headerId, names, store, keyString(key))
+        const L: Local = { store, key, hash } // gardé sans l'enveloppe (la mémoire)
+        // l'historique peut être énorme : ses enveloppes sont relues une par une à l'envoi (0.3.13)
+        local.set(n, store === 'versions' ? L : { ...L, env })
+        entries.push([n, L])
+      })
       cache.set(store, { mark: smark, entries })
     }
     // versions retirées d'ici seulement (et leurs fichiers joints) : laissées telles quelles dans le stockage.

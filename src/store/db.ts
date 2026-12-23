@@ -236,6 +236,28 @@ export async function rawKeys(store: StoreName): Promise<IDBValidKey[]> {
   return req(d.transaction(store, 'readonly').objectStore(store).getAllKeys())
 }
 
+/**
+ * 0.3.13 : passe en revue un magasin par petits paquets, sans jamais l'avoir en entier en mémoire (un gros
+ * historique déchiffré d'un coup peut faire planter l'appli). Un enregistrement effacé en route est sauté.
+ */
+export async function scanRaw(store: StoreName, fn: (key: IDBValidKey, rec: unknown) => unknown, step = store === 'assets' ? 1 : 50): Promise<void> {
+  const keys = await rawKeys(store)
+  for (let i = 0; i < keys.length; i += step) {
+    const part = keys.slice(i, i + step), recs = await rawMany(store, part)
+    for (let j = 0; j < part.length; j++) if (recs[j] !== undefined) await fn(part[j], recs[j])
+  }
+}
+
+/** Le même, chaque enregistrement déchiffré. */
+export async function scan<T>(store: StoreName, fn: (value: T, key: IDBValidKey) => unknown): Promise<void> {
+  const keys = await rawKeys(store), step = store === 'assets' ? 1 : 50
+  for (let i = 0; i < keys.length; i += step) {
+    const part = keys.slice(i, i + step), recs = await rawMany(store, part)
+    const open = await Promise.all(recs.map((r, j) => r === undefined ? undefined : openRecord<T>(store, r, store === 'meta' ? part[j] : undefined)))
+    for (let j = 0; j < part.length; j++) if (recs[j] !== undefined) await fn(open[j] as T, part[j])
+  }
+}
+
 /** Écrit des enregistrements déjà préparés (chiffrés ou en clair), en une transaction. */
 export async function putRaw(store: StoreName, items: { key: IDBValidKey; rec: unknown }[]): Promise<void> {
   if (!items.length) return
