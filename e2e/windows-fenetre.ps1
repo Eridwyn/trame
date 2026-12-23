@@ -16,6 +16,15 @@ function Chercher($titre) {
     if ($w.Current.Name -like '*Trame*') { foreach ($x in $w.FindAll($TS::Children, $tout)) { if ($x.Current.Name -like "*$titre*") { return $x } } }
   }
 }
+Add-Type -Namespace Trame -Name Win -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, string l);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+'@
+function Controle($w, $id, $sorte) {
+  foreach ($e in $w.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, $id)))) {
+    if ($e.Current.ClassName -eq $sorte -and $e.Current.NativeWindowHandle) { return [IntPtr]$e.Current.NativeWindowHandle }
+  }
+}
 switch ($action) {
   'voir' {
     $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -33,13 +42,12 @@ switch ($action) {
     for ($i = 0; $i -lt 120 -and -not ($w = Chercher $a); $i++) { Start-Sleep -Milliseconds 250 }
     if (-not $w) { throw "la fenêtre « $a » ne s'est pas ouverte" }
     Start-Sleep -Milliseconds 700
-    # deux éléments portent le numéro 1001 (la barre d'adresse aussi) : celui où l'on écrit
-    $champ = $w.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, '1001'))) | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit } | Select-Object -First 1
-    if (-not $champ) { throw 'champ du nom de fichier introuvable' }
-    $champ.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($b)
+    # les contrôles d'origine de Windows, par leur numéro et leur sorte (la barre d'adresse porte aussi le 1001)
+    $champ = Controle $w '1001' 'Edit'; $bouton = Controle $w '1' 'Button'
+    if (-not $champ -or -not $bouton) { throw 'champ du nom de fichier ou bouton introuvable' }
+    [void][Trame.Win]::SendMessage($champ, 0x000C, [IntPtr]::Zero, $b)          # WM_SETTEXT
     Start-Sleep -Milliseconds 300
-    $bouton = $w.FindAll($TS::Children, (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, '1'))) | Where-Object { $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button } | Select-Object -First 1
-    $bouton.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    [void][Trame.Win]::PostMessage($bouton, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) # BM_CLICK
     'enregistré'
   }
   'memoire' {
