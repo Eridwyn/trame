@@ -42,24 +42,25 @@ async function device(name) {
   return p
 }
 
-/** Mémoire de la page, en Mo (Linux ; 0 ailleurs). */
+/** Mémoire de la page, en Mo (Linux ; 0 ailleurs) : le plus gros processus de page né du navigateur de ce profil. */
 function memory(name) {
-  let max = 0
-  try {
-    for (const pid of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
-      try {
-        const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
-        if (cmd.includes('--type=renderer') && cmd.includes(join(tmp, name))) max = Math.max(max, Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, 'utf8'))?.[1] ?? 0) / 1024)
-      } catch { /* terminé entre-temps */ }
-    }
-  } catch { /* pas Linux */ }
-  return Math.round(max)
+  if (process.platform !== 'linux') return 0
+  const all = new Map()
+  for (const pid of readdirSync('/proc').filter((x) => /^\d+$/.test(x))) {
+    try {
+      const status = readFileSync(`/proc/${pid}/status`, 'utf8')
+      all.set(pid, { cmd: readFileSync(`/proc/${pid}/cmdline`, 'utf8'), parent: /PPid:\s+(\d+)/.exec(status)[1], mo: Number(/VmRSS:\s+(\d+)/.exec(status)?.[1] ?? 0) / 1024 })
+    } catch { /* terminé entre-temps */ }
+  }
+  const mine = (x) => { for (; x; x = all.get(x.parent)) if (x.cmd.includes(join(tmp, name))) return true; return false }
+  return Math.round(Math.max(0, ...[...all.values()].filter((x) => x.cmd.includes('--type=renderer') && mine(x)).map((x) => x.mo)))
 }
 
 /** Fait une étape en vérifiant que l'appli répond pendant tout ce temps. */
 async function step(p, name, label, fn) {
   await p.evaluate(() => { window.__fige = 0 })
   const before = memory(name), t0 = Date.now()
+  if (process.platform === 'linux' && !before) throw new Error('ÉCHEC : la mémoire de la page n’est pas mesurée')
   let peak = before
   const watch = setInterval(() => { peak = Math.max(peak, memory(name)) }, 250)
   try { await fn() } finally { clearInterval(watch) }
@@ -148,11 +149,18 @@ try {
   await A.clock.setFixedTime(now)
   await A.click('#newNote'); await A.fill('#title', 'Journal de la journée'); await A.click('.editor')
   const day = 70
+  const journal = await A.evaluate(() => window.trame.current.id)
   await step(A, 'pc', 'longue journée d’écriture', async () => {
     for (let i = 0; i < day; i++) {
       now += 6 * 60_000; await A.clock.setFixedTime(now)
       await A.keyboard.type(`Phrase ${i} du jour. `)
-      await A.waitForTimeout(330) // enregistrée (et une version de plus)
+      // enregistrée (et une version de plus) avant que l'horloge avance : sinon deux phrases tombent dans la même
+const saved = await A.evaluate(async ([id, n]) => {
+        const store = window.trame.store
+        for (let k = 0; k < 200; k++) { if ((await store.versions(id)).length >= n && !store.isDirty(id)) return true; await new Promise((r) => setTimeout(r, 50)) }
+        return false
+      }, [journal, i + 1])
+      if (!saved) throw new Error(`ÉCHEC : la phrase ${i} n’a pas été enregistrée en 10 s`)
       if (i % 20 === 19) await A.evaluate(() => window.trame.sync.syncNow())
     }
   })
@@ -251,8 +259,10 @@ try {
   const after = await content(A)
   ok(Object.keys(want.notes).every((x) => after.notes[x] === want.notes[x] && after.versions[x] === want.versions[x]) && want.assets.every((a) => after.assets.includes(a)), 'clés changées : coffre identique, rouvert avec le mot de passe')
 
-  // un coffre lu ou écrit d'un bloc prendrait au moins son poids en mémoire
-  if (MO >= 300) for (const [what, more] of [['« Sauvegarder »', saving], ['« Restaurer »', restoring]]) ok(more < size * 0.8, `${what} : ${more} Mo de mémoire en plus pour ${Math.round(size)} Mo de sauvegarde`)
+  // lu ou écrit d'un bloc, comme avant la 0.3.13, le coffre prenait 2 à 3 fois son poids en mémoire ; à 1 Go, la mesure
+  // est plus nette (la mémoire en attente de nettoyage par le navigateur compte moins)
+  const limit = size * (MO >= 1000 ? 0.5 : 1.2)
+  if (MO >= 300) for (const [what, more] of [['« Sauvegarder »', saving], ['« Restaurer »', restoring]]) ok(more < limit, `${what} : ${more} Mo de mémoire en plus pour ${Math.round(size)} Mo de sauvegarde`)
   ok(!errors.length, 'aucune erreur ' + errors.join(' | '))
 } catch (e) {
   console.log(e.message); if (errors.length) console.log('Erreurs :', errors.join(' | '))
