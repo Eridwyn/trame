@@ -14,6 +14,7 @@ import { extname, join } from 'node:path'
 import { ouvrirCoffre } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 import { writeHelp } from '../scripts/aide.mjs'
+import { writeAtelier } from '../scripts/atelier.mjs'
 
 const [appareil, choix] = process.argv.slice(2)
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
@@ -211,6 +212,7 @@ async function site() {
   const dist = mkdtempSync(join(tmpdir(), 'trame-aide-'))
   cpSync(join(ROOT, 'site'), dist, { recursive: true })
   const pages = await writeHelp(ROOT, dist, 'https://exemple.test')
+  await writeAtelier(ROOT, dist)
   const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.webp': 'image/webp', '.mp4': 'video/mp4' }
   const http = createServer((q, r) => {
     const u = decodeURIComponent(new URL(q.url, 'http://x').pathname)
@@ -246,6 +248,18 @@ async function site() {
       await page.evaluate(() => localStorage.setItem('trame-last', 'x'))
       await page.reload()
       ok(/index\.html$/.test(page.url()) && (await boutons())[0] === 'Ouvrir mon carnet', `site (${d}) : déjà utilisée, l’accueil reste affiché avec « Ouvrir mon carnet »`)
+      // la grande fenêtre à essayer : le vrai contrôle d'adresses, le vrai chiffrement, et la mosaïque qui s'ouvre
+      await page.click('#t-schema')
+      await page.click('#s-double')
+      ok(/IP en double \(avec SRV-AD\)/.test(await page.textContent('#s-alerte')) && /192\.168\.30\.10/.test(await page.textContent('#s-config')), `site (${d}) : accueil, le schéma repère l’IP en double et réécrit la config`)
+      await page.click('#t-coffre')
+      await page.fill('#k-clair', 'bonjour')
+      await page.waitForFunction(() => /^[\w+/=]{100,}$/.test(document.querySelector('#k-chiffre').textContent))
+      for (const t of ['commande', 'partage', 'ia', 'aide']) { await page.click('#t-' + t); await page.waitForSelector('#sc-' + t, { state: 'visible' }) }
+      await page.click('.mosaique details:nth-child(3) summary')
+      await page.waitForSelector('.mosaique details:nth-child(3)[open] .corps')
+      const haut = await page.evaluate(() => { document.querySelectorAll('.mosaique details').forEach((x) => { x.open = false }); return document.documentElement.scrollHeight / innerHeight })
+      ok(haut < 6 && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `site (${d}) : accueil court (${haut.toFixed(1)} écrans) et rien ne dépasse`)
       ok(!soucis.length, `site (${d}) : ${pages.length} pages sans erreur ni débordement ${soucis.slice(0, 5).join(' | ')}`)
       await page.context().close()
     }
