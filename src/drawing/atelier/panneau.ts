@@ -190,7 +190,7 @@ export class Panneau {
   private paper() { const E = this.E; return `<div class="lab">Fond de la feuille</div><div class="chips">${[['white', 'Blanc'], ['grid', 'Quadrillé'], ['dots', 'Points'], ['lines', 'Lignes'], ['none', 'Transparent']].map(([k, s]) => press('bg', k, at0(E.doc.bg), s)).join('')}</div>` }
   private oldLook() {
     const { E, at } = this, D = at.doc, ck = (k: string, on: boolean, s: string) => `<label class="ck"><input type="checkbox" data-c="old" value="${k}"${on ? ' checked' : ''}>${s}</label>`
-    return `<h2>Affichage</h2><p>Clique sur un élément pour voir ses réglages ici.</p>${ck('vlanc', !!D.vc, 'Colorer les icônes par VLAN')}${ck('jmp', D.jmp !== 0, 'Petit pont quand deux câbles se croisent')}${ck('grid', E.S.grid, 'Grille')}<button type="button" class="opt full" data-a="legend">Ajouter la légende</button><button type="button" class="t main full" data-new="1">Passer au nouveau style</button>${this.paper()}`
+    return `<h2>Affichage</h2><p>Clique sur un élément pour voir ses réglages ici.</p>${ck('vlanc', !!D.vc, 'Colorer les icônes par VLAN')}${ck('jmp', D.jmp !== 0, 'Petit pont quand deux câbles se croisent')}${ck('grid', E.S.grid, 'Grille')}<button type="button" class="opt full" data-a="legend">Ajouter la légende</button><button type="button" class="t main full gap" data-new="1">Passer au nouveau style</button>${this.paper()}`
   }
   private pageHtml() {
     const { E, at } = this, S = E.S, back = '<button type="button" class="lk back" data-page="">Retour</button>', ck = (k: string, on: boolean, s: string, d = '') => `<label class="ck"><input type="checkbox" data-c="set" value="${k}"${on ? ' checked' : ''}><span>${s}${d ? `<small>${d}</small>` : ''}</span></label>`

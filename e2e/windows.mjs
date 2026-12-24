@@ -231,7 +231,35 @@ try {
   p = A.p
   console.log('     liste :', await counted(p))
 
-  // ---------- 2. la note à exporter : bulles et images côte à côte
+  // ---------- 2. l'outil schéma, dans l'exe : il a sa propre page et ses propres règles de sécurité ; la note part ensuite dans la
+  // sauvegarde comparée à la fin
+  await p.click('#newNote'); await p.fill('#title', 'Schéma réseau'); await p.click('.editor')
+  const tool = async () => {
+    await p.waitForSelector('iframe.ink-frame:not([hidden])')
+    const f = p.frames().find((x) => /dessin\.html/.test(x.url()))
+    await f.waitForSelector('#inkOv.open')
+    return f
+  }
+  const done = async (f) => { await f.click('[data-a=done]'); await p.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached' }) }
+  await step(A, 'outil schéma', async () => {
+    await p.keyboard.press('Alt+d')
+    let f = await tool()
+    await f.click('[data-e=k]')
+    await f.fill('#kbT', 'vlan 10 Compta 192.168.10.0/24\nvlan 30 Serveurs 192.168.30.0/24\nR1 Gi0/1.10 192.168.10.254/24\nR1 Gi0/1.30 192.168.30.254/24\nR1 Gi0/1 > SW1 Gi0/1 trunk 10,30\nPC-01..03 > SW1 vlan 10\nSRV-01 > SW1 vlan 30')
+    await f.waitForFunction(() => window.InkEngine.doc.els.filter((e) => e.t === 'stamp').length === 6)
+    await f.click('#inkMode [data-m=v]'); await f.click('#inkTools [data-t=way]')
+    await f.selectOption('#pf-qa', { label: 'PC-01' }); await f.selectOption('#pf-qb', { label: 'SRV-01' })
+    ok(/Oui, ça passe/.test(await f.textContent('#inkProp')), 'schéma : écrit au clavier, PC-01 joint SRV-01')
+    await done(f)
+    await p.waitForFunction(() => (document.querySelector('.tr-drawing img')?.naturalWidth ?? 0) > 100)
+    await p.click('.tr-net button:has-text("Modifier")')
+    f = await tool()
+    ok(await f.evaluate(() => window.InkEngine.doc.els.some((e) => e.p?.name === 'SRV-01' && e.ifs?.[0]?.ip)), 'schéma : dans la note, puis rouvert avec ses adresses')
+    await done(f)
+  })
+  await photo('schema')
+
+  // ---------- 3. la note à exporter : bulles et images côte à côte
   await p.click('#newNote'); await p.fill('#title', 'Bulles et images'); await p.click('.editor')
   await p.evaluate(() => {
     const img = (c) => { const k = document.createElement('canvas'); k.width = 300; k.height = 180; const g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 300, 180); return k.toDataURL() }
@@ -243,13 +271,13 @@ try {
   await p.waitForFunction(() => document.querySelectorAll('.editor .callout').length === 3 && document.querySelectorAll('.editor .imgrow img').length === 2)
   await wait(1500)
 
-  // ---------- 3. « Sauvegarder », avec la fenêtre « Enregistrer sous » de Windows
+  // ---------- 4. « Sauvegarder », avec la fenêtre « Enregistrer sous » de Windows
   const zip = join(tmp, 'sauvegarde.zip')
   await step(A, '« Sauvegarder »', () => save(A, zip))
   p = A.p
   ok(statSync(zip).size > MO * 0.95 * 1048576 && !existsSync(zip + '.partiel'), `sauvegarde de ${Math.round(statSync(zip).size / 1048576)} Mo sur le disque`)
 
-  // ---------- 4. PDF, par la fenêtre d'impression
+  // ---------- 5. PDF, par la fenêtre d'impression
   const wanted = await p.evaluate(() => [...document.querySelectorAll('.editor .callout')].map((e) => getComputedStyle(e).backgroundColor))
   await ps('agrandir')
   await p.click('#shareBtn'); await p.waitForSelector('.dlg.share')
@@ -265,7 +293,7 @@ try {
   await attach(A)
   await close(A)
 
-  // ---------- 5. « Restaurer » dans un coffre neuf, arrêté en route puis relancé
+  // ---------- 6. « Restaurer » dans un coffre neuf, arrêté en route puis relancé
   const B = await launch('neuf', 9332), q = B.p
   const restore = async () => {
     await choose(q, () => reglage(q, '#importBtn'), zip)
@@ -291,7 +319,7 @@ try {
   await close(B)
   ok(!errors.length, 'aucune erreur ' + errors.join(' | '))
 
-  // ---------- 6. les deux coffres, ouverts et comparés note par note, image par image
+  // ---------- 7. les deux coffres, ouverts et comparés note par note, image par image
   execFileSync(process.execPath, [join(ROOT, 'node_modules/vitest/vitest.mjs'), 'run', 'e2e/windows-comparer.test.ts'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, E2E: '1', ZIP_AVANT: zip, ZIP_APRES: again, ZIP_MDP: MDP } })
 } catch (e) {
   console.log(e.message); if (errors.length) console.log('Erreurs :', errors.join(' | '))
