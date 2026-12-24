@@ -82,38 +82,32 @@
 
   <div id="atelier">
     <div class="onglets" role="tablist" aria-label="Ce que fait Trame, à essayer ici">
-      <button role="tab" id="t-schema" data-scene="schema" aria-controls="sc-schema" aria-selected="true"><i aria-hidden="true">🕸</i><b>Schéma</b><span>Dessine ton réseau, Trame écrit la config et repère les erreurs.</span></button>
+      <button role="tab" id="t-schema" data-scene="schema" aria-controls="sc-schema" aria-selected="true"><i aria-hidden="true">🕸</i><b>Schéma</b><span>Dessine ton réseau : Trame le range, corrige les erreurs et écrit la config.</span></button>
       <button role="tab" id="t-commande" data-scene="commande" aria-controls="sc-commande" aria-selected="false"><i aria-hidden="true">▶</i><b>Commandes</b><span>Écris la commande une fois, remplis les trous, copie.</span></button>
       <button role="tab" id="t-coffre" data-scene="coffre" aria-controls="sc-coffre" aria-selected="false"><i aria-hidden="true">🔐</i><b>Coffre</b><span>Chiffré avec ton mot de passe avant de sortir de chez toi.</span></button>
       <button role="tab" id="t-partage" data-scene="partage" aria-controls="sc-partage" aria-selected="false"><i aria-hidden="true">📡</i><b>Partage</b><span>Un lien, et ta note arrive en direct de ton PC.</span></button>
       <button role="tab" id="t-ia" data-scene="ia" aria-controls="sc-ia" aria-selected="false"><i aria-hidden="true">✨</i><b>IA</b><span>Elle répond avec tes notes et cite ses sources.</span></button>
       <button role="tab" id="t-aide" data-scene="aide" aria-controls="sc-aide" aria-selected="false"><i aria-hidden="true">❔</i><b>Aide</b><span>Elle éclaire le vrai bouton, étape par étape.</span></button>
     </div>
-    <p id="legende">Dessine ton réseau, Trame écrit la config et repère les erreurs.</p>
+    <p id="legende">Dessine ton réseau : Trame le range, corrige les erreurs et écrit la config.</p>
     <div class="fenetre">
       <div class="barre"><img src="icon.svg" alt=""><b>Trame</b><span>Essaie ici, sans rien installer</span><button id="a-pause" aria-label="Arrêter le défilement automatique" hidden>⏸</button></div>
       <div class="scene-boite">
         <canvas aria-hidden="true"></canvas>
         <div class="scene" id="sc-schema" role="tabpanel" aria-labelledby="t-schema">
+          <div class="s-haut"><div id="s-modes" class="choix" role="group" aria-label="Ce que tu veux essayer"><button data-m="config" aria-pressed="true">Vérifier</button><button data-m="trajet" aria-pressed="false">A joint B ?</button><button data-m="coupe" aria-pressed="false">Et si je coupe ?</button></div></div>
           <div class="s-deux">
-          <div class="s-plan">
-          <svg class="reseau" viewBox="0 0 420 330" role="group" aria-label="Schéma : un pare-feu, un switch et trois machines">
-            <g class="fils"><path pathLength="1" d="M210 71V125"/><path pathLength="1" d="M182 187 78 245"/><path pathLength="1" d="M210 187V245"/><path pathLength="1" d="M238 187 342 245"/></g>
-            <g class="ports"><text x="217" y="102">Gi0/24</text><text x="92" y="208">Gi0/2</text><text x="217" y="220">Gi0/1</text><text x="302" y="208">Gi0/3</text></g>
-            <g class="eq" data-eq="fw" role="button" tabindex="0" aria-pressed="false" aria-label="FW-pfSense" transform="translate(210 36)"><rect class="fond" x="-56" y="-27" width="112" height="62" rx="12"/><g class="ico" transform="translate(-17 -20)"><path d="M2 4h30v26H2zM2 12.700h30M2 21.300h30M12 4v8.700M22 4v8.700M7 12.700v8.600M17 12.700v8.600M27 12.700v8.600M12 21.300V30M22 21.300V30"/></g><text y="26">FW-pfSense</text></g>
-            <g class="eq" data-eq="sw" role="button" tabindex="0" aria-pressed="false" aria-label="SW-CORE" transform="translate(210 152)"><rect class="fond" x="-56" y="-27" width="112" height="62" rx="12"/><g class="ico" transform="translate(-17 -20)"><path d="M2 12h30v14H2zM7 19h2M12 19h2M17 19h2M22 19h2M27 19h1M9 7h14M19 3l4 4-4 4"/></g><text y="26">SW-CORE</text></g>
-            <g class="eq" data-eq="web" role="button" tabindex="0" aria-pressed="false" aria-label="SRV-WEB" transform="translate(66 272)"><rect class="fond" x="-56" y="-27" width="112" height="72" rx="12"/><g class="ico" transform="translate(-17 -20)"><path d="M6 3h22v9H6zM6 12h22v9H6zM6 21h22v9H6zM11 7.500h1M11 16.500h1M11 25.500h1M17 7.500h7M17 16.500h7M17 25.500h7"/></g><text y="26">SRV-WEB</text><text class="ip" y="40">192.168.20.5</text></g>
-            <g class="eq" data-eq="pc" role="button" tabindex="0" aria-pressed="false" aria-label="PC-ADMIN" transform="translate(210 272)"><rect class="fond" x="-56" y="-27" width="112" height="72" rx="12"/><g class="ico" transform="translate(-17 -20)"><path d="M3 5h28v18H3zM12 29h10M17 23v6"/></g><text y="26">PC-ADMIN</text><text class="ip" y="40">192.168.10.21</text></g>
-            <g class="eq" data-eq="srv" role="button" tabindex="0" aria-pressed="false" aria-label="SRV-AD" transform="translate(354 272)"><rect class="fond" x="-56" y="-27" width="112" height="72" rx="12"/><g class="ico" transform="translate(-17 -20)"><path d="M6 3h22v9H6zM6 12h22v9H6zM6 21h22v9H6zM11 7.500h1M11 16.500h1M11 25.500h1M17 7.500h7M17 16.500h7M17 25.500h7"/></g><text y="26">SRV-AD</text><text class="ip" y="40">192.168.30.10</text></g>
-          </svg>
-          <p id="s-alerte" class="alerte" aria-live="polite">✓ Adressage vérifié : rien à signaler</p>
+            <div id="s-plan"></div>
+            <div class="s-cote">
+              <div class="s-verif">
+                <div class="s-etat"><p id="s-alerte" class="alerte" aria-live="polite">✓ Tout est bon</p><button id="s-corriger" class="mini fort" hidden></button><button id="s-double" class="mini">Provoquer une erreur</button></div>
+                <label id="s-regle"><span id="s-champ">Adresse</span><input id="s-ip" autocomplete="off" spellcheck="false" inputmode="decimal"></label>
+                <pre id="s-config" class="code" tabindex="0" aria-label="Configuration écrite par Trame"></pre>
+              </div>
+              <div id="s-dit" aria-live="polite"></div>
+            </div>
           </div>
-          <div class="s-cote">
-            <div class="s-regle"><label><span id="s-champ">VLAN du port Gi0/1</span><input id="s-ip" value="10" autocomplete="off" spellcheck="false" inputmode="decimal"></label><button id="s-double" class="mini">Essayer une IP en double</button></div>
-            <pre id="s-config" class="code" tabindex="0" aria-label="Configuration écrite par Trame"></pre>
-          </div>
-          </div>
-          <p class="pied"><span>Touche un équipement, change son adresse.</span> <a href="aide/config-schema">Comment faire</a></p>
+          <p class="pied"><span>Touche un équipement pour voir sa fiche et sa config.</span> <a href="aide/config-schema">Comment faire</a></p>
         </div>
         <div class="scene" id="sc-commande" role="tabpanel" aria-labelledby="t-commande" hidden>
           <div class="cases"><label>Interface<input data-var="interface" data-ex="Gi0/12" value="Gi0/12" autocomplete="off" spellcheck="false"></label><label>Poste<input data-var="poste" data-ex="PC-ACCUEIL" value="PC-ACCUEIL" autocomplete="off" spellcheck="false"></label><label>VLAN<input data-var="vlan" data-ex="20" value="20" autocomplete="off" spellcheck="false"></label></div>

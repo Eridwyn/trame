@@ -184,25 +184,26 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
 .code .rem{color:#9ea3d6}
 .code .naît{animation:naît .25s both}
 @keyframes naît{from{opacity:0;transform:translateX(-8px)}}
-/* 1. schéma */
-.s-deux{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:22px;flex:1;min-height:0}
-.s-plan,.s-cote{display:flex;flex-direction:column;gap:12px;min-height:0;min-width:0}
-.reseau{flex:1;min-height:0;width:100%;background:radial-gradient(var(--border) 1.2px,transparent 1.3px) 0 0/18px 18px;border-radius:12px}
-.reseau text{font:600 12px Inter,"Segoe UI",system-ui,sans-serif;fill:var(--text);text-anchor:middle}
-.reseau .ip{font-weight:500;font-size:11.5px;fill:var(--muted)}
-.reseau .ports text{font-size:11px;font-weight:500;fill:var(--muted);text-anchor:start}
-.fils path{fill:none;stroke:var(--indigo2);stroke-width:2.5;stroke-dasharray:1;animation:tracer .9s .15s both}
-.fils path+path{animation-delay:.6s}
-@keyframes tracer{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-.eq{cursor:pointer;outline-offset:0}
-.eq .fond{fill:var(--card);stroke:transparent;stroke-width:2;transition:stroke .2s,fill .2s}
-.eq .ico path{fill:none;stroke:var(--text);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.eq:hover .fond{stroke:var(--border)}
-.eq[aria-pressed=true] .fond{stroke:var(--indigo2);fill:rgba(116,116,236,.14)}
-.eq.mal .fond{stroke:#e5484d;fill:rgba(229,72,77,.14)}
+/* 1. schéma : la feuille est blanche comme dans l'outil, en clair comme en sombre */
+#sc-schema{gap:12px}
+.s-deux{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:20px;flex:1;min-height:0}
+#s-plan{background:#fff radial-gradient(#d9dbe8 1.1px,transparent 1.2px) 0 0/18px 18px;border:1px solid var(--border);border-radius:12px;min-height:0;min-width:0;overflow:hidden}
+#s-plan{position:relative}
+.netfiche{position:absolute;z-index:1;pointer-events:none;background:#fff;color:#1d2033;border:1px solid #c9cede;border-radius:12px;box-shadow:0 14px 34px -10px rgba(22,24,63,.4);padding:10px 13px;font-size:13.5px;line-height:1.4;max-width:min(270px,calc(100% - 12px));animation:naît .2s both}
+.netfiche b{display:block;font-size:15px}.netfiche i{font-style:normal;color:#5d6280}.netfiche dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0 0}.netfiche dt{color:#5d6280}.netfiche dd{margin:0}
+#s-plan svg{display:block;width:100%;height:100%}
+#s-plan [data-k]{cursor:pointer;transition:opacity .25s}
+#s-plan [data-k]:focus{outline:none}#s-plan [data-k]:focus-visible{outline:3px solid var(--fil);outline-offset:3px}
+#s-plan [data-n]:hover>rect{stroke:var(--indigo)}
+.s-cote,.s-verif{display:flex;flex-direction:column;gap:12px;min-height:0;min-width:0;flex:1}
+.s-etat{display:flex;flex-direction:column;gap:8px}
+#s-dit,[data-mode=trajet] .s-verif,[data-mode=coupe] .s-verif{display:none}
+[data-mode=trajet] #s-dit,[data-mode=coupe] #s-dit{display:block;overflow:auto;flex:1;min-height:0;color:var(--muted);font-size:15.5px;line-height:1.45}
+#s-dit ol,#s-dit ul{margin:0 0 10px;padding-left:22px;color:var(--text)}#s-dit li{margin:6px 0}
+.verdict{position:sticky;top:0;background:var(--card);margin:0 0 8px;font:700 21px/1.2 "Space Grotesk",Inter,"Segoe UI",system-ui,sans-serif;color:#1a7f4b}.verdict.mal{color:#c62a2f}
+[hidden]{display:none!important}
 .alerte{margin:0;font-size:14.5px;font-weight:600;color:#1a7f4b;min-height:1.6em}
 .alerte.mal{color:#c62a2f}
-.s-regle{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
 /* 2. commande */
 .cases{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
 .code.grand{font-size:clamp(15px,1.5vw,20px);line-height:1.65}
@@ -308,8 +309,8 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
 .suite{display:none}
 .corps a,.dl .sec-h a,.dl .note a{font-weight:650;color:var(--indigo);text-underline-offset:3px}
 .enbeta{font-size:16px}
-@media (prefers-color-scheme:dark){.corps a,.dl .sec-h a,.dl .note a,.pied a{color:#a9a9f7}.alerte{color:#5fd39a}.alerte.mal{color:#ff8f93}}
-@media (max-width:1100px){.languette{font-size:15px;padding:0 11px}#atelier{grid-template-columns:230px minmax(0,1fr)}.s-deux{grid-template-columns:1fr 1fr}}
+@media (prefers-color-scheme:dark){.corps a,.dl .sec-h a,.dl .note a,.pied a{color:#a9a9f7}.alerte,.verdict{color:#5fd39a}.alerte.mal,.verdict.mal{color:#ff8f93}}
+@media (max-width:1100px){.languette{font-size:15px;padding:0 11px}#atelier{grid-template-columns:230px minmax(0,1fr)}}
 @media (max-width:900px){
   .tete{grid-template-columns:1fr;margin-bottom:28px}
   /* les scènes en pastilles à faire glisser, leur phrase juste dessous */
@@ -340,14 +341,17 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
   .accueil .lead{margin-bottom:18px}
   .accueil .btn{padding:11px 17px}
   .onglets{margin:0 -16px;padding:2px 16px}
-  .scene-boite{height:545px}
+  .scene-boite{height:585px}
   .scene{padding:14px 14px 64px;gap:12px}
   .pied{left:14px;right:14px;bottom:12px;font-size:14px;line-height:1.3}
   .barre span{font-size:13px}
-  .s-deux{display:flex;flex-direction:column;gap:10px}
-  .s-plan{flex:none;gap:6px}.reseau{flex:none;height:226px}
-  .s-cote{flex:1;gap:10px}.s-regle{gap:8px}
-  .s-regle .mini{padding:10px;font-size:13.5px;max-width:132px}
+  #sc-schema{gap:9px}
+  #s-modes{flex-wrap:nowrap;gap:6px}#s-modes button{padding:8px 11px;font-size:13.5px;white-space:nowrap}
+  .s-deux{display:flex;flex-direction:column;gap:9px}
+  #s-plan{flex:none;height:310px}
+  .s-verif{gap:8px}.s-etat{flex-direction:row;align-items:center;justify-content:space-between}.s-etat .mini{padding:8px 11px;font-size:13px;flex:none;max-width:52%}
+  .fenetre #s-regle{grid-template-columns:auto 1fr;align-items:center;gap:10px;font-size:13.5px}#s-regle input{padding:5px 10px}
+  [data-mode=trajet] #s-dit,[data-mode=coupe] #s-dit{font-size:14px}.verdict{font-size:18px;margin-bottom:5px}#s-dit li{margin:3px 0}
   .code{font-size:12.5px;padding:10px 12px}.code.grand{font-size:14.5px}
   .alerte{font-size:13.5px;line-height:1.35;min-height:1.4em}
   .cases{grid-template-columns:1fr 1fr;gap:10px}.cases label:nth-child(2){order:3;grid-column:1/-1}

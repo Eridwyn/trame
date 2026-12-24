@@ -1,12 +1,10 @@
 /**
  * Page d'accueil du site : la grande fenêtre Trame à essayer sur place (six scènes) et la pile des fonctions.
- * La config et les alertes du schéma viennent du vrai code de Trame (drawing/net), et le coffre chiffre pour de vrai :
+ * Le schéma est tenu par le vrai moteur de Trame (reseau.ts), et le coffre chiffre pour de vrai :
  * rien n'est envoyé, tout se passe dans la page. Regroupé en atelier.js par scripts/atelier.mjs.
  */
-import { genConfig } from '../drawing/net/config'
-import { checkDoc } from '../drawing/net/check'
-import type { Iface, InkDoc, InkEl } from '../drawing/net/types'
 import { startPile } from './pile'
+import { startNet } from './reseau'
 import { weave } from './weave'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -28,60 +26,7 @@ function typing(text: string, step: (part: string) => void, ms = 45, end?: () =>
 }
 
 // ------------------------------------------------------------------ 1. le schéma
-const eq = (id: string, k: string, name: string, ifs: Iface[], gw = ''): InkEl => ({ t: 'stamp', id, k, p: { name, ...(gw ? { gw } : {}) }, ifs })
-const link = (a1: string, i1: string, a2: string, i2: string): InkEl => ({ t: 'line', a1, i1, a2, i2 })
-const NET = {
-  els: [
-    eq('fw', 'firewall', 'FW-pfSense', [
-      { id: 'fw1', name: 'LAN', trunk: '10,20,30' },
-      { id: 'fw2', name: 'LAN.10', ip: '192.168.10.254', mask: '/24', vlan: '10' },
-      { id: 'fw3', name: 'LAN.20', ip: '192.168.20.254', mask: '/24', vlan: '20' },
-      { id: 'fw4', name: 'LAN.30', ip: '192.168.30.254', mask: '/24', vlan: '30' },
-    ]),
-    eq('sw', 'switch', 'SW-CORE', [
-      { id: 'sw1', name: 'Gi0/1', vlan: '10' },
-      { id: 'sw2', name: 'Gi0/2', vlan: '20' },
-      { id: 'sw3', name: 'Gi0/3', vlan: '30' },
-      { id: 'sw0', name: 'Gi0/24', trunk: '10,20,30' },
-    ]),
-    eq('web', 'server', 'SRV-WEB', [{ id: 'web0', name: 'eth0', ip: '192.168.20.5', mask: '/24' }], '192.168.20.254'),
-    eq('pc', 'pc', 'PC-ADMIN', [{ id: 'pc0', name: 'Ethernet', ip: '192.168.10.21', mask: '/24' }], '192.168.10.254'),
-    eq('srv', 'dc', 'SRV-AD', [{ id: 'srv0', name: 'Ethernet0', ip: '192.168.30.10', mask: '/24' }], '192.168.30.254'),
-    link('fw', 'fw1', 'sw', 'sw0'), link('sw', 'sw2', 'web', 'web0'), link('sw', 'sw1', 'pc', 'pc0'), link('sw', 'sw3', 'srv', 'srv0'),
-  ],
-} as unknown as InkDoc
-const byId = (id: string) => NET.els.find((e) => e.id === id)!
-const PC_IP = '192.168.10.21', TAKEN = '192.168.30.10'
-const field = one<HTMLInputElement>('#s-ip'), config = one('#s-config'), warn = one('#s-alerte'), dupBtn = one('#s-double')
-let picked = 'sw'
-/** l'interface modifiable de l'équipement choisi : son adresse, ou le VLAN du port du poste pour le switch */
-const editable = () => { const f = byId(picked).ifs!; return picked === 'fw' ? f[1] : f[0] }
-
-function drawNet(reveal = false) {
-  const e = byId(picked), f = editable(), sw = picked === 'sw'
-  for (const g of all('.eq')) g.setAttribute('aria-pressed', String(g.dataset.eq === picked))
-  for (const x of NET.els) { const t = x.id && x.id !== 'sw' && x.id !== 'fw' ? one(`[data-eq=${x.id}] .ip`) : null; if (t) t.textContent = x.ifs![0].ip || '?' }
-  one('#s-champ').textContent = sw ? `VLAN du port ${f.name}` : `Adresse de ${e.p!.name}`
-  const now = (sw ? f.vlan : f.ip) || ''
-  if (field.value !== now) field.value = now
-  const lines = genConfig(NET, e).split('\n')
-  config.replaceChildren(...lines.map((l, i) => { const s = make('span', /^[!#]/.test(l) ? 'rem' : '', l + '\n'); if (reveal && !calm.matches) { s.classList.add('naît'); s.style.animationDelay = `${i * 45}ms` } return s }))
-  const r = checkDoc(NET), bad = [...r.byEl].filter(([x]) => x.t === 'stamp')
-  for (const g of all('.eq')) g.classList.toggle('mal', bad.some(([x]) => x.id === g.dataset.eq))
-  const msg = bad.find(([x]) => x.id === picked) || bad[0]
-  const other = [...r.byLink.values()][0]
-  warn.textContent = msg ? `⚠ ${msg[0].p!.name} : ${msg[1][0]}` : other ? `⚠ ${other[0]}` : '✓ Adressage vérifié : rien à signaler'
-  warn.classList.toggle('mal', !!(msg || other))
-  dupBtn.textContent = byId('pc').ifs![0].ip === TAKEN ? 'Remettre la bonne adresse' : 'Essayer une IP en double'
-}
-const setPc = (ip: string) => { byId('pc').ifs![0].ip = ip; picked = 'pc'; drawNet(true) }
-for (const g of all('.eq')) {
-  const go = () => { picked = g.dataset.eq!; drawNet(true) }
-  g.addEventListener('click', go)
-  g.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go() } })
-}
-field.addEventListener('input', () => { if (picked === 'sw') editable().vlan = field.value.replace(/\D/g, ''); else editable().ip = field.value.trim(); drawNet() })
-dupBtn.addEventListener('click', () => setPc(byId('pc').ifs![0].ip === TAKEN ? PC_IP : TAKEN))
+const net = startNet(one('#sc-schema'), later, stopTimers)
 
 // ------------------------------------------------------------------ 2. la commande à trous
 const TEMPLATE = 'interface {interface}\n description {poste}\n switchport mode access\n switchport access vlan {vlan}\n spanning-tree portfast\n no shutdown'
@@ -171,10 +116,7 @@ one('#g-montre').addEventListener('click', next)
 
 // ------------------------------------------------------------------ les scènes
 const START: Record<string, () => void> = {
-  schema() {
-    byId('pc').ifs![0].ip = PC_IP; byId('sw').ifs![0].vlan = '10'; picked = 'sw'; drawNet(true)
-    if (!touched && !calm.matches) { later(4200, () => setPc(TAKEN)); later(7600, () => setPc(PC_IP)) }
-  },
+  schema() { net.start(!touched && !calm.matches) },
   commande() {
     if (touched || calm.matches) { drawCommand(); return }
     const v = inputs.map((x) => x.dataset.ex!)
