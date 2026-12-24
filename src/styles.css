@@ -94,6 +94,7 @@ a.btn{color:var(--text);text-decoration:none}
 .side-foot{padding:10px 14px;border-top:1px solid var(--border);display:flex;gap:6px}
 .side-foot button{border:1px solid var(--border);background:var(--panel);border-radius:8px;padding:6px 8px;font-size:12.5px}
 .side-foot #settingsBtn{flex:1}
+.side-foot #helpBtn{font-weight:700;min-width:32px;color:var(--accent)}
 .side-foot button:hover{border-color:var(--accent);color:var(--accent)}
 
 /* ---------- zone principale ---------- */
@@ -859,6 +860,7 @@ body.ai-open .main>:not(#banners):not(.topbar){margin-right:440px}
   .newrow .clipbtn{width:38px}
   .side-foot{padding:8px 10px;gap:4px}
   .side-foot button{flex:1 1 0!important;padding:6px 4px;font-size:13px}
+  .side-foot #helpBtn{flex:0 0 44px!important;font-size:17px}
 }
 @container side (max-width:245px){
   .brand-home>span{display:none}

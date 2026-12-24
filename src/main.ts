@@ -3,6 +3,7 @@ import { App } from './ui/app'
 import { preloadDrawing, drawingReady, drawingPending } from './drawing/bridge'
 import { registerSW } from 'virtual:pwa-register'
 import { takeEarlyClip, handToOpenTab, showHandedOff } from './clip/ui'
+import { takeEarlyGuide, guideInOpenTab, showGuideElsewhere } from './aide/from-site'
 import { isDesktop, onClose, setupDesktopRelay, routeExternalLinks, reportSmoke } from './platform/desktop'
 import { watchUpdates } from './ui/update'
 import type { CloseUi } from './ui/closing'
@@ -28,9 +29,12 @@ const app = new App()
 // favori « Envoyer à Trame » : si Trame est déjà ouverte ailleurs, la page lui est passée et cet onglet se ferme
 const clip = soloNote ? null : await takeEarlyClip()
 const handed = clip ? await handToOpenTab(clip) : false
+// fiche d'aide du site, « Me guider dans Trame »
+const guide = soloNote ? null : takeEarlyGuide()
 if (handed) showHandedOff()
+else if (guide && await guideInOpenTab(guide)) showGuideElsewhere()
 else {
-  const started = app.start(clip)
+  const started = app.start(clip, guide)
   // .trame ouvert d'un double-clic (Trame.exe) ou glissé sur la fenêtre : mot de passe du partage une fois le coffre ouvert
   if (!soloNote) wireFileOpening(app, started)
   void started.then(() => setTimeout(preloadDrawing, 1500)).catch((e) => {

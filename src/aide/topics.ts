@@ -1,0 +1,2434 @@
+/**
+ * Les fiches de l'aide : une seule source pour la page /aide du site (scripts/site.mjs) et le panneau « ? » de Trame.
+ * Dans les textes, {x} dessine un bouton ou une touche, et ⦃ ⦄ de vraies accolades.
+ * Images et films : site/aide/img/<fiche>-<pc|tel>-<étape>.webp et site/aide/m/<fiche>-<pc|tel>.mp4 (étape 0 : l'affiche du film).
+ */
+
+/** Une étape : son texte et, si elle a une image, ce que l'image montre. Les images se suivent dans l'ordre des étapes. */
+export type Step = [text: string, alt?: string]
+export type Device = { where: string; steps: Step[] } | { none: string }
+/** table : la première ligne est l'en-tête. choice : [ce qu'on veut, réponse, fiche à ouvrir]. */
+export interface Section { title: string; kind: 'table' | 'choice' | 'list'; rows: string[][] }
+export interface Topic {
+  id: string
+  theme: Theme
+  title: string
+  summary: string
+  /** Mots que les gens tapent et qui ne sont pas dans le titre. */
+  words: string
+  pc?: Device
+  tel?: Device
+  sections?: Section[]
+  tips: [string, string][]
+  trouble: [string, string][]
+  see: string[]
+}
+export type Theme = 'debuter' | 'partager' | 'ecrire' | 'tableaux' | 'organiser' | 'schemas' | 'importer' | 'assistant' | 'proteger'
+
+export const THEMES: [Theme, string][] = [
+  ['debuter', 'Débuter'],
+  ['partager', 'Partager'],
+  ['ecrire', 'Écrire'],
+  ['tableaux', 'Tableaux'],
+  ['organiser', 'S’organiser'],
+  ['schemas', 'Schémas et réseau'],
+  ['importer', 'Importer'],
+  ['assistant', 'Assistant IA'],
+  ['proteger', 'Protéger ses notes'],
+]
+
+/** Fiches mises en avant sur la page d'accueil de l'aide (avec leur film). */
+export const FEATURED = ['aide', 'lien-drive', 'commenter', 'couleur-tableau', 'schema', 'chercher', 'autre-appareil']
+
+export const TOPICS: Topic[] = [
+  // ---------- Débuter
+  {
+    id: 'installer', theme: 'debuter',
+    title: 'Installer Trame',
+    summary: 'Sur ton PC, sur une clé USB ou dans le navigateur : quelle version prendre.',
+    words: 'installer telecharger exe windows portable cle usb navigateur mac linux android iphone mise a jour smartscreen editeur inconnu',
+    pc: {
+      where: 'sur le site trame.markcha.fr',
+      steps: [
+        ['Ouvre {trame.markcha.fr}. Pour essayer tout de suite, sans rien installer : {Ouvrir dans le navigateur}.', 'Le bouton « Ouvrir dans le navigateur » entouré'],
+        ['Pour l’appli Windows, descends jusqu’à «Télécharger». {Télécharger l’installateur} convient à presque tout le monde, le {.zip} va sur une clé USB.', 'Les versions proposées, l’installateur entouré'],
+        ['Lance le fichier téléchargé. Si Windows affiche «Windows a protégé votre ordinateur», clique sur «Informations complémentaires», puis «Exécuter quand même».'],
+        ['Trame s’ouvre. Tu as déjà des notes ailleurs ? Dis-lui où elles sont. Sinon, {＋ Créer mon coffre}.', 'L’écran de bienvenue de Trame'],
+      ],
+    },
+    tel: {
+      where: 'sur le site trame.markcha.fr, dans ton navigateur',
+      steps: [
+        ['Ouvre {trame.markcha.fr} et touche {Ouvrir dans le navigateur}.', 'Le bouton « Ouvrir dans le navigateur » entouré'],
+        ['Le même choix se trouve plus bas, dans «Télécharger». Il n’y a rien à télécharger sur un téléphone.', 'Le bouton « Ouvrir Trame en ligne » entouré'],
+        ['Trame s’ouvre. Indique où sont tes notes, ou touche {＋ Créer mon coffre}.', 'L’écran de bienvenue de Trame'],
+        ['Pour avoir une icône comme les autres applis, ouvre le menu du navigateur et choisis «Installer l’application» ou «Ajouter à l’écran d’accueil».'],
+      ],
+    },
+    sections: [
+      { title: 'Quelle version pour toi ?', kind: 'table', rows: [
+        ['', 'Pour qui', 'À savoir'],
+        ['Navigateur', 'Tout le monde, sur PC, Mac, Linux ou téléphone', 'Rien à télécharger. Marche hors ligne après la première visite'],
+        ['Windows, installée', 'Tu t’en sers tous les jours sur ton PC', 'Pas besoin des droits administrateur. Les mises à jour se proposent toutes seules'],
+        ['Windows, portable', 'Tu changes de PC ou tu gardes tout sur une clé USB', 'Trame et ton coffre restent ensemble dans le même dossier'],
+      ] },
+      { title: 'Ce que Trame.exe fait en plus', kind: 'list', rows: [
+        ['Les fenêtres séparées', 'Plusieurs notes ouvertes côte à côte.'],
+        ['Le NAS et les clouds', 'kDrive et Nextcloud passent sans blocage du navigateur.'],
+        ['L’assistant Claude Code', 'Il utilise ton abonnement, sans clé à payer à part.'],
+      ] },
+    ],
+    tips: [
+      ['Commence par le navigateur', 'Tu pourras passer à Trame.exe plus tard et retrouver le même coffre, s’il est rangé sur ton Drive, ton NAS ou dans un dossier.'],
+      ['Depuis Trame', '{⚙ Réglages et outils}, puis {🖥 Version bureau} donne les liens de téléchargement.'],
+    ],
+    trouble: [
+      ['Windows dit que l’éditeur est inconnu', 'Clique sur «Informations complémentaires», puis «Exécuter quand même». Télécharge Trame seulement depuis son site.'],
+      ['Mes notes ne sont pas dans Trame.exe', 'Le navigateur et Trame.exe ont chacun leur copie. Range ton coffre à un endroit commun, comme ton Drive, et ouvre-le des deux côtés.'],
+    ],
+    see: ['coffre', 'premiere-note', 'autre-appareil'],
+  },
+  {
+    id: 'coffre', theme: 'debuter',
+    title: 'Créer son coffre',
+    summary: 'Le coffre garde tes notes chiffrées. Tu choisis le mot de passe, et tu ranges la clé de secours.',
+    words: 'coffre creer mot de passe premier lancement demarrer commencer cle de secours compte inscription',
+    pc: {
+      where: 'au premier lancement de Trame',
+      steps: [
+        ['Clique sur {＋ Créer mon coffre}. Si tu en as déjà un ailleurs, choisis plutôt où il est rangé.', 'L’écran de bienvenue, « Créer mon coffre » entouré'],
+        ['Choisis un mot de passe solide et tape-le deux fois. {🎲 Proposer une phrase de passe} en trouve un pour toi.', 'L’écran du mot de passe'],
+        ['Range ta clé de secours : imprime-la ou enregistre-la, loin de ton coffre. Coche la case, puis {Continuer}.', 'La clé de secours, cachée ici par des X'],
+        ['Choisis un PIN de 6 chiffres, ou {Pas maintenant}.', 'L’écran du PIN'],
+        ['Dis où ranger ton coffre pour le retrouver ailleurs, ou {Plus tard}.', 'Les endroits possibles : Google Drive, NAS ou cloud, dossier'],
+      ],
+    },
+    tel: {
+      where: 'au premier lancement de Trame',
+      steps: [
+        ['Touche {＋ Créer mon coffre}. Si tu en as déjà un sur ton PC, choisis plutôt où il est rangé.', 'L’écran de bienvenue, « Créer mon coffre » entouré'],
+        ['Choisis un mot de passe solide et tape-le deux fois.', 'L’écran du mot de passe'],
+        ['Range ta clé de secours loin de ton téléphone. Coche la case, puis {Continuer}.', 'La clé de secours, cachée ici par des X'],
+        ['Choisis un PIN de 6 chiffres, ou {Pas maintenant}.', 'L’écran du PIN'],
+        ['Dis où ranger ton coffre, ou {Plus tard}.', 'Les endroits possibles'],
+      ],
+    },
+    sections: [
+      { title: 'Trois choses à ne pas confondre', kind: 'list', rows: [
+        ['Le mot de passe', 'Il ouvre ton coffre sur tous tes appareils.'],
+        ['La clé de secours', 'Elle ouvre le coffre si tu oublies le mot de passe. Il n’y en a qu’une.'],
+        ['Le PIN', 'Un raccourci, sur un seul appareil, après un verrouillage.'],
+      ] },
+    ],
+    tips: [
+      ['Il n’y a pas de compte', 'Personne d’autre que toi n’a ton mot de passe. C’est pour ça que personne ne peut te le redonner.'],
+      ['Range-le quelque part tout de suite', 'Tant que tu n’as pas choisi d’endroit, tes notes n’existent que sur cet appareil.'],
+    ],
+    trouble: [
+      ['J’ai déjà un coffre et Trame m’en propose un nouveau', 'Ne crée rien. Choisis {Google Drive}, {Mon NAS ou mon cloud} ou {Un dossier}, puis tape ton mot de passe.'],
+      ['J’ai perdu le mot de passe et la clé de secours', 'Les notes de ce coffre ne peuvent plus être ouvertes, par personne. Regarde si un de tes appareils est encore ouvert : enregistre alors tes notes en page web ou en PDF avant qu’il ne se verrouille.'],
+    ],
+    see: ['cle-secours', 'pin', 'autre-appareil'],
+  },
+  {
+    id: 'premiere-note', theme: 'debuter',
+    title: 'Écrire sa première note',
+    summary: 'Un titre, du texte, un dossier. Trame enregistre toute seule.',
+    words: 'premiere note creer nouvelle ecrire enregistrer sauver bouton titre dossier ranger',
+    pc: {
+      where: 'en haut de la liste, bouton {＋ Nouvelle note}',
+      steps: [
+        ['Clique sur {＋ Nouvelle note}.', 'Le bouton Nouvelle note entouré'],
+        ['Donne-lui un titre.', 'Le titre de la note entouré'],
+        ['Écris en dessous. Rien à enregistrer : la coche en haut à droite dit que c’est fait.', 'La note avec son texte'],
+        ['Pour la ranger, ouvre la liste des dossiers en haut de la note.', 'Le choix du dossier entouré'],
+        ['Choisis le dossier. La note y va aussitôt.', 'La note est dans « Labo maison »'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis {＋ Nouvelle note}',
+      steps: [
+        ['Touche {＋ Nouvelle note}.', 'Le bouton Nouvelle note entouré'],
+        ['Donne-lui un titre.', 'Le titre de la note entouré'],
+        ['Écris en dessous. Rien à enregistrer, Trame s’en charge.', 'La note avec son texte'],
+        ['Pour la ranger, touche {⋯}, puis {📁 Changer de dossier…}.', '« Changer de dossier » entouré'],
+        ['Choisis le dossier, puis {Déplacer}.', 'La fenêtre pour choisir le dossier'],
+      ],
+    },
+    tips: [
+      ['Au téléphone, ✏️ et ✓', 'Une note s’ouvre en lecture. {✏️} permet d’écrire, {✓} revient à la lecture.'],
+      ['Partir d’un modèle', 'Pour un compte rendu ou une fiche que tu refais souvent, crée la note depuis un modèle.'],
+      ['Se tromper sans risque', '{Ctrl+Z} annule, et les anciennes versions de la note restent dans 🕘.'],
+    ],
+    trouble: [
+      ['Je ne peux pas écrire', 'Au téléphone, touche {✏️}. Sur PC, regarde si Trame est ouverte dans un autre onglet : un seul peut écrire.'],
+      ['Où est passée ma note ?', 'Clique sur {Toutes les notes} : la plus récente est en haut.'],
+    ],
+    see: ['titres', 'dossiers', 'modele'],
+  },
+  {
+    id: 'aide', theme: 'debuter',
+    title: 'Se faire guider pas à pas',
+    summary: 'Trame éclaire le bouton à toucher, dans ta vraie note.',
+    words: 'aide guide guider tuto tutoriel montrer apprendre question mark point interrogation help',
+    pc: {
+      where: 'en bas de la liste, bouton {?}',
+      steps: [
+        ['Clique sur {?}, en bas de la liste.', 'Le bouton ? entouré'],
+        ['Écris ce que tu veux faire, puis {Me guider}.', 'La recherche « couleur » et le bouton « Me guider » entouré'],
+        ['Trame éclaire le bouton. C’est toi qui cliques, dans ta note.', 'Une case du tableau éclairée, et la bulle du guide'],
+        ['Tu ne trouves pas ? {Montre-moi} fait le geste à ta place, une étape à la fois.', 'La palette éclairée, le bouton « Montre-moi » entouré'],
+      ],
+    },
+    tel: {
+      where: '{☰}, bouton {?} en bas, ou {⋯} puis {Aide}',
+      steps: [
+        ['Touche {?}, en bas de la liste.', 'Le bouton ? entouré'],
+        ['Écris ce que tu veux faire, puis {Me guider}.', 'La recherche « couleur » et le bouton « Me guider » entouré'],
+        ['Trame éclaire le bouton. C’est toi qui touches, dans ta note.', 'Le crayon éclairé, et la bulle du guide'],
+        ['Tu ne trouves pas ? {Montre-moi} fait le geste à ta place, une étape à la fois.', 'La palette éclairée, le bouton « Montre-moi » entouré'],
+      ],
+    },
+    tips: [
+      ['Depuis le site', 'Sur une fiche de l’aide, {Me guider dans Trame} ouvre l’appli, attend ton mot de passe, puis lance le guide.'],
+      ['Tu peux t’arrêter', '{×} ferme le guide. Un petit rappel te propose de le reprendre là où tu en étais.'],
+      ['Rien n’est fait dans ton dos', 'Le guide attend toujours ton geste. Seul {Montre-moi} agit, et {Ctrl+Z} annule.'],
+      ['Sans Internet', 'Les textes et les guides marchent hors ligne. Les films et les images ont besoin d’une connexion.'],
+    ],
+    trouble: [
+      ['Toutes les fiches ne proposent pas le guide', 'Quand un geste se passe hors de Trame, par exemple l’installation, il n’y a rien à éclairer : la fiche suffit.'],
+      ['Depuis le site, rien ne se passe dans Trame.exe', 'Le bouton du site ouvre Trame dans le navigateur. Dans Trame.exe, clique sur {?} et tape le nom de la fiche.'],
+      ['Ma question n’a pas de fiche', '{Poser une question}, en bas de l’aide, ouvre GitHub.'],
+    ],
+    see: ['premiere-note', 'palette', 'raccourcis'],
+  },
+  {
+    id: 'modules', theme: 'debuter',
+    title: 'Cacher ce qui ne te sert pas',
+    summary: 'Trame a beaucoup d’outils. Garde seulement les tiens.',
+    words: 'modules profil simple boutons trop cacher enlever desactiver activer outils simplifier tssr cours',
+    pc: {
+      where: '{⚙ Réglages et outils}, puis {🧩 Modules}',
+      steps: [
+        ['En bas de la liste, clique sur {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Ouvre {🧩 Modules}.', '« Modules » entouré'],
+        ['Choisis un profil tout prêt, par exemple {Notes simples}.', 'Le profil « Notes simples » entouré'],
+        ['Coche ou décoche ensuite ce que tu veux, un par un.', 'La liste des modules, « Dessins et schémas » entouré'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {⚙ Réglages et outils}, puis {🧩 Modules}',
+      steps: [
+        ['Touche {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Ouvre {🧩 Modules}.', '« Modules » entouré'],
+        ['Choisis un profil tout prêt, par exemple {Notes simples}.', 'Le profil « Notes simples » entouré'],
+        ['Coche ou décoche ensuite ce que tu veux.', 'La liste des modules'],
+      ],
+    },
+    sections: [
+      { title: 'Les profils', kind: 'list', rows: [
+        ['Technicien réseau (TSSR)', 'Tous les outils.'],
+        ['Prise de notes de cours', 'Dessins, PDF, capture web, vidéos, IA, tableau de bord et graphe, sans les outils réseau.'],
+        ['Notes simples', 'Texte, tableaux, images et liens, avec le tableau de bord, les modèles et le calendrier.'],
+        ['Personnalisé', 'Il se choisit tout seul dès que tu coches à ta façon.'],
+      ] },
+    ],
+    tips: [
+      ['Rien n’est effacé', 'Un module coupé disparaît des barres. Ce qui est déjà dans tes notes reste affiché.'],
+      ['Partout pareil', 'Ton choix est gardé dans le coffre et suit tes autres appareils.'],
+    ],
+    trouble: [
+      ['Un bouton de cette aide n’existe pas chez moi', 'Son module est sûrement coupé. Regarde dans {🧩 Modules}.'],
+    ],
+    see: ['apparence', 'premiere-note'],
+  },
+  {
+    id: 'apparence', theme: 'debuter',
+    title: 'Mettre Trame à ses couleurs',
+    summary: 'Un thème, un fond de page, le mode sombre.',
+    words: 'apparence theme sombre clair nuit couleur fond quadrillage lignes image personnaliser dark mode',
+    pc: {
+      where: '{⚙ Réglages et outils}, puis {🎨 Apparence}',
+      steps: [
+        ['En bas de la liste, clique sur {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Ouvre {🎨 Apparence}.', '« Apparence » entouré'],
+        ['Choisis un thème. Trame change tout de suite, derrière la fenêtre.', 'Le thème « Forêt » entouré'],
+        ['Choisis un fond pour tes notes.', 'Le fond « Quadrillage » entouré'],
+        ['Si le mélange te plaît, {Enregistrer comme thème…}.', '« Enregistrer comme thème » entouré'],
+        ['Voilà le résultat.', 'Trame avec le thème Forêt et le fond quadrillé'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {⚙ Réglages et outils}, puis {🎨 Apparence}',
+      steps: [
+        ['Touche {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Ouvre {🎨 Apparence}.', '« Apparence » entouré'],
+        ['Choisis un thème.', 'Le thème « Forêt » entouré'],
+        ['Plus bas, choisis un fond pour tes notes.', 'Le fond « Quadrillage » entouré'],
+        ['Si le mélange te plaît, {Enregistrer comme thème…}.', '« Enregistrer comme thème » entouré'],
+        ['Voilà le résultat.', 'La note avec le fond quadrillé'],
+      ],
+    },
+    sections: [
+      { title: 'Aller plus loin', kind: 'list', rows: [
+        ['Clair, Auto ou Sombre', 'Auto suit le réglage de ton appareil.'],
+        ['Ta couleur', 'Choisis une teinte, puis {Léger}, {Barres} ou {Partout}.'],
+        ['Régler zone par zone', 'Les notes, le tableau de bord et les barres peuvent avoir chacun leur couleur, leur dégradé ou ton image.'],
+        ['Texte des notes', 'Taille et police par défaut, pour toutes les notes.'],
+      ] },
+    ],
+    tips: [
+      ['Revenir au début', '{Revenir au thème d’origine} annule tout, sans toucher à tes notes.'],
+    ],
+    trouble: [
+      ['Tout est sombre alors que je ne l’ai pas demandé', 'Trame suit ton appareil. Choisis {Clair} au lieu de {Auto}.'],
+    ],
+    see: ['modules', 'taille-police', 'tableau-bord'],
+  },
+  // ---------- Partager
+  {
+    id: 'choisir-partage', theme: 'partager',
+    title: 'Choisir sa façon de partager',
+    summary: 'Lien direct, lien par Google Drive, fichier ou PDF : lequel prendre.',
+    words: 'partage partager drive google direct envoyer différence comparer lequel fichier pdf lien',
+    sections: [
+      { title: 'Dis-moi ce que tu veux faire', kind: 'choice', rows: [
+        ['Montrer une note, vite', 'Le lien direct. Rien n’est déposé nulle part, et tu peux mettre un mot de passe.', 'envoyer-lien'],
+        ['Que ça se lise en entier même quand ton PC est éteint', 'Le lien par Google Drive. La note, chiffrée, attend sur ton Drive.', 'lien-drive'],
+        ['Donner la note à quelqu’un qui a Trame', 'Le paquet chiffré {.trame}. La personne l’importe et peut tout modifier.', 'page-web'],
+        ['Envoyer un fichier par mail ou sur une clé USB', 'La page web {.html}. Elle s’ouvre dans n’importe quel navigateur, sans Internet.', 'page-web'],
+        ['Imprimer ou rendre un devoir', 'Le PDF.', 'pdf'],
+      ] },
+      { title: 'Lien direct ou lien Drive ?', kind: 'table', rows: [
+        ['', 'Lien direct', 'Lien par Drive'],
+        ['Ton appareil est éteint', 'Version allégée : texte, schémas et petites images', 'La note entière, avec ses images'],
+        ['Où est rangée la note', 'Chez toi. Le lien contient seulement la version allégée', 'Dans un fichier chiffré sur ton Drive'],
+        ['Compte Google', 'Inutile', 'Pour toi oui, pour la personne non'],
+        ['Mot de passe', 'Oui, si tu veux', 'Pas possible'],
+        ['Longueur du lien', 'Long, avec un lien court en plus', 'Court : il passe par SMS'],
+        ['Réseau d’entreprise ou d’école', 'Peut bloquer la version complète', 'Marche si Google Drive y est autorisé'],
+        ['Suivre tes modifications', 'Oui, si Trame est ouverte', 'Oui, si Trame est ouverte et connectée au Drive'],
+        ['Arrêter le lien', '{Révoquer}', '{Révoquer}, avec le Drive connecté'],
+      ] },
+    ],
+    tips: [
+      ['Dans le doute', 'Prends le lien direct. Si la personne te dit que les images sont floues, garde Trame ouverte ou envoie un lien Drive.'],
+      ['Plusieurs notes à la fois', 'En haut de la fenêtre {📤}, choisis cette note, celles qu’elle cite, ou tout le dossier. Tu peux décocher ce que tu ne veux pas donner.'],
+      ['Personne ne peut modifier ta note', 'Un lien, une page web ou un PDF se lisent seulement. Seul le paquet {.trame} donne une copie modifiable.'],
+    ],
+    trouble: [
+      ['Est-ce que Google peut lire ma note ?', 'Non. Trame la chiffre avant de l’envoyer, et la clé est dans le lien, après le «#». Google ne voit qu’un fichier illisible au nom neutre.'],
+      ['Quelqu’un transfère mon lien à d’autres', 'Ceux qui ont le lien peuvent lire. Pour limiter, mets un mot de passe (lien direct), une durée courte, et révoque le lien quand il ne sert plus.'],
+      ['Je veux qu’on écrive à deux dans la même note', 'Trame ne le fait pas aujourd’hui. Envoie un paquet {.trame} : chacun travaille sur sa copie.'],
+    ],
+    see: ['envoyer-lien', 'lien-drive', 'page-web'],
+  },
+  {
+    id: 'envoyer-lien', theme: 'partager',
+    title: 'Envoyer un lien direct',
+    summary: 'La note part de ton appareil à celui de la personne, sans rien déposer nulle part.',
+    words: 'partage partager envoyer collègue montrer url web lien direct trame.exe mot de passe qr code',
+    pc: {
+      where: 'en haut de la note, bouton {📤}',
+      steps: [
+        ['Ouvre ta note et clique sur {📤}.', 'Le bouton Partager entouré'],
+        ['Choisis {🔗 Lien à envoyer}.', 'La fenêtre Partager, « Lien à envoyer » entouré'],
+        ['Garde «Servi par : En direct». Règle la durée et, si tu veux, un mot de passe. Puis {Créer le lien}.', 'Les réglages du lien : durée, contenu, options, servi par'],
+        ['{📋 Copier le lien}, et envoie-le comme tu veux.', 'La fenêtre « Lien prêt », le bouton Copier entouré'],
+        ['Voilà ce que la personne voit. «Version complète» veut dire que ton appareil a répondu.', 'La note ouverte dans un navigateur'],
+      ],
+    },
+    tel: {
+      where: 'en haut de la note, menu {⋯}, puis {📤 Partager}',
+      steps: [
+        ['Dans ta note, touche {⋯}, puis {📤 Partager}.', 'Le menu de la note, « Partager » entouré'],
+        ['Choisis {🔗 Lien à envoyer}.', '« Lien à envoyer » entouré'],
+        ['Garde «Servi par : En direct». Règle la durée et, si tu veux, un mot de passe. Puis {Créer le lien}.', 'Les réglages du lien'],
+        ['{📋 Copier le lien}, et envoie-le.', 'Le bouton Copier entouré'],
+        ['Voilà ce que la personne voit sur son téléphone.', 'La note ouverte dans un navigateur de téléphone'],
+      ],
+    },
+    sections: [
+      { title: 'Que règles-tu en créant le lien ?', kind: 'list', rows: [
+        ['Durée', '24 heures, 7 jours, 30 jours ou sans limite. Après, le lien ne s’ouvre plus du tout.'],
+        ['Toujours à jour', 'La personne reçoit ta dernière version en rechargeant la page. N’importe lequel de tes appareils peut répondre, si ton coffre y est ouvert.'],
+        ['Version figée', 'La note reste telle qu’aujourd’hui. Seul l’appareil qui a créé le lien peut envoyer la version complète.'],
+        ['PDF', 'Si tu coches la case, la personne a un bouton {📄 PDF}. Sinon l’impression est bloquée, mais une capture d’écran reste possible.'],
+        ['Mot de passe', 'Au moins 8 caractères. {🎲 Proposer} donne quatre mots faciles à dicter.'],
+      ] },
+      { title: 'Et quand ton PC est éteint ?', kind: 'list', rows: [
+        ['La personne lit quand même', 'Le lien contient une version allégée : le texte, les schémas et de petites images.'],
+        ['Elle peut attendre la suite', 'Le bouton {🔔 Me prévenir} lui envoie une notification quand la version complète est disponible.'],
+        ['Tu veux que tout se lise tout le temps', 'Laisse Trame.exe dans la barre des tâches, fenêtre fermée. Ou choisis le lien par Google Drive.'],
+      ] },
+    ],
+    tips: [
+      ['Lien long ou lien court ?', 'Le lien normal contient la version allégée. {📋 Copier le lien court} et le QR code sont pratiques pour un SMS, mais ne marchent que si ton appareil est allumé.'],
+      ['Donne le mot de passe à part', 'Par téléphone ou de vive voix, jamais dans le même message que le lien.'],
+      ['Ce que la personne peut savoir de toi', 'Comme pour tout échange direct, elle peut voir l’adresse Internet de ton appareil. Pour un lien public, préfère Google Drive.'],
+      ['Relis tes commentaires', 'Ils sont visibles dans le partage.'],
+    ],
+    trouble: [
+      ['La personne voit «Auteur hors ligne»', 'Ton appareil est éteint, ou Trame y est fermée ou verrouillée depuis un moment. Rouvre-la, puis demande-lui de cliquer sur {↻ Réessayer}.'],
+      ['Mon PC est allumé, mais elle n’a que la version allégée', 'Son réseau bloque sans doute la connexion directe : entreprise, école, partage de connexion 4G. Elle peut essayer un autre réseau, ou tu lui envoies un lien Drive.'],
+      ['Le lien est coupé dans la messagerie', 'La fenêtre «Lien prêt» dit où il passe : Discord s’arrête à 2 000 caractères. Utilise le lien court, ou un lien Drive.'],
+      ['«L’appareil de l’auteur envoie déjà ses notes à beaucoup de personnes»', 'Quatre personnes peuvent recevoir la version complète en même temps. Pour une classe entière, prends un lien Drive.'],
+      ['J’ai mis mon PC en veille', 'Il ne répond plus. Au réveil, tout repart tout seul.'],
+    ],
+    see: ['lien-drive', 'recevoir-lien', 'mes-liens'],
+  },
+  {
+    id: 'lien-drive', theme: 'partager',
+    title: 'Envoyer un lien par Google Drive',
+    summary: 'La note attend, chiffrée, sur ton Drive. Elle se lit même quand ton PC est éteint.',
+    words: 'drive google gdrive partage partager lien nuage cloud pc éteint envoyer déposé servi',
+    pc: {
+      where: '{📤}, puis {🔗 Lien à envoyer}, puis la liste «Servi par»',
+      steps: [
+        ['Ouvre ta note et clique sur {📤}.', 'Le bouton Partager entouré'],
+        ['Choisis {🔗 Lien à envoyer}.', '« Lien à envoyer » entouré'],
+        ['En bas, dans «Servi par», choisis «Déposé sur ton Google Drive». Règle la durée, puis {Créer le lien}.', 'La liste « Servi par » sur Google Drive, entourée'],
+        ['Une fenêtre Google s’ouvre si tu n’es pas déjà connecté. Choisis ton compte et accepte l’accès aux fichiers créés par Trame.'],
+        ['{📋 Copier le lien}, et envoie-le.', 'La fenêtre « Lien prêt », le bouton Copier entouré'],
+        ['La personne lit la note entière, sans compte Google.', 'La note ouverte depuis le lien Drive'],
+      ],
+    },
+    tel: {
+      where: '{⋯}, {📤 Partager}, {🔗 Lien à envoyer}, puis «Servi par»',
+      steps: [
+        ['Dans ta note, touche {⋯}, puis {📤 Partager}.', 'Le menu de la note, « Partager » entouré'],
+        ['Choisis {🔗 Lien à envoyer}.', '« Lien à envoyer » entouré'],
+        ['Dans «Servi par», choisis «Déposé sur ton Google Drive». Règle la durée, puis {Créer le lien}.', 'La liste « Servi par » sur Google Drive, entourée'],
+        ['Une fenêtre Google s’ouvre si tu n’es pas déjà connecté. Choisis ton compte et accepte l’accès aux fichiers créés par Trame.'],
+        ['{📋 Copier le lien}, et envoie-le.', 'Le bouton Copier entouré'],
+        ['La personne lit la note entière, sans compte Google.', 'La note ouverte sur un téléphone'],
+      ],
+    },
+    sections: [
+      { title: 'Ce qui se passe sur ton Drive', kind: 'list', rows: [
+        ['Un dossier «Trame-partages»', 'Trame le crée et y dépose un fichier par lien, au nom neutre. Le titre de ta note n’y apparaît pas.'],
+        ['Un fichier que Google ne peut pas lire', 'Il est chiffré. La clé est uniquement dans le lien que tu envoies.'],
+        ['Trame ne voit pas le reste de ton Drive', 'Elle n’a accès qu’aux fichiers qu’elle a créés.'],
+        ['Pas besoin de ranger ton coffre sur Drive', 'Le partage et la synchro sont séparés. Tu peux utiliser l’un sans l’autre.'],
+      ] },
+      { title: 'Comment le lien reste à jour', kind: 'list', rows: [
+        ['Tu modifies la note', 'Avec «Toujours à jour», Trame redépose le fichier quelques secondes après, au plus toutes les 30 secondes. Le lien ne change pas.'],
+        ['Il faut que Trame soit ouverte', 'Sur un de tes appareils, connecté à ton Drive. Fermée, le lien montre la dernière version déposée.'],
+        ['La personne actualise', 'Elle recharge la page ou clique sur {↻ Actualiser}.'],
+        ['Tu veux être sûr', 'Dans «Mes liens de partage», le bouton {↻} dépose la dernière version tout de suite.'],
+      ] },
+    ],
+    tips: [
+      ['Le bon choix pour un groupe', 'Tout le monde peut ouvrir le lien en même temps, sans dépendre de ton PC.'],
+      ['Pas de mot de passe ici', 'La protection, c’est le lien lui-même. Pour un mot de passe, prends le lien direct ou le paquet {.trame}.'],
+      ['Autorise le PDF si besoin', 'Coche la case avant de créer le lien : la personne aura le bouton {📄 PDF}.'],
+      ['Ne touche pas au dossier dans Drive', 'Si tu supprimes le fichier à la main, le lien s’arrête. Passe plutôt par {Révoquer} dans Trame.'],
+    ],
+    trouble: [
+      ['La fenêtre Google ne s’ouvre pas', 'Le navigateur l’a sans doute bloquée. Autorise les fenêtres pour l’adresse de Trame, puis recommence. Regarde aussi si elle n’est pas cachée derrière.'],
+      ['«Il faut cocher l’accès…»', 'Dans la fenêtre Google, une case autorise Trame à gérer ses propres fichiers. Recommence en la cochant.'],
+      ['«Impossible de rendre le fichier lisible par lien»', 'Ton compte est géré par une entreprise ou une école qui l’interdit. Utilise un compte Google personnel, ou le lien direct.'],
+      ['«Connexion Google à refaire»', 'Dans un navigateur, Google ne laisse l’accès qu’une heure. Clique sur {↻} à côté du lien. Avec Trame.exe, la connexion reste en place.'],
+      ['Je ne vois pas «Servi par»', 'Ta version de Trame n’a pas la connexion Google. Mets Trame.exe à jour, ou passe par trame.markcha.fr.'],
+      ['La personne voit «Partage introuvable»', 'Le lien a été révoqué, ou le fichier a disparu de ton Drive. Crée un nouveau lien.'],
+    ],
+    see: ['mes-liens', 'choisir-partage', 'recevoir-lien'],
+  },
+  {
+    id: 'recevoir-lien', theme: 'partager',
+    title: 'Ce que voit la personne',
+    summary: 'Ce qu’il se passe quand quelqu’un ouvre ton lien.',
+    words: 'recevoir ouvrir lien reçu destinataire version allégée complète hors ligne prévenir actualiser lire collègue',
+    pc: {
+      where: 'dans son navigateur, rien à installer',
+      steps: [
+        ['Si tu as mis un mot de passe, la page le demande d’abord.', 'La page « Partage protégé » qui demande le mot de passe'],
+        ['La note s’affiche. L’étiquette verte «Version complète» dit que ton appareil a répondu.', 'La note avec l’étiquette verte « Version complète, à jour »'],
+        ['Ton appareil est éteint ? L’étiquette devient «Auteur hors ligne», et la note se lit en version allégée.', 'La même note avec l’étiquette « Auteur hors ligne » et le bouton Me prévenir'],
+      ],
+    },
+    tel: {
+      where: 'dans le navigateur de son téléphone, rien à installer',
+      steps: [
+        ['Si tu as mis un mot de passe, la page le demande d’abord.', 'La page qui demande le mot de passe'],
+        ['La note s’affiche. L’étiquette verte «Version complète» dit que ton appareil a répondu.', 'La note avec l’étiquette verte'],
+        ['Ton appareil est éteint ? L’étiquette devient «Auteur hors ligne», et la note se lit en version allégée.', 'La note en version allégée'],
+      ],
+    },
+    sections: [
+      { title: 'Les boutons de la page', kind: 'list', rows: [
+        ['{↻ Actualiser}', 'Va chercher ta dernière version, sans perdre l’endroit où la personne lisait.'],
+        ['{🔔 Me prévenir}', 'Lien direct seulement. Une notification arrive quand la version complète est disponible.'],
+        ['{📄 PDF}', 'Présent si tu l’as autorisé.'],
+        ['Le sommaire à gauche', 'La liste des notes partagées. Les liens entre elles marchent.'],
+      ] },
+    ],
+    tips: [
+      ['Avec un lien Drive', 'La page est la même, mais sans version allégée : la note s’affiche entière tout de suite.'],
+      ['Essaie avant d’envoyer', 'Ouvre ton lien dans une fenêtre de navigation privée : tu vois exactement ce que verra l’autre.'],
+      ['Rien n’est modifiable', 'La personne peut lire et copier du texte, pas changer ta note.'],
+    ],
+    trouble: [
+      ['«Lien incomplet»', 'Le lien a été coupé en chemin. Il faut le copier jusqu’au dernier caractère, y compris la partie après le «#».'],
+      ['«Mot de passe incorrect»', 'Vérifie les espaces et les tirets. Si le mot de passe est perdu, crée un nouveau lien : Trame ne peut pas le retrouver.'],
+      ['«Partage expiré»', 'La durée est passée. Crée un nouveau lien, plus long si besoin.'],
+      ['«L’horloge de ton appareil semble décalée»', 'La personne doit régler la date et l’heure en automatique, puis réessayer.'],
+      ['Les images sont floues', 'C’est la version allégée. Ouvre Trame chez toi, et la personne clique sur {↻ Réessayer}.'],
+    ],
+    see: ['envoyer-lien', 'lien-drive', 'mes-liens'],
+  },
+  {
+    id: 'mes-liens', theme: 'partager',
+    title: 'Gérer et arrêter ses liens',
+    summary: 'Retrouver un lien, le mettre à jour ou le couper.',
+    words: 'révoquer supprimer arrêter lien partage liste liens expirer couper durée annuler partage actualiser',
+    pc: {
+      where: '{📤}, tout en bas : «Mes liens de partage»',
+      steps: [
+        ['Clique sur {📤} dans n’importe quelle note et descends jusqu’à «Mes liens de partage». Ils y sont tous.', 'La liste des liens de partage'],
+        ['Pour un lien Drive, {↻} dépose tout de suite ta dernière version.', 'Le bouton ↻ entouré'],
+        ['Pour couper un lien, clique sur {Révoquer}.', 'Le bouton Révoquer entouré'],
+        ['Confirme. C’est définitif : pour repartager, il faudra un nouveau lien.', 'La fenêtre « Révoquer ce lien ? »'],
+        ['Le lien passe en gris. {✕} le retire de la liste.', 'Le lien révoqué, en gris'],
+        ['Celui qui l’ouvre voit maintenant ceci.', 'La page « Partage introuvable »'],
+      ],
+    },
+    tel: {
+      where: '{⋯}, {📤 Partager}, tout en bas : «Mes liens de partage»',
+      steps: [
+        ['Ouvre {📤 Partager} dans n’importe quelle note et descends jusqu’à «Mes liens de partage».', 'La liste des liens de partage'],
+        ['Pour un lien Drive, {↻} dépose tout de suite ta dernière version.', 'Le bouton ↻ entouré'],
+        ['Pour couper un lien, touche {Révoquer}.', 'Le bouton Révoquer entouré'],
+        ['Confirme. C’est définitif.', 'La fenêtre « Révoquer ce lien ? »'],
+        ['Le lien passe en gris. {✕} le retire de la liste.', 'Le lien révoqué, en gris'],
+        ['Celui qui l’ouvre voit maintenant ceci.', 'La page « Partage introuvable »'],
+      ],
+    },
+    sections: [
+      { title: 'Lire une ligne de la liste', kind: 'list', rows: [
+        ['Direct ou Drive', 'Qui envoie la note : ton appareil, ou ton Google Drive.'],
+        ['À jour ou figé', '«À jour» suit tes modifications.'],
+        ['🔒 et PDF', 'Un mot de passe est demandé, le PDF est autorisé.'],
+        ['{📋} et {▦}', 'Copier le lien de nouveau, ou afficher le QR code d’un lien direct.'],
+      ] },
+    ],
+    tips: [
+      ['La liste te suit', 'Elle est rangée dans ton coffre : tu la retrouves sur tous tes appareils synchronisés.'],
+      ['Révoque avant de supprimer la note', 'Mettre la note à la corbeille n’arrête pas ses liens.'],
+      ['Changer la durée ou le mot de passe', 'Ce n’est pas possible sur un lien existant. Révoque-le et crée-en un autre.'],
+    ],
+    trouble: [
+      ['La personne lit encore la note après la révocation', 'Une page déjà ouverte garde son texte jusqu’à ce qu’elle soit rechargée. Et rien n’efface une copie ou une capture déjà faite.'],
+      ['«Révocation en attente de connexion»', 'Tu es hors ligne. Le lien direct marche encore jusqu’à ce que Trame retrouve Internet.'],
+      ['«Connecte d’abord ton Google Drive»', 'Trame doit y supprimer le fichier. Reconnecte-toi avec {↻}, puis révoque.'],
+      ['«Mise à jour pas déposée»', 'La raison est écrite à côté. Le plus souvent, la connexion Google est à refaire : clique sur {↻}.'],
+    ],
+    see: ['lien-drive', 'envoyer-lien', 'recevoir-lien'],
+  },
+  {
+    id: 'page-web', theme: 'partager',
+    title: 'Donner une note en fichier',
+    summary: 'Une page web à ouvrir partout, ou un paquet chiffré à importer dans Trame.',
+    words: 'html fichier exporter export trame paquet chiffré clé usb mail importer copie hors ligne donner',
+    pc: {
+      where: 'en haut de la note, bouton {📤}',
+      steps: [
+        ['Ouvre ta note et clique sur {📤}.', 'Le bouton Partager entouré'],
+        ['Pour quelqu’un qui n’a pas Trame : {🌐 Page web}. Le fichier se télécharge.', '« Page web » entouré'],
+        ['Pour quelqu’un qui a Trame : {🔒 Paquet chiffré}.', '« Paquet chiffré » entouré'],
+        ['Choisis un mot de passe pour ce paquet, puis {Créer le partage}.', 'La fenêtre du mot de passe'],
+        ['La page web s’ouvre d’un double-clic, même sans Internet.', 'La page web ouverte dans un navigateur'],
+      ],
+    },
+    tel: {
+      where: '{⋯}, puis {📤 Partager}',
+      steps: [
+        ['Dans ta note, touche {⋯}, puis {📤 Partager}.', 'Le menu de la note, « Partager » entouré'],
+        ['Pour quelqu’un qui n’a pas Trame : {🌐 Page web}. Le fichier va dans tes téléchargements.', '« Page web » entouré'],
+        ['Pour quelqu’un qui a Trame : {🔒 Paquet chiffré}.', '« Paquet chiffré » entouré'],
+        ['Choisis un mot de passe pour ce paquet, puis {Créer le partage}.', 'La fenêtre du mot de passe'],
+        ['La page web s’ouvre dans n’importe quel navigateur.', 'La page web ouverte'],
+      ],
+    },
+    sections: [
+      { title: 'Lequel prendre ?', kind: 'table', rows: [
+        ['', 'Page web (.html)', 'Paquet (.trame)'],
+        ['Pour l’ouvrir', 'Un navigateur', 'Trame'],
+        ['Protégé', 'Non : qui a le fichier peut le lire', 'Oui, par ton mot de passe'],
+        ['Modifiable', 'Non', 'Oui, schémas compris'],
+        ['Images et schémas', 'Dans le fichier', 'Dans le fichier'],
+      ] },
+      { title: 'Ouvrir un paquet reçu', kind: 'list', rows: [
+        ['Dans Trame', '{⚙ Réglages et outils}, puis {⇪ Importer}, et choisis le fichier. Avec Trame.exe, un double-clic suffit.'],
+        ['Tes notes ne risquent rien', 'Par défaut, les notes reçues vont dans un nouveau dossier «Partage : titre».'],
+      ] },
+    ],
+    tips: [
+      ['Une photo de l’instant', 'Le fichier ne suit pas tes modifications et ne s’arrête pas à distance. Pour ça, prends un lien.'],
+      ['Plusieurs notes', 'Choisis tout un dossier en haut de la fenêtre : les liens entre les notes marchent dans le fichier.'],
+      ['Relis tes commentaires', 'Ils partent avec la note.'],
+    ],
+    trouble: [
+      ['Le mail refuse ma pièce jointe', 'Elle est trop lourde ou le {.html} est filtré. Envoie un lien, ou un PDF.'],
+      ['«Mot de passe incorrect» à l’import', 'C’est le mot de passe du paquet, pas celui du coffre. Demande-le à la personne qui l’a créé.'],
+      ['Un lien vers une autre note ne marche pas', 'Cette note n’était pas dans le partage. Refais-le avec «Cette note et les notes qu’elle cite».'],
+    ],
+    see: ['choisir-partage', 'pdf', 'envoyer-lien'],
+  },
+  {
+    id: 'pdf', theme: 'partager',
+    title: 'Faire un PDF',
+    summary: 'Pour imprimer, rendre un devoir ou archiver.',
+    words: 'imprimer impression export exporter document papier',
+    pc: {
+      where: 'en haut de la note, bouton {📤}',
+      steps: [
+        ['Ouvre ta note et clique sur {📤}.', 'Le bouton Partager entouré'],
+        ['Descends et clique sur {🖨 PDF}.', '« PDF » entouré dans la fenêtre Partager'],
+        ['La fenêtre d’impression s’ouvre. Comme imprimante, choisis «Enregistrer au format PDF», puis enregistre.'],
+      ],
+    },
+    tel: {
+      where: '{⋯}, puis {📤 Partager}',
+      steps: [
+        ['Dans ta note, touche {⋯}, puis {📤 Partager}.', 'Le menu de la note, « Partager » entouré'],
+        ['Descends et touche {🖨 PDF}.', '« PDF » entouré'],
+        ['L’écran d’impression du téléphone s’ouvre. Choisis «Enregistrer au format PDF».'],
+      ],
+    },
+    sections: [
+      { title: 'Ce que contient le PDF', kind: 'list', rows: [
+        ['Tout, même ce qui est plié', 'Les titres repliés et les blocs fermés s’impriment en entier.'],
+        ['Des liens qui marchent', 'Le sommaire et les liens entre notes mènent à la bonne page.'],
+        ['Un fond blanc', 'Même si tu utilises Trame en thème sombre.'],
+      ] },
+    ],
+    tips: [
+      ['Tout un cours en un seul PDF', 'En haut de la fenêtre, choisis «Tout le dossier».'],
+      ['Avec un sommaire', 'Ajoute {📑} dans la note avant : il donne aussi les numéros de page.'],
+      ['Portrait, paysage, marges', 'Ça se règle dans la fenêtre d’impression.'],
+    ],
+    trouble: [
+      ['Les liens du PDF ne marchent pas', 'Tu as choisi «Microsoft Print to PDF», qui les perd. Prends «Enregistrer au format PDF».'],
+      ['Rien ne s’ouvre', 'Le navigateur a bloqué la fenêtre. Autorise les fenêtres pour l’adresse de Trame et recommence.'],
+      ['Un tableau est coupé à droite', 'Passe en paysage dans la fenêtre d’impression, ou réduis l’échelle.'],
+    ],
+    see: ['page-web', 'sommaire', 'choisir-partage'],
+  },
+  // ---------- Écrire
+  {
+    id: 'commenter', theme: 'ecrire',
+    title: 'Commenter un passage',
+    summary: 'Laisse une remarque sur un bout de texte, sans le modifier.',
+    words: 'commentaire annotation remarque marge bulle noter relire',
+    pc: {
+      where: 'barre d’outils, bouton {💬}, à côté des couleurs',
+      steps: [
+        ['Sélectionne le passage, puis clique sur {💬}.', 'Un passage sélectionné et le bouton 💬 entouré'],
+        ['Écris ton commentaire et clique sur {Ajouter}.', 'La fenêtre « Commenter ce passage »'],
+        ['Le passage devient jaune, avec une petite bulle. Passe la souris dessus pour lire le commentaire.', 'Le passage jaune et son commentaire affiché'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis fais glisser la barre d’outils jusqu’à {💬}',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Appuie longuement sur un mot, étends la sélection, puis touche {💬}. Fais glisser la barre vers la gauche si tu ne le vois pas.', 'Le passage sélectionné et le bouton 💬'],
+        ['Écris ton commentaire et touche {Ajouter}.', 'La fenêtre du commentaire'],
+        ['Le passage devient jaune, avec une petite bulle.', 'Le passage commenté'],
+        ['Pour relire le commentaire, touche le passage jaune. Il s’ouvre juste dessous, même sans {✏️}.', 'Le commentaire ouvert dans une bulle, sous le passage'],
+      ],
+    },
+    sections: [
+      { title: 'Des idées pour t’en servir', kind: 'list', rows: [
+        ['Relire un cours', '«À revoir», «demander au prof», «pas compris».'],
+        ['Préparer une procédure', 'Noter ce qu’il reste à vérifier avant de la donner.'],
+        ['Garder une source', 'D’où vient ce chiffre, qui l’a dit, quand.'],
+      ] },
+    ],
+    tips: [
+      ['Corriger ou supprimer', 'Clique dans le passage, puis sur {💬}. Vide le texte pour enlever le commentaire.'],
+      ['Attention au partage', 'Tes commentaires restent dans la page web que tu exportes. Relis-les avant de l’envoyer.'],
+      ['Commentaire ou encadré ?', 'Le commentaire est discret, il se lit au passage de la souris ou au doigt. Pour une remarque visible par tous, préfère l’encadré {💡}.'],
+    ],
+    trouble: [
+      ['Le bouton 💬 est grisé', 'Il faut d’abord sélectionner du texte, ou placer le curseur dans un passage déjà commenté.'],
+      ['Au téléphone, rien ne s’ouvre quand je touche', 'Vise le texte jaune, pas la marge à côté. Un second toucher ailleurs referme la bulle.'],
+      ['Je n’ai pas la barre d’outils', 'Au téléphone, touche {✏️}. Sur ordinateur, regarde si la note est dans la corbeille ou si Trame est déjà ouverte dans un autre onglet : elle est alors en lecture seule.'],
+    ],
+    see: ['encadre', 'couleur-texte'],
+  },
+  {
+    id: 'taille-police', theme: 'ecrire',
+    title: 'Changer la taille ou la police',
+    summary: 'Pour quelques mots, ou pour toutes tes notes d’un coup.',
+    words: 'grand petit écriture caractère fonte agrandir texte police taille gros lisible',
+    pc: {
+      where: 'barre d’outils, bouton {Aa}',
+      steps: [
+        ['Sélectionne le texte, puis clique sur {Aa}.', 'Le texte sélectionné et le bouton Aa entouré'],
+        ['Choisis une taille ou une police.', 'Le menu des tailles et des polices, « Grand » entouré'],
+        ['Seul le texte choisi change.', 'Le passage agrandi dans la note'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis fais glisser la barre jusqu’à {Aa}',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Sélectionne le texte, puis touche {Aa}.', 'Le bouton Aa entouré'],
+        ['Choisis une taille ou une police.', 'Le menu des tailles et des polices'],
+        ['Seul le texte choisi change.', 'Le passage agrandi'],
+      ],
+    },
+    sections: [
+      { title: 'Ce que tu peux choisir', kind: 'list', rows: [
+        ['Tailles', 'Petit, Normal, Grand, Très grand, Énorme.'],
+        ['Polices', 'Celle de la note, Livre, Très lisible, Manuscrite ou Chasse fixe.'],
+        ['Toutes tes notes à la fois', 'En bas du menu : «Taille et police de toutes les notes…». Ce réglage reste sur cet appareil : grand sur le téléphone, normal sur le PC.'],
+      ] },
+    ],
+    tips: [
+      ['Un titre plutôt qu’un gros texte', 'Les styles Titre 1 à 4 se plient et entrent dans le sommaire. Un texte agrandi, non.'],
+      ['«Très lisible»', 'Une police pensée pour mieux distinguer les lettres qui se ressemblent.'],
+      ['Tout effacer', '{⌫A} enlève la taille, la police et les couleurs du texte choisi.'],
+    ],
+    trouble: [
+      ['Rien ne change', 'Sélectionne d’abord le texte. Sans sélection, le choix vaut pour ce que tu vas taper.'],
+      ['Tout est trop petit sur mon écran', 'Passe par «Taille et police de toutes les notes…» : tes notes ne sont pas modifiées, seulement leur affichage.'],
+    ],
+    see: ['couleur-texte', 'sommaire'],
+  },
+  {
+    id: 'couleur-texte', theme: 'ecrire',
+    title: 'Colorer ou surligner du texte',
+    summary: 'Faire ressortir un mot, au surligneur ou en couleur.',
+    words: 'couleur surligneur fluo rouge jaune stabilo texte marquer',
+    pc: {
+      where: 'barre d’outils, boutons {A} et {✎}',
+      steps: [
+        ['Sélectionne le texte. {✎} surligne, {A} colore les lettres.', 'Le texte sélectionné et le bouton Surligner entouré'],
+        ['La petite flèche {▾} à côté ouvre les couleurs.', 'La palette du surligneur ouverte'],
+        ['Le texte est surligné. Même geste avec {A} pour la couleur des lettres.', 'Un passage surligné en vert'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis fais glisser la barre jusqu’à {A} et {✎}',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Sélectionne le texte. {✎} surligne, {A} colore les lettres.', 'Le bouton Surligner entouré'],
+        ['La petite flèche {▾} à côté ouvre les couleurs.', 'La palette du surligneur ouverte'],
+        ['Le texte est surligné. Même geste avec {A}.', 'Un passage surligné'],
+      ],
+    },
+    tips: [
+      ['Plus rapide', 'Un clic sur {✎} ou {A} applique tout de suite la dernière couleur utilisée. {Ctrl+Maj+H} surligne aussi.'],
+      ['Ta propre couleur', 'Le carré au bout de la palette ouvre toutes les couleurs. Ton choix est gardé dans «Mes couleurs».'],
+      ['Changer d’avis', 'Place le curseur dans le mot coloré et choisis une autre couleur : pas besoin de le resélectionner.'],
+      ['Enlever', '{Aucune} retire le surligneur, {Auto} rend au texte sa couleur normale.'],
+    ],
+    trouble: [
+      ['«Pas de couleur dans un bloc de code»', 'Le code a ses propres couleurs. Écris ta remarque à côté, ou dans un encadré.'],
+      ['Une couleur est peu lisible en thème sombre', 'Choisis {Auto} pour le texte, et marque plutôt au surligneur.'],
+      ['Je veux colorer une case de tableau', 'C’est un autre bouton : {🎨}, dans la barre «Tableau».'],
+    ],
+    see: ['couleur-tableau', 'taille-police', 'commenter'],
+  },
+  {
+    id: 'encadre', theme: 'ecrire',
+    title: 'Ajouter un encadré',
+    summary: 'Un cadre de couleur pour une info, un avertissement ou un point validé.',
+    words: 'bulle attention info astuce validé cadre bloc important avertissement',
+    pc: {
+      where: 'barre d’outils, boutons {💡} {⚠️} {✅}',
+      steps: [
+        ['Clique dans la ligne à encadrer, puis sur {💡}, {⚠️} ou {✅}.', 'Le bouton ⚠️ entouré dans la barre d’outils'],
+        ['La ligne passe dans l’encadré.', 'La phrase dans un encadré orange'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis fais glisser la barre jusqu’à {💡} {⚠️} {✅}',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Touche la ligne à encadrer, puis {💡}, {⚠️} ou {✅}.', 'Le bouton ⚠️ entouré'],
+        ['La ligne passe dans l’encadré.', 'La phrase dans un encadré orange'],
+      ],
+    },
+    sections: [
+      { title: 'Lequel choisir ?', kind: 'list', rows: [
+        ['{💡} Info', 'Une astuce, une définition, un rappel.'],
+        ['{⚠️} Attention', 'Ce qu’il ne faut surtout pas oublier avant de continuer.'],
+        ['{✅} Validé', 'Le résultat attendu, ce qui a été testé.'],
+      ] },
+    ],
+    tips: [
+      ['Plusieurs lignes', 'Sélectionne-les toutes avant de cliquer : elles vont dans le même encadré.'],
+      ['L’enlever', 'Un second clic sur le même bouton. Le texte reste.'],
+      ['Il suit partout', 'L’encadré garde sa couleur dans le PDF, la page web et les liens.'],
+    ],
+    trouble: [
+      ['Je n’arrive pas à sortir de l’encadré', 'Va à la fin de la dernière ligne et appuie deux fois sur {Entrée}, ou clique sous l’encadré.'],
+      ['Je veux changer sa couleur', 'Reste dans l’encadré et clique sur un des deux autres boutons.'],
+    ],
+    see: ['commenter', 'plier'],
+  },
+  {
+    id: 'plier', theme: 'ecrire',
+    title: 'Plier un titre ou une partie',
+    summary: 'Cacher ce qui est long pour ne voir que l’essentiel.',
+    words: 'replier cacher déplier réduire toggle flèche masquer bloc dépliant',
+    pc: {
+      where: 'la flèche {▾} à gauche de chaque titre',
+      steps: [
+        ['Passe la souris sur un titre et clique sur la flèche {▾}.', 'La flèche à gauche du titre, entourée'],
+        ['Tout se replie jusqu’au titre suivant. Les «…» rappellent qu’il y a une suite.', 'Le titre replié, suivi de trois points'],
+      ],
+    },
+    tel: {
+      where: 'la flèche {▾} à gauche de chaque titre, même sans {✏️}',
+      steps: [
+        ['Touche la flèche {▾} à gauche du titre.', 'La flèche à gauche du titre, entourée'],
+        ['Tout se replie jusqu’au titre suivant. Touche encore pour rouvrir.', 'Le titre replié'],
+      ],
+    },
+    sections: [
+      { title: 'Plier autre chose qu’un titre', kind: 'list', rows: [
+        ['Quelques lignes', 'Sélectionne-les et clique sur {▸} dans la barre d’outils. La première ligne reste visible.'],
+        ['Une image ou un schéma', 'Clique dessus, puis {▴ Replier}. Il ne reste qu’une ligne.'],
+        ['Toute la note', '{Ctrl+K}, puis {/tout-replier} ou {/tout-deplier}.'],
+      ] },
+    ],
+    tips: [
+      ['Réviser un cours', 'Mets la question en première ligne d’un bloc {▸} et la réponse dessous. Ouvre-le pour vérifier.'],
+      ['C’est gardé', 'Ce que tu plies reste plié, sur tous tes appareils.'],
+      ['Rien n’est caché aux autres', 'Le PDF, la page web et les liens montrent tout.'],
+    ],
+    trouble: [
+      ['Je n’ai pas de flèche', 'Elle n’existe que pour les vrais titres. Choisis {Titre 1} à {Titre 4} dans la liste {Texte} de la barre d’outils.'],
+      ['Le pliage s’arrête trop tôt', 'Il va jusqu’au prochain titre de même niveau. Mets les sous-parties en titre plus petit.'],
+      ['Un passage a disparu', 'Il est sans doute sous un titre plié. {/tout-deplier} montre tout.'],
+    ],
+    see: ['sommaire', 'encadre'],
+  },
+  {
+    id: 'image', theme: 'ecrire',
+    title: 'Placer une image et l’annoter',
+    summary: 'La coller, la réduire, la centrer et lui donner une légende.',
+    words: 'photo capture écran taille légende annoter centrer redimensionner coller insérer',
+    pc: {
+      where: '{Ctrl+V} pour coller, puis clique sur l’image',
+      steps: [
+        ['Colle ta capture, puis clique dessus. La barre «Image» apparaît : choisis une largeur.', 'La barre Image, « 50 % » entouré'],
+        ['Place-la à gauche, au centre ou à droite, puis clique sur {💬 Légende}.', 'Le bouton Légende entouré, l’image réduite et centrée'],
+        ['L’image est à sa place, avec son texte.', 'L’image centrée et sa légende'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis touche l’image',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Touche l’image. La barre «Image» apparaît : choisis une largeur.', 'La barre Image, « 50 % » entouré'],
+        ['Fais glisser la barre : centre l’image, puis touche {💬 Légende}.', 'Le bouton Légende entouré'],
+        ['L’image est à sa place, avec son texte.', 'L’image centrée et sa légende'],
+      ],
+    },
+    sections: [
+      { title: 'Mettre une image dans une note', kind: 'list', rows: [
+        ['Une capture d’écran', '{Ctrl+V} juste après l’avoir prise.'],
+        ['Un fichier', 'Glisse-le dans la note, ou clique sur {🖼}.'],
+        ['Une photo au téléphone', 'Touche {✏️}, puis {🖼} dans la barre.'],
+      ] },
+    ],
+    tips: [
+      ['Dessiner dessus', '{✏️ Annoter} ouvre l’image dans le dessin : flèches, cadres, texte. L’original n’est pas perdu, tu peux y revenir.'],
+      ['À la souris', 'Tire le point bleu en bas à droite de l’image pour choisir la taille exacte.'],
+      ['Une longue capture', '{▴ Replier} la réduit à une ligne.'],
+    ],
+    trouble: [
+      ['La barre «Image» n’apparaît pas', 'Clique sur l’image elle-même. Au téléphone, touche d’abord {✏️}.'],
+      ['Mon image est floue chez la personne', 'Elle lit la version allégée d’un lien direct. Garde Trame ouverte, ou envoie un lien Drive.'],
+      ['Mon coffre devient lourd', 'Les images pèsent le plus. Réduire leur largeur ne change que l’affichage : supprime celles qui ne servent plus.'],
+    ],
+    see: ['schema', 'plier', 'lien-drive'],
+  },
+  {
+    id: 'titres', theme: 'ecrire',
+    title: 'Faire des titres et des listes',
+    summary: 'Avec la barre d’outils, ou en tapant un signe au début de la ligne.',
+    words: 'titre liste puce numero numerote case cocher tache citation markdown raccourci gras italique barre separateur',
+    pc: {
+      where: 'dans la barre d’outils, liste {Texte}',
+      steps: [
+        ['Clique dans la ligne, puis ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
+        ['Choisis {Titre 2}. La ligne devient un titre.', 'La ligne est devenue un titre'],
+        ['Pour une liste, tape un tiret et une espace. Chaque Entrée ajoute un point, deux Entrée arrêtent la liste.', 'Une liste à puces sous le texte'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis liste {Texte} dans la barre',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Touche la ligne, puis ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
+        ['Choisis {Titre 2}. La ligne devient un titre.', 'La ligne est devenue un titre'],
+        ['Pour une liste, tape un tiret et une espace.', 'Une liste à puces sous le texte'],
+      ],
+    },
+    sections: [
+      { title: 'À taper au début d’une ligne', kind: 'table', rows: [
+        ['Tu tapes', 'Tu obtiens'],
+        ['{#} à {####} puis espace', 'Un titre, du plus grand au plus petit'],
+        ['{-} puis espace', 'Une liste à puces'],
+        ['{1.} puis espace', 'Une liste numérotée'],
+        ['{[]} puis espace', 'Une case à cocher'],
+        ['{>} puis espace', 'Une citation'],
+        ['{---}', 'Une ligne de séparation'],
+        ['{| Nom | IP |} puis Entrée', 'Un tableau avec ces titres'],
+      ] },
+      { title: 'À taper dans le texte', kind: 'table', rows: [
+        ['Tu tapes', 'Tu obtiens'],
+        ['{**mot**}', 'Gras'],
+        ['{*mot*}', 'Italique'],
+        ['{~~mot~~}', 'Barré'],
+        ['{==mot==}', 'Surligné'],
+        ['{[[}', 'Un lien vers une autre note'],
+      ] },
+    ],
+    tips: [
+      ['Au clavier', '{Ctrl+Maj+1} à {Ctrl+Maj+4} pour les titres, {Ctrl+Maj+0} pour revenir au texte.'],
+      ['Toute la liste', '{F1} affiche tous les raccourcis de Trame.'],
+      ['De vrais titres', 'Ils se plient, et ils forment le sommaire de la note.'],
+    ],
+    trouble: [
+      ['Le signe reste affiché', 'Il faut être tout au début de la ligne, et taper l’espace après.'],
+      ['Un raccourci fait autre chose', 'Certains navigateurs gardent des touches pour eux. Dans Vivaldi, autorise les raccourcis du site à passer en premier.'],
+    ],
+    see: ['plier', 'sommaire', 'tache-date'],
+  },
+  {
+    id: 'remplacer', theme: 'ecrire',
+    title: 'Chercher et remplacer un mot',
+    summary: 'Changer un nom partout dans la note, en une fois.',
+    words: 'remplacer chercher trouver mot nom partout ctrl f ctrl h corriger',
+    pc: {
+      where: 'dans la note, {Ctrl+H}',
+      steps: [
+        ['Fais {Ctrl+H} et tape le mot à trouver. Trame le surligne partout.', 'La barre de recherche, trois résultats surlignés'],
+        ['Tape le nouveau mot en dessous, puis {Tout remplacer}.', '« Tout remplacer » entouré'],
+        ['C’est changé partout dans la note.', 'Le texte avec le nouveau nom'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis {🔎} et {⇄}',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Touche {🔎} en haut, puis {⇄} pour ouvrir le remplacement.', 'Le bouton ⇄ entouré'],
+        ['Tape le mot à trouver.', 'Trois résultats surlignés'],
+        ['Tape le nouveau mot, puis {Tout remplacer}.', '« Tout remplacer » entouré'],
+        ['C’est changé partout dans la note.', 'Le texte avec le nouveau nom'],
+      ],
+    },
+    tips: [
+      ['Un par un', '{Remplacer} change le mot en cours et passe au suivant.'],
+      ['Être plus précis', '{Aa} respecte les majuscules, {« »} cherche le mot entier : «port» ne trouve plus «rapport».'],
+      ['Tu regrettes ?', '{Ctrl+Z} annule tout le remplacement.'],
+    ],
+    trouble: [
+      ['Je veux chercher dans toutes mes notes', 'Là, c’est la recherche de la liste, ou {Ctrl+Maj+F}. Le remplacement se fait dans une seule note à la fois.'],
+    ],
+    see: ['chercher', 'palette'],
+  },
+  // ---------- Tableaux
+  {
+    id: 'couleur-tableau', theme: 'tableaux',
+    title: 'Changer la couleur d’un tableau',
+    summary: 'Colore une case, une ligne ou tout le tableau.',
+    words: 'couleurs cellule case fond ligne colonne en-tête colorer',
+    pc: {
+      where: 'clique dans un tableau, la barre «Tableau» apparaît avec {🎨}',
+      steps: [
+        ['Fais glisser la souris sur les cases à colorer. Pour une seule case, clique dedans.', 'La première ligne du tableau est sélectionnée'],
+        ['Dans la barre «Tableau», clique sur {🎨}.', 'Le bouton 🎨 entouré dans la barre Tableau'],
+        ['Choisis une couleur.', 'La palette ouverte, le bleu entouré'],
+        ['Toutes les cases choisies changent de fond.', 'Le tableau avec sa première ligne bleue'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, touche une case, puis {🎨} dans la barre «Tableau»',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Touche une case du tableau, puis fais glisser la barre «Tableau» jusqu’à {🎨}.', 'Le bouton 🎨 entouré dans la barre Tableau'],
+        ['Choisis une couleur.', 'La palette de couleurs, le bleu entouré'],
+        ['La case change de fond. Recommence pour les autres.', 'Une case bleue dans le tableau'],
+      ],
+    },
+    sections: [
+      { title: 'Que veux-tu colorer ?', kind: 'list', rows: [
+        ['Une ligne', 'Fais glisser de la première à la dernière case de la ligne.'],
+        ['Une colonne', 'Fais glisser de haut en bas.'],
+        ['Tout le tableau', 'Fais glisser d’un coin à l’autre.'],
+        ['Juste les titres', '{En-tête ligne} et {En-tête col.} leur donnent un fond discret, sans choisir de couleur.'],
+        ['Le texte, pas la case', 'Utilise {A} dans la barre d’outils du haut.'],
+      ] },
+    ],
+    tips: [
+      ['Un code simple', 'Vert pour validé, orange à vérifier, rouge bloquant : trois couleurs suffisent.'],
+      ['Ta propre couleur', 'Le carré à droite de la palette ouvre toutes les couleurs. Trame garde ton choix dans «Mes couleurs».'],
+      ['Revenir en arrière', '{Aucune} enlève la couleur, et {Ctrl+Z} annule la dernière.'],
+    ],
+    trouble: [
+      ['Je ne vois pas la barre «Tableau»', 'Elle n’apparaît que si le curseur est dans une case. Clique dans le tableau.'],
+      ['Une seule case a changé', 'Seules les cases sélectionnées prennent la couleur. Fais glisser la souris sur toutes les cases avant de cliquer sur {🎨}.'],
+      ['Une couleur est trop vive en thème sombre', 'Le texte s’adapte : foncé sur une case claire, clair sur une case foncée. Si le fond te gêne, choisis une teinte plus sombre avec le carré à droite de la palette.'],
+    ],
+    see: ['lignes-colonnes', 'fusionner', 'couleur-texte'],
+  },
+  {
+    id: 'lignes-colonnes', theme: 'tableaux',
+    title: 'Créer un tableau et l’agrandir',
+    summary: 'Ajouter ou enlever des lignes et des colonnes.',
+    words: 'insérer créer supprimer rangée ajouter ligne colonne tableau nouveau',
+    pc: {
+      where: '{▦} pour créer, puis la barre «Tableau»',
+      steps: [
+        ['Place le curseur où tu le veux et clique sur {▦}. Tu obtiens un tableau de 3 sur 3.', 'Le bouton ▦ entouré'],
+        ['Écris, et passe d’une case à l’autre avec {Tab}. {↓＋} ajoute une ligne sous celle où tu es.', 'Le bouton ↓＋ entouré dans la barre Tableau'],
+        ['{→＋} ajoute une colonne à droite.', 'Le bouton →＋ entouré'],
+        ['Le tableau a grandi.', 'Le tableau avec une ligne et une colonne de plus'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis {▦}, puis la barre «Tableau»',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Fais glisser la barre jusqu’à {▦} et touche-le.', 'Le bouton ▦ entouré'],
+        ['Touche une case. {↓＋} ajoute une ligne dessous.', 'Le bouton ↓＋ entouré'],
+        ['{→＋} ajoute une colonne à droite.', 'Le bouton →＋ entouré'],
+        ['Le tableau a grandi.', 'Le tableau agrandi'],
+      ],
+    },
+    sections: [
+      { title: 'Tous les boutons', kind: 'list', rows: [
+        ['{↑＋} {↓＋}', 'Une ligne au-dessus, une ligne en dessous.'],
+        ['{←＋} {→＋}', 'Une colonne à gauche, une colonne à droite.'],
+        ['{−ligne} {−col.}', 'Supprime celle où se trouve le curseur.'],
+        ['{🗑 Tableau}', 'Supprime tout le tableau.'],
+      ] },
+    ],
+    tips: [
+      ['Le plus rapide', 'Dans la dernière case, {Tab} crée une nouvelle ligne.'],
+      ['Largeur des colonnes', 'Place la souris sur le trait entre deux colonnes et tire.'],
+      ['Aligner', 'Les boutons à droite de la barre alignent le contenu des cases, en largeur et en hauteur.'],
+    ],
+    trouble: [
+      ['J’ai supprimé la mauvaise ligne', '{Ctrl+Z} la remet.'],
+      ['Le tableau dépasse de l’écran du téléphone', 'C’est normal : fais-le glisser de côté avec le doigt.'],
+      ['Je ne peux pas écrire sous le tableau', 'Clique juste en dessous, dans la zone vide de la note.'],
+    ],
+    see: ['couleur-tableau', 'fusionner'],
+  },
+  {
+    id: 'fusionner', theme: 'tableaux',
+    title: 'Fusionner des cases, centrer un tableau',
+    summary: 'Réunir plusieurs cases en une, et placer le tableau au milieu.',
+    words: 'cellules scinder aligner milieu réunir regrouper centrer séparer',
+    pc: {
+      where: 'barre «Tableau», boutons {⊞ Fusionner} et {⇔ Centrer}',
+      steps: [
+        ['Fais glisser la souris sur les cases à réunir, puis clique sur {⊞ Fusionner}.', 'Deux cases sélectionnées et le bouton Fusionner entouré'],
+        ['Elles ne font plus qu’une. Les textes sont gardés, l’un sous l’autre.', 'Les deux cases réunies'],
+        ['Pour placer le tableau au milieu de la page, clique dedans puis sur {⇔ Centrer}.', 'Le bouton Centrer entouré'],
+      ],
+    },
+    tel: { none: 'Fusionner demande de sélectionner plusieurs cases, ce qui se fait à la souris. Ouvre la note sur un ordinateur : le résultat s’affichera bien sur ton téléphone. {⇔ Centrer} et {⊟ Scinder} marchent, eux, au téléphone.' },
+    tips: [
+      ['Revenir en arrière', 'Clique dans la case fusionnée, puis sur {⊟ Scinder}.'],
+      ['Un titre sur toute la largeur', 'Fusionne la première ligne, puis centre son texte.'],
+      ['Centrer change la largeur', 'Le tableau prend la largeur de son contenu. Un second clic sur {⇔ Centrer} le remet sur toute la page.'],
+    ],
+    trouble: [
+      ['«Fusionner» est grisé', 'Il faut au moins deux cases sélectionnées. Pars de l’intérieur d’une case et fais glisser jusqu’à la suivante.'],
+      ['Je veux centrer le texte, pas le tableau', 'Utilise les boutons d’alignement, à droite dans la barre «Tableau».'],
+      ['Le tableau centré a l’air petit', 'Tire le trait entre deux colonnes pour les élargir.'],
+    ],
+    see: ['lignes-colonnes', 'couleur-tableau'],
+  },
+  // ---------- S’organiser
+  {
+    id: 'lier-notes', theme: 'organiser',
+    title: 'Relier deux notes',
+    summary: 'Un lien qui t’emmène à une autre note, et qui la suit si elle bouge.',
+    words: 'lien lier liens crochets autre note relier wiki graphe',
+    pc: {
+      where: 'tape {[[} n’importe où dans ta note',
+      steps: [
+        ['Tape {[[} : Trame propose tes notes.', 'La liste des notes sous les deux crochets'],
+        ['Continue avec quelques lettres du titre, puis choisis la note avec {Entrée} ou un clic.', 'La note « Plan d’adressage du labo » proposée'],
+        ['Le lien est posé. Un clic dessus ouvre la note.', 'Le lien vers la note, entouré'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis tape {[[} dans ta note',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Tape {[[} : Trame propose tes notes.', 'La liste des notes'],
+        ['Écris quelques lettres du titre et touche la bonne note.', 'La note proposée'],
+        ['Le lien est posé. Touche-le pour ouvrir la note.', 'Le lien dans la note'],
+      ],
+    },
+    sections: [
+      { title: 'À quoi ça sert ?', kind: 'list', rows: [
+        ['Une note de départ', 'Fais une note «Cours réseau» avec un lien vers chaque chapitre.'],
+        ['Ne pas tout recopier', 'Dans chaque procédure, un lien vers le plan d’adressage au lieu d’une copie qui vieillit.'],
+        ['Partager un ensemble', 'Dans {📤}, «Cette note et les notes qu’elle cite» envoie tout d’un coup, liens compris.'],
+      ] },
+    ],
+    tips: [
+      ['Créer la note au passage', 'Si elle n’existe pas encore, choisis «＋ Créer la note» en bas de la liste.'],
+      ['Renomme sans crainte', 'Le lien vise la note elle-même. Il tient même si tu changes son titre ou son dossier.'],
+      ['Vois tous tes liens', '{Alt+G} ouvre le graphe : chaque note est un point, chaque lien un trait.'],
+      ['Revenir', '{Alt+←}, ou la flèche en haut de la note, ramène à la note d’avant.'],
+    ],
+    trouble: [
+      ['La liste s’est fermée', 'Efface les crochets et retape {[[}. {Échap} la ferme aussi.'],
+      ['Je ne trouve pas les crochets au clavier', 'Sur un clavier français, fais {AltGr+5} deux fois. Le bouton {📝} de la barre d’outils les tape pour toi.'],
+      ['Le lien est rouge et barré', 'La note a été supprimée. Si elle est encore dans la corbeille, restaure-la et le lien remarche.'],
+    ],
+    see: ['chercher', 'sommaire'],
+  },
+  {
+    id: 'chercher', theme: 'organiser',
+    title: 'Retrouver une note',
+    summary: 'Quelques mots suffisent, même mal écrits.',
+    words: 'recherche rechercher trouver perdu mot chercher filtrer retrouver remplacer',
+    pc: {
+      where: 'le champ «Rechercher» en haut de la liste, ou {Ctrl+Maj+F}',
+      steps: [
+        ['Clique dans «Rechercher».', 'Le champ de recherche entouré'],
+        ['Tape quelques mots, dans l’ordre que tu veux. Ici, «passrele» trouve bien «passerelle».', 'Le résultat malgré la faute de frappe'],
+        ['Ouvre la note : les mots trouvés sont surlignés.', 'La note ouverte, le mot surligné'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis le champ «Rechercher»',
+      steps: [
+        ['Dans la liste des notes, touche «Rechercher».', 'Le champ de recherche entouré'],
+        ['Tape quelques mots. Les petites fautes sont acceptées.', 'Le résultat malgré la faute de frappe'],
+        ['Ouvre la note : les flèches passent d’un mot trouvé au suivant.', 'La note ouverte, le mot surligné'],
+      ],
+    },
+    sections: [
+      { title: 'Chercher plus précisément', kind: 'list', rows: [
+        ['{"routage statique"}', 'La phrase exacte, entre guillemets.'],
+        ['{vlan -cisco}', 'Avec «vlan», mais sans «cisco».'],
+        ['{dossier:labo}', 'Seulement dans ce dossier.'],
+        ['{titre:plan}', 'Seulement dans les titres.'],
+        ['{#examen}', 'Les notes qui contiennent ce mot-clé.'],
+      ] },
+    ],
+    tips: [
+      ['Aller vite à une note', '{Ctrl+K}, quelques lettres du titre, {Entrée}.'],
+      ['Dans la note ouverte', '{Ctrl+F} cherche, {Ctrl+H} remplace.'],
+      ['Il cherche aussi dans', 'Le texte de tes schémas et des pages PDF importées.'],
+    ],
+    trouble: [
+      ['Ma note n’apparaît pas', 'Vérifie qu’un dossier n’est pas sélectionné : choisis «Toutes les notes». Regarde aussi «Aussi dans la corbeille» sous les résultats.'],
+      ['Trop de résultats', 'Ajoute un mot, ou une phrase entre guillemets.'],
+      ['Le mot est dans une photo', 'Trame ne lit pas le texte des images. Ajoute une légende avec les bons mots.'],
+    ],
+    see: ['lier-notes', 'corbeille'],
+  },
+  {
+    id: 'tache-date', theme: 'organiser',
+    title: 'Mettre une date à une tâche',
+    summary: 'Coche ce qui est fait, et vois ce qui arrive bientôt.',
+    words: 'tâches todo échéance rappel calendrier à faire case cocher date agenda',
+    pc: {
+      where: 'tape {[]} en début de ligne, ou le bouton {☑}',
+      steps: [
+        ['Tape {[]} puis un espace : une case apparaît. Écris la tâche et ajoute {📅} suivi de la date.', 'Une tâche avec sa date dans la note'],
+        ['Clique sur {Trame}, en haut à gauche, pour ouvrir le tableau de bord.', 'Le logo Trame entouré'],
+        ['La tâche est dans «À faire», avec les autres tâches de toutes tes notes.', 'Le widget « À faire » avec la tâche'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis {☑} dans la barre, ou tape {[]}',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Tape {[]} puis un espace : une case apparaît. Écris la tâche et ajoute {📅} suivi de la date.', 'Une tâche avec sa date'],
+        ['Dans la liste, touche {Trame} pour ouvrir le tableau de bord.', 'Le logo Trame entouré'],
+        ['La tâche est dans «À faire», avec les autres tâches de toutes tes notes.', 'Le widget « À faire »'],
+      ],
+    },
+    sections: [
+      { title: 'Sans taper le 📅', kind: 'list', rows: [
+        ['Depuis «À faire»', 'Écris la tâche en haut du widget, choisis la date dans le petit calendrier, puis {Entrée}.'],
+        ['Depuis n’importe où', '{Ctrl+K}, puis {/tache}.'],
+        ['Depuis le calendrier', 'Clique sur un jour pour y ajouter une tâche.'],
+      ] },
+      { title: 'Les dates comprises', kind: 'list', rows: [
+        ['{📅 28/12/2026}', 'La plus sûre.'],
+        ['{📅 28/12}', 'Cette année. Pour une date lointaine, écris aussi l’année.'],
+        ['{📅 2026-12-28}', 'Marche aussi.'],
+      ] },
+    ],
+    tips: [
+      ['Cocher depuis le tableau de bord', 'La case se coche aussi dans la note.'],
+      ['En retard', 'La date passe en rouge.'],
+      ['Taper 📅 sous Windows', '{Win+.} ouvre les emojis, puis tape «calendrier».'],
+    ],
+    trouble: [
+      ['Ma tâche n’est pas dans «À faire»', 'Il faut une vraie case à cocher, pas une puce. Clique sur {☑}. Les tâches déjà cochées n’y sont plus.'],
+      ['Trame ne m’a pas prévenu', 'Elle n’envoie pas de rappel. Ouvre le tableau de bord pour voir ce qui arrive.'],
+      ['La date reste dans le texte', 'C’est normal : c’est elle que Trame lit. Tu peux la changer à la main.'],
+    ],
+    see: ['modele', 'chercher'],
+  },
+  {
+    id: 'sommaire', theme: 'organiser',
+    title: 'Ajouter un sommaire',
+    summary: 'La liste cliquable de tes titres, toujours à jour.',
+    words: 'table des matières titres plan sommaire numéroté chapitre',
+    pc: {
+      where: 'barre d’outils, bouton {📑}',
+      steps: [
+        ['Place le curseur où tu veux le sommaire, puis clique sur {📑}.', 'Le bouton Sommaire entouré'],
+        ['Il se remplit avec tes titres. Un clic sur une ligne y mène.', 'Le sommaire numéroté dans la note'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis {📑} vers la fin de la barre',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Place le curseur, puis fais glisser la barre jusqu’à {📑}.', 'Le bouton Sommaire entouré'],
+        ['Il se remplit avec tes titres. En lecture, touche une ligne pour y aller.', 'Le sommaire numéroté'],
+      ],
+    },
+    tips: [
+      ['Tu n’as rien à entretenir', 'Ajoute, renomme ou déplace un titre : le sommaire suit.'],
+      ['Sans rien ajouter à la note', '{📑} en haut de la note ouvre le sommaire à côté du texte.'],
+      ['Dans le PDF', 'Il est cliquable et donne les numéros de page.'],
+    ],
+    trouble: [
+      ['Mon sommaire est vide', 'Il faut de vrais titres : choisis {Titre 1}, {Titre 2} ou {Titre 3} dans la liste {Texte}. Un texte en gras ne compte pas.'],
+      ['Un titre n’y est pas', 'Le Titre 4 n’est pas repris. Passe-le en Titre 3.'],
+      ['Les numéros sont décalés', 'Un titre a sans doute sauté un niveau, par exemple un Titre 3 juste après un Titre 1.'],
+    ],
+    see: ['plier', 'pdf'],
+  },
+  {
+    id: 'modele', theme: 'organiser',
+    title: 'Réutiliser une note comme modèle',
+    summary: 'Une fiche type, avec des cases à remplir à chaque fois.',
+    words: 'template gabarit fiche type modèle réutiliser copier dupliquer compte rendu',
+    pc: {
+      where: '{Ctrl+K}, puis {/modele}',
+      steps: [
+        ['Clique sur {⌘ Ctrl+K} en bas de la liste.', 'Le bouton Ctrl+K entouré'],
+        ['Tape {/modele}, puis {Entrée}.', 'La commande /modele dans la palette'],
+        ['Choisis un modèle. Trame en fournit cinq.', 'Les modèles proposés, « Fiche équipement » entouré'],
+        ['Remplis les cases. Ce que tu laisses vide se complétera plus tard.', 'Les champs à remplir'],
+        ['La note est prête.', 'La fiche du switch, déjà remplie'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {🔍 Chercher}, puis {/modele}',
+      steps: [
+        ['Dans la liste, touche {🔍 Chercher}.', 'Le bouton Chercher entouré'],
+        ['Tape {/modele}, puis touche la commande.', 'La commande /modele'],
+        ['Choisis un modèle.', '« Fiche équipement » entouré'],
+        ['Remplis les cases, puis {Créer la note}.', 'Les champs à remplir'],
+        ['La note est prête.', 'La fiche remplie'],
+      ],
+    },
+    sections: [
+      { title: 'Créer ton propre modèle', kind: 'list', rows: [
+        ['Pars d’une de tes notes', 'Ouvre-la, {Ctrl+K}, puis {/enregistrer-modele}. Ta note ne bouge pas, une copie va dans le dossier «Modèles».'],
+        ['Mets des trous', 'Remplace ce qui change par un mot entre accolades : {{hôte}}, {{salle=B204}} pour une valeur d’avance, {{état=En cours|Fait}} pour un choix.'],
+        ['Laisse faire Trame', '{{date}}, {{heure}} et {{jour}} se remplissent seuls.'],
+      ] },
+    ],
+    tips: [
+      ['Personnaliser un modèle fourni', 'Le crayon {✎} sur sa carte en fait une copie à toi.'],
+      ['Ranger tout seul', 'En haut d’un modèle, choisis le dossier où iront les notes créées.'],
+      ['Aller droit au but', '{/modele fiche} ouvre directement celui qui correspond.'],
+    ],
+    trouble: [
+      ['Je ne retrouve pas mon modèle', 'Regarde dans le dossier «Modèles». Une note déplacée ailleurs n’est plus un modèle.'],
+      ['Il reste des {mots} dans ma note', 'Ce sont les cases laissées vides. Remplace-les à la main.'],
+      ['J’ai modifié le modèle, mes anciennes notes n’ont pas changé', 'C’est voulu : chaque note créée est indépendante.'],
+    ],
+    see: ['tache-date', 'commande'],
+  },
+  {
+    id: 'dossiers', theme: 'organiser',
+    title: 'Ranger dans des dossiers',
+    summary: 'Créer des dossiers et des sous-dossiers, y déplacer ses notes.',
+    words: 'dossier sous-dossier ranger classer deplacer renommer supprimer arborescence epingler favori',
+    pc: {
+      where: 'à gauche, le {＋} à côté de «Dossiers»',
+      steps: [
+        ['Clique sur le {＋} à côté de «Dossiers».', 'Le bouton ＋ entouré'],
+        ['Donne un nom, puis {Créer}.', 'La fenêtre « Nouveau dossier »'],
+        ['Pour un sous-dossier, fais un clic droit sur le dossier, puis {📁 Nouveau sous-dossier…}.', 'Le menu du dossier, « Nouveau sous-dossier » entouré'],
+        ['Le sous-dossier est rangé dessous. La petite flèche le plie.', '« VLAN » sous « Réseau »'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis le {＋} à côté de «Dossiers»',
+      steps: [
+        ['Touche le {＋} à côté de «Dossiers».', 'Le bouton ＋ entouré'],
+        ['Donne un nom, puis {Créer}. «Réseau / VLAN» crée le sous-dossier du même coup.', 'La fenêtre « Nouveau dossier »'],
+        ['Touche un dossier : tu vois ses notes, et les boutons pour ajouter dedans, renommer ou supprimer.', 'Un dossier choisi, avec ses boutons'],
+      ],
+    },
+    tips: [
+      ['Déplacer une note', 'Sur PC, choisis son dossier en haut de la note, ou fais-la glisser. Au téléphone : {⋯}, puis {📁 Changer de dossier…}.'],
+      ['La garder en haut', '{📌} épingle la note en tête de liste.'],
+      ['Trop de désordre ?', 'L’assistant peut proposer un plan de rangement, que tu coches avant qu’il ne bouge quoi que ce soit.'],
+    ],
+    trouble: [
+      ['Impossible de supprimer un dossier', 'Il faut qu’il soit vide. Déplace ou supprime d’abord ses notes.'],
+      ['Mon sous-dossier a disparu', 'Son dossier parent est plié. Clique sur la petite flèche.'],
+    ],
+    see: ['explorateur', 'ia-ranger', 'chercher'],
+  },
+  {
+    id: 'palette', theme: 'organiser',
+    title: 'Tout faire au clavier',
+    summary: 'Une seule barre pour ouvrir une note ou lancer une action.',
+    words: 'palette ctrl k ctrl p raccourci clavier commande barre ouvrir vite slash',
+    pc: {
+      where: '{Ctrl+K}, ou le bouton en bas de la liste',
+      steps: [
+        ['Clique sur {⌘ Ctrl+K}, ou fais le raccourci. Depuis le texte d’une note, c’est {Ctrl+P}.', 'Le bouton Ctrl+K entouré'],
+        ['Tape un bout du titre, puis Entrée pour ouvrir la note.', 'Deux notes proposées pour « adres »'],
+        ['Tape {/} pour les actions : thème, calendrier, sauvegarde…', 'L’action /theme proposée'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis {🔍 Chercher}',
+      steps: [
+        ['Touche {🔍 Chercher}, en bas de la liste.', 'Le bouton Chercher entouré'],
+        ['Tape un bout du titre, puis touche la note.', 'Deux notes proposées pour « adres »'],
+        ['Tape {/} pour les actions.', 'L’action /theme proposée'],
+      ],
+    },
+    sections: [
+      { title: 'Quelques actions utiles', kind: 'table', rows: [
+        ['Tu tapes', 'Ce que ça fait'],
+        ['{/theme}', 'Ouvre l’apparence'],
+        ['{/jour}', 'Ouvre la note du jour'],
+        ['{/agenda}', 'Ouvre le calendrier'],
+        ['{/largeur}', 'Change la largeur du texte'],
+        ['{/ranger}', 'Propose un rangement avec l’IA'],
+        ['{/nouveautes}', 'Montre ce qui a changé dans Trame'],
+      ] },
+    ],
+    tips: [
+      ['Créer au passage', 'Si aucune note ne porte ce titre, la dernière ligne propose de la créer.'],
+      ['Une question sur Trame', 'Tape-la sans {/}, par exemple «couleur tableau» : la fiche d’aide est proposée sous tes notes.'],
+    ],
+    trouble: [
+      ['Mon action n’apparaît pas', 'Commence par {/}. Sans lui, la barre cherche dans tes notes et dans les fiches d’aide.'],
+      ['Ctrl+K me demande une adresse web', 'Tu es dans le texte d’une note, où {Ctrl+K} pose un lien. Fais {Ctrl+P}.'],
+    ],
+    see: ['chercher', 'titres'],
+  },
+  {
+    id: 'raccourcis', theme: 'organiser',
+    title: 'Tous les raccourcis clavier',
+    summary: 'Tous les raccourcis du clavier, et la saisie rapide.',
+    words: 'raccourci raccourcis clavier touche f1 ctrl alt saisie rapide azerty markdown',
+    sections: [
+      { title: 'Les plus utiles', kind: 'table', rows: [
+        ['Tu fais', 'Ce que ça fait'],
+        ['{F1}', 'La liste complète, dans Trame'],
+        ['{Ctrl+Alt+N}', 'Nouvelle note'],
+        ['{Ctrl+K}', 'Ouvrir une note, ou une action avec {/}'],
+        ['{Ctrl+Maj+F}', 'Chercher dans toutes les notes'],
+        ['{Ctrl+F}', 'Chercher dans la note'],
+        ['{Ctrl+Z}', 'Annuler'],
+        ['{Ctrl+L}', 'Verrouiller Trame'],
+        ['{Alt+D}', 'Nouveau dessin'],
+        ['{Alt+O}', 'Outils réseau'],
+      ] },
+      { title: 'En tapant dans la note', kind: 'table', rows: [
+        ['Tu tapes', 'Tu obtiens'],
+        ['{##} puis espace', 'Un titre'],
+        ['{-} puis espace', 'Une liste'],
+        ['{[]} puis espace', 'Une case à cocher'],
+        ['{[[}', 'Un lien vers une autre note'],
+        ['{```} puis {Entrée}', 'Un bloc de code'],
+      ] },
+    ],
+    tips: [
+      ['Au téléphone', 'Les raccourcis au clavier n’existent pas, mais la saisie rapide marche : {-} puis espace fait une liste.'],
+    ],
+    trouble: [
+      ['Un raccourci ouvre autre chose', 'Ton navigateur l’utilise déjà. {F1} explique comment lui rendre la priorité à Trame.'],
+    ],
+    see: ['palette', 'titres', 'aide'],
+  },
+  {
+    id: 'tableau-bord', theme: 'organiser',
+    title: 'Composer son tableau de bord',
+    summary: 'La page d’accueil de Trame, avec ce qui te sert chaque jour.',
+    words: 'tableau de bord accueil widget page demarrage dashboard raccourcis personnaliser',
+    pc: {
+      where: 'clique sur le nom {Trame}, en haut à gauche',
+      steps: [
+        ['Clique sur {Trame}, à côté du logo.', 'Le nom Trame entouré'],
+        ['Ton tableau de bord s’ouvre.', 'Le tableau de bord avec la recherche et les raccourcis'],
+        ['Clique sur {✎ Modifier}.', 'Le bouton Modifier entouré'],
+        ['Tout en bas, ajoute un widget, par exemple {🧮 Calcul IP}.', 'La liste des widgets, « Calcul IP » entouré'],
+        ['Les petits boutons de chaque widget le déplacent, l’agrandissent ou l’enlèvent. {✓ Terminer} pour finir.', 'Les boutons d’un widget entourés'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis le nom {Trame}',
+      steps: [
+        ['Touche {Trame}, à côté du logo.', 'Le nom Trame entouré'],
+        ['Ton tableau de bord s’ouvre.', 'Le tableau de bord'],
+        ['Touche {✎ Modifier}.', 'Le bouton Modifier entouré'],
+        ['Tout en bas, ajoute un widget.', 'La liste des widgets, « Calcul IP » entouré'],
+        ['Les petits boutons de chaque widget le déplacent, l’agrandissent ou l’enlèvent. {✓ Terminer} pour finir.', 'Les boutons d’un widget entourés'],
+      ],
+    },
+    sections: [
+      { title: 'Les widgets', kind: 'list', rows: [
+        ['Pour reprendre', 'Recherche, raccourcis, notes récentes, notes épinglées.'],
+        ['Pour s’organiser', 'À faire, calendrier, note du jour.'],
+        ['Pour le réseau', 'Calcul IP et commandes à variables.'],
+        ['Pour surveiller', 'L’état de ton coffre et de la synchro, et le graphe.'],
+      ] },
+    ],
+    tips: [
+      ['S’ouvrir dessus', 'Pendant la modification, «À l’ouverture» choisit ce que Trame affiche au démarrage.'],
+      ['Plusieurs tableaux', '{＋ Tableau} en crée un autre, par exemple un pour les cours et un pour le travail.'],
+      ['Tout remettre', '{Disposition d’origine} revient au tableau du début.'],
+    ],
+    trouble: [
+      ['Je n’ai pas de tableau de bord', 'Son module est coupé. Rallume-le dans {⚙ Réglages et outils}, {🧩 Modules}.'],
+    ],
+    see: ['calendrier', 'modules', 'apparence'],
+  },
+  {
+    id: 'calendrier', theme: 'organiser',
+    title: 'Se servir du calendrier',
+    summary: 'Poser une tâche sur un jour, ouvrir la note du jour.',
+    words: 'calendrier agenda date jour journal note du jour echeance rappel planning',
+    pc: {
+      where: 'sur le tableau de bord, widget {📅 Calendrier}',
+      steps: [
+        ['Sur le tableau de bord, clique sur un jour.', 'Le 28 décembre entouré'],
+        ['Choisis {＋ Tâche ce jour-là}.', '« Tâche ce jour-là » entouré'],
+        ['Écris la tâche, puis {Ajouter}.', 'La fenêtre de la tâche'],
+        ['Le jour porte une marque, et la tâche est dans la note «À faire».', 'Le calendrier avec la tâche du 28'],
+      ],
+    },
+    tel: {
+      where: 'sur le tableau de bord, plus bas',
+      steps: [
+        ['Sur le tableau de bord, touche un jour.', 'Le 28 décembre entouré'],
+        ['Choisis {＋ Tâche ce jour-là}.', '« Tâche ce jour-là » entouré'],
+        ['Écris la tâche, puis {Ajouter}.', 'La fenêtre de la tâche'],
+        ['Le jour porte une marque, et la tâche est dans la liste «À faire».', 'Le calendrier avec la tâche du 28'],
+      ],
+    },
+    tips: [
+      ['La note du jour', '{📅 Note de ce jour} ouvre une page à cette date, rangée dans «Journal». Pratique pour un journal de stage.'],
+      ['Depuis n’importe où', '{Ctrl+K}, puis {/jour} pour aujourd’hui ou {/agenda} pour le calendrier.'],
+      ['Depuis une note', 'Une tâche avec une date dans n’importe quelle note apparaît aussi dans le calendrier.'],
+    ],
+    trouble: [
+      ['Est-ce que Trame me prévient ?', 'Non, il n’y a pas de notification. Les tâches se voient dans le calendrier et dans «À faire».'],
+    ],
+    see: ['tache-date', 'tableau-bord', 'modele'],
+  },
+  {
+    id: 'graphe', theme: 'organiser',
+    title: 'Voir les liens entre ses notes',
+    summary: 'Une carte de tes notes, reliées comme tu les as reliées.',
+    words: 'graphe carte liens reseau de notes visualiser relation obsidian',
+    pc: {
+      where: '{Alt+G}, ou {🕸 Graphe} sur le tableau de bord',
+      steps: [
+        ['Sur le tableau de bord, clique sur {🕸 Graphe}. Ou {Alt+G} depuis n’importe où.', 'Le raccourci Graphe entouré'],
+        ['Chaque point est une note, chaque trait un lien. Clique sur un point pour ouvrir la note.', 'Le graphe des notes'],
+        ['{Autour de la note} garde seulement les notes proches de celle que tu lis.', 'Le choix entre tout le carnet et autour de la note'],
+      ],
+    },
+    tel: {
+      where: '{🕸 Graphe}, sur le tableau de bord',
+      steps: [
+        ['Sur le tableau de bord, touche {🕸 Graphe}.', 'Le raccourci Graphe entouré'],
+        ['Chaque point est une note, chaque trait un lien. Touche un point pour ouvrir la note.', 'Le graphe des notes'],
+        ['{Autour de la note} garde seulement les notes proches.', 'Le choix entre tout le carnet et autour de la note'],
+      ],
+    },
+    tips: [
+      ['Une couleur par dossier', 'Le bouton {⚙} du graphe règle les couleurs et ce qui s’affiche.'],
+      ['Se déplacer', 'Fais glisser le fond pour bouger, la molette pour zoomer.'],
+      ['Trouver les oubliées', 'Un point tout seul est une note reliée à rien.'],
+    ],
+    trouble: [
+      ['Mon graphe est vide de traits', 'Il faut des liens entre tes notes. Tape {[[} dans une note, puis le titre d’une autre.'],
+    ],
+    see: ['lier-notes', 'explorateur'],
+  },
+  {
+    id: 'explorateur', theme: 'organiser',
+    title: 'Trier beaucoup de notes d’un coup',
+    summary: 'Une grande vue de ton coffre, pour en déplacer dix à la fois.',
+    words: 'explorateur plusieurs notes selection deplacer masse trier grille apercu supprimer lot',
+    pc: {
+      where: 'bouton {🗂} à côté de Nouvelle note, ou {Alt+E}',
+      steps: [
+        ['Clique sur {🗂}, à côté de «Nouvelle note».', 'Le bouton 🗂 entouré'],
+        ['Clique sur une note, puis {Ctrl} et clic sur les autres. La barre du haut propose de les déplacer, de les épingler ou de les jeter.', 'Deux notes sélectionnées et la barre d’actions'],
+      ],
+    },
+    tel: { none: 'L’explorateur n’existe que sur PC. Au téléphone, déplace tes notes une par une : dans la note, {⋯}, puis {📁 Changer de dossier…}.' },
+    tips: [
+      ['Toute une série', 'Clique sur la première, puis {Maj} et clic sur la dernière.'],
+      ['Glisser', 'Fais glisser la sélection sur un dossier, à gauche.'],
+      ['Voir sans ouvrir', '{👁 Aperçu} montre la note choisie à côté.'],
+    ],
+    trouble: [
+      ['J’ai jeté trop de notes', 'Elles sont dans la corbeille, tu peux les remettre.'],
+    ],
+    see: ['dossiers', 'ia-ranger', 'corbeille'],
+  },
+  {
+    id: 'fenetres', theme: 'organiser',
+    title: 'Ouvrir deux notes côte à côte',
+    summary: 'Lire un cours sur un écran, écrire sur l’autre. Avec Trame.exe.',
+    words: 'fenetre separee en meme temps deux notes cote a cote double ecran detacher plusieurs notes ouvertes multi',
+    pc: {
+      where: 'clic droit sur une note de la liste, ou bouton {⧉} en haut de la note',
+      steps: [
+        ['Clic droit sur la note, puis {Ouvrir dans une nouvelle fenêtre}.', 'Le menu de la note, « Ouvrir dans une nouvelle fenêtre » entouré'],
+        ['La note a sa propre fenêtre. Place-la à côté de Trame, ou sur ton deuxième écran, et recommence pour en ouvrir d’autres.', 'Trame à gauche, une note dans sa fenêtre à droite'],
+        ['Pour la remettre dans Trame, clique sur {↙ Ramener dans Trame}, en haut à droite de sa fenêtre.', 'Le bouton « Ramener dans Trame » entouré'],
+      ],
+    },
+    tel: { none: 'Un téléphone n’affiche qu’une note à la fois. Pour passer de l’une à l’autre, touche {←}, en haut de la note.' },
+    tips: [
+      ['La retrouver', 'Une note n’est ouverte qu’à un seul endroit. Si tu la redemandes, sa fenêtre revient devant.'],
+      ['Côte à côte', 'Avec {Windows} et une flèche, chaque fenêtre prend la moitié de l’écran.'],
+      ['Fermer Trame', 'Les notes détachées restent ouvertes quand tu fermes la fenêtre principale.'],
+    ],
+    trouble: [
+      ['Je ne vois pas ⧉', 'Les fenêtres séparées existent seulement dans Trame.exe, pas dans le navigateur.'],
+      ['Tout s’est verrouillé', 'C’est normal : Trame verrouille toutes les fenêtres ensemble. Un seul déverrouillage suffit.'],
+    ],
+    see: ['installer', 'lier-notes'],
+  },
+  // ---------- Schémas et réseau
+  {
+    id: 'schema', theme: 'schemas',
+    title: 'Dessiner un schéma réseau',
+    summary: 'Pose tes équipements, relie-les, et garde leurs adresses avec le dessin.',
+    words: 'dessin réseau équipement ip routeur switch câble liaison interface',
+    pc: {
+      where: 'barre d’outils, bouton {✏️}, ou {Alt+D}',
+      steps: [
+        ['Clique sur {✏️} pour ouvrir le dessin.', 'Le bouton ✏️ entouré dans la barre d’outils'],
+        ['Ouvre les icônes, choisis un équipement, puis clique dans la feuille pour le poser.', 'Les icônes réseau, le switch entouré'],
+        ['Remplis sa fiche : son nom, et une ligne par interface avec son adresse.', 'La fiche du switch SW-BUREAU'],
+        ['Choisis {／}, puis tire un trait d’un équipement à l’autre.', 'Le switch relié à un PC'],
+        ['Clique sur {✓ Terminer}.', 'Le bouton Terminer entouré'],
+        ['Le schéma est dans ta note.', 'Le schéma fini dans la note'],
+      ],
+    },
+    tel: {
+      where: '{✏️} en haut, puis {✏️} dans la barre d’outils',
+      steps: [
+        ['Passe en modification, puis fais glisser la barre jusqu’à {✏️} Dessin.', 'Le bouton ✏️ Dessin entouré'],
+        ['Ouvre les icônes, choisis un équipement, puis touche la feuille pour le poser.', 'Les icônes réseau, le switch entouré'],
+        ['Remplis sa fiche : son nom et ses interfaces.', 'La fiche du switch'],
+        ['Choisis {／}, puis tire un trait d’un équipement à l’autre.', 'Le switch relié à un PC'],
+        ['Touche {✓ Terminer}.', 'Le bouton Terminer entouré'],
+        ['Le schéma est dans ta note.', 'Le schéma fini dans la note'],
+      ],
+    },
+    sections: [
+      { title: 'Bien remplir la fiche d’un équipement', kind: 'list', rows: [
+        ['Une ligne par interface', '{＋ Interface} en ajoute une : pratique pour un routeur avec plusieurs réseaux.'],
+        ['Ce qui s’affiche sur le dessin', 'Les cases cochées, comme le nom et l’IP. Le reste est gardé sans encombrer le schéma.'],
+        ['Une note liée', 'Rattache l’équipement à sa fiche complète dans Trame.'],
+      ] },
+    ],
+    tips: [
+      ['Le modifier plus tard', 'Double-clique sur le schéma dans ta note : il se rouvre avec tous ses équipements.'],
+      ['Fais vérifier tes adresses', 'Le bouton {✔} signale les IP en double et les machines hors réseau.'],
+      ['Un tableau d’adressage gratuit', '{📤}, puis «Ajouter le tableau sous le schéma» : Trame le remplit avec tes équipements.'],
+      ['Gagne du temps', '{Ctrl+Entrée} termine le dessin.'],
+    ],
+    trouble: [
+      ['Le câble ne suit pas l’équipement', 'Commence et finis le trait sur les icônes, pas à côté. Il reste alors accroché quand tu les déplaces.'],
+      ['Je veux noter les ports sur le câble', 'Double-clique sur la liaison et indique l’interface de chaque côté, par exemple Gi0/1 et eth0.'],
+      ['Tout est trop petit', 'Appuie sur {0} pour tout voir. Une fois dans la note, le schéma est recadré sur ce que tu as dessiné.'],
+      ['Je ne trouve pas l’icône', 'Tape son nom dans la recherche, en haut des icônes.'],
+    ],
+    see: ['verifier-ip', 'commande'],
+  },
+  {
+    id: 'verifier-ip', theme: 'schemas',
+    title: 'Vérifier les adresses d’un schéma',
+    summary: 'Trame repère les IP en double et les machines hors réseau.',
+    words: 'ip adresse vérifier contrôle erreur double doublon passerelle masque vlan adressage plan',
+    pc: {
+      where: 'dans le dessin, bouton {✔}',
+      steps: [
+        ['Dans ton schéma, le bouton {✔} montre en rouge le nombre de problèmes. Clique dessus.', 'Le bouton ✔ entouré avec un compteur rouge'],
+        ['Chaque ligne dit quel équipement et pourquoi. Clique sur une ligne pour aller à l’équipement.', 'La liste : IP en double entre deux PC'],
+        ['Ouvre sa fiche d’un double-clic et corrige l’adresse.', 'L’adresse corrigée dans la fiche'],
+        ['Vérifie de nouveau : tout est bon.', '« Aucun problème détecté »'],
+      ],
+    },
+    tel: {
+      where: 'dans le dessin, bouton {✔}',
+      steps: [
+        ['Dans ton schéma, touche {✔}. Le chiffre rouge compte les problèmes.', 'Le bouton ✔ entouré avec un compteur rouge'],
+        ['Chaque ligne dit quel équipement et pourquoi.', 'La liste des problèmes'],
+        ['Ouvre la fiche de l’équipement et corrige l’adresse.', 'L’adresse corrigée'],
+        ['Vérifie de nouveau : tout est bon.', '« Aucun problème détecté »'],
+      ],
+    },
+    sections: [
+      { title: 'Ce que Trame contrôle', kind: 'list', rows: [
+        ['Les doublons', 'Même IP, même nom ou même adresse MAC sur deux équipements.'],
+        ['Les adresses interdites', 'L’adresse du réseau ou celle de diffusion donnée à une machine.'],
+        ['Les voisins qui ne se parlent pas', 'Deux équipements reliés, dans des réseaux différents.'],
+        ['Les passerelles', 'Hors du réseau de la machine, ou absentes du schéma.'],
+        ['Les VLAN', 'Un trunk d’un côté et un accès de l’autre.'],
+      ] },
+    ],
+    tips: [
+      ['Les ❗ sur le dessin', 'Ils marquent les équipements concernés. Une case, dans la même fenêtre, les masque.'],
+      ['Ça ne bloque rien', 'Tu peux terminer le dessin même avec des erreurs, si c’est voulu.'],
+      ['Calculer un réseau', '{🧰} dans la barre d’outils ouvre le calcul IP et le découpage en sous-réseaux.'],
+    ],
+    trouble: [
+      ['Il ne signale rien alors que c’est faux', 'Trame ne contrôle que ce qui est rempli. Vérifie que l’adresse et le masque sont bien dans la fiche.'],
+      ['Il signale un faux problème', 'C’est peut-être voulu, comme une IP partagée entre deux serveurs. Ignore la ligne.'],
+    ],
+    see: ['schema', 'commande'],
+  },
+  {
+    id: 'commande', theme: 'schemas',
+    title: 'Remplir une commande à trous',
+    summary: 'Écris ta config une fois, puis change seulement le port, le VLAN ou le nom.',
+    words: 'variable variables générer cisco config script copier accolades modèle',
+    pc: {
+      where: 'en haut d’un bloc de code, bouton {▶ Générer}',
+      steps: [
+        ['Dans un bloc de code, mets entre accolades ce qui change : {{vlan}}, {{interface}}…', 'Un bloc Cisco avec trois variables entre accolades'],
+        ['Clique sur {▶ Générer}.', 'Le bouton Générer entouré'],
+        ['Remplis les cases. La commande complète se construit dessous : {📋 Copier la commande}.', 'Les trois cases remplies et la commande complète'],
+      ],
+    },
+    tel: {
+      where: 'en haut d’un bloc de code, bouton {▶ Générer}, sans passer par {✏️}',
+      steps: [
+        ['La commande est dans un bloc de code, avec entre accolades ce qui change.', 'Un bloc Cisco avec trois variables'],
+        ['Touche {▶ Générer}.', 'Le bouton Générer entouré'],
+        ['Remplis les cases, puis touche {📋 Copier la commande}.', 'Les cases remplies et la commande complète'],
+      ],
+    },
+    sections: [
+      { title: 'Écrire une bonne commande', kind: 'list', rows: [
+        ['Créer le bloc de code', 'Tape trois accents graves {```} en début de ligne, ou {Ctrl+Alt+C}. Choisis le langage en haut du bloc.'],
+        ['Propose une valeur', '{{masque=255.255.255.0}} remplit la case d’avance.'],
+        ['Propose un choix', '{{proto=tcp|udp}} affiche une liste.'],
+        ['Le même mot deux fois', 'Trame ne demande qu’une fois et remplit partout.'],
+      ] },
+    ],
+    tips: [
+      ['Sans taper d’accolades', 'Sélectionne un texte du bloc, comme une IP, puis clique sur {{ } Variable}.'],
+      ['Tes réponses restent', 'Les cases gardent leurs valeurs jusqu’à ce que tu fermes Trame. Pratique pour configurer dix ports de suite.'],
+      ['Ta bibliothèque de commandes', '{🧩} ou {Alt+M} range tes commandes préférées, à remplir depuis n’importe quelle note.'],
+    ],
+    trouble: [
+      ['Je n’ai pas le bouton ▶ Générer', 'Il apparaît si le bloc de code contient au moins une variable entre accolades.'],
+      ['Trame me demande quelque chose qui n’est pas à remplir', 'Ouvre «Ce qui est à remplir» dans la fenêtre et décoche-le. Ton choix est gardé dans la note.'],
+      ['Il reste des <noms> dans la commande copiée', 'Ce sont les cases laissées vides. Trame te dit lesquelles au moment de copier.'],
+    ],
+    see: ['schema', 'modele'],
+  },
+  {
+    id: 'outils-reseau', theme: 'schemas',
+    title: 'Calculer des sous-réseaux',
+    summary: 'Masque, plage, découpage et VLSM, puis le résultat dans la note.',
+    words: 'calcul ip masque cidr vlsm sous-reseau ports osi tcp broadcast plage hotes wildcard decouper',
+    pc: {
+      where: 'bouton {🧰} de la barre, ou {Alt+O}',
+      steps: [
+        ['Dans ta note, clique sur {🧰}.', 'Le bouton Outils réseau entouré'],
+        ['Tape une adresse. Masque, réseau, broadcast et plage s’affichent aussitôt.', 'Le calcul pour 192.168.50.0/24'],
+        ['Pour des sous-réseaux de tailles différentes, ouvre {📐 VLSM}.', 'L’onglet VLSM entouré'],
+        ['Donne le réseau de départ, puis un besoin par ligne : un nom et un nombre d’hôtes.', 'Trois besoins et leur plan'],
+        ['Clique sur {📥 Insérer dans la note}.', 'Le bouton Insérer entouré'],
+        ['Le plan est dans ta note, en vrai tableau.', 'Le plan VLSM dans la note'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis {🧰} dans la barre',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Fais défiler la barre, puis touche {🧰}.', 'Le bouton Outils réseau entouré'],
+        ['Tape une adresse. Masque, réseau, broadcast et plage s’affichent aussitôt.', 'Le calcul pour 192.168.50.0/24'],
+        ['Pour des tailles différentes, ouvre {📐 VLSM}.', 'L’onglet VLSM entouré'],
+        ['Donne le réseau, puis un besoin par ligne.', 'Trois besoins et leur plan'],
+        ['Touche {📥 Insérer dans la note}.', 'Le bouton Insérer entouré'],
+        ['Le plan est dans ta note.', 'Le plan VLSM dans la note'],
+      ],
+    },
+    sections: [
+      { title: 'Les cinq onglets', kind: 'list', rows: [
+        ['Calcul IP', 'Une adresse et son masque, plus un découpage en sous-réseaux égaux.'],
+        ['VLSM', 'Un plan d’adressage avec des tailles différentes.'],
+        ['Ports', 'Le numéro d’un service, ou le service d’un numéro.'],
+        ['OSI / TCP-IP', 'Les couches et leurs protocoles.'],
+        ['Masques CIDR', 'Le tableau des masques et du nombre d’hôtes.'],
+      ] },
+    ],
+    tips: [
+      ['Toujours sous la main', 'Ajoute le widget {🧮 Calcul IP} à ton tableau de bord.'],
+    ],
+    trouble: [
+      ['Le réseau est trop petit', 'La somme des besoins dépasse la place. Pars d’un réseau plus grand, par exemple un /23.'],
+    ],
+    see: ['schema', 'verifier-ip', 'bibliotheque'],
+  },
+  {
+    id: 'bibliotheque', theme: 'schemas',
+    title: 'Se faire une bibliothèque de commandes',
+    summary: 'Tes commandes habituelles, avec des trous à remplir.',
+    words: 'bibliotheque commandes variables modeles cisco vlan ssh powershell script copier reutiliser',
+    pc: {
+      where: 'bouton {🧩} de la barre, ou {Alt+M}',
+      steps: [
+        ['Clique sur {🧩}.', 'Le bouton Commandes entouré'],
+        ['Choisis un modèle, par exemple «VLAN + port en accès».', 'Le modèle entouré dans la liste'],
+        ['Remplis les cases. Le résultat s’écrit en dessous.', 'Les cases remplies et la configuration'],
+        ['{📋 Copier}, ou {📥 Insérer dans la note}.', 'Le bouton Copier entouré'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis {🧩} dans la barre',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Fais défiler la barre, puis touche {🧩}.', 'Le bouton Commandes entouré'],
+        ['Choisis un modèle.', 'Le modèle entouré dans la liste'],
+        ['Remplis les cases.', 'Les cases remplies'],
+        ['Plus bas, {📋 Copier} ou {📥 Insérer dans la note}.', 'Le bouton Copier entouré'],
+      ],
+    },
+    tips: [
+      ['Créer la tienne', '{＋ Nouveau}, puis écris la commande avec les trous entre accolades : {ping ⦃adresse⦄}.'],
+      ['Depuis une note', 'Sélectionne une commande, ouvre {🧩}, puis {＋ Depuis la sélection}. Sur un bloc de code, {⚡ En commande} fait pareil.'],
+      ['La garder dans la note', '{📌 Dans la note, à remplir} pose la commande avec ses trous, à remplir chaque fois.'],
+    ],
+    trouble: [
+      ['J’ai des accolades en trop dans mon script', 'Trame prend un mot entre accolades pour un trou. Regarde l’aperçu avant d’enregistrer.'],
+    ],
+    see: ['commande', 'bloc-code', 'outils-reseau'],
+  },
+  {
+    id: 'bloc-code', theme: 'schemas',
+    title: 'Mettre du code en couleurs',
+    summary: 'Un bloc à part, coloré selon le langage, avec un bouton pour copier.',
+    words: 'code bloc script bash powershell cisco python coloration copier terminal commande',
+    pc: {
+      where: 'dans la note, tape trois accents graves',
+      steps: [
+        ['Sur une ligne vide, tape trois accents graves et le langage, puis Entrée. Par exemple {```bash}.', 'Les trois accents graves suivis de bash'],
+        ['Colle ton code. Tu peux changer de langage en haut du bloc.', 'Le choix du langage entouré'],
+        ['{⧉ Copier} prend tout le bloc, sans rien sélectionner.', 'Le bouton Copier entouré'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis tape trois accents graves',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Sur une ligne vide, tape trois accents graves et le langage, puis Entrée.', 'Les trois accents graves suivis de bash'],
+        ['Colle ton code. Tu peux changer de langage en haut du bloc.', 'Le choix du langage entouré'],
+        ['{⧉ Copier} prend tout le bloc.', 'Le bouton Copier entouré'],
+      ],
+    },
+    tips: [
+      ['Sans accent grave', 'Au téléphone, la liste {Texte} propose aussi {Code}.'],
+      ['Un trou à remplir', 'Sélectionne une valeur, puis {{ } Variable}. {▶ Générer} demandera la valeur et donnera la commande finie.'],
+      ['Un mot seulement', 'Dans une phrase, entoure le mot d’un accent grave de chaque côté.'],
+    ],
+    trouble: [
+      ['Les couleurs ne vont pas', 'Choisis le langage toi-même au lieu de laisser Trame deviner.'],
+      ['Je n’arrive pas à sortir du bloc', 'Clique sous le bloc, ou descends avec la flèche du bas.'],
+    ],
+    see: ['commande', 'bibliotheque', 'titres'],
+  },
+  {
+    id: 'config-schema', theme: 'schemas',
+    title: 'Tirer une configuration du schéma',
+    summary: 'Le schéma connaît tes interfaces : il peut écrire le début de la config.',
+    words: 'configuration config generer cisco debian windows powershell interface routeur switch depuis schema',
+    pc: {
+      where: 'dans le dessin, double-clic sur un appareil, puis {⚙ Config}',
+      steps: [
+        ['Ouvre ton schéma d’un double-clic, puis double-clique sur le routeur, le switch ou le serveur. Donne-lui un nom et remplis sa première interface.', 'La fiche du routeur : nom, interface, adresse et masque'],
+        ['Ajoute les autres avec {＋ Interface}, puis clique sur {⚙ Config}.', 'Deux interfaces remplies, le bouton Config entouré'],
+        ['Choisis le système en haut, relis, puis {Copier}.', 'La configuration Cisco écrite par Trame, le bouton Copier entouré'],
+      ],
+    },
+    tel: {
+      where: 'dans le dessin, touche deux fois un appareil, puis {⚙ Config}',
+      steps: [
+        ['Ouvre ton schéma, puis touche deux fois le routeur, le switch ou le serveur. Donne-lui un nom et remplis sa première interface.', 'La fiche du routeur'],
+        ['Ajoute les autres avec {＋ Interface}. Descends, puis touche {⚙ Config}.', 'Deux interfaces remplies, le bouton Config entouré'],
+        ['Choisis le système, relis, puis {Copier}.', 'La configuration écrite par Trame, le bouton Copier entouré'],
+      ],
+    },
+    sections: [
+      { title: 'Pour quels systèmes ?', kind: 'table', rows: [
+        ['Système', 'Ce que tu obtiens'],
+        ['Cisco IOS', 'Les interfaces d’un routeur ou d’un switch'],
+        ['Linux Debian', 'Le fichier {/etc/network/interfaces}'],
+        ['Windows', 'Les commandes PowerShell'],
+      ] },
+    ],
+    tips: [
+      ['Vérifie avant', 'Le contrôle des adresses du schéma signale les doublons et les masques différents.'],
+      ['Garde-la avec la note', 'Colle la configuration dans un bloc de code, sous le schéma.'],
+    ],
+    trouble: [
+      ['Il manque des lignes', 'C’est un point de départ, pas une configuration prête à envoyer. Relis-la et complète le routage, les mots de passe et la sécurité.'],
+    ],
+    see: ['schema', 'verifier-ip', 'bloc-code'],
+  },
+  // ---------- Importer
+  {
+    id: 'capturer', theme: 'importer',
+    title: 'Garder une page web',
+    summary: 'La page devient une note, avec ses images, lisible hors ligne.',
+    words: 'capturer page web article site clipper garder hors ligne lien favori importer internet',
+    pc: {
+      where: 'bouton {📥} à côté de Nouvelle note',
+      steps: [
+        ['Clique sur {📥}, à côté de «Nouvelle note».', 'Le bouton Capturer entouré'],
+        ['Colle l’adresse de la page, puis {📥 Capturer}.', 'Le bouton Capturer entouré à côté de l’adresse'],
+        ['Si le site bloque, copie la page ({Ctrl+A}, {Ctrl+C}), puis colle-la dans le cadre.', 'Le cadre pour coller une page entouré'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis {📥}',
+      steps: [
+        ['Touche {📥}, à côté de «Nouvelle note».', 'Le bouton Capturer entouré'],
+        ['Colle l’adresse de la page, puis {📥 Capturer}.', 'Le bouton Capturer entouré'],
+        ['Si le site bloque, copie le texte de la page et colle-le dans le cadre.', 'Le cadre pour coller une page entouré'],
+      ],
+    },
+    tips: [
+      ['Où est ma page ?', 'Dans le dossier «Web», avec l’adresse d’origine en haut. Tu peux la modifier et la commenter comme une autre note.'],
+      ['Seulement un passage', 'Copie ce qui t’intéresse et colle-le directement dans ta note : la mise en forme suit.'],
+    ],
+    trouble: [
+      ['La capture ne marche pas', 'Dans un navigateur, beaucoup de sites refusent. Colle la page dans le cadre, ou utilise Trame.exe.'],
+      ['Il manque des morceaux', 'Les vidéos, les menus et les parties réservées aux abonnés ne sont pas repris.'],
+    ],
+    see: ['word-pdf', 'commenter', 'ia-note'],
+  },
+  {
+    id: 'word-pdf', theme: 'importer',
+    title: 'Importer un document Word',
+    summary: 'Le texte, les titres, les tableaux et les images deviennent modifiables.',
+    words: 'word docx document importer ouvrir office fichier convertir',
+    pc: {
+      where: '{📥}, puis {📝 Document Word (.docx)}',
+      steps: [
+        ['Clique sur {📥}, puis {📝 Document Word (.docx)}. Choisis ton fichier.', 'Le bouton Document Word entouré'],
+        ['Le document est devenu une note.', 'La note avec son titre et son tableau'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {📥}, puis {📝 Document Word (.docx)}',
+      steps: [
+        ['Touche {📥}, puis {📝 Document Word (.docx)}. Choisis ton fichier.', 'Le bouton Document Word entouré'],
+        ['Le document est devenu une note.', 'La note avec son titre et son tableau'],
+      ],
+    },
+    sections: [
+      { title: 'Quel fichier, quel résultat ?', kind: 'table', rows: [
+        ['Fichier', 'Dans Trame'],
+        ['Word (.docx)', 'Une note que tu modifies normalement'],
+        ['PDF, en pages', 'Une image par page, à annoter'],
+        ['PDF, en texte', 'Le texte seul, à modifier'],
+        ['Autre fichier', 'Une pièce jointe qui s’ouvre d’un clic'],
+      ] },
+    ],
+    tips: [
+      ['Ton fichier ne bouge pas', 'Trame en fait une copie. L’original reste comme il est.'],
+    ],
+    trouble: [
+      ['C’est un vieux fichier .doc', 'Ouvre-le dans Word ou LibreOffice et enregistre-le en {.docx}.'],
+      ['La mise en page a changé', 'Trame reprend le contenu, pas les marges ni les colonnes. Pour garder l’allure exacte, passe par un PDF en pages.'],
+    ],
+    see: ['inserer-pdf', 'dossier-entier'],
+  },
+  {
+    id: 'inserer-pdf', theme: 'importer',
+    title: 'Mettre un PDF dans une note',
+    summary: 'Ses pages dans ta note, à surligner et à annoter.',
+    words: 'pdf inserer annoter surligner pages cours joindre piece jointe texte',
+    pc: {
+      where: 'bouton {📄} de la barre',
+      steps: [
+        ['Place-toi où tu veux le PDF, puis clique sur {📄} et choisis le fichier.', 'Le bouton Insérer un PDF entouré'],
+        ['Choisis les pages, puis {🖼 Pages (annotables)}.', '« Pages (annotables) » entouré'],
+        ['Les pages sont dans la note, avec le PDF d’origine à côté.', 'La note avec la page du PDF'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis {📄} dans la barre',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Fais défiler la barre, touche {📄} et choisis le fichier.', 'Le bouton Insérer un PDF entouré'],
+        ['Choisis les pages, puis {🖼 Pages (annotables)}.', '« Pages (annotables) » entouré'],
+        ['Les pages sont dans la note.', 'La note avec la page du PDF'],
+      ],
+    },
+    sections: [
+      { title: 'Pages, texte ou pièce jointe ?', kind: 'list', rows: [
+        ['Pages (annotables)', 'Pour un cours ou un schéma à surligner. Double-clique sur une page pour dessiner dessus.'],
+        ['Texte', 'Pour reprendre et modifier le contenu.'],
+        ['Joindre seulement', 'Pour garder le fichier à portée, sans l’afficher.'],
+      ] },
+    ],
+    tips: [
+      ['Pas tout le document', 'Écris {1-5, 8} pour prendre les pages 1 à 5 et la page 8.'],
+      ['Sur un gros PDF', 'Baisse la netteté des pages : la note reste légère.'],
+    ],
+    trouble: [
+      ['Le mode texte ne donne rien', 'Le PDF est sûrement un scan, donc des photos de pages. Prends {Pages (annotables)}.'],
+    ],
+    see: ['image', 'pdf', 'word-pdf'],
+  },
+  {
+    id: 'dossier-entier', theme: 'importer',
+    title: 'Importer tout un dossier',
+    summary: 'Tes cours rangés sur le PC, ou un coffre Obsidian, avec les sous-dossiers.',
+    words: 'dossier entier importer masse obsidian markdown md plusieurs fichiers cours migrer',
+    pc: {
+      where: 'en haut de la liste, bouton {📥}, puis {📁 Un dossier entier}',
+      steps: [
+        ['Clique sur {📥}, à droite de «Nouvelle note».', 'Le bouton Capturer entouré'],
+        ['Choisis {📁 Un dossier entier}, puis ton dossier.', '« Un dossier entier » entouré'],
+        ['Lis le résumé : ce que Trame va créer, et ce qu’elle laisse de côté. Choisis aussi quoi faire des PDF. Rien n’est encore fait.', 'Le résumé avant l’import'],
+        ['{Importer}. Tes dossiers arrivent tels quels, avec leurs sous-dossiers.', 'Le dossier importé et ses sous-dossiers dans la liste'],
+      ],
+    },
+    tel: { none: 'Un téléphone ne sait pas donner un dossier entier à une page web. Fais l’import sur ton PC : les notes arriveront ici par la synchro.' },
+    sections: [
+      { title: 'Ce qui est repris', kind: 'table', rows: [
+        ['Fichier', 'Dans Trame'],
+        ['Word, texte, Markdown', 'Une note modifiable'],
+        ['PDF', 'Selon ton choix'],
+        ['Images', 'Regroupées dans une note «Images»'],
+        ['Le reste', 'Joint dans une note «Fichiers»'],
+        ['Les sous-dossiers', 'Les mêmes, dans Trame'],
+      ] },
+    ],
+    tips: [
+      ['Pendant l’import', 'Tu peux continuer à écrire, et l’arrêter quand tu veux : ce qui est déjà importé reste.'],
+      ['Recommencer sans doublon', 'Si tu réimportes le même dossier, ce qui est déjà là est ignoré. Une case propose de reprendre les fichiers modifiés depuis.'],
+      ['Tes fichiers ne bougent pas', 'Trame les lit et en fait des copies.'],
+    ],
+    trouble: [
+      ['Un fichier manque', 'Au-dessus de 100 Mo, un fichier est laissé de côté. Le résumé le dit.'],
+    ],
+    see: ['dossiers', 'word-pdf', 'autre-appareil'],
+  },
+  // ---------- Assistant IA
+  {
+    id: 'ia-brancher', theme: 'assistant',
+    title: 'Brancher l’assistant',
+    summary: 'Trame se sert de ton compte IA, ou d’une IA gratuite sur ton PC.',
+    words: 'ia intelligence artificielle claude openai chatgpt ollama cle api brancher configurer gratuit abonnement prix',
+    pc: {
+      where: 'bouton {✨} de la barre, ou {Alt+I}',
+      steps: [
+        ['Clique sur {✨}.', 'Le bouton Assistant entouré'],
+        ['La première fois, clique sur {Réglages}.', 'Le bouton Réglages entouré'],
+        ['Choisis ton fournisseur.', 'Les réglages de l’IA'],
+        ['Colle ta clé, puis {Tester et lister les modèles}. Si c’est bon, {Enregistrer}.', 'Le bouton Tester entouré'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis {✨} dans la barre',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Fais défiler la barre jusqu’au bout, puis touche {✨}.', 'Le bouton Assistant entouré'],
+        ['La première fois, touche {Réglages}.', 'Le bouton Réglages entouré'],
+        ['Choisis ton fournisseur.', 'Les réglages de l’IA'],
+        ['Colle ta clé, puis {Tester et lister les modèles}. Si c’est bon, {Enregistrer}.', 'Le bouton Tester entouré'],
+      ],
+    },
+    sections: [
+      { title: 'Lequel choisir ?', kind: 'table', rows: [
+        ['', 'Ce qu’il faut', 'Prix'],
+        ['Claude', 'Une clé créée sur {console.anthropic.com}', 'À l’usage'],
+        ['OpenAI', 'Une clé créée sur {platform.openai.com}', 'À l’usage'],
+        ['Claude Code', 'Trame.exe, et Claude Code installé et connecté sur le PC', 'Ton abonnement'],
+        ['Ollama', 'Ollama lancé sur ton PC', 'Gratuit'],
+      ] },
+      { title: 'Où vont mes notes ?', kind: 'list', rows: [
+        ['Ce qui part', 'Seulement ce que tu demandes de traiter, directement de Trame vers le fournisseur choisi.'],
+        ['La clé', 'Elle est rangée dans ton coffre chiffré et suit tes appareils.'],
+        ['Rien ne sort du PC', 'C’est possible avec Ollama.'],
+      ] },
+    ],
+    tips: [
+      ['Pas envie d’IA ?', 'Coupe le module dans {⚙ Réglages et outils}, {🧩 Modules}. Le bouton disparaît.'],
+    ],
+    trouble: [
+      ['J’ai un abonnement, mais on me demande de payer', 'L’abonnement à Claude ou à ChatGPT ne donne pas de clé. Avec Claude, passe par Claude Code dans Trame.exe.'],
+      ['Ollama ne répond pas', 'Il doit être lancé et accepter Trame : règle la variable {OLLAMA_ORIGINS} sur {*}, puis relance-le.'],
+    ],
+    see: ['ia-note', 'ia-questions', 'modules'],
+  },
+  {
+    id: 'ia-note', theme: 'assistant',
+    title: 'Faire travailler l’IA sur une note',
+    summary: 'Résumer, améliorer, faire une fiche de révision ou un quiz.',
+    words: 'ia resume resumer ameliorer corriger fiche revision quiz expliquer rediger tuto captures schema orthographe',
+    pc: {
+      where: 'dans la note, bouton {✨}',
+      steps: [
+        ['Ouvre l’assistant avec {✨}, puis choisis une action, par exemple {📌 Résumé}.', 'L’action Résumé entourée'],
+        ['Précise ta demande si tu veux, puis {Générer}.', 'Le bouton Générer entouré'],
+        ['Lis la réponse. Elle n’entre dans ta note que si tu l’insères.', 'Le résumé affiché dans l’assistant'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis {✨} dans la barre',
+      steps: [
+        ['Ouvre l’assistant avec {✨}, puis choisis une action, par exemple {📌 Résumé}.', 'L’action Résumé entourée'],
+        ['Précise ta demande si tu veux, puis {Générer}.', 'Le bouton Générer entouré'],
+        ['Lis la réponse. Elle n’entre dans ta note que si tu l’insères.', 'Le résumé affiché dans l’assistant'],
+      ],
+    },
+    sections: [
+      { title: 'Ce que tu peux demander', kind: 'list', rows: [
+        ['Écrire', 'Rédiger, améliorer un texte, ou une demande libre.'],
+        ['Réviser', 'Résumé, fiche de révision, quiz, explication.'],
+        ['Procédures', 'Un tuto à partir de tes captures d’écran, ou les commandes à lancer.'],
+        ['Schémas', 'Un schéma réseau à partir d’une description.'],
+      ] },
+    ],
+    tips: [
+      ['Un passage seulement', 'Sélectionne-le avant : l’assistant ne travaille que dessus.'],
+      ['Garder la main', 'Sur toute la note, les changements se cochent un par un.'],
+      ['Lui montrer tes images', 'Coche «Joindre les images de la note».'],
+    ],
+    trouble: [
+      ['La réponse est fausse', 'Ça arrive. Relis toujours, surtout une commande ou une adresse IP.'],
+      ['C’est trop long', '{⏹ Arrêter} coupe la réponse en cours.'],
+    ],
+    see: ['ia-brancher', 'ia-questions', 'image'],
+  },
+  {
+    id: 'ia-questions', theme: 'assistant',
+    title: 'Poser une question à ses notes',
+    summary: '«Quelle passerelle pour le VLAN 20 ?» La réponse vient de tes notes.',
+    words: 'ia question notes chercher reponse discussion demander retrouver chat',
+    pc: {
+      where: '{✨}, onglet {Questions à mes notes}',
+      steps: [
+        ['Ouvre l’assistant avec {✨}, puis l’onglet {Questions à mes notes}.', 'L’onglet entouré'],
+        ['Pose ta question comme à quelqu’un, puis {Demander}.', 'La question écrite'],
+        ['La réponse cite tes notes. Le numéro ouvre celle d’où elle vient.', 'La réponse avec sa source'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, {✨}, onglet {Questions à mes notes}',
+      steps: [
+        ['Ouvre l’assistant avec {✨}, puis l’onglet {Questions à mes notes}.', 'L’onglet entouré'],
+        ['Pose ta question, puis {Demander}.', 'La question écrite'],
+        ['La réponse cite tes notes. Le numéro ouvre celle d’où elle vient.', 'La réponse avec sa source'],
+      ],
+    },
+    tips: [
+      ['Continuer', 'Pose une autre question à la suite. {＋ Nouvelle discussion} repart de zéro.'],
+      ['Ce qui est envoyé', 'Les titres et des extraits des notes qui correspondent, pas tout ton coffre. La liste est sous la question.'],
+    ],
+    trouble: [
+      ['Il dit qu’il ne trouve pas', 'Reprends les mots de ta note. Trame cherche d’abord les notes qui correspondent, puis les donne à l’IA.'],
+    ],
+    see: ['chercher', 'ia-brancher', 'ia-note'],
+  },
+  {
+    id: 'ia-ranger', theme: 'assistant',
+    title: 'Laisser l’IA proposer un rangement',
+    summary: 'Elle propose les dossiers, tu coches, et rien ne bouge avant.',
+    words: 'ia ranger organiser classer dossiers automatique tri desordre',
+    pc: {
+      where: '{Ctrl+K}, puis {/ranger}',
+      steps: [
+        ['Fais {Ctrl+K}, tape {/ranger}, puis Entrée.', 'L’action /ranger dans la barre'],
+        ['Lis ce qui va être envoyé, puis {Demander un plan}.', '« Demander un plan » entouré'],
+        ['Décoche ce qui ne te va pas, puis {Ranger les notes cochées}.', 'Le plan avec ses cases'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {🔍 Chercher}, puis {/ranger}',
+      steps: [
+        ['Touche {🔍 Chercher}, tape {/ranger}, puis touche la ligne.', 'L’action /ranger dans la barre'],
+        ['Lis ce qui va être envoyé, puis {Demander un plan}.', '« Demander un plan » entouré'],
+        ['Décoche ce qui ne te va pas, puis {Ranger les notes cochées}.', 'Le plan avec ses cases'],
+      ],
+    },
+    tips: [
+      ['Un seul dossier', 'Clic droit sur le dossier, puis {✨ Ranger ce dossier avec l’IA…}.'],
+      ['Ce qui est envoyé', 'Les noms des dossiers, et pour chaque note son titre, son dossier et ses premiers mots.'],
+      ['Ce qui ne bouge jamais', 'Tes modèles et ton Journal.'],
+    ],
+    trouble: [
+      ['Le résultat ne me plaît pas', '{Ctrl+Z} juste après, ou {/annuler-rangement} dans {Ctrl+K}, remet tout comme avant.'],
+    ],
+    see: ['dossiers', 'explorateur', 'ia-brancher'],
+  },
+  // ---------- Protéger ses notes
+  {
+    id: 'autre-appareil', theme: 'proteger',
+    title: 'Retrouver ses notes partout',
+    summary: 'Le même coffre sur ton PC, ton téléphone et ailleurs.',
+    words: 'synchro synchronisation téléphone drive nas google pc partout appareil cloud nuage dossier kdrive nextcloud',
+    pc: {
+      where: 'le nuage {☁} en haut de la liste',
+      steps: [
+        ['Sur ton premier appareil, clique sur {☁}.', 'Le nuage entouré en haut de la liste'],
+        ['Choisis où ranger ton coffre. Ici, {☁ Google Drive}.', 'Les endroits proposés, Google Drive entouré'],
+        ['Connecte-toi à ton compte Google et accepte l’accès aux fichiers créés par Trame.'],
+        ['Attends «Tout est à jour».', 'La fenêtre Synchronisation : « Tout est à jour »'],
+        ['Sur l’autre appareil, ouvre Trame. Sous «Bienvenue», choisis le même endroit. Ne crée pas de nouveau coffre.', 'L’écran d’accueil, Google Drive entouré'],
+        ['Donne le mot de passe de ton coffre. Tes notes arrivent.', 'La fenêtre qui demande le mot de passe'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis le nuage {☁} en haut de la liste',
+      steps: [
+        ['Sur ton premier appareil, touche {☁}.', 'Le nuage entouré'],
+        ['Choisis où ranger ton coffre. Ici, {☁ Google Drive}.', 'Google Drive entouré'],
+        ['Connecte-toi à ton compte Google et accepte l’accès aux fichiers créés par Trame.'],
+        ['Attends «Tout est à jour».', '« Tout est à jour »'],
+        ['Sur l’autre appareil, ouvre Trame. Sous «Bienvenue», choisis le même endroit. Ne crée pas de nouveau coffre.', 'L’écran d’accueil, Google Drive entouré'],
+        ['Donne le mot de passe de ton coffre. Tes notes arrivent.', 'La fenêtre qui demande le mot de passe'],
+      ],
+    },
+    sections: [
+      { title: 'Où ranger ton coffre ?', kind: 'list', rows: [
+        ['{☁ Google Drive}', 'Le plus simple, sur ordinateur comme au téléphone. Il suffit d’un compte Google.'],
+        ['{🖧 NAS ou cloud}', 'kDrive, Nextcloud ou ton NAS. Rien chez Google. C’est avec Trame.exe que ça marche le mieux : un navigateur est souvent bloqué par ces services.'],
+        ['{📁 Dossier}', 'Une clé USB, ou un dossier déjà synchronisé par OneDrive ou SynologyDrive. Avec Trame.exe, Chrome ou Edge sur ordinateur.'],
+      ] },
+    ],
+    tips: [
+      ['Personne d’autre ne peut lire', 'Tout est chiffré avant de partir. Sans ton mot de passe, le stockage ne contient que des fichiers illisibles.'],
+      ['Modifiée sur deux appareils', 'Si la même note change des deux côtés, la plus récente gagne. L’autre reste dans les versions précédentes.'],
+      ['Sans Internet', 'Tu continues à écrire. Tout part au retour de la connexion.'],
+      ['Partager, c’est autre chose', 'La synchro est pour tes appareils. Pour donner une note à quelqu’un, envoie un lien.'],
+    ],
+    trouble: [
+      ['«Reconnecter Google Drive»', 'Dans un navigateur, Google ne laisse l’accès qu’une heure. Un clic suffit. Avec Trame.exe, la connexion reste en place.'],
+      ['«Pas de coffre Trame à cet endroit»', 'Ce n’est pas le bon compte Google ou le bon dossier. Vérifie sur le premier appareil, dans {☁}.'],
+      ['J’ai oublié mon mot de passe', 'La clé de secours, donnée à la création du coffre, l’ouvre aussi. Sans aucun des deux, personne ne peut le rouvrir.'],
+      ['Une note récente n’est pas arrivée', 'Ouvre {☁} sur l’appareil où tu l’as écrite, déplie la ligne et clique sur {Synchroniser}.'],
+    ],
+    see: ['sauvegarder', 'pin', 'lien-drive'],
+  },
+  {
+    id: 'sauvegarder', theme: 'proteger',
+    title: 'Faire une sauvegarde',
+    summary: 'Une copie complète de ton coffre, dans un seul fichier.',
+    words: 'backup copie zip restaurer export sauvegarde récupérer clé usb disque',
+    pc: {
+      where: '{⚙ Réglages et outils}, puis {💾 Sauvegarder}',
+      steps: [
+        ['En bas de la liste, clique sur {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Clique sur {💾 Sauvegarder} et choisis où ranger le fichier.', '« Sauvegarder » entouré'],
+        ['Trame confirme quand c’est écrit.', 'Le message « Sauvegarde chiffrée enregistrée »'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {⚙ Réglages et outils}, puis {💾 Sauvegarder}',
+      steps: [
+        ['En bas de la liste, touche {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Touche {💾 Sauvegarder}.', '« Sauvegarder » entouré'],
+        ['Le fichier va dans tes téléchargements.', 'Le message « Sauvegarde chiffrée téléchargée »'],
+      ],
+    },
+    sections: [
+      { title: 'La remettre en place', kind: 'list', rows: [
+        ['Le geste', '{⚙ Réglages et outils}, puis {⇪ Importer}, et choisis le fichier {.zip}.'],
+        ['Rien n’est écrasé', 'Les notes plus récentes déjà présentes sont gardées, et rien n’est supprimé.'],
+        ['Depuis un autre coffre', 'Trame demande le mot de passe de cette sauvegarde, ou sa clé de secours.'],
+      ] },
+    ],
+    tips: [
+      ['Range-la ailleurs', 'Sur une clé USB ou un disque, pas seulement sur le même PC.'],
+      ['Synchro et sauvegarde', 'La synchro recopie aussi tes suppressions. Une sauvegarde, elle, ne bouge plus.'],
+      ['À quel rythme ?', 'Une fois par mois, et avant tout grand ménage. Le tableau de bord rappelle la date de la dernière.'],
+    ],
+    trouble: [
+      ['Il me demande un mot de passe à la restauration', 'La sauvegarde s’ouvre avec celui que tu avais ce jour-là, même si tu l’as changé depuis.'],
+      ['«Sauvegarde non enregistrée»', 'Ton coffre n’a pas changé. Le disque est peut-être plein ou la clé retirée : choisis un autre endroit.'],
+      ['C’est long', 'Un gros coffre avec beaucoup d’images prend du temps. L’avancement s’affiche, et tu peux annuler.'],
+    ],
+    see: ['autre-appareil', 'ancienne-version', 'corbeille'],
+  },
+  {
+    id: 'ancienne-version', theme: 'proteger',
+    title: 'Revenir à une ancienne version',
+    summary: 'Une bêtise, un paragraphe effacé ? La note d’avant est gardée.',
+    words: 'historique versions annuler récupérer restaurer erreur perdu effacé avant',
+    pc: {
+      where: 'en haut de la note, bouton {🕘}',
+      steps: [
+        ['Ouvre la note, puis clique sur {🕘}.', 'Le bouton Versions entouré'],
+        ['Choisis une date à gauche. La note de ce moment-là s’affiche à droite.', 'La liste des versions et l’aperçu de la note'],
+        ['C’est la bonne ? {Restaurer cette version}.', 'Le bouton Restaurer entouré'],
+        ['Ta note est revenue comme avant.', 'La note avec son tableau retrouvé'],
+      ],
+    },
+    tel: {
+      where: 'en haut de la note, menu {⋯}, puis {🕘 Versions précédentes}',
+      steps: [
+        ['Touche {⋯}, puis {🕘 Versions précédentes}.', 'Le menu de la note, « Versions précédentes » entouré'],
+        ['Choisis une date en haut : la note de ce moment-là s’affiche dessous. Fais glisser les dates pour voir les plus anciennes.', 'Les dates en haut, l’aperçu de la note dessous'],
+        ['Touche {Restaurer cette version}.', 'Le bouton Restaurer entouré'],
+        ['Ta note est revenue comme avant.', 'La note restaurée'],
+      ],
+    },
+    sections: [
+      { title: 'Quand Trame garde-t-elle une version ?', kind: 'list', rows: [
+        ['Avant ta première modification', 'Puis toutes les 5 minutes pendant que tu écris.'],
+        ['Les dernières 24 heures', 'Toutes les versions.'],
+        ['Pendant un mois', 'Une par jour.'],
+        ['Jusqu’à trois mois', 'Une par semaine.'],
+      ] },
+    ],
+    tips: [
+      ['Essaie sans risque', 'L’état actuel est gardé lui aussi avant de restaurer. Tu peux donc revenir en arrière.'],
+      ['Pour une petite erreur', '{Ctrl+Z} suffit si tu viens de la faire.'],
+      ['Juste un paragraphe', 'Copie-le dans l’aperçu, ferme la fenêtre et colle-le dans ta note.'],
+    ],
+    trouble: [
+      ['Je n’ai aucune version', 'Trame en garde une avant ta première modification, puis toutes les 5 minutes. Une note jamais modifiée n’en a pas.'],
+      ['«Retirée de cet appareil»', 'Tu as allégé l’historique ici. Trame va rechercher la version dans ton stockage synchronisé : il faut être connecté.'],
+      ['La note entière a disparu', 'Regarde dans {🗑 Corbeille}, sous tes dossiers.'],
+    ],
+    see: ['corbeille', 'sauvegarder'],
+  },
+  {
+    id: 'corbeille', theme: 'proteger',
+    title: 'Récupérer une note supprimée',
+    summary: 'Elle attend dans la corbeille, avec tout son contenu.',
+    words: 'corbeille effacée perdue restaurer annuler supprimer supprimée poubelle disparue',
+    pc: {
+      where: '{🗑 Corbeille}, sous tes dossiers',
+      steps: [
+        ['Sous tes dossiers, clique sur {🗑 Corbeille}.', 'La corbeille entourée dans la liste des dossiers'],
+        ['Clique sur {↺ Restaurer} sous la note.', 'Le bouton Restaurer entouré'],
+        ['Elle retrouve son dossier et s’ouvre.', 'La note restaurée'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis {🗑 Corbeille} sous tes dossiers',
+      steps: [
+        ['Dans la liste, descends sous tes dossiers et touche {🗑 Corbeille}.', 'La corbeille entourée'],
+        ['Touche {↺ Restaurer} sous la note.', 'Le bouton Restaurer entouré'],
+        ['Elle retrouve son dossier et s’ouvre.', 'La note restaurée'],
+      ],
+    },
+    tips: [
+      ['Tu viens de la supprimer ?', '{Annuler}, dans le message en bas de l’écran, la remet tout de suite. {Ctrl+Z} aussi.'],
+      ['La lire sans la restaurer', 'Clique dessus dans la corbeille : elle s’ouvre en lecture seule.'],
+      ['Vraiment l’effacer', 'Ouvre-la dans la corbeille, puis clique sur la poubelle rouge. Là, c’est définitif.'],
+    ],
+    trouble: [
+      ['Je ne vois pas de corbeille', 'Elle n’apparaît que si elle contient quelque chose.'],
+      ['Ma note n’y est pas', 'Elle est peut-être dans un autre dossier. Cherche un de ses mots dans «Toutes les notes».'],
+      ['Je l’ai supprimée définitivement', 'Il reste ta dernière sauvegarde : {⇪ Importer} ramène les notes qu’elle contient.'],
+    ],
+    see: ['ancienne-version', 'sauvegarder', 'chercher'],
+  },
+  {
+    id: 'pin', theme: 'proteger',
+    title: 'Ouvrir Trame plus vite',
+    summary: 'Un PIN ou ton empreinte, au lieu du mot de passe.',
+    words: 'pin code empreinte windows hello déverrouiller rapide verrouillage mot de passe passkey visage',
+    pc: {
+      where: '{⚙ Réglages et outils}, puis {🛡 Coffre et sécurité}',
+      steps: [
+        ['En bas de la liste, clique sur {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Ouvre {🛡 Coffre et sécurité}.', '« Coffre et sécurité » entouré'],
+        ['À côté de «PIN à 6 chiffres», clique sur {Activer…}.', 'Le bouton Activer entouré'],
+        ['Choisis 6 chiffres et confirme avec ton mot de passe.', 'La fenêtre du PIN'],
+        ['La prochaine fois que Trame se verrouille, ton PIN suffit.', 'L’écran de verrouillage qui demande le PIN'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {⚙ Réglages et outils}, puis {🛡 Coffre et sécurité}',
+      steps: [
+        ['En bas de la liste, touche {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Ouvre {🛡 Coffre et sécurité}.', '« Coffre et sécurité » entouré'],
+        ['Sous «PIN à 6 chiffres», touche {Activer…}.', 'Le bouton Activer entouré'],
+        ['Choisis 6 chiffres et confirme avec ton mot de passe.', 'La fenêtre du PIN'],
+        ['La prochaine fois que Trame se verrouille, ton PIN suffit.', 'L’écran de verrouillage'],
+      ],
+    },
+    sections: [
+      { title: 'PIN ou empreinte ?', kind: 'list', rows: [
+        ['Le PIN', 'Il rouvre Trame après un verrouillage. Au démarrage, le mot de passe est toujours demandé.'],
+        ['L’empreinte, le visage ou Windows Hello', 'Plus rapide encore. La ligne n’apparaît que si ton appareil le permet.'],
+        ['Sur cet appareil seulement', 'À refaire sur ton téléphone si tu l’as fait sur ton PC.'],
+      ] },
+    ],
+    tips: [
+      ['Garde ton mot de passe', 'Il reste la vraie clé de ton coffre. Le PIN ne le remplace pas.'],
+      ['Se verrouiller tout seul', 'Dans la même fenêtre, choisis après combien de temps sans toucher à Trame. {Ctrl+L} verrouille tout de suite.'],
+      ['Ta clé de secours', 'C’est la seule issue si tu oublies ton mot de passe. Range-la loin de l’ordinateur.'],
+    ],
+    trouble: [
+      ['Le PIN n’est plus accepté', 'Après 5 erreurs, il est effacé par sécurité. Ouvre avec ton mot de passe, puis réactive-le.'],
+      ['L’empreinte n’est pas proposée', 'Vérifie d’abord qu’elle marche dans les réglages de ton appareil ou dans Windows Hello.'],
+      ['Trame est en lecture seule', 'Elle est ouverte dans un autre onglet. Ferme-le pour changer ces réglages.'],
+    ],
+    see: ['autre-appareil', 'sauvegarder'],
+  },
+  {
+    id: 'cle-secours', theme: 'proteger',
+    title: 'Mot de passe oublié, clé perdue',
+    summary: 'Quoi faire dans chaque cas, et comment refaire sa clé de secours.',
+    words: 'mot de passe oublie perdu cle de secours recuperer changer nouvelle cle vole piratage reinitialiser',
+    pc: {
+      where: '{⚙ Réglages et outils}, puis {🛡 Coffre et sécurité}',
+      steps: [
+        ['En bas de la liste, clique sur {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Ouvre {🛡 Coffre et sécurité}.', '« Coffre et sécurité » entouré'],
+        ['En face de «Clé de secours», clique sur {Nouvelle clé…}.', 'Le bouton Nouvelle clé entouré'],
+        ['Confirme avec ton mot de passe.', 'La fenêtre qui demande le mot de passe'],
+        ['Imprime ou enregistre la nouvelle clé, puis coche la case. L’ancienne ne marche plus.', 'La nouvelle clé, cachée ici par des X'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {⚙ Réglages et outils}, puis {🛡 Coffre et sécurité}',
+      steps: [
+        ['Touche {⚙ Réglages et outils}.', 'Le bouton Réglages et outils entouré'],
+        ['Ouvre {🛡 Coffre et sécurité}.', '« Coffre et sécurité » entouré'],
+        ['Sous «Clé de secours», touche {Nouvelle clé…}.', 'Le bouton Nouvelle clé entouré'],
+        ['Confirme avec ton mot de passe.', 'La fenêtre qui demande le mot de passe'],
+        ['Enregistre la nouvelle clé ailleurs, puis coche la case.', 'La nouvelle clé, cachée ici par des X'],
+      ],
+    },
+    sections: [
+      { title: 'Que faire si…', kind: 'table', rows: [
+        ['Ce qui t’arrive', 'Ce que tu fais'],
+        ['J’ai oublié mon mot de passe', 'Ouvre le coffre avec ta clé de secours, puis choisis un nouveau mot de passe'],
+        ['J’ai perdu ma clé de secours', 'Refais-en une, comme ci-dessus'],
+        ['Quelqu’un connaît mon mot de passe', '{Changer…} le mot de passe, puis {Changer toutes les clés…}'],
+        ['On m’a volé un appareil', 'Pareil. Les autres appareils redemanderont le mot de passe'],
+        ['J’ai perdu les deux', 'Personne ne peut rouvrir ce coffre'],
+      ] },
+    ],
+    tips: [
+      ['Où la garder', 'Sur papier, ou dans un gestionnaire de mots de passe. Jamais dans le même dossier que ton coffre.'],
+      ['Changer toutes les clés', 'Tout ton coffre est chiffré à nouveau. À faire en cas de doute, branché et avec du temps.'],
+    ],
+    trouble: [
+      ['Une vieille sauvegarde s’ouvre encore avec l’ancien mot de passe', 'C’est normal : elle garde les clés du jour où elle a été faite. Supprime celles dont tu ne veux plus.'],
+    ],
+    see: ['pin', 'coffre', 'sauvegarder'],
+  },
+  {
+    id: 'nas', theme: 'proteger',
+    title: 'Ranger son coffre sur un NAS ou un cloud',
+    summary: 'Synology, kDrive, Nextcloud, pCloud, Koofr et les autres.',
+    words: 'nas synology webdav kdrive nextcloud owncloud pcloud koofr leviia infomaniak cloud serveur stockage',
+    pc: {
+      where: 'le nuage {☁}, en haut de la liste',
+      steps: [
+        ['Clique sur {☁}, en haut de la liste.', 'Le nuage entouré'],
+        ['Choisis {🖧 NAS ou cloud (kDrive, Nextcloud)…}.', 'Le choix « NAS ou cloud » entouré'],
+        ['Choisis ton service, remplis les cases, puis {Tester et utiliser}.', 'Le formulaire du service'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis le nuage {☁}',
+      steps: [
+        ['Touche {☁}, en haut de la liste.', 'Le nuage entouré'],
+        ['Choisis {🖧 NAS ou cloud (kDrive, Nextcloud)…}.', 'Le choix « NAS ou cloud » entouré'],
+        ['Choisis ton service, remplis les cases, puis {Tester et utiliser}.', 'Le formulaire du service'],
+      ],
+    },
+    sections: [
+      { title: 'Où trouver les informations ?', kind: 'list', rows: [
+        ['Synology', 'Installe le paquet «WebDAV Server» et active HTTPS, en général sur le port 5006. Ton identifiant est celui de DSM.'],
+        ['kDrive', 'Le numéro demandé est dans l’adresse de ton kDrive, après {/drive/}. Le kSuite gratuit ne donne pas cet accès.'],
+        ['Nextcloud', 'L’adresse de ton serveur, ton identifiant, et un mot de passe d’application créé dans ses réglages de sécurité.'],
+        ['pCloud', 'Choisis Europe ou États-Unis, selon ton compte.'],
+        ['Koofr, Leviia, ownCloud', 'Choisis le service dans la liste : Trame demande seulement ce qu’il faut.'],
+      ] },
+    ],
+    tips: [
+      ['Double authentification', 'Ton mot de passe habituel sera refusé. Crée un mot de passe d’application chez ton fournisseur.'],
+      ['Ils ne lisent rien', 'Tes notes sont chiffrées avant de partir.'],
+    ],
+    trouble: [
+      ['Le test échoue dans le navigateur', 'Beaucoup de services refusent les sites web. Utilise Trame.exe, qui passe sans ce blocage.'],
+      ['Ça marche chez moi, pas dehors', 'Ton NAS n’est joignable que depuis ton réseau. Il faut un accès à distance ou un VPN.'],
+    ],
+    see: ['autre-appareil', 'lien-drive', 'installer'],
+  },
+  {
+    id: 'place-pleine', theme: 'proteger',
+    title: 'Quand la place manque',
+    summary: 'Trame prévient avant que ce soit plein. Voilà comment faire de la place.',
+    words: 'plus de place stockage plein place espace libere alleger lourd lecture seule menage quota mo',
+    pc: {
+      where: '{☁} en haut de la liste, puis {🧹 Ménage}',
+      steps: [
+        ['Clique sur {☁}, en haut de la liste.', 'Le bouton Synchronisation entouré'],
+        ['Clique sur {🧹 Ménage}.', '« Ménage » entouré'],
+        ['Ouvre {🗄 Alléger l’historique, notes lourdes…}.', 'Le bouton « Alléger l’historique, notes lourdes » entouré'],
+        ['Choisis combien de versions garder. La place gagnée est écrite sur le bouton {Alléger}, avant de confirmer.', 'Le choix du nombre de versions et la place gagnée'],
+        ['Plus bas, les notes les plus lourdes. Souvent, ce sont des photos ou des PDF dont tu n’as plus besoin.', 'La liste des notes les plus lourdes'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {☁}, puis {🧹 Ménage}',
+      steps: [
+        ['Touche {☁}, en haut de la liste.', 'Le bouton Synchronisation entouré'],
+        ['Touche {🧹 Ménage}.', '« Ménage » entouré'],
+        ['Ouvre {🗄 Alléger l’historique, notes lourdes…}.', 'Le bouton « Alléger l’historique, notes lourdes » entouré'],
+        ['Choisis combien de versions garder. La place gagnée est écrite sur le bouton {Alléger}, avant de confirmer.', 'Le choix du nombre de versions et la place gagnée'],
+        ['Plus bas, les notes les plus lourdes. Souvent, ce sont des photos ou des PDF dont tu n’as plus besoin.', 'La liste des notes les plus lourdes'],
+      ],
+    },
+    sections: [
+      { title: 'Pourquoi je ne peux plus écrire ?', kind: 'list', rows: [
+        ['À partir de 90 %', 'Trame affiche une alerte, avec un bouton pour faire de la place.'],
+        ['Quand c’est plein', 'Les notes passent en lecture seule, pour ne rien perdre. Elles se rouvrent dès qu’il y a de la place.'],
+      ] },
+    ],
+    tips: [
+      ['Avec une synchro', 'Alléger ne touche que cet appareil. Sans synchro, les vieilles versions sont perdues pour de bon.'],
+      ['Plus de place d’un coup', 'Trame.exe n’a pas la limite que le navigateur impose.'],
+      ['Éviter une mauvaise surprise', 'Dans {☁}, {Demander la protection} évite que le navigateur efface Trame quand le disque est presque plein.'],
+    ],
+    trouble: [
+      ['Le bouton Alléger est grisé', 'Trame est peut-être ouverte dans un autre onglet. Ferme-le, puis réessaie.'],
+    ],
+    see: ['ancienne-version', 'corbeille', 'installer'],
+  },
+]

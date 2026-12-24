@@ -57,6 +57,9 @@ avertissements, baisse le nombre de `--max-warnings` dans `package.json` d'autan
 - **Les exports sont comparés à la note** (`e2e/exports.mjs`) : une note qui contient tous les types de blocs et de mises
   en forme de l'éditeur est comparée à la page web (clair et sombre) et au PDF. Nouveau type de bloc ? L'essai échoue
   tant qu'il n'est pas dans la note d'essai, et tant qu'il ne sort pas comme dans la note.
+- **Une fonction visible a sa fiche d'aide** (`src/aide/topics.ts`, images et films dans `site/aide/`) et, si elle a un
+  bouton, son guide (`src/aide/guides.ts`). `e2e/aide.mjs` suit chaque guide jusqu'au bout sur PC et au téléphone : un
+  bouton renommé ou déplacé fait échouer l'essai.
 - **Trame est essayée comme on l'utilise** (`e2e/vrai-usage.mjs`) : 1 000 notes et 300 Mo d'images, une longue journée
   d'écriture, la synchro du surlendemain, « Sauvegarder », « Restaurer » (arrêté puis relancé), « Changer toutes les
   clés ». Tout est comparé à la fin, et l'appli ne doit jamais rester figée. Avant de publier un changement du

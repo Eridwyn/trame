@@ -12,7 +12,7 @@ import { saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENTS, TEXT_WIDT
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
-import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate, openAI } from './lazy'
+import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate, openAI, openHelp } from './lazy'
 import { openTools } from '../tools/panel'
 import { calendarWidget, addTask, TODO_TITLE, gcalTrial, setGcalTrial } from '../calendar/ui'
 
@@ -130,7 +130,8 @@ export function appCommands(): Command[] {
     { name: 'partager', icon: '📤', label: 'Partager la note (page, paquet chiffré, PDF)', also: ['pdf', 'imprimer'], when: note, run: click('#shareBtn') },
     { name: 'corbeille', icon: '🗑', label: 'Supprimer la note : corbeille (Ctrl+Maj+Suppr)', also: ['supprimer', 'effacer', 'poubelle'], when: (a) => note(a) && !a.current?.trashed, run: click('#delBtn') },
     { name: 'chercher', icon: '🔎', label: 'Chercher dans la note (Ctrl+F)', also: ['remplacer'], when: note, run: (a) => a.find.open() },
-    { name: 'raccourcis', icon: '⌨', label: 'Raccourcis clavier (F1)', also: ['aide', 'clavier'], run: () => openShortcuts() },
+    { name: 'raccourcis', icon: '⌨', label: 'Raccourcis clavier (F1)', also: ['clavier'], run: () => openShortcuts() },
+    { name: 'aide', icon: '❔', label: 'Aide : comment faire, avec un guide pas à pas', also: ['help', 'tuto', 'comment', 'guide'], run: (a, arg) => void openHelp(a, undefined, arg) },
     { name: 'reglages', icon: '⚙', label: 'Réglages et outils', also: ['parametres', 'options'], run: (a) => a.openSettings() },
     { name: 'version-bureau', icon: '🖥', label: 'Télécharger Trame pour Windows', also: ['windows', 'exe'], run: () => openDesktopDownload() },
     { name: 'nouveautes', icon: '✨', label: 'Quoi de neuf dans Trame', also: ['mise-a-jour', 'changements'], run: () => void showWhatsNew() },

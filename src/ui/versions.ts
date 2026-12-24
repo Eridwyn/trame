@@ -21,7 +21,7 @@ export async function openVersions(app: App, note: Note) {
   const restoreBtn = h('button', { class: 'btn primary', textContent: 'Restaurer cette version', disabled: true })
   const closeBtn = h('button', { class: 'btn', textContent: 'Fermer' })
   const items = h('div', { class: 'ver-list' })
-  const box = h('div', { class: 'dlg wide ver' }, h('h3', { textContent: `Versions de « ${note.title || 'Sans titre'} »` }),
+  const box = h('div', { class: 'dlg wide ver' }, h('h3', { textContent: `Versions de «\u00a0${note.title || 'Sans titre'}\u00a0»` }),
     h('div', { class: 'ver-body' }, items, preview), h('div', { class: 'dlg-btns' }, closeBtn, restoreBtn))
   const ov = h('div', { class: 'overlay' }, box)
   const release = modal(ov, box, () => close())

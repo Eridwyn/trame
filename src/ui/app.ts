@@ -38,6 +38,7 @@ import { Space, flushWhenFreed } from '../store/space'
 import { onQuota, onOtherTabWrite } from '../store/db'
 import { openSpace } from './space'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
+import { watchGuides } from '../aide/from-site'
 import { isOn, onModules } from '../modules/modules'
 import { forgetTemplates } from '../modules/commandes'
 import { renderTemplateBar, openTemplatePicker, openOrganize, openAI } from './lazy'
@@ -119,7 +120,7 @@ export class App {
   private fwd: string[] = []
   private navigating = false
 
-  async start(clip: Pending | null = null) {
+  async start(clip: Pending | null = null, guide: string | null = null) {
     // rien n'est lu avant l'ouverture du coffre (création au premier lancement)
     startThemes()
     const solo = this.solo
@@ -248,6 +249,7 @@ export class App {
     if (solo) solo.attach(this)
     else if (!this.readOnly) watchClips(this, clip)
     else if (clip) toast('Trame est déjà ouverte dans un autre onglet : la capture se fait là-bas')
+    if (!solo) watchGuides(this, guide, !this.readOnly)
     startAutoLock(this, this.vault)
     // audit 0.3.8 v4 (sécurité n°1) : un verrouillage fait dans un autre onglet verrouille aussi celui-ci
     listenOtherTabsLock(this, this.vault)
@@ -365,6 +367,7 @@ export class App {
     this.renderTop()
     this.renderStatus()
     watchClips(this, null)
+    watchGuides(this, null, true)
     this.startWriting()
     toast('L’autre onglet de Trame est fermé : celui-ci peut maintenant modifier tes notes.')
   }
@@ -473,6 +476,7 @@ export class App {
     <div class="side-foot">
       <button id="settingsBtn" title="Réglages et outils : synchro, coffre, modules, thème, import, sauvegarde" aria-label="Réglages et outils">⚙<span class="lbl"> Réglages et outils</span></button>
       <button id="paletteBtn" title="Chercher une note ou lancer une commande (Ctrl+K)" aria-label="Chercher une note ou lancer une commande" aria-keyshortcuts="Control+K"><span class="keys-only">⌘<span class="lbl"> Ctrl+K</span></span><span class="touch-only">🔍<span class="lbl"> Chercher</span></span></button>
+      <button id="helpBtn" title="Aide : comment faire, avec un guide pas à pas" aria-label="Aide">?</button>
     </div>
   </div>
   <button class="sideopen" id="sideOpen" title="Afficher la barre latérale (Ctrl+²)" aria-label="Afficher la barre latérale">⟩⟩</button>
@@ -525,6 +529,7 @@ export class App {
     $('#settingsBtn').onclick = () => this.openSettings()
     $('#verBtn').onclick = () => void showWhatsNew()
     $('#paletteBtn').onclick = () => openPalette(this)
+    $('#helpBtn').onclick = () => this.run('aide')
     setCommands(this.solo ? soloCommands(this.solo) : appCommands())
     wirePalette(this)
     $('#clipBtn').onclick = () => void openClipper(this)
@@ -916,7 +921,8 @@ export class App {
   /** Réglages et outils : sur le tableau de bord quand il est affiché, sinon dans une fenêtre (la note reste ouverte). */
   openSettings() {
     if (this.solo) { this.solo.ask('command', 'reglages'); return }
-    if (this.atHome && this.home.focusSettings()) return
+    // au téléphone, depuis la liste, le tableau de bord n'est pas à l'écran : la fenêtre s'ouvre par-dessus
+    if (this.atHome && !(isPhone() && view() === 'list') && this.home.focusSettings()) return
     if (document.querySelector('.settings-dlg')) return
     let close = () => {}
     const body = settingsBlock(this, () => close())
@@ -1188,6 +1194,7 @@ export class App {
       can('#noteFolder') ? { label: '📁 Changer de dossier…', act: () => void this.pickNoteFolder() } : null,
       can('#versionsBtn') ? { label: '🕘 Versions précédentes', act: click('#versionsBtn') } : null,
       can('#shareBtn') ? { label: '📤 Partager', act: click('#shareBtn') } : null,
+      { label: '❔ Aide', act: () => this.run('aide') },
       ...(can('#delBtn') ? [null, { label: n.trashed ? '🗑 Supprimer définitivement' : '🗑 Mettre à la corbeille', act: click('#delBtn'), danger: true }] : []),
     ])
   }

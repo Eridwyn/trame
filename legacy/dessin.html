@@ -205,9 +205,9 @@ body.diag #inkDiag,body.diag #inkEvc{display:inline}
 .inkprops .ifrm,.inkprops .ifr .ipfree{border:1px solid var(--border);background:var(--panel);border-radius:6px;padding:2px 0;color:var(--muted);cursor:pointer;font-size:12px}.inkprops .ifr .ipfree{color:var(--accent)}
 .inkprops .ifrm:hover{color:#dc2626;border-color:#dc2626}
 .inkprops .ipadd{display:flex;gap:6px}.inkprops .ipadd button{border:1px dashed var(--border);background:var(--panel);border-radius:7px;padding:4px 10px;color:var(--accent);cursor:pointer}
-.inkcfg{position:absolute;z-index:7;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,calc(100% - 16px));background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:10px 12px;display:flex;flex-direction:column;gap:6px;color:var(--text)}
-.inkcfg .cfgh{display:flex;align-items:center;gap:6px}.inkcfg .cfgh b{margin-right:auto}.inkcfg select,.inkcfg button{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:6px;padding:4px 8px}
-.inkcfg textarea{height:min(420px,60vh);font:12.5px/1.45 ui-monospace,Consolas,monospace;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:8px;resize:vertical}
+.inkcfg{position:absolute;z-index:7;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,calc(100% - 16px));background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3);padding:10px 12px;display:flex;flex-direction:column;gap:6px;max-height:calc(100% - 12px);color:var(--text)}
+.inkcfg .cfgh{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.inkcfg .cfgh b{margin-right:auto;white-space:nowrap}.inkcfg select,.inkcfg button{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:6px;padding:4px 8px}
+.inkcfg textarea{height:min(420px,60vh);min-height:60px;flex:0 1 auto;font:12.5px/1.45 ui-monospace,Consolas,monospace;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);padding:8px;resize:vertical}
 .inkcfg small{color:var(--muted);font-size:11px}
 .dlghint{display:block;color:var(--muted);font-size:11px;margin-top:2px;font-weight:400}
 </style>

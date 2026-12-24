@@ -561,6 +561,7 @@ export function settingsBlock(app: App, onPick?: () => void): HTMLElement {
   item('importBtn', '⇪', 'Importer', 'Restaurer une sauvegarde Trame (.zip ou .json), importer des notes', () => app.run('importer'))
   item('exportBtn', '💾', 'Sauvegarder', 'Télécharger une sauvegarde complète et chiffrée de Trame (.zip)', () => app.run('sauvegarder'))
   if (!isDesktop()) item('desktopBtn', '🖥', 'Version bureau', 'Télécharger Trame pour Windows', () => app.run('version-bureau'))
+  item('helpBtn2', '❔', 'Aide', 'Comment faire : 60 fiches, et un guide pas à pas', () => app.run('aide'))
   item('keysBtn', '⌨', 'Raccourcis', 'Tous les raccourcis clavier (F1)', () => app.run('raccourcis'))
   item('aboutBtn', 'ℹ', 'À propos', 'Version, licence, code source', () => app.run('a-propos'))
   const wrap = h('div', {}, g)

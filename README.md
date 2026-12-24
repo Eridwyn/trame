@@ -2,7 +2,7 @@
 
 Carnet de notes **local-first** et **chiffré** : tes notes restent chez toi (ton PC, ta clé USB, ton NAS ou ton Google Drive), toujours chiffrées avec ton mot de passe. Pensé pour les techniciens et administrateurs réseau (schémas par interfaces, génération de config, commandes à variables), utile à tous.
 
-**Site : [trame.markcha.fr](https://trame.markcha.fr)** · [Ouvrir dans le navigateur](https://trame.markcha.fr/app/) · [Télécharger pour Windows](https://github.com/Eridwyn/trame/releases/latest) · [Nouveautés](https://trame.markcha.fr/nouveautes)
+**Site : [trame.markcha.fr](https://trame.markcha.fr)** · [Ouvrir dans le navigateur](https://trame.markcha.fr/app/) · [Télécharger pour Windows](https://github.com/Eridwyn/trame/releases/latest) · [Aide](https://trame.markcha.fr/aide) · [Nouveautés](https://trame.markcha.fr/nouveautes)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/captures/accueil-sombre.webp">
