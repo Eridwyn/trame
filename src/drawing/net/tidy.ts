@@ -5,14 +5,22 @@
  */
 import { isOutside, isRouter, isSwitch, lookFull, type InkDoc, type InkEl } from './types'
 import { Graph } from './graph'
-import { cardSize, roughMeasure, zoneText, type Measure } from './look'
+import { LANE, cardSize, columnKey, roughMeasure, zoneText, type Measure } from './look'
 
 export type Places = Map<string, [number, number]>
 const avg = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length
 
+/** gros schéma (30 machines et plus) : celles d'un même switch et d'une même zone se rangent en colonnes */
+export function columns(g: Graph): Set<InkEl> {
+  const H = g.nodes.filter((n) => n.ns && n.id && !n.lk && !isOutside(n) && !isRouter(n) && !isSwitch(n)), by = new Map<string, InkEl[]>()
+  if (H.length < 30) return new Set()
+  for (const n of H) { const k = columnKey(g, n); if (k) by.set(k, [...(by.get(k) || []), n]) }
+  return new Set([...by.values()].filter((L) => L.length > 4).flat())
+}
+
 export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = roughMeasure, fresh: Set<string> = new Set()): Places {
   const g = new Graph(doc, kind), look = lookFull(doc), u = doc.u || 1
-  const nodes = g.nodes.filter((n) => n.ns && n.id && !n.lk), size = new Map(nodes.map((n) => [n, cardSize(g, n, look, me)]))
+  const nodes = g.nodes.filter((n) => n.ns && n.id && !n.lk), cols = columns(g), size = new Map(nodes.map((n) => [n, cardSize(g, n, look, me, (m) => cols.has(m))]))
   const W = (n: InkEl) => size.get(n)!.w, H = (n: InkEl) => size.get(n)!.h
   const zoneOf = (n: InkEl) => (n.zn ? g.byId.get(n.zn) : undefined)
   const top = (z?: InkEl): InkEl | undefined => { let q = z; for (let i = 0; q?.zn && i < 6; i++) { const p = g.byId.get(q.zn); if (!p || p === q) break; q = p } return q }
@@ -80,20 +88,35 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
     const title = (n: InkEl) => { const z = zoneOf(n); if (!z) return 0; const t = zoneText(z); return me(t.name, 13, 700) + (t.net ? me(t.net, 13, 500) + 12 : 0) + 2 }
     // par groupes : une zone nombreuse passe sur deux rangs décalés, une foule sans zone sur plusieurs rangs
     const groups: InkEl[][] = []
-    for (const n of hosts) { const q = groups[groups.length - 1]; if (q && n.zn && q[0].zn === n.zn) q.push(n); else groups.push([n]) }
+    for (const n of hosts) { const q = groups[groups.length - 1]; if (q && (n.zn ? q[0].zn === n.zn : cols.has(n) && cols.has(q[0]) && columnKey(g, q[0]) === columnKey(g, n))) q.push(n); else groups.push([n]) }
     const low = new Map<InkEl, number>()
     let x = 0
-    groups.forEach((q, i) => {
-      const z = !!zoneOf(q[0]), prev = groups[i - 1]
-      if (prev) x += z || zoneOf(prev[0]) ? 62 : 28
-      const x0 = x
-      if (q.length < 5) { for (const n of q) { Q.set(n.id!, [x, 0]); x += W(n) + 16 } x -= 16 } else {
-        const w = Math.max(...q.map(W)), st = (w + 26) / 2
-        q.forEach((n, j) => { Q.set(n.id!, [x0 + j * st + (w - W(n)) / 2, 0]); if (j % 2) low.set(n, 1) })
-        x = x0 + (q.length - 1) * st + w
-      }
-      x = Math.max(x, x0 + title(q[0]))
-    })
+    /** pose les machines ; en colonnes, `tall` machines l'une sous l'autre au plus */
+    const place = (tall: number) => {
+      x = 0
+      low.clear()
+      groups.forEach((all, i) => {
+        const z = !!zoneOf(all[0]), prev = groups[i - 1]
+        if (prev) x += z || zoneOf(prev[0]) ? 62 : cols.has(all[0]) || cols.has(prev[0]) ? 50 : 28
+        const x0 = x, q = all.filter((n) => !cols.has(n)), by = new Map<string, InkEl[]>()
+        for (const n of all) if (cols.has(n)) { const k = columnKey(g, n); by.set(k, [...(by.get(k) || []), n]) }
+        if (q.length < 5) { for (const n of q) { Q.set(n.id!, [x, 0]); x += W(n) + 16 } if (q.length) x -= 16 } else {
+          const w = Math.max(...q.map(W)), st = (w + 26) / 2, h = Math.max(...q.map(H)) + 30
+          q.forEach((n, j) => { Q.set(n.id!, [x0 + j * st + (w - W(n)) / 2, 0]); if (j % 2) low.set(n, h) })
+          x = x0 + (q.length - 1) * st + w
+        }
+        for (const L of by.values()) {
+          if (x > x0) x += 34
+          const w = Math.max(...L.map(W)), h = Math.max(...L.map(H)) + 16, C = L.length <= tall ? 1 : 2 * Math.ceil(L.length / tall / 2), R = Math.ceil(L.length / C), at = (k: number) => x + (k >> 1) * (2 * w + LANE + 26) + (k % 2) * (w + LANE)
+          L.forEach((n, j) => { const k = Math.floor(j / R); Q.set(n.id!, [k % 2 ? at(k) : at(k) + w - W(n), 0]); low.set(n, (j % R) * h) })
+          x = C === 1 ? x + w + LANE / 2 : at(C - 1) + w
+        }
+        x = Math.max(x, x0 + title(all[0]))
+      })
+    }
+    let tall = 2
+    // de quoi garder une image environ deux fois plus large que haute
+    do place(++tall); while (cols.size && tall < 14 && x > 2.1 * (tall * 116 + 480))
     const cx = (n: InkEl) => Q.get(n.id!)![0] + W(n) / 2, mid = x / 2
     const spread = (R: InkEl[], want: (n: InkEl) => number | null, keep = false) => {
       const A = R.map((n) => ({ n, w: W(n), c: want(n), x: 0, free: false }))
@@ -115,11 +138,11 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
     const side = L1.length === 1 && L0.length === 1 && nbs(L1[0]).includes(L0[0])
     if (side) Q.set(L0[0].id!, [Q.get(L1[0].id!)![0] - W(L0[0]) - 110, 0])
     let y = 0
-    const hh = (R: InkEl[]) => Math.max(0, ...R.map(H)), SR = rows.filter(Boolean)
-    const stack: [InkEl[], number][] = [[side ? [] : L0, 84], [L1, 84], ...SR.map((r, i): [InkEl[], number] => [r, i < SR.length - 1 ? 100 : 118]), [hosts, 0]]
+    const hh = (R: InkEl[]) => Math.max(0, ...R.map(H)), SR = rows.filter(Boolean), room = 118 + Math.min(80, 8 * new Set([...cols].filter((n) => own.has(n)).map((n) => columnKey(g, n))).size)
+    const stack: [InkEl[], number][] = [[side ? [] : L0, 84], [L1, 84], ...SR.map((r, i): [InkEl[], number] => [r, i < SR.length - 1 ? 100 : room]), [hosts, 0]]
     for (const [R, gap] of stack) {
       if (!R.length) continue
-      for (const n of R) Q.get(n.id!)![1] = y + (low.has(n) ? hh(R) + 30 : 0)
+      for (const n of R) Q.get(n.id!)![1] = y + (low.get(n) ?? 0)
       if (side && R === L1) Q.get(L0[0].id!)![1] = y + (hh(R) - H(L0[0])) / 2
       y += hh(R) + gap
     }
@@ -152,7 +175,8 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
 }
 /** pose les cartes aux places données */
 export function applyPlaces(doc: InkDoc, kind: (k?: string) => string, P: Places, me: Measure = roughMeasure) {
-  const g = new Graph(doc, kind), look = lookFull(doc), u = doc.u || 1
+  const g = new Graph(doc, kind), look = lookFull(doc), u = doc.u || 1, cols = columns(g)
+  for (const n of g.nodes) if (cols.has(n)) n.sq = 1; else delete n.sq
   for (const n of g.nodes) {
     const p = n.id ? P.get(n.id) : undefined
     if (!p) continue

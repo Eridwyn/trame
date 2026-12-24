@@ -19,7 +19,7 @@ import { newIfaceId } from './migrate'
 const KIND: [RegExp, string][] = [
   [/^(internet|wan|fai)/i, 'globe'], [/^(sw|switch|commut)/i, 'switch'], [/^(r|rt|rtr|routeur|router)[-_]?\d*$/i, 'router'], [/^(routeur|router)/i, 'router'],
   [/^(fw|pf|asa|parefeu|pare-feu)/i, 'firewall'], [/^(dc|ad)[-_\d]|^(dc|ad)$/i, 'dc'], [/^(srv|serveur|server|vm)/i, 'server'], [/^nas/i, 'nas'], [/^(ap|wifi|borne)/i, 'ap'],
-  [/^(imp|print)/i, 'printer'], [/^(lap|port)/i, 'laptop'], [/^(tel|phone|ipphone)/i, 'ipphone'], [/^cam/i, 'camera'],
+  [/^(imp|print)/i, 'printer'], [/^(lap|port)/i, 'laptop'], [/^(tel|phone|ipphone)/i, 'ipphone'], [/^cam/i, 'camera'], [/^(pc|poste|user)/i, 'pc'],
 ]
 const PORT = /^(?:[a-z][a-z-]*\d+(?:\/\d+)+(?:\.\d+)?|eth\d+(?:\.\d+)?|en[spo]\w*\d+|vlan\d+|lo\d+|wan\d*|lan\d*)$/i
 const AD = /^\d+\.\d+\.\d+\.\d+(\/\d+)?$/
@@ -60,6 +60,18 @@ export function toText(doc: InkDoc, kind: (k?: string) => string): string {
 export interface TextError { line: number; msg: string }
 interface End { n: string; ip: string; p: string; v: string; z: string; t: string; tv: string }
 
+/** un nom libre (« COEUR », « Etage-2 ») qui porte un trunk ou réunit trois équipements est un switch */
+function hubs(lines: [number, string][]) {
+  const around = new Map<string, Set<string>>()
+  for (const [, s] of lines) {
+    const sd = s.split(/\s*(?:->|→|>)\s*|\s+-\s+/)
+    if (sd.length !== 2) continue
+    const [a, b] = sd.map((q) => key(q.trim().split(/\s+/)[0] || '')), tr = /\strunk\b/i.test(s)
+    for (const [n, o] of [[a, b], [b, a]]) { const q = around.get(n) || new Set<string>(); q.add(o); if (tr) q.add('trunk').add('+'); around.set(n, q) }
+  }
+  return (s: string) => !KIND.some((q) => q[0].test(s)) && (around.get(key(s))?.size || 0) > 2
+}
+
 /** applique le texte au schéma ; rend les lignes pas comprises (elles sont ignorées, le reste est fait) */
 export function fromText(doc: InkDoc, kind: (k?: string) => string, text: string): { errors: TextError[]; fresh: Set<string> } {
   const errors: TextError[] = [], g0 = new Graph(doc, kind), fresh = new Set<string>(), u = doc.u || 1
@@ -87,8 +99,10 @@ export function fromText(doc: InkDoc, kind: (k?: string) => string, text: string
     let n = nodes.get(key(s))
     if (n) return n
     n = old.get(key(s))
+    // deviné PC à la première ligne, puis reconnu
+    if (n && n.ns && n.k === 'pc' && hub(s)) { n.k = 'switch'; n.ifs = []; delete n.zn; delete n.p?.gw }
     if (!n) {
-      n = { t: 'stamp', id: rid('n'), k: (KIND.find((q) => q[0].test(s)) || [0, 'pc'])[1] as string, c: '#1d2033', s: ICON * u, x: at.x, y: at.y, ns: 1, p: { name: s }, pv: ['name', 'ip', 'mask'] }
+      n = { t: 'stamp', id: rid('n'), k: hub(s) ? 'switch' : (KIND.find((q) => q[0].test(s)) || [0, 'pc'])[1] as string, c: '#1d2033', s: ICON * u, x: at.x, y: at.y, ns: 1, p: { name: s }, pv: ['name', 'ip', 'mask'] }
       fresh.add(n.id!)
     }
     nodes.set(key(s), n)
@@ -122,6 +136,7 @@ export function fromText(doc: InkDoc, kind: (k?: string) => string, text: string
     if (b < a || b - a > 60) { err(i, 'cette plage n\'est pas valable (60 machines au plus)'); return }
     for (let k = a; k <= b; k++) lines.push([i, m[1] + String(k).padStart(m[2].length, '0') + m[4]])
   })
+  const hub = hubs(lines)
   const read = (i: number, s: string): End | null => {
     const w = s.trim().split(/\s+/), o: End = { n: w.shift() || '', ip: '', p: '', v: '', z: '', t: '', tv: '' }
     if (!/^[\p{L}_]/u.test(o.n)) { err(i, o.n ? `« ${o.n} » n'est pas un nom d'équipement` : 'il manque un équipement'); return null }

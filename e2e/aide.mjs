@@ -100,6 +100,9 @@ async function robot(d, ids) {
     if (souci) { rates.push(id); await page.screenshot({ path: `e2e/out-aide-${d}-${id}.png` }) }
     if (souci || choix) console.log(`${souci ? '✗' : '✓'} ${d} ${id} ${souci}\n   ${[...vu, fin].join('\n   ')}`)
     await page.evaluate(() => document.querySelector('.g-ba button.p')?.click())
+    // l'outil schéma ouvert par le guide : on le referme sans rien garder
+    const outil = await page.$('iframe.ink-frame:not([hidden])')
+    if (outil) { await (await outil.contentFrame()).click('[data-a=cancel]'); await page.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached' }) }
     if (id === 'explorateur') await page.keyboard.press('Escape')
     if (id === 'tableau-bord') await page.click('#home button:has-text("Terminer"), #home button:has-text("✓")').catch(() => {})
     for (let i = 0; i < 4 && await page.$('.overlay'); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(60) }
@@ -182,7 +185,7 @@ async function panneau(d) {
   await page.click('#helpBtn')
   await page.waitForSelector('.help-panel')
   const box = await page.locator('.help-panel').boundingBox()
-  ok(d === 'pc' ? box.width === 440 : Math.round(box.width) === (await page.evaluate(() => innerWidth)), `${d} : panneau d’aide ${d === 'pc' ? 'à droite' : 'en plein écran'}`)
+  ok(Math.round(box.width) === (d === 'pc' ? 440 : await page.evaluate(() => innerWidth)), `${d} : panneau d’aide ${d === 'pc' ? 'à droite' : 'en plein écran'}`)
   await page.screenshot({ path: `e2e/out-aide-panneau-${d}.png` })
   await page.fill('.help-panel input', 'mettre de la couleur dans un tablo')
   ok(/couleur d’un tableau/.test(await page.textContent('.hp-card b')), 'recherche avec une faute : la bonne fiche en premier')
@@ -254,7 +257,7 @@ try {
   else {
     if (appareil !== 'sans-robot') {
       // le dessin s'ouvre en plein écran : en dernier
-      const ids = [...GUIDES.filter((x) => x !== 'schema' && !AILLEURS.includes(x)), 'schema']
+      const ouvreDessin = (x) => /schema|^(simuler|dossier-technique|verifier-ip)$/.test(x), ids = GUIDES.filter((x) => !AILLEURS.includes(x)).sort((a, b) => ouvreDessin(a) - ouvreDessin(b))
       const [pc, tel] = await Promise.all([robot('pc', ids), robot('tel', ids)])
       ok(!pc.length && !tel.length, `${ids.length} guides suivis jusqu’au bout, sur PC et au téléphone ${[...pc, ...tel].join(', ')}`)
     }

@@ -567,6 +567,7 @@ export const TOPICS: Topic[] = [
       ['Une photo de l’instant', 'Le fichier ne suit pas tes modifications et ne s’arrête pas à distance. Pour ça, prends un lien.'],
       ['Plusieurs notes', 'Choisis tout un dossier en haut de la fenêtre : les liens entre les notes marchent dans le fichier.'],
       ['Relis tes commentaires', 'Ils partent avec la note.'],
+      ['Un schéma dans la note ?', 'Sous «Avec les schémas», coche ce qui part : adresses, ports et câbles, rôles, remarques.'],
     ],
     trouble: [
       ['Le mail refuse ma pièce jointe', 'Elle est trop lourde ou le {.html} est filtré. Envoie un lien, ou un PDF.'],
@@ -1581,7 +1582,7 @@ export const TOPICS: Topic[] = [
       ['Tout est trop petit', 'Appuie sur {0} pour tout voir. Une fois dans la note, le schéma est recadré sur ce que tu as dessiné.'],
       ['Je ne trouve pas l’équipement', 'Tape son nom dans la recherche, au-dessus de la liste.'],
     ],
-    see: ['verifier-ip', 'commande'],
+    see: ['clavier-schema', 'simuler', 'fiche-schema', 'verifier-ip'],
   },
   {
     id: 'verifier-ip', theme: 'schemas',
@@ -1630,6 +1631,204 @@ export const TOPICS: Topic[] = [
       ['Il signale un faux problème', 'C’est peut-être voulu, comme une IP partagée entre deux serveurs. Ignore la ligne.'],
     ],
     see: ['schema', 'commande'],
+  },
+  {
+    id: 'clavier-schema', theme: 'schemas',
+    title: 'Écrire un réseau au clavier',
+    summary: 'Une ligne par câble : Trame pose les équipements, choisit les ports et les adresses, et range.',
+    words: 'texte taper écrire vite rapide ligne câble vlan plage plusieurs pc saisie générer',
+    pc: {
+      where: 'dans l’outil schéma, bouton {Clavier}, à gauche',
+      steps: [
+        ['Ouvre l’outil avec {✏️}, puis clique sur {Clavier}.', 'Le bouton Clavier entouré'],
+        ['Écris une ligne par câble. Le schéma se dessine à mesure.', 'Le texte du réseau et le schéma qu’il donne'],
+        ['C’est bon ? Clique sur {Terminer}.', 'Le bouton Terminer entouré'],
+      ],
+    },
+    tel: {
+      where: 'dans l’outil schéma, bouton {Clavier}, au-dessus de la feuille',
+      steps: [
+        ['Ouvre l’outil avec {✏️}, puis touche {Clavier}.', 'Le bouton Clavier entouré'],
+        ['Écris une ligne par câble. Le schéma se dessine à mesure.', 'Le texte du réseau et le schéma qu’il donne'],
+        ['C’est bon ? Touche {Terminer}.', 'Le bouton Terminer entouré'],
+      ],
+    },
+    sections: [
+      { title: 'Ce que tu peux écrire', kind: 'table', rows: [
+        ['Ligne', 'Ce qu’elle fait'],
+        ['{PC-01 > SW1}', 'Relie un PC à un switch'],
+        ['{PC-01..12 > SW1 vlan 10}', 'Douze postes d’un coup, dans le VLAN 10'],
+        ['{SW1 > SW2 trunk 10,20}', 'Un trunk entre deux switchs'],
+        ['{vlan 10 Compta 192.168.10.0/24}', 'Une zone, son nom et son réseau'],
+        ['{R1 Gi0/1.10 192.168.10.254/24}', 'L’adresse d’une interface'],
+        ['{Internet > R1}', 'La sortie vers Internet'],
+      ] },
+    ],
+    tips: [
+      ['Le type vient du nom', '{SW} donne un switch, {R1} un routeur, {SRV} un serveur, {FW} un pare-feu. Un nom libre qui porte un trunk est un switch.'],
+      ['Dans les deux sens', 'Le texte suit ce que tu fais à la souris : passe de l’un à l’autre quand tu veux.'],
+      ['Beaucoup de machines', 'À partir de 30, elles se rangent en colonnes sous leur switch, pour rester lisibles.'],
+    ],
+    trouble: [
+      ['Une ligne est signalée', 'Le message dit ce qui n’est pas compris. Le reste est dessiné quand même.'],
+      ['Un équipement a disparu', 'Sa ligne a été effacée du texte. {Ctrl+Z} le rend.'],
+      ['Ce n’est pas la bonne icône', 'Commence son nom par le type : {SW-ETAGE}, {SRV-WEB}, {NAS-01}.'],
+    ],
+    see: ['schema', 'simuler'],
+  },
+  {
+    id: 'simuler', theme: 'schemas',
+    title: 'Simuler un trajet ou une panne',
+    summary: '« A joint B ? » suit le chemin pas à pas. « Et si je coupe ? » montre qui serait touché.',
+    words: 'simulation ping joindre trajet chemin couper panne câble débrancher impact trunk passerelle test',
+    pc: {
+      where: 'sous le schéma, bouton {Simuler}',
+      steps: [
+        ['Dans ta note, clique sur {Simuler}, sous le schéma.', 'Le bouton Simuler entouré, sous le schéma'],
+        ['Choisis les deux machines. Trame trace le chemin et dit si ça passe.', 'Le trajet entre un poste et un serveur : « Oui, ça passe »'],
+        ['{Et si je coupe ?} : clique sur un câble ou un équipement pour le couper.', 'Un câble coupé, et les machines touchées'],
+      ],
+    },
+    tel: {
+      where: 'sous le schéma, bouton {Simuler}',
+      steps: [
+        ['Dans ta note, touche {Simuler}, sous le schéma.', 'Le bouton Simuler entouré, sous le schéma'],
+        ['Choisis les deux machines. Trame trace le chemin et dit si ça passe.', 'Le trajet entre un poste et un serveur : « Oui, ça passe »'],
+        ['{Et si je coupe ?} (l’icône du câble coupé) : touche un câble ou un équipement pour le couper.', 'Un câble coupé, et les machines touchées'],
+      ],
+    },
+    sections: [
+      { title: 'Ce que la simulation regarde', kind: 'list', rows: [
+        ['Compté', 'Les câbles, les VLAN, les trunks, les adresses, les masques et les passerelles.'],
+        ['Pas compté', 'Pare-feu et ACL, routes entre plusieurs routeurs, NAT, DHCP et Spanning Tree.'],
+      ] },
+    ],
+    tips: [
+      ['Pas à pas', '{Pas à pas} avance d’un saut à la fois, avec le VLAN et les adresses MAC.'],
+      ['Ça bloque ?', 'Trame dit où, pourquoi, et propose la correction quand il y en a une.'],
+      ['Rien n’est modifié', 'Couper un câble ici ne change pas ton schéma.'],
+    ],
+    trouble: [
+      ['Il manque une machine dans la liste', 'Il lui faut une adresse IP.'],
+      ['La réponse n’est pas celle du vrai réseau', 'Seul le schéma est regardé : vérifie qu’il est à jour, et la liste de ce qui n’est pas compté.'],
+    ],
+    see: ['verifier-ip', 'schema'],
+  },
+  {
+    id: 'dossier-technique', theme: 'schemas',
+    title: 'Sortir un dossier technique',
+    summary: 'Schéma, adressage, câblage et configurations, mis en page et prêts à imprimer.',
+    words: 'pdf imprimer rapport client documentation plan adressage câblage configuration rendre',
+    pc: {
+      where: 'sous le schéma, bouton {Dossier}',
+      steps: [
+        ['Dans ta note, clique sur {Dossier}, sous le schéma.', 'Le bouton Dossier entouré, sous le schéma'],
+        ['Écris le titre, le client et ton nom, puis coche ce que tu veux dedans.', 'Le dossier, avec l’aperçu des pages'],
+        ['Clique sur {Enregistrer en PDF}.', 'Le bouton « Enregistrer en PDF » entouré'],
+      ],
+    },
+    tel: {
+      where: 'sous le schéma, bouton {Dossier}',
+      steps: [
+        ['Dans ta note, touche {Dossier}, sous le schéma.', 'Le bouton Dossier entouré, sous le schéma'],
+        ['Écris le titre, le client et ton nom, puis coche ce que tu veux dedans.', 'Le dossier, avec l’aperçu des pages'],
+        ['Touche {Enregistrer en PDF}.', 'Le bouton « Enregistrer en PDF » entouré'],
+      ],
+    },
+    sections: [
+      { title: 'Ce qu’il contient', kind: 'list', rows: [
+        ['Schéma et réseaux', 'Le schéma, la vue logique et la liste des réseaux.'],
+        ['Adressage', 'Une ligne par interface.'],
+        ['Câblage', 'Qui est branché où, port par port.'],
+        ['Configurations', 'Le début de la configuration de chaque équipement.'],
+      ] },
+    ],
+    tips: [
+      ['Dans la fenêtre d’impression', 'Choisis «Enregistrer au format PDF» à la place de ton imprimante.'],
+      ['Depuis l’outil aussi', '{Plus} › «Dossier technique».'],
+      ['Toujours à jour', 'Le dossier est refait à partir du schéma à chaque ouverture.'],
+    ],
+    trouble: [
+      ['Une configuration est incomplète', 'Elle vient du schéma : remplis les interfaces de l’équipement, puis rouvre le dossier.'],
+    ],
+    see: ['config-schema', 'pdf'],
+  },
+  {
+    id: 'fiche-schema', theme: 'schemas',
+    title: 'Lire un schéma dans la note',
+    summary: 'La fiche d’un équipement au survol, une couche à la fois, et ce qui part quand tu partages.',
+    words: 'survol fiche équipement détail info bulle couche câblage vlan adresses partager remarque cacher',
+    pc: {
+      where: 'dans la note, sur le schéma',
+      steps: [
+        ['Passe la souris sur un équipement : sa fiche s’ouvre.', 'La fiche d’un serveur, ouverte sur le schéma'],
+        ['Sous le schéma, choisis ce qu’il montre : {Câblage}, {VLAN} ou {Adresses IP}.', 'Les couches entourées, sous le schéma'],
+        ['En partageant, coche ce qui part avec le schéma.', 'Les cases « Avec les schémas » entourées'],
+      ],
+    },
+    tel: {
+      where: 'dans la note, sur le schéma',
+      steps: [
+        ['Touche un équipement : sa fiche s’ouvre.', 'La fiche d’un serveur, ouverte sur le schéma'],
+        ['Sous le schéma, choisis ce qu’il montre : {Câblage}, {VLAN} ou {Adresses IP}.', 'Les couches entourées, sous le schéma'],
+        ['En partageant, coche ce qui part avec le schéma.', 'Les cases « Avec les schémas » entourées'],
+      ],
+    },
+    sections: [
+      { title: 'Où la fiche s’affiche', kind: 'table', rows: [
+        ['Où', 'Ce qu’on voit'],
+        ['Dans ta note', 'La fiche au survol, avec tes remarques'],
+        ['Page web et lien', 'La fiche au survol, avec ce que tu as coché'],
+        ['PDF', 'Un tableau sous le schéma, avec ce que tu as coché'],
+      ] },
+    ],
+    tips: [
+      ['Décoché, c’est absent', 'Ce que tu ne coches pas n’est pas dans le fichier : personne ne peut le retrouver.'],
+      ['Tes remarques', 'Elles restent chez toi tant que tu ne les coches pas.'],
+      ['Regarder ne change rien', 'Changer de couche ne modifie pas ta note.'],
+    ],
+    trouble: [
+      ['Je ne vois pas les couches', 'Le schéma garde son ancien aspect. Passe-le au nouveau style.'],
+      ['La fiche est presque vide', 'Elle montre ce que tu as rempli : ouvre {Modifier} et complète l’équipement.'],
+    ],
+    see: ['ancien-schema', 'page-web'],
+  },
+  {
+    id: 'ancien-schema', theme: 'schemas',
+    title: 'Passer un ancien schéma au nouveau style',
+    summary: 'Mêmes équipements, mêmes adresses, présentation refaite. Et tu peux revenir en arrière.',
+    words: 'ancien vieux aspect style moderniser convertir présentation refaire compatible ranger',
+    pc: {
+      where: 'sous le schéma, bouton {Modifier}',
+      steps: [
+        ['Dans ta note, clique sur {Modifier}, sous le schéma.', 'Le bouton Modifier entouré, sous un ancien schéma'],
+        ['Clique sur {Passer au nouveau style}, en haut.', '« Passer au nouveau style » entouré'],
+        ['Le schéma est refait. Il te plaît ? {Terminer}.', 'Le même schéma au nouveau style'],
+      ],
+    },
+    tel: {
+      where: 'sous le schéma, bouton {Modifier}',
+      steps: [
+        ['Dans ta note, touche {Modifier}, sous le schéma.', 'Le bouton Modifier entouré, sous un ancien schéma'],
+        ['Touche {Passer au nouveau style}, en haut.', '« Passer au nouveau style » entouré'],
+        ['Le schéma est refait. Il te plaît ? {Terminer}.', 'Le même schéma au nouveau style'],
+      ],
+    },
+    sections: [
+      { title: 'Ce qui change, ce qui reste', kind: 'list', rows: [
+        ['Refait', 'La place des équipements, le tracé des câbles, les couleurs et les zones.'],
+        ['Gardé', 'Les équipements, les adresses, les ports, les remarques et tes dessins.'],
+      ] },
+    ],
+    tips: [
+      ['Rien d’obligatoire', 'Un ancien schéma s’ouvre et se modifie très bien sans changer d’aspect.'],
+      ['Revenir en arrière', '{Ctrl+Z}, ou {Fermer} sans enregistrer. Plus tard : {🕘 Versions}, en haut de la note.'],
+    ],
+    trouble: [
+      ['Une place ne me convient pas', 'Déplace l’équipement : il y reste, même quand tu ranges.'],
+      ['Sur mon autre appareil, l’ancien aspect est revenu', 'Il a une version de Trame plus ancienne. Mets-le à jour, puis rouvre le schéma.'],
+    ],
+    see: ['schema', 'fiche-schema'],
   },
   {
     id: 'commande', theme: 'schemas',

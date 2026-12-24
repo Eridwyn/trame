@@ -1,5 +1,6 @@
 /** Dossier technique : le schéma, l'adressage, le câblage et les configurations, prêts à enregistrer en PDF. */
 import { isHost, isRouter, isStamp, isSwitch } from '../net/types'
+import { portLabel } from '../net/graph'
 import { CABLE_LOOK, layout, pieces, svgOf, zoneText } from '../net/look'
 import { gatewayOf } from '../net/fix'
 import { genConfig } from '../net/config'
@@ -50,7 +51,7 @@ export class Dossier {
       if (E.NL && Z.length > 1) { const L = layout(D, E.kname, 'ip', E.meas, (e) => !E.vis(e)), b = L.bounds; P.push(`<h3>Vue logique</h3><p class="sub">Les réseaux et ce qui les relie, sans les switchs</p><div class="fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x - 12} ${b.y - 12} ${b.w + 24} ${b.h + 24}" width="${b.w + 24}" height="${b.h + 24}">${svgOf(pieces(L), (e) => iconOf(at, e))}</svg></div>`) }
     }
     if (this.on.has('adr')) paged('Adressage', 'Une ligne par interface', ['Équipement', 'Interface', 'Adresse', 'VLAN', 'Passerelle', 'Zone'], g.nodes.flatMap((x) => (x.ifs || []).filter((f) => f.ip).map((f) => { const z = isHost(x) ? g.zone(x) : undefined; return [g.name(x), f.name || '', f.ip + (maskBits(f.mask) == null ? '' : '/' + maskBits(f.mask)), String(f.vlan || g.zoneVlan(z) || ''), x.p?.gw || '', z ? zoneText(z).name : ''] })))
-    if (this.on.has('cab')) paged('Câblage', 'Qui est branché où', ['De', 'Port', 'Vers', 'Port', 'Type'], g.links.map((l) => [g.name(l.a), l.fa?.name || l.c.l1 || '', g.name(l.b), l.fb?.name || l.c.l2 || '', (CABLE_LOOK[l.c.cb || '']?.n || '') + (l.trunk && g.allowed(l) ? ' ' + g.allowed(l) : '')]))
+    if (this.on.has('cab')) paged('Câblage', 'Qui est branché où', ['De', 'Port', 'Vers', 'Port', 'Type'], g.links.map((l) => [g.name(l.a), portLabel(l, 'a'), g.name(l.b), portLabel(l, 'b'), (CABLE_LOOK[l.c.cb || '']?.n || '') + (l.trunk && g.allowed(l) ? ' ' + g.allowed(l) : '')]))
     if (this.on.has('cfg')) for (const x of g.nodes.filter((q) => isRouter(q) || isSwitch(q))) {
       const L = genConfig(D, x).split('\n'), K = 58
       for (let i = 0; i < L.length; i += K) P.push(`<h3>Configuration de ${esc(g.name(x))}${i ? ', suite' : ''}</h3><p class="sub">Déduite du schéma, à relire avant de l'appliquer</p><pre>${esc(L.slice(i, i + K).join('\n'))}</pre>`)

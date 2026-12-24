@@ -12,6 +12,8 @@ import { zoneInfo, trunkCarries, logicalVlan, type Zone } from './check'
 export const vlanNum = (v?: string) => String(v || '').replace(/\D/g, '')
 
 export interface Link { c: InkEl; a: InkEl; b: InkEl; fa?: Iface; fb?: Iface; trunk: boolean }
+/** nom du port à un bout du câble. L'étiquette rangée dans le dessin vaut l'adresse quand le port n'a pas de nom (pour un Trame plus ancien) : on ne la répète pas. */
+export const portLabel = (l: Link, end: 'a' | 'b') => { const f = l['f' + end as 'fa' | 'fb'], s = l.c[end === 'a' ? 'l1' : 'l2']; return s && s !== f?.ip ? s : f?.name || '' }
 
 export class Graph {
   readonly nodes: InkEl[]

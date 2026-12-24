@@ -17,7 +17,7 @@ function bodyOf(src: string): string | null {
 }
 const urlOf = (s: string) => 'data:image/svg+xml;charset=utf-8,' + s.replace(/[\r\n\t]+/g, ' ').replace(/[%#"<>&]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()).replace(/[^\x20-\x7E]+/g, encodeURIComponent)
 /** le dessin est un schéma réseau (au moins un équipement) */
-export const isNetSrc = (src: unknown) => isSvg(src) && /inkdata/.test(src) && /(%22|")t\1:\1stamp\1/.test(/;base64/i.test(src.slice(0, 60)) ? bodyOf(src) ?? '' : src)
+export const isNetSrc = (src: unknown) => isSvg(src) && /inkdata/.test(src) && /(%22|")t\1(?::|%3A)\1stamp\1/i.test(/;base64/i.test(src.slice(0, 60)) ? bodyOf(src) ?? '' : src)
 /** l'image sans ses données modifiables */
 export function bareSvg(src: string): string {
   if (!isSvg(src) || (!/;base64/i.test(src.slice(0, 60)) && !src.includes('inkdata'))) return src
