@@ -13,12 +13,17 @@ export function usedIps(g: Graph, but?: InkEl): Set<number> {
   return u
 }
 /** première adresse libre : à partir de .11 dans un /24 ou plus grand, pour laisser le début aux équipements */
-export function freeIp(g: Graph, z?: InkEl, but?: InkEl): { ip: string; mask: string } | null {
-  const n = g.zoneNet(z)
+export function freeIp(g: Graph, z?: InkEl, but?: InkEl, f?: Iface): { ip: string; mask: string } | null {
+  const n = g.zoneNet(z) || (z ? null : ownNet(f || but?.ifs?.[0]))
   if (!n || n.bits > 30 || n.bits < 8) return null
   const u = usedIps(g, but), a = netOf(n.net, n.bits), end = bcOf(n.net, n.bits)
   for (const from of n.bits <= 24 ? [a + 11, a + 1] : [a + 1]) for (let i = from; i < end; i++) if (!u.has(i)) return { ip: ipStr(i), mask: '/' + n.bits }
   return null
+}
+/** hors de toute zone : le réseau que la machine a déjà */
+function ownNet(f?: Iface) {
+  const a = ipNum(f?.ip), bits = maskBits(f?.mask)
+  return a == null || bits == null ? null : { net: netOf(a, bits), bits }
 }
 /** adresse du routeur dans le réseau de la zone */
 export function gatewayOf(g: Graph, z?: InkEl): string {
@@ -28,7 +33,7 @@ export function gatewayOf(g: Graph, z?: InkEl): string {
 }
 /** adresse libre + masque + passerelle de la zone */
 export function newAddress(g: Graph, n: InkEl, z = g.zone(n), f?: Iface): boolean {
-  const a = freeIp(g, z, n)
+  const a = freeIp(g, z, n, f)
   if (!a) return false
   let t = f || n.ifs?.[0]
   if (!t) { t = { id: newIfaceId() }; n.ifs = [t] }
@@ -40,7 +45,7 @@ export function newAddress(g: Graph, n: InkEl, z = g.zone(n), f?: Iface): boolea
   return true
 }
 export function fixAddress(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
-  const a = freeIp(g, g.zone(n), n)
+  const a = freeIp(g, g.zone(n), n, f)
   return a && !isRouter(n) ? { t: `Donner ${a.ip}${a.mask} à ${g.name(n)}`, run: () => newAddress(g, n, g.zone(n), f) } : undefined
 }
 export function fixGateway(g: Graph, n: InkEl): Fix | undefined {

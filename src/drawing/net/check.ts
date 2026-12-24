@@ -92,8 +92,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
   const zones = (e: InkEl) => { if (!zc.has(e)) zc.set(e, zonesOf(doc, e)); return zc.get(e)! }
   const bitsOf = (e: InkEl, f: Iface) => {
     const b = maskBits(f.mask)
-    if (b != null) return b
-    if (isRt(e)) return null
+    if (b != null || isRt(e)) return b
     return zones(e).find((z) => z.bits != null)?.bits ?? null
   }
 
@@ -102,8 +101,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
     const m = new Map<string, { e: InkEl; f?: Iface }[]>()
     for (const e of SS) for (const f of perIface ? e.ifs || [] : [undefined]) {
       const k = key(e, f)
-      if (!k) continue
-      m.set(k, [...(m.get(k) || []), { e, f }])
+      if (k) m.set(k, [...(m.get(k) || []), { e, f }])
     }
     for (const L of m.values()) if (L.length > 1) for (const x of L) {
       // la première garde son adresse (ou son nom), c'est la suivante qu'on propose de changer

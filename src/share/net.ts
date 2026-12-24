@@ -41,7 +41,7 @@ export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[
     let f: Figure | null
     try { f = await figureOf(src, keep) } catch (e) {
       // l'outil ne démarre pas : l'image telle quelle convient seulement si rien n'est à en retirer
-      if (!keep.ip || !keep.port || !keep.role) throw new Error('Le schéma n’a pas pu être préparé sans les détails décochés. Réessaie, ou coche-les.')
+      if (!keep.ip || !keep.port || !keep.role) throw new Error('Le schéma n’a pas pu être préparé sans les détails décochés. Réessaie, ou coche-les.', { cause: e })
       console.warn('Trame : fiches du schéma', e)
       return { src: bareSvg(src) }
     }

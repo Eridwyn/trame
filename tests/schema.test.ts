@@ -6,6 +6,8 @@ import { tidy, applyPlaces } from '../src/drawing/net/tidy'
 import { layout, pieces, svgOf } from '../src/drawing/net/look'
 import { Graph } from '../src/drawing/net/graph'
 import { Sim } from '../src/drawing/net/sim'
+import { reduce } from '../src/drawing/net/figure'
+import { bareSvg } from '../src/share/net'
 import type { InkDoc, InkEl } from '../src/drawing/net/types'
 
 const kind = (k?: string) => k || '?'
@@ -84,6 +86,41 @@ describe('vérification et corrections', () => {
   it('un équipement pas encore relié n’est qu’un conseil', () => {
     const { d } = make(LAN + '\nPC-20 192.168.10.60/24 vlan 10')
     expect(issuesOf(d, kind).map((i) => [i.tip, !!i.fix])).toEqual([[true, true]])
+  })
+})
+
+describe('corrections proposées', () => {
+  it('hors de toute zone : une adresse en double reçoit la suivante du même réseau', () => {
+    const { d } = make('PC-A 192.168.20.12/24 > SW1\nPC-B 192.168.20.13/24 > SW1')
+    node(d, 'PC-B').ifs![0].ip = '192.168.20.12'
+    const i = issuesOf(d, kind).find((x) => x.fix)!
+    expect(i.fix!.t).toMatch(/Donner 192\.168\.20\.11\/24/)
+    i.fix!.run()
+    expect(issuesOf(d, kind)).toEqual([])
+  })
+  it('zone sans passerelle : la créer sur le routeur la rend joignable', () => {
+    const { d } = make(LAN.replace('R1 Gi0/1.20 192.168.20.254/24\n', ''))
+    const i = issuesOf(d, kind).find((x) => /pas de passerelle/.test(x.msg))!
+    i.fix!.run()
+    expect(node(d, 'R1').ifs!.some((f) => f.name === 'Gi0/1.20' && f.ip === '192.168.20.254')).toBe(true)
+    expect(issuesOf(d, kind).some((x) => /pas de passerelle/.test(x.msg))).toBe(false)
+  })
+})
+
+describe('ce qui part dans un partage', () => {
+  it('ce qui n’est pas gardé disparaît du dessin lui-même', () => {
+    const { d } = make()
+    node(d, 'SRV-01').p = { name: 'SRV-01', role: 'ROLE-X', note: 'PRIVE', os: 'Debian' }
+    expect(reduce(d, { ip: false, port: false, role: false, note: false }, ['name', 'ip'])).toBe(true)
+    const t = JSON.stringify(d.els.filter((e) => e.t === 'stamp' || e.a1))
+    expect(t).not.toMatch(/192\.168|203\.0|Gi0\/|Fa0\/|ROLE-X|PRIVE|Debian/)
+    expect(t).toMatch(/SRV-01/)
+  })
+  it('l’image partagée n’a plus les données modifiables', () => {
+    const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><metadata id="inkdata">{"note":"PRIVE"}</metadata><rect width="4" height="4"/></svg>')
+    const r = decodeURIComponent(bareSvg(src))
+    expect(r).not.toMatch(/PRIVE|inkdata/)
+    expect(r).toMatch(/<rect/)
   })
 })
 

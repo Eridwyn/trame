@@ -19,13 +19,13 @@ try {
   ok(!(await quoiDeNeuf()), 'tout premier lancement : pas de fenêtre')
   ok(await page.evaluate(() => localStorage.getItem('trame-vu')) === version, 'version notée')
 
-  // « mise à jour » depuis la 0.3.8
-  await page.evaluate(() => localStorage.setItem('trame-vu', '0.3.8'))
+  // « mise à jour » depuis la 0.3.11 (la fenêtre montre cinq versions au plus)
+  await page.evaluate(() => localStorage.setItem('trame-vu', '0.3.11'))
   await page.reload()
   await ouvrirCoffre(page)
   ok(await quoiDeNeuf(), `après une mise à jour : « Quoi de neuf dans Trame ${version} »`)
   const txt = await page.textContent('.dlg')
-  ok(txt.includes(`Version ${version}`) && txt.includes('Version 0.3.9') && !txt.includes('Version 0.3.8'), 'les versions depuis celle qu’on avait, pas avant')
+  ok(txt.includes(`Version ${version}`) && txt.includes('Version 0.3.12') && !txt.includes('Version 0.3.11'), 'les versions depuis celle qu’on avait, pas avant')
   await page.screenshot({ path: 'e2e/out-nouveautes-1.png' })
   await page.click('.dlg .btn.primary')
   await page.reload()

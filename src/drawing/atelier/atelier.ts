@@ -102,7 +102,7 @@ export class Atelier {
     // les boutons ne prennent pas le focus à la feuille (les raccourcis restent actifs), les champs si
     E.bar.addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest('input,select,textarea')) e.preventDefault() })
     on('#inkMode', 'click', (e) => { const m = btn(e)?.dataset.m; if (m) this.setMode(m as Mode) })
-    on('#inkTools', 'click', (e) => { const b = btn(e); if (!b) return; if (b.id === 'inkTidy') this.doTidy(); else if (b.dataset.t) E.setTool(b.dataset.t) })
+    on('#inkTools', 'click', (e) => { const b = btn(e); if (!b) return; if (b.id === 'inkTidy') this.doTidy(); else if (b.dataset.t) { E.setTool(b.dataset.t); this.toSheet() } })
     on('#inkUndo', 'click', () => { this.settle(); E.undo() })
     on('#inkRedo', 'click', () => { this.settle(); E.redo() })
     on('#inkChk', 'click', () => E.setTool('chk'))
@@ -215,7 +215,9 @@ export class Atelier {
   /** les noms des outils s'effacent si la barre ne tient plus sur une ligne */
   private squeeze() { const b = this.E.bar; b.classList.remove('tight', 'tight2'); if (innerWidth > 900) for (const c of ['tight', 'tight2']) if (b.offsetHeight > 62) b.classList.add(c)
     const t = this.$('#inkTools'); b.classList.toggle('more', t.scrollWidth > t.clientWidth + 2) }
-  setMode(m: Mode) { this.E.setTool({ s: 'select', c: 'pen', v: 'chk' }[m]) }
+  /** au téléphone, choisir un outil ramène à la feuille : c'est là qu'il sert */
+  private toSheet() { if (innerWidth <= 900) this.E.bar.parentElement!.scrollTo({ top: 0, behavior: 'smooth' }) }
+  setMode(m: Mode) { this.E.setTool({ s: 'select', c: 'pen', v: 'chk' }[m]); this.toSheet() }
   closeMenus() { for (const m of this.E.ov.querySelectorAll<HTMLElement>('.menu')) m.hidden = true }
   escape() {
     if ([...this.E.ov.querySelectorAll<HTMLElement>('.menu')].some((m) => !m.hidden)) { this.closeMenus(); return true }
