@@ -78,6 +78,9 @@ export function freePort(n: InkEl, up: boolean): string {
 /** interface de n pour un nouveau câble vers o : le port libre d'un switch, la carte d'une machine */
 export function portFor(g: Graph, n: InkEl, o: InkEl, trunk: boolean): Iface | undefined {
   if (!isSwitch(n)) return undefined
+  // un port déjà réglé pour ça et sans câble passe d'abord (configuration collée)
+  const zv = g.zoneVlan(g.zone(o)), idle = (n.ifs || []).find((f) => f.id && !/^(vlan|lo)/i.test(f.name || '') && !g.links.some((l) => l.fa === f || l.fb === f) && (trunk ? f.trunk : !f.trunk && !!zv && String(f.vlan || '').replace(/\D/g, '') === zv))
+  if (idle) return idle
   const up = isSwitch(o) || isRouter(o), f: Iface = { id: newIfaceId(), name: freePort(n, up) }
   if (trunk) f.trunk = 'tous'
   else { const v = g.zoneVlan(g.zone(o)) || (o.ifs || []).map((x) => (x.trunk ? '' : String(x.vlan || '').replace(/\D/g, ''))).find(Boolean); if (v && !up) f.vlan = v }

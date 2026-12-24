@@ -1,4 +1,5 @@
 /** Fenêtres du lien pair à pair : réglages à la création, lien prêt (copier, QR code), limites expliquées. */
+import type { Keep } from '../../drawing/net/fiche'
 import { h, toast, hideToast, dialog } from '../../ui/dom'
 import { within } from './lite'
 import { passphrase } from '../../crypto/passphrase'
@@ -8,7 +9,7 @@ import { DURATIONS, DEFAULT_DURATION } from '../links'
 import { createP2PLink, type Created } from './create'
 import { isDesktop } from '../../platform/desktop'
 
-export interface LinkChoice { expires: number | null; live: boolean; pdf: boolean; password?: string; via: 'p2p' | 'drive' }
+export interface LinkChoice { expires: number | null; live: boolean; pdf: boolean; password?: string; via: 'p2p' | 'drive'; net?: Keep }
 
 /** Mot de passe lisible : 4 mots (44 bits, étirés par Argon2 : assez pour un lien qui expire). */
 export const suggestPassword = () => passphrase(4)
@@ -132,7 +133,7 @@ export async function createAndShow(notes: Note[], title: string, base: string, 
   const WAIT = 'Préparation du lien… (aperçus des images)'
   const later = setTimeout(() => toast(WAIT, 90_000), 500)
   const stop: { cancelled: boolean; committed?: boolean } = { cancelled: false }
-  const making = createP2PLink(notes, { title, expires: choice.expires, live: choice.live, pdf: choice.pdf, password: choice.password, base, stop })
+  const making = createP2PLink(notes, { title, expires: choice.expires, live: choice.live, pdf: choice.pdf, password: choice.password, base, net: choice.net, stop })
   let c: Created | null
   try {
     c = await within(making, 90_000)

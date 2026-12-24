@@ -5,11 +5,16 @@
 import * as media from '../store/media'
 import * as db from '../store/db'
 import { ctx } from '../editor/context'
+import type { Fiche, Keep } from './net/fiche'
 import { inkKey, INK_DRAFT } from './ink-prefs'
+
+/** ce que l'outil sait d'un schéma déjà dans une note : où est chaque équipement (en % de l'image), et sa fiche */
+export interface Figure { fresh: boolean; nodes: { f: Fiche; x: number; y: number; w: number; h: number }[]; src?: string; redo?: boolean }
 
 interface InkWindow extends Window {
   TrameInk?: {
-    open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string): Promise<{ src: string; plan: string | null } | null>
+    open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string, view?: string): Promise<{ src: string; plan: string | null } | null>
+    figure?(src: string, o: { keep: Keep; layer?: string }): Figure | null
     importPdf(file: File, theme: string): Promise<string | null>
     // audit 0.3.8 v5 (données C1) : absents d'un cadre plus ancien (gardé en cache) : on fait alors sans
     pending?(): boolean
@@ -97,7 +102,7 @@ export const drawingReady = (): Promise<void> => ensureFrame()
  * done() n'est appelé que si quelque chose a changé. persist() enregistre la note où done() a versé le dessin
  * (vrai : c'est en base) : la copie de secours n'est effacée qu'ensuite (audit 0.3.8 v6, code-perfs I1).
  */
-export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null, persist: () => Promise<boolean> = async () => true) {
+export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null, persist: () => Promise<boolean> = async () => true, /** arriver directement sur « Simuler » ou « Dossier » */ view?: 'way' | 'dossier') {
   if (busy) return
   busy = true
   const back = document.activeElement
@@ -116,7 +121,7 @@ export async function openDrawing(src: string | null, done: (src: string, plan: 
     drawing = session
     // coupure brutale (onglet tué, PC éteint) : copie de secours toutes les 30 s tant que des traits sont en attente
     timer = setInterval(() => void backupDrawing(), DRAFT_EVERY)
-    const r = await w.TrameInk!.open(input, notes, document.documentElement.dataset.theme || 'light')
+    const r = await w.TrameInk!.open(input, notes, document.documentElement.dataset.theme || 'light', view)
     clearInterval(timer)
     session.over = true
     frame!.hidden = true
@@ -267,6 +272,12 @@ export async function importPdfLegacy(file: File): Promise<string | null> {
     if (frame) { frame.hidden = true; frame.classList.remove('pdf') }
     busy = false
   }
+}
+
+/** Un schéma d'une note : fiches, couche seule, ou version sans ce qu'on ne veut pas envoyer. null : pas un schéma réseau. */
+export async function figureOf(src: string, keep: Keep, layer?: string): Promise<Figure | null> {
+  await ensureFrame()
+  return inkWin()?.TrameInk?.figure?.(src, { keep, layer }) ?? null
 }
 
 interface InkAIWindow extends Window { InkAI?: { build(spec: unknown, base: string | null): string; specOf(src: string): unknown } }

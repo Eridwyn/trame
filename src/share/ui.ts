@@ -3,6 +3,8 @@ import type { App } from '../ui/app'
 import { h, toast, dialog, modal } from '../ui/dom'
 import { downloadBlob, restoreParts } from '../store/backup'
 import type { Note } from '../model'
+import { hasNet } from './net'
+import { KEEP, KEEP_NAMES, type Keep } from '../drawing/net/fiche'
 import { collect, linksOf, cleanForShare } from './collect'
 import { makePage } from './render'
 import { makePackage, readPackage, withNewIds } from './package'
@@ -42,6 +44,11 @@ export function openShare(app: App, id?: string) {
   const modes = h('div', { class: 'sh-modes' })
   const list = h('div', { class: 'sh-list' })
   const warn = h('p', { class: 'muted small' })
+  // schémas réseau : ce qui part avec eux (tes remarques restent chez toi tant que tu ne les coches pas)
+  const net: Keep = { ...KEEP }
+  const nets = h('div', { class: 'sh-net' }, h('div', { class: 'section-label', textContent: 'Avec les schémas' }),
+    h('div', { class: 'sh-net-ck' }, ...KEEP_NAMES.map(([k, name]) => { const c = h('input', { type: 'checkbox', checked: net[k] }); c.onchange = () => { net[k] = c.checked }; return h('label', {}, c, ' ', name) })),
+    h('p', { class: 'muted small', textContent: 'Au survol d’un équipement sur l’écran, en tableau dans le PDF. Ce qui n’est pas coché n’est pas caché : c’est absent de ce que tu envoies (sauf les textes écrits à la main sur le dessin). Le paquet .trame garde tout, pour rester modifiable.' }))
   const title = h('input', { class: 'dlg-in', value: cur.title || 'Partage', id: 'sh-title' })
   const btn = (icon: string, name: string, desc: string) => h('button', { type: 'button', class: 'sh-out' }, h('span', { class: 'sh-ic', textContent: icon }), h('span', {}, h('b', { textContent: name }), h('small', { textContent: desc })))
   const bHtml = btn('🌐', 'Page web (.html)', 'Un seul fichier, lisible dans n’importe quel navigateur, même sans Trame. Liens [[ ]] cliquables, images et dessins compris.')
@@ -53,7 +60,7 @@ export function openShare(app: App, id?: string) {
   const box = h('div', { class: 'dlg wide share' },
     h('h3', { textContent: '📤 Partager' }),
     h('div', { class: 'section-label', textContent: 'Quoi ?' }), modes, list, warn,
-    h('label', { class: 'section-label', textContent: 'Titre du partage', htmlFor: 'sh-title' }), title,
+    h('label', { class: 'section-label', textContent: 'Titre du partage', htmlFor: 'sh-title' }), title, nets,
     h('div', { class: 'section-label', textContent: 'Sous quelle forme ?' }), h('div', { class: 'sh-outs' }, bLink, bHtml, bPkg, bPdf),
     mine,
     h('div', { class: 'dlg-btns' }, close))
@@ -90,6 +97,7 @@ export function openShare(app: App, id?: string) {
   }
   function count() {
     const c = chosen()
+    nets.hidden = !hasNet(c)
     const ids = new Set(c.map((n) => n.id))
     const out = new Set(c.flatMap((n) => linksOf(n.doc)).filter((id) => !ids.has(id) && all.get(id) && !all.get(id)!.trashed))
     warn.textContent = `${c.length} note${c.length > 1 ? 's' : ''} partagée${c.length > 1 ? 's' : ''}.` + (out.size ? ` ${out.size} lien${out.size > 1 ? 's' : ''} vers des notes non incluses : ils s’afficheront en texte simple.` : ' Tous les liens [[ ]] restent cliquables.')
@@ -177,7 +185,7 @@ export function openShare(app: App, id?: string) {
   // audit 0.3.8 bis (M11) : « 30 Ko » plutôt que « 0.0 Mo », virgule décimale
   const taille = (n: number) => n < 1048576 ? `${Math.max(1, Math.ceil(n / 1024))} Ko` : `${(n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
   bHtml.onclick = () => busy(bHtml, async () => {
-    const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
+    const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' }, undefined, net)
     downloadBlob(fileName(title.value) + '.html', new Blob([html], { type: 'text/html' }))
     toast(`Page téléchargée (${taille(html.length)}) : envoie-la par mail, clé USB… Elle s’ouvre dans n’importe quel navigateur.`, 6000)
   })
@@ -192,19 +200,19 @@ export function openShare(app: App, id?: string) {
     const choice = await askLinkOptions(drive ? drive.name : null)
     if (!choice) return
     const t = title.value.trim() || 'Partage'
-    if (choice.via === 'p2p' || !drive) { await createAndShow(chosen(), t, base, choice); void renderLinks(); return }
+    if (choice.via === 'p2p' || !drive) { await createAndShow(chosen(), t, base, { ...choice, net }); void renderLinks(); return }
     // ancien mode : fichier chiffré déposé sur le Drive
     const host = drive
     await host.prepare?.() // tout de suite après le clic : la fenêtre Google n'est pas bloquée
     const expires = choice.expires
     const notes = chosen()
-    const html = await makePage(notes, { title: t })
+    const html = await makePage(notes, { title: t }, undefined, net)
     const { data, key } = await sealPage(html, expires, choice.pdf)
     const sig = await fileSig(notes, t, expires, choice.pdf)
     // nom neutre : le titre de la note ne doit pas se lire dans le Drive (ni chez Google)
     const src = await host.upload(data, `Trame-partage-${crypto.getRandomValues(new Uint32Array(2)).reduce((s, x) => s + x.toString(16).padStart(8, '0'), '')}.trame-lien`)
     const url = makeLink(base, src, key)
-    await addLink({ title: t, notes: notes.length, host: host.id, src, url, expires, file: { key, live: choice.live, pdf: choice.pdf, noteIds: notes.map((n) => n.id), sig } })
+    await addLink({ title: t, notes: notes.length, host: host.id, src, url, expires, file: { key, live: choice.live, pdf: choice.pdf, noteIds: notes.map((n) => n.id), net, sig } })
     void renderLinks()
     const input = h('input', { class: 'dlg-in', value: url, readOnly: true })
     const copy = h('button', { class: 'btn small', textContent: '📋 Copier le lien' })
@@ -215,7 +223,7 @@ export function openShare(app: App, id?: string) {
   })
   bPdf.onclick = () => busy(bPdf, async () => {
     const w = printTarget() // tout de suite au clic : sinon le navigateur bloque l'onglet
-    const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' })
+    const html = await makePage(chosen(), { title: title.value.trim() || 'Partage' }, undefined, net)
     await printHtml(html, w)
   })
   bPkg.onclick = () => busy(bPkg, async () => {

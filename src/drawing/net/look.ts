@@ -212,7 +212,7 @@ function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]
     const p = at(e.a, e.sa, e.ap), q = at(e.b, e.sb, e.bp), d = Math.sign(q[k] - p[k]) || 1, gap = Math.abs(q[k] - p[k])
     // rang du couloir, compté depuis le côté qui porte le plus de câbles : pas de croisement entre voisins
     const up = e.na >= e.nb, cnt = up ? e.na : e.nb, ix = up ? e.ai : e.bi, here = up ? p : q, far = up ? q : p
-    const off = Math.min(40 + (far[1 - k] < here[1 - k] ? ix : cnt - 1 - ix) * 13, gap * 0.62), near = up ? p[k] + d * off : q[k] - d * off
+    const off = Math.min(47 + (far[1 - k] < here[1 - k] ? ix : cnt - 1 - ix) * 13, gap * 0.62), near = up ? p[k] + d * off : q[k] - d * off
     const via = (m: number): Pt[] => (Math.abs(p[1 - k] - q[1 - k]) < 1 ? [p, q] : v ? [p, [p[0], m], [q[0], m], q] : [p, [m, p[1]], [m, q[1]], q])
     const cost = (P: Pt[]) => { let c = 0; for (let i = 1; i < P.length; i++) c += hit(P[i - 1], P[i], skip); return c }
     let best: { P: Pt[]; c: number } | null = null
@@ -257,8 +257,9 @@ function tags(E: Edge[], boxes: [string, NodeBox][], Z: ZoneBox[], look: Look, l
   const S = E.flatMap((e) => e.P.slice(1).map((q, i) => { const p = e.P[i]; return { e, x: Math.min(p[0], q[0]), y: Math.min(p[1], q[1]), w: Math.abs(p[0] - q[0]) || 1, h: Math.abs(p[1] - q[1]) || 1 } }))
   const titles: Box[] = Z.map((q) => ({ x: q.x + 12, y: q.low ? q.y + q.h - 28 : q.y + 10, w: me(q.name + ' ' + q.net, 13, 700), h: 20 }))
   const cost = (c: Box, e: Edge) => T.filter((t) => ov(c, t)).length * 3 + boxes.filter(([, b]) => ov(c, b)).length * 3 + titles.filter((t) => ov(c, t)).length * 2 + S.filter((s) => s.e !== e && ov(c, s)).length
+  const one = (n: InkEl) => (n.ifs || []).length < 2
   if (look.port) for (const e of E) for (const [s, P] of [[e.pa, e.P], [e.pb, [...e.P].reverse()]] as [string, Pt[]][]) {
-    if (!s) continue
+    if (!s || /^(eth0?|e0|ens?\d+|nic)$/i.test(s) && one(s === e.pa && P === e.P ? e.l.a : e.l.b)) continue // une seule carte : son nom n'apprend rien
     const w = me(s, 11.5, 500) + 10, h = 17, [p, q] = P, L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L, s0 = uy ? 14 : w / 2 + 6
     let best: (Tag & { k: number }) | undefined
     for (let d = s0; d <= Math.max(s0, Math.min(L - 6, 130)); d += 9) {

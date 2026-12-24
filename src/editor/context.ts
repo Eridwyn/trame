@@ -11,7 +11,7 @@ export const ctx = {
   isMainEditor: (_editor: unknown): boolean => true,
   /** Aller au titre n° i de la note ouverte (comme un clic dans le panneau Sommaire). */
   goToHeading: (_i: number): boolean => false,
-  editDrawing: (_src: string | null, _done: (newSrc: string, plan: string | null) => void): void => {},
+  editDrawing: (_src: string | null, _done: (newSrc: string, plan: string | null) => void, _view?: 'way' | 'dossier'): void => {},
   toast: (_msg: string): void => {},
   openAI: (): void => {},
   /** Rend le focus à l'éditeur, curseur où il était (après la fermeture du dessin). */
