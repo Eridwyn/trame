@@ -78,14 +78,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
     if (!net || !H.length) continue
     const w = gatewayOf(g, z), R = g.nodes.find((r) => isRouter(r) && (r.ifs || []).some((f) => w && ipNum(f.ip) === ipNum(w)))
     if (!R) {
-      const S = g.nodes.find((r) => isRouter(r) && (r.ifs || []).some((f) => /\.\d+$/.test(f.name || ''))), last = bcOf(net.net, net.bits) - 1
-      if (g.nodes.some(isRouter)) add(z, `${title1(z)} n'a pas de passerelle`, 'Aucun routeur du schéma n\'a d\'adresse dans ce réseau : ses machines restent entre elles.', S && v && net.bits <= 30 && !g.nodes.some((n) => (n.ifs || []).some((f) => ipNum(f.ip) === last)) ? {
-        t: `Créer l'interface sur ${nm(S)}`, run: () => {
-          const p = S.ifs!.find((f) => /\.\d+$/.test(f.name || ''))!.name!.replace(/\.\d+$/, '')
-          S.ifs!.push({ id: newIfaceId(), name: `${p}.${v}`, ip: ipStr(last), mask: '/' + net.bits, vlan: v })
-          for (const n of H) n.p = { ...n.p, gw: ipStr(last) }
-        },
-      } : undefined, true)
+      if (g.nodes.some(isRouter)) add(z, `${title1(z)} n'a pas de passerelle`, 'Aucun routeur du schéma n\'a d\'adresse dans ce réseau : ses machines restent entre elles.', newGateway(g, z, H, nm), true)
       continue
     }
     if (v) for (const n of H) { const q = sim.l2(n, R, v); if (q?.bad) { const k = (q.bad.c.id || g.links.indexOf(q.bad)) + '/' + v, c = cut.get(k) || { l: q.bad, v, H: [] }; c.H.push(n); cut.set(k, c) } }
@@ -164,4 +157,29 @@ export function fixAll(doc: InkDoc, kind?: (k?: string) => string): number {
     n++
   }
   return n
+}
+
+/** l'adresse qui manque sur le routeur : une sous-interface s'il est relié par un trunk, son port sinon */
+function newGateway(g: Graph, z: InkEl, H: InkEl[], nm: (n: InkEl) => string): Fix | undefined {
+  const net = g.zoneNet(z), v = g.zoneVlan(z)
+  if (!net || net.bits > 30) return undefined
+  const last = bcOf(net.net, net.bits) - 1, sub = /\.\d+$/
+  if (g.nodes.some((n) => (n.ifs || []).some((f) => ipNum(f.ip) === last))) return undefined
+  const links = g.links.filter((l) => (isRouter(l.a) && isSwitch(l.b)) || (isRouter(l.b) && isSwitch(l.a))), one = g.zones.filter((q) => g.zoneNet(q)).length === 1
+  const S = g.nodes.find((r) => isRouter(r) && (r.ifs || []).some((f) => sub.test(f.name || '')))
+  const l = links.find((x) => S && (x.a === S || x.b === S)) || links.find((x) => x.trunk) || (one ? links[0] : undefined), R = S || (l && (isRouter(l.a) ? l.a : l.b))
+  if (!R) return undefined
+  const port = l && (l.a === R ? l.fa : l.fb), tagged = !!S || !!l?.trunk
+  if (tagged ? !v : !!port?.ip) return undefined
+  return {
+    t: tagged ? `Créer l'interface du VLAN ${v} sur ${nm(R)}` : `Donner ${ipStr(last)} à ${nm(R)}`, run: () => {
+      const F = (R.ifs ||= [])
+      let base = S?.ifs!.find((f) => sub.test(f.name || ''))!.name!.replace(sub, '') || port?.name || '', at = port
+      if (!base) { let i = 0; while (F.some((f) => f.name === `Gi0/${i}`)) i++; base = `Gi0/${i}` }
+      if (l && !at) { at = { id: newIfaceId(), name: base }; F.push(at); if (l.a === R) l.c.i1 = at.id; else l.c.i2 = at.id }
+      if (tagged) F.push({ id: newIfaceId(), name: `${base}.${v}`, ip: ipStr(last), mask: '/' + net.bits, vlan: v })
+      else if (at) { at.ip = ipStr(last); at.mask = '/' + net.bits }
+      for (const n of H) n.p = { ...n.p, gw: ipStr(last) }
+    },
+  }
 }
