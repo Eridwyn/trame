@@ -1,11 +1,12 @@
 /**
- * Page d'accueil du site : la grande fenêtre Trame à essayer sur place (six scènes) et la mosaïque de fonctions.
+ * Page d'accueil du site : la grande fenêtre Trame à essayer sur place (six scènes) et la pile des fonctions.
  * La config et les alertes du schéma viennent du vrai code de Trame (drawing/net), et le coffre chiffre pour de vrai :
  * rien n'est envoyé, tout se passe dans la page. Regroupé en atelier.js par scripts/atelier.mjs.
  */
 import { genConfig } from '../drawing/net/config'
 import { checkDoc } from '../drawing/net/check'
 import type { Iface, InkDoc, InkEl } from '../drawing/net/types'
+import { startPile } from './pile'
 import { weave } from './weave'
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
@@ -241,19 +242,4 @@ new IntersectionObserver((l) => { visible = l[l.length - 1].isIntersecting; arm(
 calm.addEventListener('change', arm)
 addEventListener('resize', () => { if (!guide.hidden) setStep(step) })
 
-// ------------------------------------------------------------------ la mosaïque
-const cards = all<HTMLDetailsElement>('.mosaique details')
-cards.forEach((d, i) => {
-  d.style.setProperty('view-transition-name', `carte-${i}`)
-  one('summary', d).addEventListener('click', (e) => {
-    e.preventDefault()
-    const open = !d.open
-    const flip = () => { cards.forEach((x) => { x.open = x === d && open }) }
-    // une carte ouverte plus haut se referme : celle qu'on touche reste à l'écran
-    const settle = () => { flip(); if (open) d.scrollIntoView({ block: 'nearest' }) }
-    if (document.startViewTransition && !calm.matches) document.startViewTransition(settle); else settle()
-  })
-})
-const fromHash = () => { const d = cards.find((x) => x.id && '#' + x.id === location.hash); if (d) { cards.forEach((x) => { x.open = x === d }); d.scrollIntoView() } }
-addEventListener('hashchange', fromHash)
-fromHash()
+startPile(one('.pile'))
