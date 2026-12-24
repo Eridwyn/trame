@@ -12,6 +12,7 @@ import { hexOf, aesKey, b64u } from './format'
 import { putServed, delServed, listServed, queueRevoke, pendingRevokes, confirmedRevokes } from './served'
 import { hostIdOf } from '../../../rdv/src/room'
 import { startSharing, flushRevokes, setVaultHalves } from './service'
+import { shareNets } from '../net'
 import { cleanForShare } from '../collect'
 import { sealFull, forgetSealCache } from './full'
 
@@ -93,7 +94,7 @@ export async function maintainServed(getNote: (id: string) => Note | undefined, 
     if (wait > 0) { due = Math.min(due ?? Infinity, wait); continue }
     const v = versionOf(notes)
     // audit 0.3.8 : HTML gardé par note, photos en jetons, assemblage et chiffrement dans un Worker (full.ts)
-    const sealed = await sealFull(notes.map(cleanForShare), l.title, l.expires, p.pdf, await aesKey(fromB64(p.full)))
+    const sealed = await sealFull(await shareNets(notes.map(cleanForShare), p.net), l.title, l.expires, p.pdf, await aesKey(fromB64(p.full)), JSON.stringify(p.net ?? ''))
     // révoqué pendant le scellement : on n'écrit pas (sinon le lien serait de nouveau servi)
     const now = (await loadLinks()).list.find((x) => x.id === l.id)
     if (!now || !isActive(now)) continue

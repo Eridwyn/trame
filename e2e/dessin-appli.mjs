@@ -102,14 +102,14 @@ try {
   await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
   await f.waitForSelector('#inkOv.open', { timeout: 10000 })
   await page.waitForTimeout(500)
-  const mine = await f.evaluate(() => document.getElementById('inkMine')?.textContent || '')
+  const mine = await f.evaluate(() => document.getElementById('inkList')?.textContent || '')
   ok(mine.includes('Icône e2e'), '« Mes icônes » affichées au dessin')
-  ok(mine.includes('Sélectionne des éléments'), 'bibliothèque illisible : affichée vide, sans erreur')
+  ok(!mine.includes('Ma bibliothèque'), 'bibliothèque illisible : affichée vide, sans erreur')
   // retirer l'icône enregistre « Mes icônes »… mais pas la bibliothèque, qui n'a pas pu être lue
   // audit 0.3.8 v5 (données M1) : une icône arrivée par la synchro pendant que le dessin est ouvert n'est pas effacée
   const venue = { id: 'e2e2', name: 'Venue de la synchro', src: 'data:image/png;base64,iVBORw0KGgo=', ar: 1 }
   await f.evaluate((v) => DB.metaSet('inkIcons', v), [icone, venue])
-  await f.evaluate(() => document.querySelector('#inkMine [data-delic="e2e1"]').click())
+  await f.evaluate(() => document.querySelector('#inkList [data-del="e2e1"]').click())
   await page.waitForTimeout(400)
   ok(JSON.stringify(await f.evaluate(() => DB.metaGet('inkIcons'))) === JSON.stringify([venue]), 'icône retirée et enregistrée, celle venue de la synchro gardée')
   ok(JSON.stringify(await f.evaluate(() => DB.metaGet('inkLib'))) === JSON.stringify({ __trm: 'illisible' }), 'bibliothèque illisible jamais réécrite')

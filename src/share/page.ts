@@ -96,6 +96,18 @@ main .editor{min-height:0}
 .editor li[data-checked="true"]>div{color:var(--muted);text-decoration:line-through}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
 .banner{background:var(--accent-soft);border-radius:9px;padding:7px 12px;font-size:13px;margin:0 0 14px}
+/* schéma : la fiche d'un équipement au survol, au clavier ou au doigt ; sur le papier, un tableau dessous */
+.net{position:relative}.editor .net>img{margin:0;max-width:100%}
+.editor figure.netfig.center{margin-left:auto;margin-right:auto}.editor figure.netfig.right{margin-left:auto}
+.editor figure.netfig.center>figcaption{text-align:center}
+.spot{position:absolute;border-radius:8px;outline:none}.spot:is(:hover,:focus){box-shadow:0 0 0 2px #5b5bd6}
+.fc{display:none;position:absolute;z-index:9;left:0;top:calc(100% + 8px);width:max-content;min-width:190px;max-width:290px;padding:11px 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--text);box-shadow:0 14px 36px #0005;font-size:13px;line-height:1.45;pointer-events:none}
+.spot.up>.fc{top:auto;bottom:calc(100% + 8px)}.spot.lf>.fc{left:auto;right:0}.spot:is(:hover,:focus)>.fc{display:block}
+.fc b{display:block;font-size:15px}.fc i{display:block;font-style:normal;color:var(--muted);margin-bottom:7px}
+.fr{display:flex;gap:12px;justify-content:space-between}.fr>:first-child{color:var(--muted);flex:none}.fr>:last-child{text-align:right;overflow-wrap:anywhere}
+.fn{display:block;margin-top:8px;padding-top:8px;border-top:1px solid var(--border)}
+.editor table.nettab{display:none}.nettab .ty{color:var(--muted)}
+@media (max-width:640px){.spot>.fc,.spot.up>.fc,.spot.lf>.fc{position:fixed;inset:auto 12px 12px 12px;width:auto;max-width:none;font-size:15px}}
 .cut{color:var(--muted);font-style:italic}
 /* commentaire 💬 au doigt : pas de survol, il s'affiche en bas de l'écran quand on touche le passage */
 @media screen and (hover:none){.editor .cmt:hover::before{content:"💬 " attr(data-comment);position:fixed;z-index:9;left:12px;right:12px;bottom:12px;max-height:45vh;overflow:auto;padding:14px 16px;border-radius:12px;border-top:3px solid #d97706;background:var(--panel);color:var(--text);box-shadow:0 8px 28px rgba(0,0,0,.35);font:16px/1.45 "Segoe UI",system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}}
@@ -118,6 +130,8 @@ main .editor{min-height:0}
   .editor .sommaire.som-pages .som-d{display:block;flex:1;min-width:20px;align-self:baseline;border-bottom:2px dotted var(--muted);opacity:.55;transform:translateY(-3px)}
   .editor .sommaire.som-pages .som-p{display:block;flex:none;min-width:2.2em;text-align:right;font-variant-numeric:tabular-nums}
   /* code en foncé sur clair : lisible sur le papier, sans grand aplat d'encre */
+  .net>.spot{display:none}
+  .editor table.nettab{display:table;font-size:12px}.nettab tr{break-inside:avoid}
   .editor pre{white-space:pre-wrap;background:#f5f6fa!important;color:#1f2333!important;border:1px solid #d3d7e3;break-inside:avoid;
     --hl-key:#7b2fbe;--hl-fn:#1f55c4;--hl-str:#2f6f1e;--hl-num:#a8401a;--hl-com:#5f6680;--hl-meta:#0b6b86;--hl-title:#875a00;--hl-var:#b3261e}
 }`

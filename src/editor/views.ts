@@ -7,6 +7,7 @@ import { typeForName } from '../store/assets'
 import type { NodeViewRendererProps, NodeViewRenderer } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { ctx, linkPainters } from './context'
+import { netTools, type DrawView } from './net-view'
 import { insertPlanAfter } from './plan'
 
 type Props = NodeViewRendererProps
@@ -71,6 +72,7 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
     const bar = el('button', 'tr-folded-bar', dom)
     bar.type = 'button'
 
+    let tools: ReturnType<typeof netTools> | null = null
     let shownSrc = ''
     let near = false
     const load = () => { const s = shownSrc; void ctx.displayUrl(s || '').then((u) => { if (shownSrc === s) img.src = u }) }
@@ -84,6 +86,7 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       bar.setAttribute('aria-label', bar.title)
       if (!folded && a.src !== shownSrc) {
         shownSrc = a.src
+        tools?.set(a.src || '')
         if (near) load()
         else whenNear(dom, () => { near = true; load() })
       }
@@ -130,11 +133,14 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       return true
     }
     if (kind === 'drawing') {
-      img.addEventListener('dblclick', () => !elsewhere() && ctx.editDrawing(node.attrs.src, (src, plan) => {
+      const edit = (view?: DrawView) => ctx.editDrawing(node.attrs.src, (src, plan) => {
         setAttrs(p, { src })
         const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
         if (plan && pos != null) insertPlanAfter(p.editor, pos, plan)
-      }))
+      }, view)
+      img.addEventListener('dblclick', () => !elsewhere() && edit())
+      tools = netTools(dom, img, edit, elsewhere)
+      tools.set(shownSrc)
       img.title = 'Double-clic pour modifier le dessin'
     } else {
       img.addEventListener('dblclick', () => !elsewhere() && ctx.editDrawing(node.attrs.src, (src, plan) => {
@@ -153,9 +159,9 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       update: (n) => { if (n.type !== node.type) return false; node = n as PMNode; paint(); return true },
       selectNode: () => dom.classList.add('sel'),
       deselectNode: () => dom.classList.remove('sel'),
-      stopEvent: (e) => cap.contains(e.target as Node) || e.target === handle || e.target === fold || e.target === bar,
+      stopEvent: (e) => cap.contains(e.target as Node) || e.target === handle || e.target === fold || e.target === bar || !!(e.target as HTMLElement).closest?.('.tr-net'),
       ignoreMutation: () => true,
-      destroy: () => forget(dom),
+      destroy: () => { forget(dom); tools?.destroy() },
     }
   }
 }

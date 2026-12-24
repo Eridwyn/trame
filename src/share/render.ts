@@ -11,6 +11,8 @@ import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
 import type { Note } from '../model'
 import { backlinks } from './collect'
+import { dressNet, drawingsOf, shareNets, type NetNodes } from './net'
+import type { Keep } from '../drawing/net/fiche'
 import { anchor, pageFromBodies, loadNoteCss, type PageOpts } from './page'
 export { anchor, noteCss, loadNoteCss, type PageOpts } from './page'
 
@@ -75,6 +77,8 @@ export function noteBody(doc: JSONContent, shared: Set<string>, id = ''): string
 export function noteBodyNode(doc: JSONContent, shared: Set<string>, id = ''): HTMLElement {
   const html = generateHTML(doc, schemaExtensions())
   const box = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html').body.firstElementChild as HTMLElement
+  // schémas : leurs fiches (attribut `net`, posé par shareNets) vont à l'image du même rang
+  const nets = drawingsOf(doc).map((d) => d.attrs?.net as NetNodes | undefined), inks = nets.some(Boolean) ? [...box.querySelectorAll<HTMLElement>('img.ink')] : []
   exportSommaire(box, anchor(id))
   // blocs « HTML brut » repris de l'ancien carnet : affichés, mais nettoyés (sans MathML ni SVG, comme dans l'éditeur)
   for (const raw of box.querySelectorAll<HTMLElement>('div[data-raw]')) {
@@ -103,6 +107,7 @@ export function noteBodyNode(doc: JSONContent, shared: Set<string>, id = ''): HT
   }
   for (const t of box.querySelectorAll('table')) { const w = box.ownerDocument.createElement('div'); w.className = 'tableWrapper'; t.replaceWith(w); w.append(t) }
   sanitize(box)
+  inks.forEach((img, i) => { if (nets[i] && box.contains(img)) dressNet(img, nets[i]!) })
   // audit 0.3.8 : chez le lecteur, la case d'une tâche montre l'état mais ne se coche pas (elle n'aurait aucun effet)
   for (const c of box.querySelectorAll<HTMLInputElement>('li[data-checked] input[type="checkbox"]')) c.setAttribute('disabled', '')
   colorCode(box)
@@ -145,9 +150,9 @@ export function buildPage(notes: Note[], opts: PageOpts): string {
 }
 
 /** Tout en un : intègre les fichiers puis construit la page (inline : conversion des fichiers, gardée en mémoire par l'entretien des liens). */
-export async function makePage(notes: Note[], opts: PageOpts, inline?: (src: string) => Promise<string>): Promise<string> {
+export async function makePage(notes: Note[], opts: PageOpts, inline?: (src: string) => Promise<string>, keep?: Keep): Promise<string> {
   await loadCodeColors() // chargées à la demande : la page partagée a ses couleurs dès la première fois
   await loadNoteCss() // styles des notes, chargés à la demande aussi
-  const ready = await Promise.all(notes.map(async (n) => ({ ...n, doc: await inlineDoc(n.doc, inline) })))
+  const ready = await Promise.all((await shareNets(notes, keep)).map(async (n) => ({ ...n, doc: await inlineDoc(n.doc, inline) })))
   return buildPage(ready, opts)
 }

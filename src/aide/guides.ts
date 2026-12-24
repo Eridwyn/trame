@@ -266,7 +266,7 @@ export const GUIDES: Record<string, Guide> = {
   raccourcis: { name: 'Voir les raccourcis', after: '{F1} ouvre la même liste.', steps: [...SETTINGS, setting('keysBtn', '⌨ Raccourcis')] },
 
   // ---------- Schémas et réseau
-  schema: { yours: true, name: 'Dessiner un schéma', after: 'Le dessin est ouvert. Choisis un équipement dans la barre, pose-le, puis {✓ Terminer} le met dans la note.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {✏️}, dans la barre d’outils.' }] },
+  schema: { yours: true, name: 'Dessiner un schéma', after: 'L’outil est ouvert. Choisis un équipement dans la liste, donne-lui un nom, puis {Terminer} le met dans la note.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {✏️}, dans la barre d’outils.' }] },
   commande: {
     name: 'Remplir une commande à trous', after: 'La commande complète est copiée. Colle-la dans ton terminal.', note: true,
     no: (c) => (c.app.current && !c.app.atHome && !shown(q('.cb-gen')) ? 'Cette note n’a pas de commande à trous. Mets un trou entre accolades dans un bloc de code, comme ⦃vlan⦄, ou ouvre une note qui en a.' : null),
