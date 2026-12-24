@@ -175,6 +175,8 @@ async function gestes() {
 // ------------------------------------------------------------------ 3. le panneau et la palette
 async function panneau(d) {
   const page = await ouvrir(d, { colorScheme: d === 'pc' ? 'light' : 'dark' })
+  // hors ligne : les images et films du site sont coupés ici, que la machine d'essai ait Internet ou non
+  await page.context().route('https://trame.markcha.fr/**', (r) => r.abort())
   await page.evaluate((doc) => { const a = window.trame; a.newNote('Routage'); a.editor.commands.setContent(doc); a.commitEditor() }, DOC)
   if (d === 'tel') await page.tap('#listBtn')
   await page.click('#helpBtn')
@@ -186,7 +188,7 @@ async function panneau(d) {
   ok(/couleur d’un tableau/.test(await page.textContent('.hp-card b')), 'recherche avec une faute : la bonne fiche en premier')
   await page.click('.hp-card [data-topic]')
   await page.waitForSelector('.help-panel h1')
-  // le site n'est pas joignable d'ici, comme hors ligne : le texte reste, sans image cassée
+  // le texte reste, sans image cassée
   for (let y = 0; y < 8; y++) { await page.evaluate(() => document.querySelector('.hp-body').scrollBy(0, 500)); await page.waitForTimeout(60) }
   await page.waitForFunction(() => ![...document.querySelectorAll('.hp-body figure img')].some((i) => i.checkVisibility()), null, { timeout: 8000 })
   ok(await page.locator('.hp-body .a-pas li').count() >= 3, 'fiche lisible sans connexion : étapes là, images cachées')
