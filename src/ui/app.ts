@@ -9,7 +9,8 @@ import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
 import { watchTables, refitAfter } from './tablefit'
 import { ctx, repaintNoteLinks } from '../editor/context'
-import { buildToolbar } from './toolbar'
+import { buildToolbar, askComment } from './toolbar'
+import { wireComments, closeComment } from './comment-pop'
 import { newNoteFolder } from './newfolder'
 import { Search, snippet } from './search'
 import { AfterPaint, appendInChunks } from './later'
@@ -179,6 +180,7 @@ export class App {
     this.editor.on('update', ({ transaction }) => refitAfter(this.editor.view, transaction, fit))
     onDocLoaded.add((ed) => { if (ed === this.editor) fit() })
     this.toolbar = buildToolbar($('#toolbar'), this.editor)
+    wireComments(this.editor, () => askComment(this.editor))
     this.find = new FindBar(() => this.editor, () => this.canEdit())
     $('#findHost').append(this.find.el)
     this.editor.setEditable(!this.readOnly, false)
@@ -653,6 +655,7 @@ export class App {
     if (!n) { toast('Note introuvable'); return }
     if (this.current?.id === id && !this.atHome) { this.showNoteView(); if (this.query.trim()) this.searchMarksInNote(); return }
     this.commitEditor()
+    closeComment()
     if (this.current && !this.navigating) { // ouverture normale : la note quittée devient « précédente »
       if (this.history[this.history.length - 1] !== this.current.id) this.history.push(this.current.id)
       if (this.history.length > 100) this.history.shift()

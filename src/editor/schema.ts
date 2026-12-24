@@ -4,6 +4,7 @@
  * Chaque élément de l'ancien carnet a ici une règle de lecture ; ce qui n'en a pas finit dans un
  * bloc « HTML brut » (rawHtml) plutôt que d'être perdu.
  */
+import { cellTone } from './cell-tone'
 import { FONT_IDS } from '../ui/fonts'
 import { Extension, Mark, Node, mergeAttributes, type AnyExtension } from '@tiptap/core'
 import { cleanStyle, safeCssValue, safeUrl } from '../sanitize'
@@ -289,7 +290,8 @@ const cellAttrs = {
   background: {
     default: null as string | null,
     parseHTML: (el: HTMLElement) => el.style.backgroundColor || null,
-    renderHTML: (a: Record<string, unknown>) => { const st = css('background-color', a.background); return st ? { style: st } : {} },
+    // le ton (case claire ou foncée) donne la couleur du texte, lisible quel que soit le thème
+    renderHTML: (a: Record<string, unknown>) => { const st = css('background-color', a.background); return st ? { style: st, 'data-ton': cellTone(String(a.background)) } : {} },
   },
   nowrap: {
     default: false,

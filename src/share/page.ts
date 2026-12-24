@@ -97,6 +97,8 @@ main .editor{min-height:0}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
 .banner{background:var(--accent-soft);border-radius:9px;padding:7px 12px;font-size:13px;margin:0 0 14px}
 .cut{color:var(--muted);font-style:italic}
+/* commentaire 💬 au doigt : pas de survol, il s'affiche en bas de l'écran quand on touche le passage */
+@media screen and (hover:none){.editor .cmt:hover::before{content:"💬 " attr(data-comment);position:fixed;z-index:9;left:12px;right:12px;bottom:12px;max-height:45vh;overflow:auto;padding:14px 16px;border-radius:12px;border-top:3px solid #d97706;background:var(--panel);color:var(--text);box-shadow:0 8px 28px rgba(0,0,0,.35);font:16px/1.45 "Segoe UI",system-ui,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}}
 @media (max-width:760px){.wrap{display:block}nav{position:static;width:auto;height:auto;border-right:none;border-bottom:1px solid var(--border)}main{padding:14px 8px 60px}main>section{border-radius:10px}
   /* audit 0.3.8 : comme dans l'appli, colonnes moins écrasées et ombre au bord du tableau qui défile */
   .editor table{table-layout:auto;width:auto;min-width:100%}
