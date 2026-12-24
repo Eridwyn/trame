@@ -9,6 +9,7 @@ import { h, toast, dialog, fmtDate } from './dom'
 import { isOn, type ModuleId } from '../modules/modules'
 import { attachPalette, available } from './palette'
 import { parseIp, calcNet, i2ip, maskOf } from '../tools/reseau'
+import { LockedError } from '../store/db'
 import { loadTemplates, visible as visibleTemplates, loadFavs, saveFavs } from '../modules/commandes'
 import { docText } from '../editor/text'
 import { calendarWidget, allTasks, sortTasks, addTask, TODO_TITLE } from '../calendar/ui'
@@ -431,6 +432,8 @@ export class Dashboard {
             body.append(h('div', { class: 'w-cmd' }, star, go))
           }
         })
+          // verrouillé pendant la lecture : le tableau de bord se redessine au déverrouillage
+          .catch((e) => { if (!(e instanceof LockedError)) throw e })
         break
       }
       case 'etat': stateWidget(app, body); break
