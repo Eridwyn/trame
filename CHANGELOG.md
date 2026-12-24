@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## Non publié
+
+### En bref
+
+- **Moins de fausses alertes dans les schémas réseau** : l'adresse d'administration d'un switch (« vlan1 ») n'est plus signalée comme une erreur quand son VLAN n'est pas rempli. Trame le lit dans le nom de l'interface, et fait pareil pour les sous-interfaces d'un routeur (« Gi0/0.10 »).
+
 ## 0.3.14
 
 ### En bref

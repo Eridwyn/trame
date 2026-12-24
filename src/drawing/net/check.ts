@@ -35,6 +35,16 @@ export function zonesOf(doc: InkDoc, n: InkEl): Zone[] {
 }
 
 const vlanNum = (v?: string) => String(v || '').replace(/\D/g, '')
+/**
+ * VLAN d'une interface logique (SVI « vlan1 », sous-interface « Gi0/0.10 ») : le champ VLAN, sinon celui que dit son nom.
+ * Vide si on ne sait pas : on ne la rapproche alors d'aucun VLAN précis, plutôt que de la croire dans tous.
+ */
+function logicalVlan(f: Iface): string {
+  const v = vlanNum(f.vlan)
+  if (v) return v
+  const m = /^vlan[\s_-]*0*(\d{1,4})$/i.exec(String(f.name || '').trim()) || /^[a-z].*\.0*(\d{1,4})$/i.exec(String(f.name || '').trim())
+  return m ? m[1] : ''
+}
 export const ifaceLabel = (f: Iface) => f.name || f.ip || ''
 
 /** Interface à un bout de liaison : celle rattachée, sinon la seule de l'équipement. */
@@ -172,7 +182,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
       }
       if (!L2.includes(O.k || '')) {
         // port physique d'un routeur : ses sous-interfaces (Gi0/0.10) dans le VLAN qui arrive
-        if (g?.name) for (const s of O.ifs || []) if (s.name?.startsWith(g.name + '.') && ipNum(s.ip) != null && (!tag || !vlanNum(s.vlan) || vlanNum(s.vlan) === tag)) hits.push({ e: O, f: s, via: first })
+        if (g?.name) for (const s of O.ifs || []) if (s.name?.startsWith(g.name + '.') && ipNum(s.ip) != null && (!tag || logicalVlan(s) === tag)) hits.push({ e: O, f: s, via: first })
         return
       }
       // entrée dans un switch
@@ -183,7 +193,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
       if (seen.has(key)) return
       seen.add(key)
       // interfaces IP du switch (SVI) dans ce VLAN
-      for (const s of O.ifs || []) if (ipNum(s.ip) != null && !(linksOf.get(O.id!) || []).some((x) => (x.side === 1 ? x.c.i1 : x.c.i2) === s.id) && (!t || !vlanNum(s.vlan) || vlanNum(s.vlan) === t)) hits.push({ e: O, f: s, via: first })
+      for (const s of O.ifs || []) if (ipNum(s.ip) != null && !(linksOf.get(O.id!) || []).some((x) => (x.side === 1 ? x.c.i1 : x.c.i2) === s.id) && (!t || logicalVlan(s) === t)) hits.push({ e: O, f: s, via: first })
       for (const { c: k, side: ks } of linksOf.get(O.id!) || []) {
         if (k === c) continue
         const h = ks === 1 ? (k.i1 ? endIface(O, k.i1) : undefined) : (k.i2 ? endIface(O, k.i2) : undefined)
