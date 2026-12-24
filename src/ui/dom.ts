@@ -69,7 +69,7 @@ let dlgIds = 0
 function applyInert() {
   const top = modals[modals.length - 1]
   for (const el of [...document.body.children] as HTMLElement[]) {
-    if (el.id === 'toast') continue
+    if (el.id === 'toast' || el.dataset.guide !== undefined) continue // l'aide pas à pas éclaire aussi les fenêtres
     const want = !!top && el !== top
     if (want && !el.inert) { el.inert = true; el.dataset.modalInert = '1' }
     else if (!want && el.dataset.modalInert) { el.inert = false; delete el.dataset.modalInert }

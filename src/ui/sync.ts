@@ -970,7 +970,9 @@ export class SyncManager {
           const r = await cleanOrphans(undefined, [...this.app.store.notes.values()], this.app.store)
           toast(`${r.removed} fichier(s) supprimé(s), ${(r.bytes / 1e6).toFixed(1)} Mo libérés`)
           void this.syncNow()
-        })) : null))
+        })) : null,
+        // 0.3.14 : atteignable sans attendre que le stockage soit presque plein
+        this.app.freeSpace ? h('div', { class: 'lock-btns left' }, act('🗄 Alléger l’historique, notes lourdes…', async () => { this.app.freeSpace?.() })) : null))
       if (showHow) sections.push(h('div', { class: 'sy-more' }, h('p', { class: 'muted small', textContent: 'Les fichiers synchronisés sont chiffrés et ont des noms sans signification : sans ton mot de passe, ils sont illisibles. Si une note est modifiée sur deux appareils, la plus récente gagne et l’autre version va dans l’historique.' })))
       // navigateur : la place prise ici, à part (visible d'office seulement si elle demande une action)
       if (browser) {

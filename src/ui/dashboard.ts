@@ -9,6 +9,7 @@ import { h, toast, dialog, fmtDate } from './dom'
 import { isOn, type ModuleId } from '../modules/modules'
 import { attachPalette, available } from './palette'
 import { parseIp, calcNet, i2ip, maskOf } from '../tools/reseau'
+import { LockedError } from '../store/db'
 import { loadTemplates, visible as visibleTemplates, loadFavs, saveFavs } from '../modules/commandes'
 import { docText } from '../editor/text'
 import { calendarWidget, allTasks, sortTasks, addTask, TODO_TITLE } from '../calendar/ui'
@@ -431,6 +432,8 @@ export class Dashboard {
             body.append(h('div', { class: 'w-cmd' }, star, go))
           }
         })
+          // verrouillé pendant la lecture : le tableau de bord se redessine au déverrouillage
+          .catch((e) => { if (!(e instanceof LockedError)) throw e })
         break
       }
       case 'etat': stateWidget(app, body); break
@@ -561,6 +564,7 @@ export function settingsBlock(app: App, onPick?: () => void): HTMLElement {
   item('importBtn', '⇪', 'Importer', 'Restaurer une sauvegarde Trame (.zip ou .json), importer des notes', () => app.run('importer'))
   item('exportBtn', '💾', 'Sauvegarder', 'Télécharger une sauvegarde complète et chiffrée de Trame (.zip)', () => app.run('sauvegarder'))
   if (!isDesktop()) item('desktopBtn', '🖥', 'Version bureau', 'Télécharger Trame pour Windows', () => app.run('version-bureau'))
+  item('helpBtn2', '❔', 'Aide', 'Comment faire : 60 fiches, et un guide pas à pas', () => app.run('aide'))
   item('keysBtn', '⌨', 'Raccourcis', 'Tous les raccourcis clavier (F1)', () => app.run('raccourcis'))
   item('aboutBtn', 'ℹ', 'À propos', 'Version, licence, code source', () => app.run('a-propos'))
   const wrap = h('div', {}, g)

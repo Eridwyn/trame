@@ -5,6 +5,7 @@ import { cpSync, rmSync, renameSync, readFileSync, writeFileSync, existsSync, mk
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { section, bref, toHtml, historique } from './notes.mjs'
+import { writeHelp } from './aide.mjs'
 
 const SITE = 'https://trame.markcha.fr'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -39,7 +40,7 @@ const headers = join(dist, '_headers')
 writeFileSync(headers, readFileSync(headers, 'utf8').trimEnd() + '\n/app/sw.js\n  Cache-Control: no-cache\n/app/*\n  X-Robots-Tag: noindex\n')
 
 // plan du site pour les moteurs de recherche (déclaré dans robots.txt)
-const pages = ['', 'nouveautes', 'soutenir', 'confidentialite', 'conditions']
+const pages = ['', ...(await writeHelp(root, dist, SITE)), 'nouveautes', 'soutenir', 'confidentialite', 'conditions']
 const today = new Date().toISOString().slice(0, 10)
 writeFileSync(join(dist, 'sitemap.xml'), '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
   + pages.map((p) => `  <url><loc>${SITE}/${p}</loc><lastmod>${today}</lastmod></url>`).join('\n') + '\n</urlset>\n')

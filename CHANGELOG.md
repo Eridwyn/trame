@@ -2,6 +2,25 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.14
+
+### En bref
+
+- **Une aide, dans Trame et sur le site** : le nouveau bouton **?**, en bas de la liste des notes (ou **⋯ › Aide** au téléphone), répond à « comment faire… ». Écris ce que tu cherches avec tes mots, même avec une faute : 60 fiches courtes, avec un film du geste et des images étape par étape, pour l'ordinateur et pour le téléphone.
+- **Trame te guide, bouton par bouton** : « Me guider » éclaire le vrai bouton à toucher, puis le suivant, jusqu'au bout. Tu peux prendre ton temps, te tromper ou t'arrêter et reprendre : le guide sait où tu en es. « Montre-moi » fait le geste à ta place.
+- **Une fiche, un lien** : chaque fiche a son adresse sur [trame.markcha.fr/aide](https://trame.markcha.fr/aide), à envoyer à quelqu'un qui cherche. De là, « Me guider dans Trame » ouvre Trame et lance le guide.
+- **Les tableaux en couleur se lisent en thème sombre** : le texte d'une case colorée s'adapte à sa couleur.
+- **Les commentaires se lisent au téléphone** : touche le passage souligné, la remarque s'affiche.
+- **Au téléphone aussi** : l'aperçu d'une ancienne version prend toute la place, et les boutons du menu **Aa** sont assez grands pour le doigt.
+
+### Détails
+
+- L'aide se cherche aussi dans la palette (Ctrl+K) : tape ta question sans « / », les fiches viennent après tes notes. La commande `/aide` ouvre le panneau.
+- Les textes et les guides marchent sans connexion. Les images et les films viennent du site : hors ligne, la fiche s'affiche sans eux.
+- ☁ › 🧹 Ménage a un nouveau bouton « 🗄 Alléger l'historique, notes lourdes… » : cette fenêtre n'était proposée que quand le stockage était presque plein.
+- Au téléphone, « ⚙ Réglages et outils » s'ouvre aussi depuis la liste quand on vient du tableau de bord.
+- Au téléphone, la fenêtre « ⚙ Config » d'un dessin garde ses boutons à l'écran.
+
 ## 0.3.13
 
 ### En bref

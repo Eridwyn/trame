@@ -3,6 +3,7 @@
  * démarrage. Mêmes noms et mêmes paramètres que les originaux : les appelants n'ont changé que leur import.
  */
 import type { App } from './app'
+import { toast } from './dom'
 import { isTemplateFolder } from '../templates/templates'
 import { undoAvailable } from '../ai/organize-undo'
 
@@ -34,3 +35,16 @@ const loadAI = async () => (aiPanel ??= await import('../ai/panel'))
 export function openAI(...a: Parameters<AIPanel['openAI']>) { void loadAI().then((m) => m.openAI(...a)) }
 /** Jamais ouvert : rien à fermer. */
 export function closeAI() { aiPanel?.closeAI() }
+
+/** 0.3.14 : l'aide (60 fiches et le guide pas à pas), chargée à la première ouverture. */
+const helpFailed = (e: unknown) => toast('Aide indisponible : ' + (e instanceof Error ? e.message : String(e)))
+export async function openHelp(...a: Parameters<typeof import('../aide/panel')['openHelp']>) { try { (await import('../aide/panel')).openHelp(...a) } catch (e) { helpFailed(e) } }
+export async function startGuide(...a: Parameters<typeof import('../aide/guide')['startGuide']>) { try { await import('../aide/panel'); (await import('../aide/guide')).startGuide(...a) } catch (e) { helpFailed(e) } }
+/** Fiches trouvées par la palette (Ctrl+K) : rien tant que l'aide n'est pas chargée, puis `ready` est appelé. */
+let topicsFor: ((q: string) => { id: string; title: string }[]) | null = null
+export function helpTopics(q: string, ready: () => void) {
+  if (topicsFor) return topicsFor(q)
+  void Promise.all([import('../aide/search'), import('../aide/topics')])
+    .then(([s, t]) => { topicsFor = (x) => s.findTopics(t.TOPICS, x); ready() }, () => { /* hors ligne sans l'aide en cache : la palette garde les notes */ })
+  return []
+}

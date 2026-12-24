@@ -1,0 +1,41 @@
+/* Guide pas à pas et panneau d'aide dans Trame (guide.ts, panel.ts) */
+.aide.in-app{--a-bg:var(--bg);--a-card:var(--panel);--a-ink:var(--text);--a-mut:var(--muted);--a-bd:var(--border);--a-acc:var(--accent);--a-soft:color-mix(in srgb,var(--accent) 11%,var(--panel));--a-on:#fff}
+.g-root{position:fixed;inset:0;z-index:1200;pointer-events:none;background:none!important}
+.g-spot{position:fixed;border-radius:12px;box-shadow:0 0 0 3px #fff,0 0 0 7px var(--a-fil),0 0 0 200vmax rgba(12,14,38,.46);transition:left .25s,top .25s,width .25s,height .25s}
+.g-spot::after{content:"";position:absolute;inset:-7px;border-radius:17px;border:4px solid var(--a-fil);animation:g-onde 1.5s ease-out infinite}
+@keyframes g-onde{to{inset:-24px;opacity:0;border-radius:30px}}
+.g-bul{position:fixed;pointer-events:auto;background:#fff;color:#1d2033;border-radius:20px;padding:13px 14px 12px;width:min(350px,calc(100vw - 20px));box-shadow:0 16px 44px rgba(0,0,0,.42);transition:left .25s,top .25s;display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:4px 12px;align-items:start}
+.g-bul .a-lg{width:56px;height:56px}
+.g-tx{font-size:17px;font-weight:600;line-height:1.35;align-self:center}
+.g-bul .a-k{background:#eeeefb;border-color:#cfd0ea;color:#1d2033;box-shadow:0 2px 0 #cfd0ea}
+.aide .g-x{border:0;background:none;width:44px;height:44px;font-size:26px;line-height:1;padding:0}
+.aide .g-bul .g-x{margin:-8px -8px 0 0;color:#4c5170}
+.g-ba{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}.g-ba span{margin-right:auto;font-size:15px;color:#4c5170}
+.aide .g-ba button{border:0;border-radius:11px;min-height:44px;padding:0 14px;font-weight:650;background:#eeeefb;color:#2f2fa0}.aide .g-ba button.p{background:#4343bf;color:#fff}
+.g-bul.non{animation:g-non .4s}@keyframes g-non{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+.g-ptr{position:fixed;width:34px;height:34px;margin:-17px;border-radius:50%;background:rgba(255,122,61,.5);border:3px solid var(--a-fil);transition:left .65s,top .65s}
+.aide.g-again{position:fixed;z-index:140;left:50%;transform:translateX(-50%);bottom:14px;display:flex;align-items:center;background:var(--a-nuit);color:#fff;border-radius:26px;padding:3px 4px 3px 12px;width:max-content;max-width:calc(100vw - 20px);box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.g-again .a-lg{width:30px;height:30px}.aide.g-again button{border:0;background:none;color:#fff;min-height:44px;font-weight:650;padding:0 10px;text-align:left;line-height:1.2}
+
+/* ---------- panneau d'aide : à droite sur PC, plein écran au téléphone */
+.help-panel{position:fixed;top:0;right:0;bottom:0;width:440px;max-width:100vw;z-index:70;display:flex;flex-direction:column;box-shadow:-14px 0 34px -14px rgba(0,0,0,.5);animation:g-glis .25s ease-out}
+@keyframes g-glis{from{transform:translateX(40px);opacity:0}}
+.hp-top{background:var(--a-nuit);color:#fff;padding:10px 10px 14px 16px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;flex:none}
+.hp-top .a-lg{width:48px;height:48px}.hp-top .a-dit{font-size:15px;padding:7px 12px}
+.hp-top input{grid-column:1/-1;height:46px;border:0;border-radius:12px;background:#fff;color:#1d2033;padding:0 14px;font:inherit;font-size:16px;margin-right:6px}.hp-top input::placeholder{color:#5d6280}
+.hp-body{overflow-y:auto;flex:1;overscroll-behavior:contain;padding:14px 16px 24px}
+.hp-body h2.hp-h{font-size:18px;margin:18px 0 10px}.hp-body h2.hp-h:first-child{margin-top:0}
+.hp-card{background:var(--t);color:var(--ti);border-radius:18px;padding:14px 16px;margin-bottom:12px}
+.hp-card b{font:700 19px/1.2 "Space Grotesk",Inter,"Segoe UI",sans-serif;display:block;margin-bottom:10px}.hp-card div{display:flex;flex-wrap:wrap;gap:8px}
+.aide .hp-card button{border:0;border-radius:11px;min-height:44px;padding:0 16px;font-weight:650;background:rgba(255,255,255,.3);color:inherit}.aide .hp-card button.p{background:#16183f;color:#fff}
+.hp-bas{font-size:15px;margin-top:20px!important;color:var(--a-mut)}
+/* la fiche dans le panneau : plus serrée */
+.hp-body .a-topic .a-fh{margin:-14px -16px 0;padding:0 16px}.hp-body .a-in{grid-template-columns:minmax(0,1fr);padding-block:4px 18px}.hp-body .a-fh h1{font-size:26px}.hp-body .a-fh p{font-size:16px}.hp-body .a-fh .a-ill{display:none}
+.hp-body .a-corps{padding-block:16px 10px}.hp-body .a-corps h2{font-size:22px;margin:28px 0 14px}
+.hp-body .a-film{padding:8px}.hp-body .a-film.tel video{width:min(100%,220px)}
+.hp-body .a-ls>div{grid-template-columns:minmax(0,1fr)}.hp-body .a-cmp{font-size:15px}.hp-body .a-cmp :is(th,td){padding:9px 7px}
+.hp-body .a-pas li{padding-left:50px;font-size:16px}
+.hp-body .a-tiles{columns:1}.hp-body .a-tu{padding:14px 14px 12px;border-radius:18px;margin-bottom:12px}.hp-body .a-tu h3{font-size:20px}.hp-body .a-tu .a-ill{width:62px;height:46px}.hp-body .a-tu header{margin-bottom:4px}
+@media (max-width:760px){.help-panel{width:100vw;box-shadow:none}.aide.g-again{bottom:74px}} /* au-dessus des boutons du bas de la liste */
+@media (prefers-reduced-motion:reduce){.g-spot,.g-bul,.g-ptr{transition:none}}
+@media print{.g-root,.g-again,.help-panel{display:none!important}}

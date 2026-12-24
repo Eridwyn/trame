@@ -206,7 +206,7 @@ async function askLink(editor: Editor) {
   else c(editor).extendMarkRange('link').setLink({ href }).run()
 }
 
-async function askComment(editor: Editor) {
+export async function askComment(editor: Editor) {
   const prev = editor.getAttributes('comment').text as string | undefined
   const t = await dialog({ title: prev ? '💬 Modifier le commentaire' : '💬 Commenter ce passage', input: prev ?? '', placeholder: 'Ton commentaire (vide = supprimer)', ok: prev ? 'Enregistrer' : 'Ajouter' })
   if (t === null) return

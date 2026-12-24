@@ -94,6 +94,7 @@ a.btn{color:var(--text);text-decoration:none}
 .side-foot{padding:10px 14px;border-top:1px solid var(--border);display:flex;gap:6px}
 .side-foot button{border:1px solid var(--border);background:var(--panel);border-radius:8px;padding:6px 8px;font-size:12.5px}
 .side-foot #settingsBtn{flex:1}
+.side-foot #helpBtn{font-weight:700;min-width:32px;color:var(--accent)}
 .side-foot button:hover{border-color:var(--accent);color:var(--accent)}
 
 /* ---------- zone principale ---------- */
@@ -299,6 +300,9 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 /* largeur minimale de chaque colonne (mot le plus long, tablefit.ts), sur PC comme sur téléphone */
 .editor table>tbody>tr>:nth-child(1){min-width:var(--cut-1,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(2){min-width:var(--cut-2,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(3){min-width:var(--cut-3,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(4){min-width:var(--cut-4,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(5){min-width:var(--cut-5,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(6){min-width:var(--cut-6,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(7){min-width:var(--cut-7,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(8){min-width:var(--cut-8,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(9){min-width:var(--cut-9,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(10){min-width:var(--cut-10,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(11){min-width:var(--cut-11,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(12){min-width:var(--cut-12,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(13){min-width:var(--cut-13,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(14){min-width:var(--cut-14,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(15){min-width:var(--cut-15,var(--cell-min,48px))}.editor table>tbody>tr>:nth-child(16){min-width:var(--cut-16,var(--cell-min,48px))}
 .editor th{background:var(--side);font-weight:600}
+/* case colorée : le texte (et les liens, le code…) suit le fond de la case, pas le thème */
+.editor [data-ton="clair"]{--text:#1d2033;--muted:#4a5068;--accent:#3a3aa8;--link:#3a3aa8;--z-link:#3a3aa8;--z-link-dark:#3a3aa8;--border:#b9bfd0;--panel:#fff;color:var(--text)}
+.editor [data-ton="fonce"]{--text:#fff;--muted:#dfe2ee;--accent:#d9dcff;--link:#d9dcff;--z-link:#d9dcff;--z-link-dark:#d9dcff;--border:#8d93ac;--panel:#1b1e2c;color:var(--text)}
 .editor td.nw,.editor th.nw{white-space:nowrap}
 .editor td>p,.editor th>p{margin:0}
 .editor .selectedCell::after{content:"";position:absolute;inset:0;background:var(--sel);opacity:.45;pointer-events:none}
@@ -433,7 +437,16 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
   .toolbar .tb-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   .toolbar .tb-row button,.toolbar .tb-pal>button{min-width:44px;min-height:44px;flex:none}
   .toolbar .pal{gap:6px}
-  .toolbar .pal button{width:36px;height:36px;min-width:36px!important;min-height:36px}
+  .toolbar .pal:not(.aa-menu) button:not(.pal-del){width:36px;height:36px;min-width:36px!important;min-height:36px}
+  .toolbar .pal:not(.aa-menu) button.pal-none{width:auto}
+  .toolbar .pal.aa-menu{max-height:62vh;overflow:auto;max-width:calc(100vw - 8px)}
+  .toolbar .pal.aa-menu button{min-height:44px;min-width:44px!important}
+  /* anciennes versions : la liste au-dessus, l'aperçu prend toute la largeur en dessous */
+  .ver-body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:10px;height:66vh}
+  .ver-list{flex-direction:row;overflow:auto hidden;gap:6px;padding-bottom:4px}
+  .ver-item{flex:none;width:min(62vw,230px);min-height:44px;border-color:var(--border)}
+  .ver-preview{padding:8px 12px}
+  .ver-preview .editor{min-height:0}
   .banner{padding:10px 12px}
   .toolbar .tb-select{min-height:44px;flex:none}
   .toolbar .tb-ctx{min-height:0;margin-top:0;padding-top:0;border-top:none}
@@ -564,6 +577,10 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 /* commentaires (annotations) */
 .editor .cmt{background:rgba(250,204,21,.22);border-bottom:2px dotted #d97706;cursor:help}
 .editor .cmt::after{content:"💬";font-size:10px;vertical-align:super;margin-left:1px}
+.cmt-pop{position:fixed;z-index:70;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;justify-content:flex-end;width:max-content;max-width:min(360px,calc(100vw - 16px));max-height:45vh;overflow:auto;padding:10px 6px 10px 14px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-top:3px solid #d97706;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22)}
+.cmt-pop p{flex:1 1 0;min-width:120px;margin:0;padding:6px 0;font-size:16px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.cmt-x{flex:none;min-width:44px;min-height:44px;margin:-6px 0;border:none;background:none;color:var(--muted);font-size:22px;cursor:pointer}
+.cmt-pop .btn{min-height:44px;margin-right:8px}
 /* partage */
 .share label.section-label{display:block}
 .share .section-label{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:14px 0 6px;font-weight:600}
@@ -843,6 +860,7 @@ body.ai-open .main>:not(#banners):not(.topbar){margin-right:440px}
   .newrow .clipbtn{width:38px}
   .side-foot{padding:8px 10px;gap:4px}
   .side-foot button{flex:1 1 0!important;padding:6px 4px;font-size:13px}
+  .side-foot #helpBtn{flex:0 0 44px!important;font-size:17px}
 }
 @container side (max-width:245px){
   .brand-home>span{display:none}

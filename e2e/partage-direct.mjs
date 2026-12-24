@@ -211,6 +211,14 @@ try {
   await lecteur.evaluate(() => { location.hash = '#2.abc' })
   await lecteur.waitForSelector('h1:has-text("Lien incomplet")')
   ok(true, 'lien abîmé : message clair')
+  // ---------- 0.3.14 : le guide « Envoyer un lien direct » de l'aide, avec un vrai lien au bout
+  await auteur2.evaluate(() => { window.trame.newNote('Guidée'); window.trame.editor.commands.setContent('<p>Bonjour</p>'); window.trame.commitEditor(); location.hash = '#guide=envoyer-lien' })
+  for (let i = 0; i < 12 && !(await auteur2.locator('.g-tx').filter({ hasText: 'Voilà' }).count()); i++) {
+    await auteur2.waitForTimeout(1200)
+    await auteur2.evaluate(() => { const b = document.querySelector('.g-spot:not([hidden])') && [...document.querySelectorAll('.g-ba button')].pop(); if (b && !/Voilà/.test(document.querySelector('.g-tx').textContent)) b.click() })
+  }
+  ok(/Voilà/.test(await auteur2.textContent('.g-tx')) && await auteur2.isVisible('.dlg:has-text("Copier le lien")'), 'guide de l’aide : le lien est créé et copié')
+
   ok(!errors.length, 'aucune erreur de page' + (errors.length ? ' : ' + errors.join(' | ') : ''))
   console.log('\nPARTAGE DIRECT OK')
 } catch (e) {

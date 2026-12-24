@@ -1,0 +1,39 @@
+/* Page /aide du site : l'habillage autour des fiches (aide.css). */
+:root{color-scheme:light dark}
+html{scroll-padding-top:20px}
+body.aide{margin:0;min-height:100vh;font-family:Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.w,.a-in,.a-corps{padding-inline:max(16px,5vw);max-width:1240px;margin-inline:auto}
+.a-corps>*{max-width:860px}.a-corps{max-width:1240px}
+/* appareil montré : celui de l'écran sans script, le choix de la personne ensuite */
+.a-topic .a-tel{display:none}
+@media (max-width:799px){.a-topic .a-tel{display:block}.a-topic .a-pc{display:none}}
+[data-dev=pc] .a-topic .a-pc,[data-dev=tel] .a-topic .a-tel,.a-topic[data-shown=pc] .a-pc,.a-topic[data-shown=tel] .a-tel{display:block}
+[data-dev=pc] .a-topic .a-tel,[data-dev=tel] .a-topic .a-pc{display:none}
+html:not([data-dev]) .a-seg,html:not([data-dev]) [data-play],html:not([data-dev]) .a-acts{display:none}
+.nuit{background:var(--a-nuit);color:#fff;position:relative;overflow:hidden}
+.top{display:flex;align-items:center;gap:10px 18px;min-height:60px;position:relative;z-index:2}
+.top a{color:#fff;text-decoration:none;font-size:15px}
+.top .home{display:flex;align-items:center;gap:9px;font:700 20px "Space Grotesk",Inter,"Segoe UI",sans-serif;margin-right:auto}.top .a-lg{width:32px;height:32px}
+.top .go{font-weight:600;border:1.5px solid rgba(255,255,255,.4);border-radius:10px;padding:8px 13px}.top .go:hover{border-color:#fff}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:20px 50px;align-items:center;padding-block:26px 60px;position:relative;z-index:2}
+.hero h1{font-size:clamp(34px,5.4vw,58px);margin-bottom:20px}
+.srch{position:relative}
+.srch input{width:100%;height:60px;border-radius:16px;border:0;background:#fff;color:#1d2033;padding:0 16px 0 52px;font:inherit;font-size:18px}.srch input::placeholder{color:#5d6280}
+.srch svg{position:absolute;left:17px;top:19px;width:22px;height:22px;color:#4343bf;pointer-events:none}
+.guide{display:flex;align-items:center;gap:22px;justify-content:center}.guide .a-lg{width:clamp(96px,19vw,230px);height:auto;aspect-ratio:1}
+.fils{position:absolute;inset:0;width:100%;height:100%;z-index:1;opacity:.95;animation:tire 1.8s ease-out both}.fils path{fill:none;stroke-width:5;stroke-linecap:round;vector-effect:non-scaling-stroke}
+@keyframes tire{from{clip-path:inset(0 0 0 100%)}to{clip-path:inset(0)}}
+main.w{padding-block:38px 60px}
+h2.st{font-size:clamp(25px,3.2vw,34px);margin-bottom:18px}
+.films{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:18px;margin-bottom:56px}
+.aide .fc{border-radius:20px;background:var(--t);color:var(--ti);text-decoration:none;overflow:hidden;display:flex;flex-direction:column;transition:transform .18s}
+.fc:hover{transform:translateY(-5px) rotate(-.6deg)}
+.fc .im{margin:14px 14px 0;border-radius:12px 12px 0 0;overflow:hidden;height:170px;position:relative;background:#f6f7fb}.fc .im img{width:100%;height:100%;object-fit:cover;object-position:50% 20%;display:block}
+.fc .im::after{content:"";position:absolute;right:12px;bottom:12px;width:46px;height:46px;border-radius:50%;background:#1b1206;}
+.fc .im::before{content:"";position:absolute;z-index:1;right:25px;bottom:25px;border:10px solid transparent;border-left:16px solid #fff;border-right:0}
+.fc b{font:700 20px/1.2 "Space Grotesk",Inter,"Segoe UI",sans-serif;padding:14px 18px 2px}.fc>span:last-child{padding:0 18px 17px;font-size:15px;line-height:1.4}
+#found{max-width:760px}
+.bas{background:var(--a-soft);font-size:15px}.bas .w{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;padding-block:22px}.bas a{color:var(--a-ink)}
+@media (min-width:620px){.films{grid-template-columns:repeat(2,minmax(0,1fr))}.fc:first-child{grid-column:span 2}.fc:first-child .im{height:230px}}
+@media (min-width:1000px){.films{grid-template-columns:repeat(3,minmax(0,1fr))}.fc:last-child{grid-column:span 2}.fc .im,.fc:first-child .im{height:210px}}
+@media (max-width:760px){.hero{grid-template-columns:minmax(0,1fr);padding-block:8px 44px}.guide{order:-1;justify-content:flex-start;gap:20px}.top .opt{display:none}}

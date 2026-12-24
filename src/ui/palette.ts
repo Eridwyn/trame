@@ -10,6 +10,7 @@ import type { App } from './app'
 import { h, fold, fmtDate, modal } from './dom'
 import { isOn, type ModuleId } from '../modules/modules'
 import { isDesktop } from '../platform/desktop'
+import { helpTopics, openHelp } from './lazy'
 
 export interface Command {
   name: string
@@ -30,7 +31,7 @@ let commands: Command[] = []
 export function setCommands(list: Command[]) { commands = list }
 export const available = (app: App) => commands.filter((c) => (!c.mod || isOn(c.mod)) && (!c.when || c.when(app)) && !(c.name === 'version-bureau' && isDesktop()))
 
-interface Item { kind: 'cmd' | 'arg' | 'note' | 'new'; label: string; sub?: string; icon: string; complete?: string; run: () => void }
+interface Item { kind: 'cmd' | 'arg' | 'note' | 'help' | 'new'; label: string; sub?: string; icon: string; complete?: string; run: () => void }
 
 /** Commandes qui correspondent à ce qui suit le « / » : début du nom d'abord, puis n'importe où (nom, libellé, synonymes). */
 export function matchCommands(list: Command[], q: string): Command[] {
@@ -98,6 +99,8 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
     app.search.sync([...app.store.notes.values()])
     const hits = (app.search.run(q)?.hits ?? []).filter((x) => !x.trashed).slice(0, limit)
     const out: Item[] = hits.map((x) => { const n = app.store.get(x.id)!; return { kind: 'note' as const, icon: '📝', label: n.title || 'Sans titre', sub: n.folder, run: () => app.open(n.id) } }).filter((x) => x.label)
+    // « comment faire… » : deux fiches de l'aide au plus, après les notes (dans une fenêtre séparée, l'aide n'y est pas)
+    if (q.length > 2 && !app.solo) for (const t of helpTopics(q, () => { if (input.value === v && input.isConnected) refresh(true) }).slice(0, 2)) out.push({ kind: 'help', icon: '❔', label: t.title, sub: 'Aide', run: () => void openHelp(app, t.id) })
     if (!app.readOnly && !/^[-"#]|:/.test(q)) out.push({ kind: 'new', icon: '＋', label: `Créer la note « ${q} »`, run: () => app.newNote(q) })
     if (!hits.length && 'commande'.startsWith(fold(q))) out.unshift({ kind: 'cmd', icon: '/', label: 'Tape / pour les commandes', run: () => { input.value = '/'; refresh() } })
     return out
@@ -121,7 +124,7 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
     list.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' })
   }
   let timer: ReturnType<typeof setTimeout> | null = null
-  const refresh = () => { if (timer) { clearTimeout(timer); timer = null } items = compute(); sel = 0; render() }
+  const refresh = (keep = false) => { if (timer) { clearTimeout(timer); timer = null } items = compute(); sel = keep ? Math.min(sel, Math.max(0, items.length - 1)) : 0; render() }
   const go = () => {
     const it = items[sel]
     if (!it) return
@@ -136,7 +139,7 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
   const onInput = () => {
     if (!opts.notes || isCmd() || !input.value.trim()) { refresh(); return }
     if (timer) clearTimeout(timer)
-    timer = setTimeout(refresh, 80)
+    timer = setTimeout(() => refresh(), 80)
   }
   const onKey = (e: KeyboardEvent) => {
     if (!opts.notes && !isCmd()) return
@@ -168,7 +171,7 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
   input.addEventListener('focus', focus)
   list.hidden = true
   return {
-    refresh,
+    refresh: () => refresh(),
     active: isCmd,
     destroy: () => { if (timer) clearTimeout(timer); input.removeEventListener('input', onInput); input.removeEventListener('keydown', onKey); input.removeEventListener('blur', blur); input.removeEventListener('focus', focus) },
   }
