@@ -51,9 +51,10 @@ function current(r: Run): { step: Step | null; el: HTMLElement | null; at: numbe
   return last === list.length - 1 ? { step: null, el: null, at: 0, of: list.length, end: true } : pick(last + 1)
 }
 
-export function startGuide(app: App, id: string) {
+export function startGuide(app: App, id: string, ready = false) {
   const g = GUIDES[id]
   if (!g) { openHelp(app, id); return }
+  if (g.ready && !ready) { void g.ready().then(() => startGuide(app, id, true)); return }
   endGuide()
   closeHelp()
   const c: Ctx = { app, phone: isPhone(), before: { text: app.current ? app.editor.state.doc.textContent : '', notes: app.store.active.length } }

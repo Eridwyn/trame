@@ -21,9 +21,9 @@ const browser = await launch()
 const errors = []
 const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok :', m) }
 const GUIDES = readFileSync(join(ROOT, 'src/aide/guided.ts'), 'utf8').match(/'[a-z-]+'/g).map((x) => x.slice(1, -1))
-/** Guides qui expliquent seulement pourquoi ce n'est pas possible ici. */
-const IMPOSSIBLES = { pc: ['fenetres'], tel: ['fenetres', 'fusionner', 'explorateur', 'dossier-entier'] }
-/** Suivis avec un vrai point de rendez-vous dans e2e/partage-direct.mjs ; le Drive demande un compte Google. */
+/** Guides qui expliquent seulement pourquoi ce n'est pas possible ici (ranger : sans IA branchée ; avec, voir aide-simulation.mjs). */
+const IMPOSSIBLES = { pc: ['fenetres', 'ia-ranger'], tel: ['fenetres', 'ia-ranger', 'fusionner', 'explorateur', 'dossier-entier'] }
+/** Suivis ailleurs : avec un vrai point de rendez-vous (partage-direct.mjs), avec un faux Google (aide-simulation.mjs). */
 const AILLEURS = ['envoyer-lien', 'lien-drive']
 
 const p = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })

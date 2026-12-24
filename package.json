@@ -12,7 +12,7 @@
     "format:check": "node tools/lint/run.mjs prettier --check .",
     "kit": "npm run build && node scripts/kit.mjs",
     "e2e": "node e2e/run.mjs",
-    "e2e:ci": "node e2e/run.mjs coffre synchro ouverture deux-onglets fermeture plein dessin-appli explorateur recherche stockage modeles agenda empreinte ia nas pdf smoke partage-direct nouveautes tableaux polices sommaire sommaire-note pliage bulles exports dossier sous-dossiers dessin mobile lisible aide v0310 fenetres sauvegarde vrai-usage",
+    "e2e:ci": "node e2e/run.mjs coffre synchro ouverture deux-onglets fermeture plein dessin-appli explorateur recherche stockage modeles agenda empreinte ia nas pdf smoke partage-direct nouveautes tableaux polices sommaire sommaire-note pliage bulles exports dossier sous-dossiers dessin mobile lisible aide aide-simulation v0310 fenetres sauvegarde vrai-usage",
     "tauri": "tauri",
     "bureau": "tauri build --no-bundle"
   },

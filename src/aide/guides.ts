@@ -8,6 +8,8 @@ import { TextSelection } from '@tiptap/pm/state'
 import type { App } from '../ui/app'
 import { view } from '../ui/phone'
 import { isDesktop } from '../platform/desktop'
+import { config, loadConfig, missing } from '../ai/providers'
+import { candidates } from '../ai/organize'
 
 export interface Ctx {
   app: App
@@ -46,6 +48,8 @@ export interface Guide {
   note?: boolean
   /** Utilisable ici ? Sinon, pourquoi. */
   no?(c: Ctx): string | null
+  /** À lire dans le coffre avant de poser la question ci-dessus. */
+  ready?(): Promise<unknown>
   steps: Step[]
 }
 
@@ -285,7 +289,11 @@ export const GUIDES: Record<string, Guide> = {
   'ia-brancher': { yours: true, name: 'Brancher l’assistant', after: 'Ta clé reste sur tes appareils, dans ton coffre.', no: moduleOff('ia', 'Assistant IA'), steps: [...EDIT, AI_OPEN, { at: () => [q(`${AI} .ai-warn button`), q(`${AI} .ai-head button[title^="Réglages"]`)].find(shown), text: '§ ce bouton, pour choisir ton IA.' }, { at: inDialog('.dlg input[type=password]'), text: 'Colle ta clé ici, puis {Tester et lister les modèles}.', read: true }] },
   'ia-note': { yours: true, name: 'Faire travailler l’IA sur une note', after: 'Tu vois le résultat avant qu’il n’entre dans ta note.', note: true, no: (c) => inNote(c) ?? moduleOff('ia', 'Assistant IA')(), steps: [...EDIT, AI_OPEN, AI_KEY, { at: AI, text: 'Choisis ce que tu veux : résumé, rédaction, schéma… puis {Générer}.', read: true }] },
   'ia-questions': { yours: true, name: 'Poser une question à tes notes', after: 'La réponse cite les notes où elle a trouvé l’information.', no: moduleOff('ia', 'Assistant IA'), steps: [...EDIT, AI_OPEN, AI_KEY, { at: () => [...document.querySelectorAll(`${AI} button, ${AI} [role=tab]`)].find((b) => b.textContent!.includes('Questions à mes notes')), text: '§ {Questions à mes notes}, puis écris ta question.' }] },
-  'ia-ranger': { yours: true, name: 'Laisser l’IA proposer un rangement', after: 'Rien n’est déplacé avant que tu coches et valides.', no: (c) => writable(c) ?? moduleOff('ia', 'Assistant IA')(), steps: palette('ranger', '/ranger') },
+  'ia-ranger': { yours: true, name: 'Laisser l’IA proposer un rangement', after: 'Rien n’est déplacé avant que tu coches et valides.', ready: loadConfig,
+    no: (c) => writable(c) ?? moduleOff('ia', 'Assistant IA')()
+      ?? (missing(config()!) ? 'L’assistant n’est pas encore branché. Suis d’abord le guide «Brancher l’assistant».' : null)
+      ?? (candidates(c.app.store.active, null).length < 2 ? 'Il faut au moins deux notes à ranger. Reviens quand tu en auras plus.' : null),
+    steps: palette('ranger', '/ranger') },
 
   // ---------- Protéger ses notes
   'autre-appareil': { yours: true, name: 'Retrouver tes notes partout', after: 'Sur ton autre appareil, ouvre Trame, choisis le même endroit et donne ton mot de passe.', no: writable, steps: [...SYNC, { at: () => inDialog('.vault-settings .btn, .dlg .sy-more .btn')() ?? button('Ajouter ou changer d’endroit')(), text: 'Choisis où ranger ton coffre : Google Drive, ton NAS ou un dossier. Il y sera chiffré.', read: true }] },
