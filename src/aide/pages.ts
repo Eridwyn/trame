@@ -5,8 +5,8 @@ import { FEATURED, TOPICS } from './topics'
 
 export interface SitePage { path: string; title: string; description: string; image?: string; body: string }
 
-const top = (home: string) => `<div class="w top"><a class="home" href="${home}">${logo()}Trame Aide</a><a class="opt" href="/?accueil">Le site</a><a class="opt" href="/nouveautes">Nouveautés</a><a class="go" href="/app/">Ouvrir Trame</a></div>`
-const FOOT = `<footer class="bas"><div class="w"><a href="${QUESTION}" rel="noopener">Poser une question</a><a href="/?accueil">Trame, le carnet de notes</a><a href="/nouveautes">Nouveautés</a><a href="/soutenir">♥ Soutenir Trame</a></div></footer>`
+const top = (home: string) => `<div class="w top"><a class="home" href="${home}">${logo()}Trame Aide</a><a class="opt" href="/">Le site</a><a class="opt" href="/nouveautes">Nouveautés</a><a class="go" href="/app/">Ouvrir Trame</a></div>`
+const FOOT = `<footer class="bas"><div class="w"><a href="${QUESTION}" rel="noopener">Poser une question</a><a href="/">Trame, le carnet de notes</a><a href="/nouveautes">Nouveautés</a><a href="/soutenir">♥ Soutenir Trame</a></div></footer>`
 // des fils tirés de droite à gauche, comme sur le logo
 const THREADS = ['#ff7a3d', '#7c7cff', '#17b897', '#38a9f5', '#ff6f9c', '#ffc02e'].map((c, i) =>
   `<path stroke="${c}" d="M1010 ${40 + i * 16}C${860 - i * 20} ${20 + i * 50} ${820 + i * 22} ${270 - i * 8} ${640 - i * 20} ${262 - i * 3}S${300 + i * 30} ${300 - i * 5} 200 ${276 + i * 3} ${60 - i * 6} ${268 + i * 5} -10 ${270 + i * 5}"/>`).join('')

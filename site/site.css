@@ -1,6 +1,7 @@
 :root{--indigo:#4343bf;--indigo2:#7474ec;--nuit:#16183f;--fil:#ff7a3d;--bg:#f8f7f4;--card:#fff;--text:#1d2033;--muted:#5d6280;--border:#e4e3ee;color-scheme:light dark}
 @media (prefers-color-scheme:dark){:root{--bg:#111326;--card:#1a1d35;--text:#e8e9f4;--muted:#a3a7c4;--border:#2a2e4d}}
-.verif body{visibility:hidden}
+/* Trame déjà utilisée dans ce navigateur (accueil.js) : « Ouvrir mon carnet » passe devant */
+.btn.deja,.connu .btn.neuf{display:none}.connu .btn.deja{display:inline-flex}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
@@ -12,7 +13,7 @@ h1,h2,h3{font-family:"Space Grotesk",Inter,"Segoe UI",system-ui,sans-serif;lette
 .top .wrap{display:flex;align-items:center;gap:22px;height:62px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;text-decoration:none}
 .logo img{width:30px;height:30px}
-.top nav{display:flex;gap:20px;margin-left:auto;font-size:15px}
+.top nav{display:flex;align-items:center;gap:20px;margin-left:auto;font-size:15px}
 .top nav a{text-decoration:none;opacity:.82}.top nav a:hover{opacity:1}
 .btn{display:inline-flex;align-items:center;gap:10px;border-radius:12px;padding:13px 22px;font-weight:650;font-size:16px;text-decoration:none;border:1.5px solid transparent;transition:transform .12s,box-shadow .12s,background .12s;cursor:pointer}
 .btn:hover{transform:translateY(-1px)}
@@ -142,3 +143,30 @@ kbd{font:600 .82em/1 ui-monospace,Consolas,monospace;border:1px solid var(--bord
 .aider{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
 .feat a{color:inherit}
 .closing .merci{margin:26px auto 0;font-size:15px;color:var(--muted)}
+/* ce qui rend Trame unique */
+#unique{padding-bottom:40px}
+.phare{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.65fr);gap:clamp(28px,4vw,72px);align-items:center;background:var(--nuit);color:#fff;border-radius:22px;padding:clamp(20px,3vw,44px)}
+.phare .pic{border-color:rgba(255,255,255,.14)}
+.phare h3{font-size:clamp(25px,2.7vw,36px);margin:0 0 14px}
+.phare p,.phare li{color:#c9cbee}.phare b{color:#fff}
+.phare p{margin:0 0 10px}
+.phare ul{margin:16px 0 0;padding:0;list-style:none}
+.phare li{padding-left:26px;position:relative;margin:9px 0}
+.phare li::before{content:"";position:absolute;left:4px;top:.62em;width:12px;height:3px;border-radius:2px;background:var(--fil)}
+.paire{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:22px 0}
+.carte{background:var(--card);border:1px solid var(--border);border-radius:22px;padding:clamp(16px,1.6vw,24px)}
+.carte .pic{box-shadow:none}
+.carte h3{font-size:clamp(21px,1.9vw,26px);margin:20px 0 8px}
+.carte p{margin:0;color:var(--muted)}.carte b{color:var(--text)}
+.carte code{font:600 .88em/1 ui-monospace,Consolas,monospace;background:rgba(67,67,191,.1);border-radius:6px;padding:2px 6px;color:var(--text)}
+.lien{margin-top:14px!important}
+.lien a{font-weight:650;color:var(--indigo);text-underline-offset:3px}
+.phare .lien a{color:#fff}
+@media (prefers-color-scheme:dark){.lien a{color:#a9a9f7}}
+.quatre{grid-template-columns:repeat(4,1fr)}
+@media (max-width:1100px){.quatre{grid-template-columns:1fr 1fr}}
+@media (max-width:900px){.phare,.paire{grid-template-columns:1fr}}
+/* au téléphone, l'image se resserre sur ce qui compte pour rester lisible */
+@media (max-width:640px){.quatre{grid-template-columns:1fr}
+  #unique .pic img{aspect-ratio:1.05;object-fit:cover}
+  .phare .pic img{object-position:100% 0}.v-generer img{object-position:9% 0}.v-guide img{object-position:88% 0}}

@@ -45,6 +45,7 @@ const NOTES = [
   [SEC, 'Sauvegardes 3-2-1', `<p>3 copies, 2 supports, 1 hors site. Le NAS garde les versions : voir [[NAS Synology : partages]].</p>`],
   ['Procédures', 'Ajouter un poste au domaine', `<ol><li><p>DNS du poste = contrôleur de domaine</p></li><li><p>Paramètres → Système → Domaine</p></li><li><p>Redémarrer, se connecter avec un compte du domaine</p></li></ol><div class="callout warn"><p>Vérifier l’heure du poste : un écart de plus de 5 minutes bloque Kerberos.</p></div><p>Prérequis : [[Active Directory : installation]].</p>`],
   ['Procédures', 'Remplacer un switch', `${tasks(task('Sauvegarder la config de l’ancien', 3), task('Étiqueter les câbles', 3), task('Vérifier les trunks', 4))}<p>Rappel : [[VLAN et trunk 802.1Q]], [[Spanning Tree]].</p>`],
+  ['Procédures', 'Ajouter un port d’accès', `<p>À chaque nouveau poste, la même commande sur le switch de l’étage. Remplis les trous, copie, colle.</p>${code('cisco', 'interface {interface=Gi0/1}\n description {poste}\n switchport mode access\n switchport access vlan {vlan=10|20|30}\n spanning-tree portfast\n no shutdown')}<p>Les VLAN sont dans [[Routage inter-VLAN]].</p>`],
   ['Procédures', 'Fiche incident : imprimante', `<p><b>Symptôme</b> : impression bloquée au 2e étage.</p><p><b>Cause</b> : étendue DHCP pleine, voir [[DHCP : relais et étendues]].</p>`],
   ['Labo maison', 'NAS Synology : partages', `<p>Partages SMB par service, corbeille réseau activée, instantanés tous les jours.</p>${tasks(task('Tester la restauration d’un instantané', 6))}`],
   ['Labo maison', 'Proxmox : VM de test', `<p>Une VM Windows Server et une Debian pour les TP. Réseau du labo : [[Plan d’adressage du labo]].</p>`],
@@ -110,12 +111,12 @@ const calme = () => page.addStyleTag({ content: '#toast,.banner{display:none!imp
 /** Capture en clair puis en sombre ; `prep` remet l'écran en place après le changement de thème. */
 /** Zone à droite de la barre latérale (les captures de détail se lisent mieux sans elle). */
 const sansBarre = () => page.evaluate(([w, h]) => { const x = Math.round(document.querySelector('.side-foot').parentElement.getBoundingClientRect().right); return { x, y: 0, width: w - x, height: h } }, [W, H])
-async function shot(name, prep = async () => {}, { barre = true } = {}) {
+async function shot(name, prep = async () => {}, { barre = true, clip = null } = {}) {
   for (const t of ['clair', 'sombre']) {
     await theme(t)
     await prep(t)
     await wait(500)
-    await page.screenshot({ path: join(OUT, `${name}-${t}.png`), ...(barre ? {} : { clip: await sansBarre() }) })
+    await page.screenshot({ path: join(OUT, `${name}-${t}.png`), ...(clip ? { clip } : barre ? {} : { clip: await sansBarre() }) })
     console.log('✓', `${name}-${t}`)
   }
 }
@@ -213,15 +214,64 @@ try {
   // ---- note de cours : code coloré, encadré, liens
   await shot('note', async () => { await ouvrir('VLAN et trunk 802.1Q') }, { barre: false })
 
+  // ---- guide pas à pas (0.3.14) : une case du tableau choisie, le bon bouton éclairé et la bulle du logo
+  await shot('guide', async () => {
+    await page.evaluate(() => document.querySelector('.g-x')?.click())
+    await ouvrir('Routage inter-VLAN')
+    await page.evaluate(() => { location.hash = ''; location.hash = '#guide=couleur-tableau' })
+    await page.waitForSelector('.g-spot:not([hidden])')
+    await page.click('.editor td')
+    await page.waitForFunction(() => /🎨/.test(document.querySelector('.g-tx')?.textContent ?? ''))
+    await page.addStyleTag({ content: '.g-again{display:none!important}' })
+    await wait(900)
+  }, { clip: { x: 300, y: 0, width: 980, height: 560 } })
+  await page.evaluate(() => document.querySelector('.g-x')?.click()); await wait(200)
+
+  // ---- ▶ Générer : une commande à trous remplie dans la note
+  await shot('generer', async () => {
+    await page.keyboard.press('Escape'); await wait(200)
+    await ouvrir('Ajouter un port d’accès')
+    await page.click('.cb-gen')
+    await page.waitForSelector('.cm-form input')
+    const ins = page.locator('.cm-form input')
+    await ins.nth(0).fill('Gi0/12'); await ins.nth(1).fill('PC-ACCUEIL')
+    await page.locator('.cm-form select').first().selectOption('20').catch(() => {})
+    await page.evaluate(() => document.activeElement?.blur())
+  }, { clip: { x: 230, y: 180, width: 980, height: 560 } })
+  await page.keyboard.press('Escape'); await wait(300)
+
   // ---- plier / déplier (titres, bloc dépliant, image réduite) avec le sommaire
   await shot('plier', async () => { await ouvrir('Installer un serveur Debian') }, { barre: false })
+
+  const DECALE = 350
+  await page.setViewportSize({ width: 1600, height: 900 })
+  // ---- la configuration écrite par le schéma (fiche du switch, puis ⚙ Config)
+  for (const t of ['clair', 'sombre']) {
+    await theme(t); await ouvrir('Plan d’adressage du labo')
+    await page.locator('.ProseMirror img').first().dblclick()
+    await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
+    const fr = page.frames().find((x) => /legacy\/dessin\.html/.test(x.url()))
+    await fr.waitForSelector('#inkOv.open'); await wait(900)
+    // schéma poussé à gauche (molette), pour le voir à côté de sa configuration
+    await page.mouse.move(300, 700); await page.mouse.wheel(DECALE, 0); await wait(300)
+    await fr.evaluate(() => { const T = window.__inkTest; T.editEl(T.doc().els.find((e) => e.id === 'sw')) }); await wait(500)
+    await fr.locator('button:has-text("Config")').first().click(); await wait(600)
+    await fr.evaluate(() => { const a = document.querySelector('.inkcfg textarea'); a.blur(); a.scrollTop = 0; const b = a.closest('.inkcfg'); Object.assign(b.style, { left: 'auto', right: '24px', top: '16px', transform: 'none' }); document.querySelector('.inkprops').style.opacity = 0 }); await wait(100) // la configuration à droite, la fiche du switch effacée : le schéma se voit
+    await page.screenshot({ path: join(OUT, `config-${t}.png`), clip: { x: 0, y: 50, width: 1600, height: 812 } })
+    console.log('✓', `config-${t}`)
+    await fr.locator('[data-c="close"]').first().click()
+    await fr.locator('#inkOv [data-a="cancel"]').first().click()
+    await page.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached', timeout: 10000 }); await wait(300)
+  }
+
+  await page.setViewportSize({ width: W, height: H }); await wait(300)
 
   // ---- Apparence : taille et police du texte
   await shot('apparence', async () => {
     await page.keyboard.press('Escape'); await wait(200)
     await ouvrir('VLAN et trunk 802.1Q')
     await page.evaluate(() => window.trame.run('taille', '')); await wait(700)
-  }, { barre: false })
+  })
   await page.keyboard.press('Escape'); await wait(300)
 
   // ---- graphe des liens, une couleur par dossier

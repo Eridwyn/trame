@@ -178,7 +178,7 @@ async function panneau(d) {
   await page.click('#helpBtn')
   await page.waitForSelector('.help-panel')
   const box = await page.locator('.help-panel').boundingBox()
-  ok(d === 'pc' ? box.width === 440 : Math.round(box.width) === (await page.evaluate(() => innerWidth)), `${d} : panneau d’aide ${d === 'pc' ? 'à droite' : 'en plein écran'}`)
+  ok(d === 'pc' ? Math.round(box.width) === 440 : Math.round(box.width) === (await page.evaluate(() => innerWidth)), `${d} : panneau d’aide ${d === 'pc' ? 'à droite' : 'en plein écran'}`)
   await page.screenshot({ path: `e2e/out-aide-panneau-${d}.png` })
   await page.fill('.help-panel input', 'mettre de la couleur dans un tablo')
   ok(/couleur d’un tableau/.test(await page.textContent('.hp-card b')), 'recherche avec une faute : la bonne fiche en premier')
@@ -239,6 +239,13 @@ async function site() {
       await page.waitForURL(/\/aide\/.+/)
       ok(await page.isVisible('.a-gd[href^="/app/#guide="]'), `site (${d}) : recherche, fiche et « Me guider dans Trame »`)
       ok(await page.isVisible(d === 'pc' ? '.a-dev.a-pc' : '.a-dev.a-tel') && !(await page.isVisible(d === 'pc' ? '.a-dev.a-tel' : '.a-dev.a-pc')), `site (${d}) : la fiche montre l’appareil de la personne`)
+      // l'accueil ne renvoie plus vers l'appli : il propose « Ouvrir mon carnet » à qui s'en sert déjà
+      const boutons = () => page.$$eval('.hero .ctas a', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.textContent.trim()))
+      await page.goto(`${base}/index.html`)
+      ok((await boutons())[0] === 'Télécharger pour Windows', `site (${d}) : nouveau venu, le téléchargement d’abord`)
+      await page.evaluate(() => localStorage.setItem('trame-last', 'x'))
+      await page.reload()
+      ok(/index\.html$/.test(page.url()) && (await boutons())[0] === 'Ouvrir mon carnet', `site (${d}) : déjà utilisée, l’accueil reste affiché avec « Ouvrir mon carnet »`)
       ok(!soucis.length, `site (${d}) : ${pages.length} pages sans erreur ni débordement ${soucis.slice(0, 5).join(' | ')}`)
       await page.context().close()
     }
