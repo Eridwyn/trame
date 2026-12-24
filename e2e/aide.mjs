@@ -84,6 +84,8 @@ async function robot(d, ids) {
     while (!souci && !fin) {
       const s = await attendre(page, (x) => (x.lumiere || (!x.etape && !/une seconde/.test(x.texte))) && x.texte + x.etape !== cle, 4000)
       if (!s) { souci = 'plus de bulle'; break }
+      // la bulle glisse d'un bouton à l'autre (0,25 s) : on juge sa place une fois arrivée, pas pendant le trajet
+      if (s.dehors) { await page.waitForTimeout(400); s.dehors = (await etat(page))?.dehors }
       if (!s.etape) { fin = s.texte; break }
       vu.push(`${s.etape} : ${s.texte}`)
       if (!s.lumiere) souci = 'rien d’éclairé'
