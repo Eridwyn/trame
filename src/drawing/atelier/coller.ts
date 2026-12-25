@@ -14,7 +14,7 @@ export function pasteConf(at: Atelier) {
   let c: Conf | null = null
   ta.oninput = () => {
     c = readConf(ta.value)
-    ok.disabled = !c?.name || (c.host && !c.ifs.length)
+    ok.disabled = !c?.name || (!!c.host && !c.ifs.length)
     if (!c) { r.textContent = ta.value.trim() ? 'Il manque le nom (hostname) ou les interfaces.' : ''; return }
     if (!c.name) { r.textContent = 'Il manque le nom du PC : lance « ipconfig /all », et copie tout depuis le début.'; return }
     if (c.host && !c.ifs.length) { r.textContent = 'Aucune carte réseau branchée dans ce texte.'; return }

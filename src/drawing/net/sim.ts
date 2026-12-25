@@ -1,135 +1,214 @@
 /**
  * « A joint B ? » et « Et si je coupe ? » : on suit la trame de port en port, puis de routeur en routeur, puis la réponse.
  *
- * Calculé à partir du schéma seul. Pas pris en compte : pare-feu et ACL, NAT, DHCP, Spanning Tree, routes statiques non
- * dessinées. Ce qui n'est pas précisé sur un câble ou un port est supposé passer.
+ * Calculé à partir du schéma seul. Pas pris en compte : pare-feu et ACL, NAT, Spanning Tree, routage dynamique.
+ * Ce qui n'est pas précisé sur un câble ou un port est supposé passer.
  */
 import { isHost, isOutside, isRouter, isSwitch, type Iface, type InkEl } from './types'
 import { ipNum, ipStr, netOf } from './ip'
-import { Graph, type Link } from './graph'
-import { fixGateway, fixMask, fixTrunk, type Fix } from './fix'
+import { BEHIND, Graph, carriesData, type Link } from './graph'
+import { fixGateway, fixMask, fixTrunk, gatewayOf, type Fix } from './fix'
+import { VR_NAME, netText, prioOf, routesOf } from './extra'
 
 export interface Hop { l: Link; from: InkEl; to: InkEl; vlan: string; tag: boolean; /** équipements qui s'échangent la trame (adresses MAC) */ mf: string; mt: string; src: string; dst: string }
 export interface Step { t: string; /** nombre de sauts déjà faits */ h: number }
 export interface Trace { ok: boolean; hops: Hop[]; steps: Step[]; /** équipement ou câble où ça bloque */ at?: string; why?: string; fix?: Fix }
+/** une adresse d'un équipement ; `auto` : donnée par le DHCP, on ne la connaît pas */
+interface Addr { f: Iface; ip: number; bits: number; auto?: boolean }
+type Leg = { l: Link; from: InkEl; to: InkEl }
 
+const isSvi = (f?: Iface) => /^(vlan|lo|bvi)/i.test(f?.name || '')
 
 export class Sim {
   constructor(readonly g: Graph, readonly off: Set<string> = new Set()) {}
   private nm = (n: InkEl) => this.g.name(n)
   private cut = (id?: string) => !!id && this.off.has(id)
-  /** ne réachemine pas les trames : un relais de niveau 2, si */
-  private relay = (n: InkEl) => isSwitch(n) || n.k === 'ap' || n.k === 'rj45'
+  /** laisse passer une trame d'un câble à l'autre sans la router */
+  private relay(n: InkEl, i: Link, o: Link) {
+    if (isSwitch(n)) return ![i, o].some((l) => { const f = this.g.portOf(l, n); return f && ipNum(f.ip) != null && !isSvi(f) })
+    if (n.k === 'ap' || n.k === 'rj45' || BEHIND.includes(n.k || '')) return true
+    // une box est aussi un petit switch, côté maison
+    if (n.k !== 'modem' || [i, o].some((l) => isOutside(this.g.other(l, n)))) return false
+    const [p, q] = [i, o].map((l) => this.g.portOf(l, n))
+    return !(p && q && p !== q && ipNum(p.ip) != null && ipNum(q.ip) != null)
+  }
+  /** ce câble arrive-t-il sur l'interface qui porte cette adresse ? (sous-interface et interface de VLAN comprises) */
+  private uses(n: InkEl, l: Link, f?: Iface): boolean {
+    const p = this.g.portOf(l, n)
+    if (!f || !p || p === f || isSvi(f) || (p.name && f.name?.toLowerCase().startsWith(p.name.toLowerCase() + '.'))) return true
+    if (n.k === 'modem' || BEHIND.includes(n.k || '')) return ipNum(p.ip) == null
+    return ipNum(p.ip) == null && !/\.\d+$/.test(f.name || '') && !this.g.linksOf(n).some((x) => x !== l && this.g.portOf(x, n) === f)
+  }
 
-  /** chemin de niveau 2 de a à b dans un VLAN (vide : inconnu, tout passe) */
-  l2(a: InkEl, b: InkEl, v: string): { path: { l: Link; from: InkEl; to: InkEl }[]; bad?: Link } | null {
-    type S = { l: Link; from: InkEl; to: InkEl }
-    const run = (ok: (l: Link) => boolean): S[] | null => {
-      const prev = new Map<InkEl, S | null>([[a, null]]), q = [a]
+  /** chemin de niveau 2 de a à b dans un VLAN (vide : inconnu, tout passe) ; `fa` et `fb` : interfaces de départ et d'arrivée */
+  l2(a: InkEl, b: InkEl, v: string, fa?: Iface, fb?: Iface): { path: Leg[]; bad?: Link; dead?: Link; port?: Link } | null {
+    const run = (ok: (l: Link) => boolean, strict = true, live = true): Leg[] | null => {
+      const prev = new Map<InkEl, Leg | null>([[a, null]]), q = [a]
       while (q.length) {
-        const n = q.shift()!
-        if (n === b) { const o: S[] = []; let s = prev.get(b); while (s) { o.unshift(s); s = prev.get(s.from) } return o }
-        if (n !== a && !this.relay(n)) continue
+        const n = q.shift()!, s = prev.get(n)
         for (const l of this.g.linksOf(n)) {
           const t = this.g.other(l, n)
-          if (prev.has(t) || this.cut(l.c.id) || this.cut(t.id) || !ok(l)) continue
+          if (prev.has(t) || !carriesData(l) || this.cut(l.c.id) || this.cut(t.id) || !ok(l) || (live && this.g.dead(l))) continue
+          if (s && !this.relay(n, s.l, l)) continue
+          if (strict && ((n === a && !this.uses(a, l, fa)) || (t === b && !this.uses(b, l, fb)))) continue
           prev.set(t, { l, from: n, to: t })
+          if (t === b) { const o: Leg[] = []; let x = prev.get(b); while (x) { o.unshift(x); x = prev.get(x.from) } return o }
           q.push(t)
         }
       }
       return null
     }
-    const p = run((l) => this.g.carries(l, v))
+    const pass = (l: Link) => this.g.carries(l, v), p = run(pass)
     if (p) return { path: p }
-    const w = run(() => true)
-    if (!w) return null
-    const i = w.findIndex((s) => !this.g.carries(s.l, v))
-    return { path: w.slice(0, i), bad: w[i].l }
+    const until = (w: Leg[], bad: (l: Link) => boolean) => { const i = w.findIndex((s) => bad(s.l)); return i < 0 ? null : { path: w.slice(0, i), l: w[i].l } }
+    let w = run(() => true), u = w && until(w, (l) => !pass(l))
+    if (u) return { path: u.path, bad: u.l }
+    w = run(() => true, true, false); u = w && until(w, (l) => !!this.g.dead(l))
+    if (u) return { path: u.path, dead: u.l }
+    w = run(() => true, false); u = w && until(w, (l) => [[a, fa], [b, fb]].some(([n, f]) => (l.a === n || l.b === n) && !this.uses(n as InkEl, l, f as Iface)))
+    return u ? { path: u.path, port: u.l } : null
   }
 
-  private addr(n: InkEl) { return this.g.addrs(n)[0] }
-  /** VLAN de l'adresse d'un routeur dans un réseau : sa sous-interface, sinon la zone de ce réseau */
-  private netVlan(ip: number, bits: number, f?: Iface) {
-    const own = f ? this.g.ifVlan(f) : ''
-    if (own) return own
-    const z = this.g.zones.find((q) => { const n = this.g.zoneNet(q); return n && netOf(n.net, n.bits) === netOf(ip, n.bits) && n.bits <= bits + 8 })
-    return this.g.zoneVlan(z)
+  /** adresses d'une machine, celle que le DHCP lui donnerait comprise */
+  private addrs(n: InkEl): Addr[] {
+    const L: Addr[] = this.g.addrs(n).filter((a) => !a.f.off)
+    if (L.length || !isHost(n)) return L
+    const f = (n.ifs || []).find((x) => x.dhcp && !x.off), z = this.g.zoneNet(this.g.zone(n))
+    if (!f || !z || z.bits > 30) return L
+    return [{ f, ip: netOf(z.net, z.bits) + Math.max(1, 2 ** (32 - z.bits) - 3 - (this.g.nodes.indexOf(n) % Math.max(1, 2 ** (32 - z.bits) - 4))), bits: z.bits, auto: true }]
+  }
+  /** passerelle écrite, ou donnée par le DHCP */
+  private gwOf(n: InkEl) { return n.p?.gw || ((n.ifs || []).some((f) => f.dhcp) && isHost(n) ? gatewayOf(this.g, this.g.zone(n)) : '') }
+  /** VLAN dans lequel sort une adresse : celui de l'interface, sinon celui de la machine ou de la zone de ce réseau */
+  private vlanAt(n: InkEl, a: Addr, peer?: InkEl, pf?: Iface): string {
+    const own = isRouter(n) || isSwitch(n) ? this.g.ifVlan(a.f) : this.g.vlan(n, a.f)
+    if (own || !(isRouter(n) || isSwitch(n))) return own
+    const z = this.g.zones.find((q) => { const w = this.g.zoneNet(q); return w && netOf(w.net, w.bits) === netOf(a.ip, w.bits) && w.bits <= a.bits + 8 })
+    return (peer && !isRouter(peer) && !isSwitch(peer) && this.g.vlan(peer, pf)) || this.g.zoneVlan(z)
+  }
+  /** qui répond à cette adresse, le meilleur d'abord (une passerelle de secours a plusieurs candidats) */
+  private owners(ip: number, but: InkEl): { n: InkEl; f: Iface; vr?: string }[] {
+    const o: { n: InkEl; f: Iface; vr?: string; s: number; ip: number }[] = []
+    for (const n of this.g.nodes) if (n !== but) for (const f of n.ifs || []) {
+      if (ipNum(f.ip) === ip) o.push({ n, f, s: 1e4, ip })
+      else if (f.vr && isRouter(n) && ipNum(f.vip) === ip) o.push({ n, f, vr: f.vr, s: prioOf(f), ip: ipNum(f.ip) || 0 })
+    }
+    return o.sort((p, q) => q.s - p.s || q.ip - p.ip)
+  }
+  /** la route qui manque : premier routeur sur le chemin vers ce réseau, en passant par les réseaux partagés */
+  private routeFix(at: InkEl, net: number, bits: number): Fix | undefined {
+    if (!isRouter(at)) return undefined
+    const seen = new Map<InkEl, string>([[at, '']]), q = [at]
+    while (q.length) {
+      const n = q.shift()!, via = seen.get(n)!
+      if (n !== at && this.g.addrs(n).some((a) => netOf(a.ip, a.bits) === netOf(net, a.bits))) {
+        const t = netText(netOf(net, bits), bits)
+        return { t: `Ajouter la route ${t} via ${via} sur ${this.nm(at)}`, run: () => { at.routes = [...(at.routes || []).filter((r) => r.net !== t), { net: t, via }] } }
+      }
+      for (const a of this.g.addrs(n)) for (const m of this.g.nodes) if (isRouter(m) && !seen.has(m)) { const b = this.g.addrs(m).find((x) => x.ip !== a.ip && x.bits === a.bits && netOf(x.ip, a.bits) === netOf(a.ip, a.bits)); if (b) { seen.set(m, via || ipStr(b.ip)); q.push(m) } }
+    }
+    return undefined
   }
 
-  private oneWay(A: InkEl, B: InkEl): Trace {
-    const g = this.g, hops: Hop[] = [], steps: Step[] = [], net = isOutside(B)
-    const say = (t: string) => steps.push({ t, h: hops.length }), no = (at: InkEl | undefined, why: string, fix?: Fix): Trace => ({ ok: false, hops, steps, at: at?.id, why, fix })
-    const ia = this.addr(A), ib = net ? null : this.addr(B)
-    if (!ia) return no(A, `${this.nm(A)} n'a pas d'adresse IP.`)
-    if (!ib && !net) return no(B, `${this.nm(B)} n'a pas d'adresse IP.`)
-    const src = ipStr(ia.ip), dst = ib ? ipStr(ib.ip) : 'une adresse Internet'
-    const leg = (x: InkEl, y: InkEl, v: string): Trace | null => {
-      const q = this.l2(x, y, v)
+  private oneWay(A: InkEl, B: InkEl, ia: Addr, ib: Addr | null): Trace {
+    const g = this.g, hops: Hop[] = [], steps: Step[] = [], net = !ib
+    const say = (t: string) => steps.push({ t, h: hops.length }), no = (at: InkEl | undefined, why: string, fix?: Fix): Trace => ({ ok: false, hops, steps, at: at?.id, why, fix }), yes = (): Trace => ({ ok: true, hops, steps })
+    const show = (a: Addr) => (a.auto ? 'adresse donnée par le DHCP' : ipStr(a.ip)), src = show(ia), dst = ib ? show(ib) : 'une adresse Internet'
+    const fail = (x: InkEl, y: InkEl, v: string, fb: Iface | undefined, q: ReturnType<Sim['l2']>): Trace => {
       if (!q) return no(y, `Aucun câble ne mène de ${this.nm(x)} à ${this.nm(y)}${this.off.size ? ' sans passer par ce qui est coupé' : ''}.`)
-      for (const s of q.path) { hops.push({ ...s, vlan: v, tag: s.l.trunk, mf: this.nm(x), mt: this.nm(y), src, dst }); say(`${this.nm(s.from)} vers ${this.nm(s.to)}`) }
-      if (q.bad) {
-        const l = q.bad, two = `${this.nm(l.a)} et ${this.nm(l.b)}`
-        return no(l.c, l.trunk ? `Le VLAN ${v} n'est pas autorisé sur le trunk entre ${two}.` : `Le port entre ${two} n'est pas dans le VLAN ${v}.`, l.trunk ? fixTrunk(g, l, v) : undefined)
+      if (q.dead) { const [n, f] = g.dead(q.dead)!; return no(q.dead.c, `Le port ${f!.name || ''} de ${this.nm(n)} est éteint.`.replace('  ', ' '), { t: `Allumer le port ${f!.name || ''}`.trim(), run: () => { delete f!.off } }) }
+      if (q.port) {
+        const l = q.port, end = l.a === y || l.b === y ? y : x, p = g.portOf(l, end), f = end === y ? fb : undefined
+        return no(l.c, `Le câble arrive sur ${p?.name || 'un port'} de ${this.nm(end)}, mais ${f?.ip ? `l'adresse ${f.ip} est sur ${f.name || 'une autre interface'}` : 'ce réseau est sur une autre interface'}.`)
       }
-      return null
+      const l = q.bad!, two = `${this.nm(l.a)} et ${this.nm(l.b)}`
+      return no(l.c, l.trunk ? `Le VLAN ${v} n'est pas autorisé sur le trunk entre ${two}.` : `Le port entre ${two} n'est pas dans le VLAN ${v}.`, l.trunk ? fixTrunk(g, l, v) : undefined)
     }
-    const vA = g.vlan(A)
-    if (ib && netOf(ia.ip, ia.bits) === netOf(ib.ip, ia.bits)) {
-      say(`${this.nm(A)} voit ${this.nm(B)} sur son propre réseau : l'échange est direct.`)
-      const vB = g.vlan(B)
-      if (vA && vB && vA !== vB) return no(A, `Avec le masque /${ia.bits}, ${this.nm(A)} croit que ${this.nm(B)} est sur son réseau, alors que l'un est dans le VLAN ${vA} et l'autre dans le VLAN ${vB}.`, fixMask(g, A, ia.f))
-      return leg(A, B, vA) || { ok: true, hops, steps }
+    const leg = (x: InkEl, y: InkEl, v: string, fa?: Iface, fb?: Iface): Trace | null => {
+      const q = this.l2(x, y, v, fa, fb)
+      for (const s of q?.path || []) { hops.push({ ...s, vlan: v, tag: s.l.trunk, mf: this.nm(x), mt: this.nm(y), src, dst }); say(`${this.nm(s.from)} vers ${this.nm(s.to)}`) }
+      return !q || q.bad || q.dead || q.port ? fail(x, y, v, fb, q) : null
     }
-    // autre réseau : de passerelle en passerelle
-    let at = A, from = { ip: ia.ip, bits: ia.bits }, v = vA
-    for (let n = 0; n < 12; n++) {
-      const r = n > 0, hit = r && ib ? g.addrs(at).find((a) => netOf(a.ip, a.bits) === netOf(ib.ip, a.bits)) : undefined
-      if (hit) {
-        say(`${this.nm(at)} connaît ce réseau : le paquet repart${hit.f.name ? ' par ' + hit.f.name : ''}.`)
-        return leg(at, B, g.vlan(B) || this.netVlan(hit.ip, hit.bits, hit.f)) || { ok: true, hops, steps }
+    let at = A
+    const passed = new Set<InkEl>()
+    for (let n = 0; n < 16; n++) {
+      const r = n > 0, L = r ? this.addrs(at) : [ia, ...this.addrs(at).filter((a) => a.f !== ia.f)]
+      if (ib && !ib.auto && L.some((a) => a.ip === ib.ip)) return yes()
+      const same = ib && L.filter((a) => netOf(a.ip, a.bits) === netOf(ib.ip, a.bits)).sort((p, q) => q.bits - p.bits)[0]
+      const st = ib ? routesOf(at).filter((x) => netOf(ib.ip, x.bits) === x.net).sort((p, q) => q.bits - p.bits)[0] : undefined
+      if (same && ib && (!st || st.bits <= same.bits)) {
+        const vB = this.vlanAt(B, ib), vA = this.vlanAt(at, same, B, ib.f)
+        say(r ? `${this.nm(at)} connaît ce réseau : le paquet repart${same.f.name ? ' par ' + same.f.name : ''}.` : `${this.nm(A)} voit ${this.nm(B)} sur son propre réseau : l'échange est direct.`)
+        if (!r && vA && vB && vA !== vB) return no(A, `Avec le masque /${same.bits}, ${this.nm(A)} croit que ${this.nm(B)} est sur son réseau, alors que l'un est dans le VLAN ${vA} et l'autre dans le VLAN ${vB}.`, fixMask(g, A, same.f))
+        return leg(at, B, vA || vB, same.f, ib.f) || yes()
       }
-      const out = r && g.linksOf(at).find((l) => isOutside(g.other(l, at)))
-      if (net && out && g.other(out, at) === B) {
-        if (this.cut(out.c.id)) return no(out.c, 'Le lien vers Internet est coupé.')
-        hops.push({ l: out, from: at, to: B, vlan: '', tag: false, mf: this.nm(at), mt: 'opérateur', src: src + ' (ou adresse publique après NAT)', dst })
-        say(`${this.nm(at)} vers ${this.nm(B)}, si le NAT est configuré.`)
-        return { ok: true, hops, steps }
+      if (net) {
+        const O = g.linksOf(at).filter((l) => g.other(l, at) === B && carriesData(l)), out = O.find((l) => !this.cut(l.c.id) && !g.dead(l))
+        if (out) {
+          hops.push({ l: out, from: at, to: B, vlan: '', tag: false, mf: this.nm(at), mt: 'opérateur', src: src + (r ? ' (ou adresse publique après NAT)' : ''), dst })
+          say(`${this.nm(at)} vers ${this.nm(B)}${r ? ', si le NAT est configuré' : ''}.`)
+          return yes()
+        }
+        if (O.length) { const d = g.dead(O[0]); return d && !this.cut(O[0].c.id) ? fail(at, B, '', undefined, { path: [], dead: O[0] }) : no(O[0].c, 'Le lien vers Internet est coupé.') }
       }
-      const gwS = at.p?.gw, gw = ipNum(gwS)
-      if (gw == null) return r ? no(at, net ? `${this.nm(at)} n'est pas relié à ${this.nm(B)}, et n'a pas de passerelle.` : `${this.nm(at)} n'a pas d'interface dans le réseau de ${this.nm(B)}, ni de route connue vers lui.`)
-        : no(A, `${this.nm(A)} n'a pas de passerelle : impossible de sortir de son réseau.`, fixGateway(g, A))
-      if (r) { const w = g.addrs(at).find((a) => netOf(a.ip, a.bits) === netOf(gw, a.bits)); if (!w) return no(at, `La passerelle ${gwS} de ${this.nm(at)} est hors de ses réseaux.`); from = { ip: w.ip, bits: w.bits }; v = this.netVlan(w.ip, w.bits, w.f) } else if (netOf(gw, from.bits) !== netOf(from.ip, from.bits)) return no(A, `Avec le masque /${from.bits}, la passerelle ${gwS} est hors du réseau de ${this.nm(A)}.`, fixMask(g, A, ia.f) || fixGateway(g, A))
-      say(r ? `${this.nm(at)} ne connaît pas ce réseau : le paquet part vers sa passerelle, ${gwS}.` : `${net ? 'Internet' : this.nm(B)} est sur un autre réseau : ${this.nm(A)} passe par sa passerelle, ${gwS}.`)
-      const R = g.nodes.find((m) => m !== at && g.addrs(m).some((a) => a.ip === gw))
-      if (!R) {
-        if (net && out) { hops.push({ l: out, from: at, to: g.other(out, at), vlan: '', tag: false, mf: this.nm(at), mt: 'opérateur', src, dst }); return { ok: true, hops, steps } }
-        return no(at, `Aucun équipement du schéma n'a l'adresse ${gwS}, la passerelle de ${this.nm(at)}.`)
+      const gwS = st ? ipStr(st.via) : this.gwOf(at), gw = ipNum(gwS), need = ib && r ? this.routeFix(at, ib.ip, ib.bits) : undefined
+      if (gw == null) return r ? no(at, net ? `${this.nm(at)} n'est pas relié à ${this.nm(B)}, et n'a pas de passerelle.` : `${this.nm(at)} n'a pas d'interface dans le réseau de ${this.nm(B)}, ni de route vers lui.`, need)
+        : no(A, `${this.nm(A)} n'a pas de passerelle : impossible de sortir de son réseau.`, isRouter(A) ? ib ? this.routeFix(A, ib.ip, ib.bits) : undefined : fixGateway(g, A))
+      const w = L.find((a) => netOf(a.ip, a.bits) === netOf(gw, a.bits))
+      if (!w) return r || st || isRouter(at) ? no(at, `${st ? 'La route' : 'La passerelle'} ${gwS} de ${this.nm(at)} est hors de ses réseaux.`) : no(A, `Avec le masque /${ia.bits}, la passerelle ${gwS} est hors du réseau de ${this.nm(A)}.`, fixMask(g, A, ia.f) || fixGateway(g, A))
+      say(st ? `${this.nm(at)} a une route vers ce réseau : le paquet part vers ${gwS}.` : r ? `${this.nm(at)} ne connaît pas ce réseau : le paquet part vers sa passerelle, ${gwS}.` : `${net ? 'Internet' : this.nm(B)} est sur un autre réseau : ${this.nm(A)} passe par sa passerelle, ${gwS}.`)
+      const O = this.owners(gw, at)
+      if (!O.length) {
+        const out = r && g.linksOf(at).find((l) => isOutside(g.other(l, at)) && !this.cut(l.c.id) && !g.dead(l))
+        if (net && out) { hops.push({ l: out, from: at, to: g.other(out, at), vlan: '', tag: false, mf: this.nm(at), mt: 'opérateur', src, dst }); return yes() }
+        return no(at, need ? `${this.nm(at)} n'a pas de route vers le réseau de ${this.nm(B)} : le paquet part vers ${gwS}, et se perd.` : `Aucun équipement du schéma n'a l'adresse ${gwS}, la passerelle de ${this.nm(at)}.`, need)
       }
-      if (this.cut(R.id)) return no(R, `${this.nm(R)} est éteint.`)
-      const e = leg(at, R, v)
+      const v = this.vlanAt(at, w), live = O.filter((x) => !this.cut(x.n.id) && !x.f.off), pick = live.find((x) => { const q = this.l2(at, x.n, v, w.f, x.f); return q && !q.bad && !q.dead && !q.port }) || live[0]
+      if (!pick) return this.cut(O[0].n.id) ? no(O[0].n, `${this.nm(O[0].n)} est éteint.`) : no(O[0].n, `L'interface ${O[0].f.name || ''} de ${this.nm(O[0].n)} est éteinte.`.replace('  ', ' '), { t: `Allumer ${O[0].f.name || 'l\'interface'}`, run: () => { delete O[0].f.off } })
+      if (pick.vr) say(pick === O[0] ? `${this.nm(pick.n)} répond à ${gwS} (${VR_NAME[pick.vr]}, priorité ${prioOf(pick.f)}).` : `${this.nm(O[0].n)} ne répond plus : ${this.nm(pick.n)} prend le relais à l'adresse ${gwS} (${VR_NAME[pick.vr]}).`)
+      if (passed.has(pick.n)) return no(at, `Le paquet tourne en rond entre ${this.nm(at)} et ${this.nm(pick.n)}.`, need || (ib ? this.routeFix(pick.n, ib.ip, ib.bits) : undefined))
+      const e = leg(at, pick.n, v, w.f, pick.f)
       if (e) return e
-      at = R
+      passed.add(at)
+      at = pick.n
+      // un équipement hors du schéma réseau (Internet) ne ramène rien vers l'intérieur
+      if (ib && isOutside(at)) return no(at, `Le paquet part vers ${this.nm(at)}, qui ne connaît pas le réseau de ${this.nm(B)}.`, need)
     }
     return no(at, 'Le paquet tourne en rond entre les routeurs.')
   }
 
-  run(aid: string, bid: string): Trace | null {
-    const A = this.g.byId.get(aid), B = this.g.byId.get(bid)
-    if (!A || !B || A === B) return null
-    for (const n of [A, B]) if (this.cut(n.id)) return { ok: false, hops: [], steps: [], at: n.id, why: `${this.nm(n)} est éteint.` }
-    const go = this.oneWay(A, B)
-    if (!go.ok || isOutside(B)) return go
-    const back = this.oneWay(B, A)
+  /** la réponse prend le chemin de B, depuis l'adresse appelée */
+  private pair(A: InkEl, B: InkEl, ia: Addr, ib: Addr | null): Trace {
+    const go = this.oneWay(A, B, ia, ib)
+    if (!go.ok || !ib) return go
+    const back = this.oneWay(B, A, ib, ia)
     if (back.ok) { go.steps.push({ t: `La réponse de ${this.nm(B)} revient.`, h: go.hops.length }); return go }
     return { ...go, ok: false, at: back.at, fix: back.fix, why: `La demande arrive, mais la réponse ne revient pas. ${back.why}` }
   }
+  run(aid: string, bid: string): Trace | null {
+    const A = this.g.byId.get(aid), B = this.g.byId.get(bid)
+    if (!A || !B || A === B) return null
+    const no = (n: InkEl, why: string): Trace => ({ ok: false, hops: [], steps: [], at: n.id, why })
+    for (const n of [A, B]) if (this.cut(n.id)) return no(n, `${this.nm(n)} est éteint.`)
+    const LA = this.addrs(A), LB = isOutside(B) ? [null] : this.addrs(B)
+    for (const [n, L] of [[A, LA], [B, LB]] as const) if (!L.length) return no(n, (n.ifs || []).some((f) => f.dhcp) ? `${this.nm(n)} reçoit son adresse d'un DHCP : range-le dans une zone qui a un réseau pour l'essayer.` : (n.ifs || []).some((f) => f.off && ipNum(f.ip) != null) ? `La carte réseau de ${this.nm(n)} est éteinte.` : `${this.nm(n)} n'a pas d'adresse IP.`)
+    // plusieurs cartes : d'abord celles du même réseau, sinon celle qui mène à la passerelle
+    const gw = ipNum(this.gwOf(A)), rank = (a: Addr, b: Addr | null) => (b && netOf(a.ip, a.bits) === netOf(b.ip, a.bits) ? 0 : gw != null && netOf(a.ip, a.bits) === netOf(gw, a.bits) ? 1 : 2)
+    let first: Trace | null = null
+    for (const [a, b] of LA.slice(0, 6).flatMap((x) => LB.slice(0, 6).map((y) => [x, y] as const)).sort((p, q) => rank(...p) - rank(...q)).slice(0, 12)) {
+      const t = this.pair(A, B, a, b)
+      if (t.ok) return t
+      first ||= t
+    }
+    return first
+  }
 
-  /** machines entre lesquelles un essai a un sens */
-  static targets(g: Graph) { return g.nodes.filter((n) => n.id && ((isHost(n) || (isSwitch(n) && !isRouter(n))) && g.addrs(n).length || isOutside(n))) }
+  /** équipements entre lesquels un essai a un sens */
+  static targets(g: Graph) { const s = new Sim(g); return g.nodes.filter((n) => n.id && (isOutside(n) || ((isHost(n) || isSwitch(n) || isRouter(n)) && s.addrs(n).length))) }
 
   /** qui perd quoi quand on coupe : comparé au même schéma, tout allumé */
   static impact(g: Graph, off: Set<string>) {
-    const T = Sim.targets(g).filter((n) => !isSwitch(n)), on = new Sim(g), cut = new Sim(g, off), hosts = T.filter((n) => !isOutside(n))
+    const T = Sim.targets(g).filter((n) => isHost(n) || isOutside(n)), on = new Sim(g), cut = new Sim(g, off), hosts = T.filter((n) => !isOutside(n))
     const hit: { n: InkEl; lost: InkEl[]; all: boolean }[] = []
     for (const a of hosts) {
       if (off.has(a.id!)) continue

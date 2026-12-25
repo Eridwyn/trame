@@ -5,11 +5,16 @@
  * Principe : ce qui n'est pas écrit n'est pas une erreur. Un câble sans précision laisse tout passer ;
  * seule une contradiction écrite (port dans un autre VLAN, trunk qui ne liste pas le VLAN) bloque.
  */
-import { isConn, isStamp, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
+import { isConn, isOutside, isStamp, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, maskBits, netOf } from './ip'
 import { zoneInfo, trunkCarries, logicalVlan, type Zone } from './check'
 
 export const vlanNum = (v?: string) => String(v || '').replace(/\D/g, '')
+
+/** équipements derrière lesquels d'autres machines passent sans changer de réseau */
+export const BEHIND = ['ipphone', 'vm']
+/** un câble console ou d'alimentation ne transporte pas le réseau */
+export const carriesData = (l: { c: InkEl }) => !['console', 'power', 'logic'].includes(l.c.cb || '')
 
 export interface Link { c: InkEl; a: InkEl; b: InkEl; fa?: Iface; fb?: Iface; trunk: boolean }
 /** nom du port à un bout du câble. L'étiquette rangée dans le dessin vaut l'adresse quand le port n'a pas de nom (pour un Trame plus ancien) : on ne la répète pas. */
@@ -61,14 +66,41 @@ export class Graph {
   zoneVlan = (z?: InkEl): string => (z?.id && this.zi.get(z.id)?.vlan) || ''
   members = (z: InkEl) => this.nodes.filter((n) => this.zone(n) === z)
 
-  /** VLAN d'une machine : celui de son port, celui de sa carte, sinon celui de sa zone (vide : on ne sait pas) */
-  vlan(n: InkEl): string {
+  /** VLAN dit par le port de switch où arrive cette machine, directement ou derrière un téléphone ou un hyperviseur */
+  private portVlan(n: InkEl, f?: Iface, from?: InkEl): string {
     for (const l of this.linksOf(n)) {
-      const o = this.other(l, n), p = this.portOf(l, o)
-      if (isSwitch(o) && p && !p.trunk && vlanNum(p.vlan)) return vlanNum(p.vlan)
+      const o = this.other(l, n), p = this.portOf(l, o), mine = this.portOf(l, n)
+      if (o === from || !carriesData(l) || (f && mine && mine !== f && this.linksOf(n).some((x) => this.portOf(x, n) === f))) continue
+      if (isSwitch(o) && p && !p.trunk) { const v = (n.k === 'ipphone' && !from && vlanNum(p.voice)) || vlanNum(p.vlan); if (v) return v }
+      if (!from && BEHIND.includes(o.k || '')) { const v = this.portVlan(o, undefined, n); if (v) return v }
+      if (o.k === 'ap' && o.ssid?.length === 1 && vlanNum(o.ssid[0].vlan)) return vlanNum(o.ssid[0].vlan)
     }
-    return (n.ifs || []).map((f) => (f.trunk ? '' : vlanNum(f.vlan))).find(Boolean) || this.zoneVlan(this.zone(n))
+    return ''
   }
+  /** VLAN d'une machine (ou d'une de ses cartes) : celui de son port, celui de sa carte, sinon celui de sa zone (vide : on ne sait pas) */
+  vlan(n: InkEl, f?: Iface): string {
+    return this.portVlan(n, f) || (f ? [f] : n.ifs || []).map((x) => (x.trunk ? '' : vlanNum(x.vlan))).find(Boolean) || this.zoneVlan(this.zone(n))
+  }
+  /** port éteint à un bout du câble */
+  dead = (l: Link) => ([[l.a, l.fa], [l.b, l.fb]] as const).find(([, f]) => f?.off)
+
+  private sites?: Map<InkEl, { id: number; out: boolean }>
+  /** réseau relié d'un seul tenant, Internet non compris : deux sites peuvent avoir les mêmes adresses privées */
+  site(n: InkEl): { id: number; out: boolean } {
+    if (!this.sites) {
+      this.sites = new Map()
+      let id = 0
+      for (const s of this.nodes) {
+        if (this.sites.has(s) || isOutside(s)) continue
+        const o = { id: ++id, out: false }, q = [s]
+        this.sites.set(s, o)
+        while (q.length) { const x = q.pop()!; for (const l of this.linksOf(x)) { const t = this.other(l, x); if (isOutside(t)) o.out = true; else if (!this.sites.has(t)) { this.sites.set(t, o); q.push(t) } } }
+      }
+    }
+    return this.sites.get(n) || { id: 0, out: true }
+  }
+  /** deux équipements qui ne se rejoignent que par Internet */
+  apart = (a: InkEl, b: InkEl) => { const p = this.site(a), q = this.site(b); return p.id !== q.id && p.out && q.out }
 
   /** VLAN autorisés sur un trunk, tels qu'écrits (vide : tous) */
   allowed = (l: Link) => [l.fa?.trunk, l.fb?.trunk].find((t) => t && !/tous|all/i.test(t)) || ''
@@ -76,8 +108,8 @@ export class Graph {
   /** ce câble laisse-t-il passer ce VLAN ? */
   carries(l: Link, v: string): boolean {
     if (!v) return true
-    if (l.trunk) return [l.fa, l.fb].every((f) => !f?.trunk || trunkCarries(f, v))
-    for (const [n, f] of [[l.a, l.fa], [l.b, l.fb]] as const) if (isSwitch(n) && f && vlanNum(f.vlan) && vlanNum(f.vlan) !== v) return false
+    if (l.trunk) return [l.fa, l.fb].every((f) => !f?.trunk || trunkCarries(f, v) || vlanNum(f.native) === v)
+    for (const [n, f] of [[l.a, l.fa], [l.b, l.fb]] as const) if (isSwitch(n) && f && vlanNum(f.vlan) && vlanNum(f.vlan) !== v && vlanNum(f.voice) !== v) return false
     return true
   }
 

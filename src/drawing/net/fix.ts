@@ -9,7 +9,7 @@ export interface Fix { t: string; run: () => void }
 /** adresses déjà prises (interfaces et passerelles) */
 export function usedIps(g: Graph, but?: InkEl): Set<number> {
   const u = new Set<number>()
-  for (const n of g.nodes) if (n !== but) { for (const f of n.ifs || []) { const a = ipNum(f.ip); if (a != null) u.add(a) } const w = ipNum(n.p?.gw); if (w != null) u.add(w) }
+  for (const n of g.nodes) if (n !== but) { for (const f of n.ifs || []) for (const x of [f.ip, f.vip]) { const a = ipNum(x); if (a != null) u.add(a) } const w = ipNum(n.p?.gw); if (w != null) u.add(w) }
   return u
 }
 /** première adresse libre : à partir de .11 dans un /24 ou plus grand, pour laisser le début aux équipements */
@@ -25,11 +25,16 @@ function ownNet(f?: Iface) {
   const a = ipNum(f?.ip), bits = maskBits(f?.mask)
   return a == null || bits == null ? null : { net: netOf(a, bits), bits }
 }
-/** adresse du routeur dans le réseau de la zone */
+/** adresse à donner comme passerelle dans un réseau : celle partagée par deux routeurs, sinon celle du routeur ; d'abord sur le même site */
+function routerIn(g: Graph, net: number, bits: number, near: InkEl[]): string {
+  const L = g.nodes.filter(isRouter).flatMap((r) => (r.ifs || []).flatMap((f) => [f.vr ? f.vip : '', f.ip].flatMap((x, i) => { const a = ipNum(x); return a != null && netOf(a, bits) === netOf(net, bits) ? [{ a, s: (near.length && !near.some((n) => !g.apart(n, r)) ? 4 : 0) + i + (f.off ? 2 : 0) }] : [] })))
+  const best = L.sort((p, q) => p.s - q.s)[0]
+  return best ? ipStr(best.a) : ''
+}
+/** passerelle du réseau de la zone */
 export function gatewayOf(g: Graph, z?: InkEl): string {
   const n = g.zoneNet(z)
-  if (n) for (const r of g.nodes) if (isRouter(r)) for (const f of r.ifs || []) { const a = ipNum(f.ip); if (a != null && netOf(a, n.bits) === netOf(n.net, n.bits)) return ipStr(a) }
-  return ''
+  return n && z ? routerIn(g, n.net, n.bits, g.members(z).filter((x) => !isRouter(x))) : ''
 }
 /** adresse libre + masque + passerelle de la zone */
 export function newAddress(g: Graph, n: InkEl, z = g.zone(n), f?: Iface): boolean {
@@ -53,11 +58,8 @@ export function fixGateway(g: Graph, n: InkEl): Fix | undefined {
   return w && w !== n.p?.gw ? { t: `Mettre la passerelle ${w}`, run: () => { n.p = { ...n.p, gw: w } } } : undefined
 }
 /** hors de toute zone : le routeur qui a une adresse dans le même réseau */
-function sameNetGateway(g: Graph, n: InkEl) {
-  const a = g.addrs(n)[0]
-  if (!a) return ''
-  const own = new Set((n.ifs || []).map((f) => ipNum(f.ip)))
-  for (const r of g.nodes) if (r !== n && isRouter(r)) for (const f of r.ifs || []) { const i = ipNum(f.ip); if (i != null && !own.has(i) && netOf(i, a.bits) === netOf(a.ip, a.bits)) return ipStr(i) }
+export function sameNetGateway(g: Graph, n: InkEl) {
+  for (const a of g.addrs(n)) { const w = routerIn(g, a.ip, a.bits, [n]); if (w && !(n.ifs || []).some((f) => ipNum(f.ip) === ipNum(w))) return w }
   return ''
 }
 export function fixMask(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
