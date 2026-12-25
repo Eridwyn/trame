@@ -4,6 +4,7 @@
  */
 import * as db from '../store/db'
 import { uid } from '../model'
+import type { Keep } from '../drawing/net/fiche'
 import type { LinkHost, Source } from './link'
 
 export interface ShareLink {
@@ -41,6 +42,8 @@ export interface P2PInfo {
   pdf: boolean
   password: boolean
   noteIds: string[]
+  /** ce qui part avec les schémas (absent : réglage d'origine) */
+  net?: Keep
   /** lien court (sans version allégée) : QR code, SMS */
   short: string
   /** longueur du lien complet */
@@ -54,6 +57,7 @@ export interface FileLinkInfo {
   live: boolean
   pdf: boolean
   noteIds: string[]
+  net?: Keep
   /** empreinte de ce qui a été déposé en dernier (notes, dates, titre…) */
   sig?: string
   /** date du dernier redépôt réussi */

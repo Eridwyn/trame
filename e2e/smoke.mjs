@@ -69,7 +69,7 @@ try {
   const frameVisible = await page.isVisible('iframe.ink-frame')
   ok(frameVisible, 'dessin existant ouvert')
   const fr = page.frameLocator('iframe.ink-frame')
-  await fr.locator('#inkOv button:has-text("Annuler")').click()
+  await fr.locator('#inkOv button:has-text("Fermer")').click()
   await page.waitForTimeout(400)
   // nouveau dessin dans une nouvelle note
   await page.click('#newNote')

@@ -42,7 +42,7 @@ export async function maintainFileLinks(getNote: (id: string) => Note | undefine
     if (wait > 0) { due = Math.min(due ?? Infinity, wait); continue }
     last.set(l.id, Date.now())
     try {
-      const html = await makePage(notes.map(cleanForShare), { title: l.title })
+      const html = await makePage(notes.map(cleanForShare), { title: l.title }, undefined, l.file.net)
       const { data } = await sealPage(html, l.expires, l.file.pdf, l.file.key)
       // révoqué pendant la préparation : on ne redépose pas
       const cur = (await loadLinks()).list.find((x) => x.id === l.id)

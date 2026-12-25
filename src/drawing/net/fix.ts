@@ -1,0 +1,103 @@
+/** Corrections proposées : chacune dit ce qu'elle va écrire, puis le fait sur le schéma. */
+import { isRouter, isSwitch, type Iface, type InkEl } from './types'
+import { ipNum, ipStr, bcOf, netOf, maskBits } from './ip'
+import type { Graph, Link } from './graph'
+import { newIfaceId } from './migrate'
+
+export interface Fix { t: string; run: () => void }
+
+/** adresses déjà prises (interfaces et passerelles) */
+export function usedIps(g: Graph, but?: InkEl): Set<number> {
+  const u = new Set<number>()
+  for (const n of g.nodes) if (n !== but) { for (const f of n.ifs || []) { const a = ipNum(f.ip); if (a != null) u.add(a) } const w = ipNum(n.p?.gw); if (w != null) u.add(w) }
+  return u
+}
+/** première adresse libre : à partir de .11 dans un /24 ou plus grand, pour laisser le début aux équipements */
+export function freeIp(g: Graph, z?: InkEl, but?: InkEl, f?: Iface): { ip: string; mask: string } | null {
+  const n = g.zoneNet(z) || (z ? null : ownNet(f || but?.ifs?.[0]))
+  if (!n || n.bits > 30 || n.bits < 8) return null
+  const u = usedIps(g, but), a = netOf(n.net, n.bits), end = bcOf(n.net, n.bits)
+  for (const from of n.bits <= 24 ? [a + 11, a + 1] : [a + 1]) for (let i = from; i < end; i++) if (!u.has(i)) return { ip: ipStr(i), mask: '/' + n.bits }
+  return null
+}
+/** hors de toute zone : le réseau que la machine a déjà */
+function ownNet(f?: Iface) {
+  const a = ipNum(f?.ip), bits = maskBits(f?.mask)
+  return a == null || bits == null ? null : { net: netOf(a, bits), bits }
+}
+/** adresse du routeur dans le réseau de la zone */
+export function gatewayOf(g: Graph, z?: InkEl): string {
+  const n = g.zoneNet(z)
+  if (n) for (const r of g.nodes) if (isRouter(r)) for (const f of r.ifs || []) { const a = ipNum(f.ip); if (a != null && netOf(a, n.bits) === netOf(n.net, n.bits)) return ipStr(a) }
+  return ''
+}
+/** adresse libre + masque + passerelle de la zone */
+export function newAddress(g: Graph, n: InkEl, z = g.zone(n), f?: Iface): boolean {
+  const a = freeIp(g, z, n, f)
+  if (!a) return false
+  let t = f || n.ifs?.[0]
+  if (!t) { t = { id: newIfaceId() }; n.ifs = [t] }
+  t.ip = a.ip; t.mask = a.mask
+  const v = g.zoneVlan(z)
+  if (t.vlan && v) t.vlan = v
+  const w = gatewayOf(g, z)
+  if (w) n.p = { ...n.p, gw: w }
+  return true
+}
+export function fixAddress(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
+  const a = freeIp(g, g.zone(n), n, f)
+  return a && !isRouter(n) ? { t: `Donner ${a.ip}${a.mask} à ${g.name(n)}`, run: () => newAddress(g, n, g.zone(n), f) } : undefined
+}
+export function fixGateway(g: Graph, n: InkEl): Fix | undefined {
+  const w = gatewayOf(g, g.zone(n)) || sameNetGateway(g, n)
+  return w && w !== n.p?.gw ? { t: `Mettre la passerelle ${w}`, run: () => { n.p = { ...n.p, gw: w } } } : undefined
+}
+/** hors de toute zone : le routeur qui a une adresse dans le même réseau */
+function sameNetGateway(g: Graph, n: InkEl) {
+  const a = g.addrs(n)[0]
+  if (!a) return ''
+  const own = new Set((n.ifs || []).map((f) => ipNum(f.ip)))
+  for (const r of g.nodes) if (r !== n && isRouter(r)) for (const f of r.ifs || []) { const i = ipNum(f.ip); if (i != null && !own.has(i) && netOf(i, a.bits) === netOf(a.ip, a.bits)) return ipStr(i) }
+  return ''
+}
+export function fixMask(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
+  const z = g.zoneNet(g.zone(n)), i = f || n.ifs?.[0], a = ipNum(i?.ip)
+  if (!z || !i || a == null || maskBits(i.mask) === z.bits || netOf(a, z.bits) !== netOf(z.net, z.bits)) return undefined
+  return { t: `Mettre le masque /${z.bits}`, run: () => { i.mask = '/' + z.bits } }
+}
+const vlans = (s: string) => s.split(/[\s,;]+/).filter(Boolean)
+const addVlan = (s: string, v: string) => [...new Set([...vlans(s), v])].sort((a, b) => parseInt(a) - parseInt(b)).join(',')
+export function fixTrunk(g: Graph, l: Link, v: string): Fix {
+  return { t: `Autoriser le VLAN ${v} sur ce trunk`, run: () => { for (const f of [l.fa, l.fb]) if (f?.trunk && !/tous|all/i.test(f.trunk)) f.trunk = addVlan(f.trunk, v) } }
+}
+
+/** port suivant libre d'un switch, dans le style de ceux qui existent déjà */
+export function freePort(n: InkEl, up: boolean): string {
+  const used = new Set((n.ifs || []).map((f) => (f.name || '').toLowerCase())), same = (n.ifs || []).map((f) => f.name || '').filter((s) => /^(?!vlan|lo)[a-z-]+[\d/]*\d$/i.test(s))
+  const gi = same.find((s) => /^(gi|te|xe)/i.test(s)), fa = same.find((s) => !/^(gi|te|xe)/i.test(s))
+  const pre = ((up ? gi || fa : fa || gi) || (up ? 'Gi0/1' : 'Fa0/1')).replace(/\d+$/, '')
+  let i = 1
+  while (used.has((pre + i).toLowerCase())) i++
+  return pre + i
+}
+/** interface de n pour un nouveau câble vers o : le port libre d'un switch, la carte d'une machine */
+export function portFor(g: Graph, n: InkEl, o: InkEl, trunk: boolean): Iface | undefined {
+  if (!isSwitch(n)) return undefined
+  // un port déjà réglé pour ça et sans câble passe d'abord (configuration collée)
+  const zv = g.zoneVlan(g.zone(o)), idle = (n.ifs || []).find((f) => f.id && !/^(vlan|lo)/i.test(f.name || '') && !g.links.some((l) => l.fa === f || l.fb === f) && (trunk ? f.trunk : !f.trunk && !!zv && String(f.vlan || '').replace(/\D/g, '') === zv))
+  if (idle) return idle
+  const up = isSwitch(o) || isRouter(o), f: Iface = { id: newIfaceId(), name: freePort(n, up) }
+  if (trunk) f.trunk = 'tous'
+  else { const v = g.zoneVlan(g.zone(o)) || (o.ifs || []).map((x) => (x.trunk ? '' : String(x.vlan || '').replace(/\D/g, ''))).find(Boolean); if (v && !up) f.vlan = v }
+  n.ifs = [...(n.ifs || []), f]
+  return f
+}
+/** type de câble le plus probable entre deux équipements */
+export function cableFor(a: InkEl, b: InkEl): string {
+  const k = [a.k, b.k]
+  if (k.some((x) => ['globe', 'cloud', 'isp'].includes(x || ''))) return 'wan'
+  if (isSwitch(a) && isSwitch(b)) return 'trunk'
+  if ((isRouter(a) && isSwitch(b)) || (isRouter(b) && isSwitch(a))) return [a, b].some((n) => (n.ifs || []).some((f) => /\.\d+$/.test(f.name || ''))) ? 'trunk' : 'eth'
+  if ((a.k === 'ap' && !isSwitch(b) && !isRouter(b)) || (b.k === 'ap' && !isSwitch(a) && !isRouter(a))) return 'wifi'
+  return 'eth'
+}

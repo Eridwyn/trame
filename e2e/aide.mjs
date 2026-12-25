@@ -84,6 +84,8 @@ async function robot(d, ids) {
     while (!souci && !fin) {
       const s = await attendre(page, (x) => (x.lumiere || (!x.etape && !/une seconde/.test(x.texte))) && x.texte + x.etape !== cle, 4000)
       if (!s) { souci = 'plus de bulle'; break }
+      // la bulle glisse d'un bouton à l'autre (0,25 s) : on juge sa place une fois arrivée, pas pendant le trajet
+      if (s.dehors) { await page.waitForTimeout(400); s.dehors = (await etat(page))?.dehors }
       if (!s.etape) { fin = s.texte; break }
       vu.push(`${s.etape} : ${s.texte}`)
       if (!s.lumiere) souci = 'rien d’éclairé'
@@ -98,6 +100,9 @@ async function robot(d, ids) {
     if (souci) { rates.push(id); await page.screenshot({ path: `e2e/out-aide-${d}-${id}.png` }) }
     if (souci || choix) console.log(`${souci ? '✗' : '✓'} ${d} ${id} ${souci}\n   ${[...vu, fin].join('\n   ')}`)
     await page.evaluate(() => document.querySelector('.g-ba button.p')?.click())
+    // l'outil schéma ouvert par le guide : on le referme sans rien garder
+    const outil = await page.$('iframe.ink-frame:not([hidden])')
+    if (outil) { await (await outil.contentFrame()).click('[data-a=cancel]'); await page.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached' }) }
     if (id === 'explorateur') await page.keyboard.press('Escape')
     if (id === 'tableau-bord') await page.click('#home button:has-text("Terminer"), #home button:has-text("✓")').catch(() => {})
     for (let i = 0; i < 4 && await page.$('.overlay'); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(60) }
@@ -173,18 +178,20 @@ async function gestes() {
 // ------------------------------------------------------------------ 3. le panneau et la palette
 async function panneau(d) {
   const page = await ouvrir(d, { colorScheme: d === 'pc' ? 'light' : 'dark' })
+  // hors ligne : les images et films du site sont coupés ici, que la machine d'essai ait Internet ou non
+  await page.context().route('https://trame.markcha.fr/**', (r) => r.abort())
   await page.evaluate((doc) => { const a = window.trame; a.newNote('Routage'); a.editor.commands.setContent(doc); a.commitEditor() }, DOC)
   if (d === 'tel') await page.tap('#listBtn')
   await page.click('#helpBtn')
   await page.waitForSelector('.help-panel')
   const box = await page.locator('.help-panel').boundingBox()
-  ok(d === 'pc' ? box.width === 440 : Math.round(box.width) === (await page.evaluate(() => innerWidth)), `${d} : panneau d’aide ${d === 'pc' ? 'à droite' : 'en plein écran'}`)
+  ok(Math.round(box.width) === (d === 'pc' ? 440 : await page.evaluate(() => innerWidth)), `${d} : panneau d’aide ${d === 'pc' ? 'à droite' : 'en plein écran'}`)
   await page.screenshot({ path: `e2e/out-aide-panneau-${d}.png` })
   await page.fill('.help-panel input', 'mettre de la couleur dans un tablo')
   ok(/couleur d’un tableau/.test(await page.textContent('.hp-card b')), 'recherche avec une faute : la bonne fiche en premier')
   await page.click('.hp-card [data-topic]')
   await page.waitForSelector('.help-panel h1')
-  // le site n'est pas joignable d'ici, comme hors ligne : le texte reste, sans image cassée
+  // le texte reste, sans image cassée
   for (let y = 0; y < 8; y++) { await page.evaluate(() => document.querySelector('.hp-body').scrollBy(0, 500)); await page.waitForTimeout(60) }
   await page.waitForFunction(() => ![...document.querySelectorAll('.hp-body figure img')].some((i) => i.checkVisibility()), null, { timeout: 8000 })
   ok(await page.locator('.hp-body .a-pas li').count() >= 3, 'fiche lisible sans connexion : étapes là, images cachées')
@@ -250,7 +257,7 @@ try {
   else {
     if (appareil !== 'sans-robot') {
       // le dessin s'ouvre en plein écran : en dernier
-      const ids = [...GUIDES.filter((x) => x !== 'schema' && !AILLEURS.includes(x)), 'schema']
+      const ouvreDessin = (x) => /schema|^(simuler|dossier-technique|verifier-ip)$/.test(x), ids = GUIDES.filter((x) => !AILLEURS.includes(x)).sort((a, b) => ouvreDessin(a) - ouvreDessin(b))
       const [pc, tel] = await Promise.all([robot('pc', ids), robot('tel', ids)])
       ok(!pc.length && !tel.length, `${ids.length} guides suivis jusqu’au bout, sur PC et au téléphone ${[...pc, ...tel].join(', ')}`)
     }

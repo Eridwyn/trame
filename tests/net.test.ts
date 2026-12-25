@@ -117,6 +117,29 @@ describe('vérifications', () => {
     d.els[0].ifs![1].ip = '192.168.11.254'
     expect(flat(checkDoc(d).byEl).join()).toMatch(/R Gi0\/0.10.*pas dans le même sous-réseau/)
   })
+  it('adresse d’administration du switch sans VLAN rempli : pas de fausse alerte, vraie erreur toujours vue', () => {
+    // le PC est en VLAN 10, le switch s'administre sur « vlan1 », dans un autre réseau : c'est normal
+    const mk = (svi: { name?: string; vlan?: string }, ip = '192.168.1.2', port = '10'): InkDoc => ({ els: [
+      st('a', 'pc', { p: { name: 'A' }, ifs: [{ id: 'a1', ip: '192.168.10.11', mask: '/24' }] }),
+      st('sw', 'switch', { p: { name: 'SW' }, ifs: [{ id: 'p1', name: 'Fa0/1', vlan: port }, { id: 's1', ip, mask: '/24', ...svi }] }),
+      ln('a', 'sw', { i1: 'a1', i2: 'p1' }),
+    ] })
+    for (const svi of [{ name: 'vlan1' }, { name: 'Vlan 1' }, { name: 'vlan1', vlan: '1' }, {}]) expect(flat(checkDoc(mk(svi)).byEl)).toEqual([])
+    // même VLAN, réseau différent : l'alerte reste, que le VLAN vienne du champ ou du nom
+    for (const svi of [{ name: 'vlan10' }, { name: 'Vlan 010' }, { name: 'admin', vlan: '10' }]) expect(flat(checkDoc(mk(svi)).byEl).join()).toMatch(/pas dans le même sous-réseau/)
+    expect(flat(checkDoc(mk({ name: 'vlan1' }, '192.168.1.2', '')).byEl).join()).toMatch(/pas dans le même sous-réseau/)
+    expect(flat(checkDoc(mk({ name: 'vlan10' }, '192.168.10.2')).byEl)).toEqual([])
+  })
+  it('sous-interfaces sans VLAN rempli : le nom suffit (Gi0/0.10)', () => {
+    const mk = (ip10: string): InkDoc => ({ els: [
+      st('r', 'router', { p: { name: 'R1' }, ifs: [{ id: 'r0', name: 'Gi0/0', trunk: 'tous' }, { id: 'r1', name: 'Gi0/0.10', ip: ip10, mask: '/24' }, { id: 'r2', name: 'Gi0/0.20', ip: '10.0.20.1', mask: '/24' }] }),
+      st('sw', 'switch', { p: { name: 'SW' }, ifs: [{ id: 's0', name: 'Gi0/1', trunk: 'tous' }, { id: 's1', name: 'Fa0/1', vlan: '10' }] }),
+      st('a', 'pc', { p: { name: 'A' }, ifs: [{ id: 'a1', ip: '10.0.10.5', mask: '/24' }] }),
+      ln('r', 'sw', { i1: 'r0', i2: 's0' }), ln('sw', 'a', { i1: 's1', i2: 'a1' }),
+    ] })
+    expect(flat(checkDoc(mk('10.0.10.1')).byEl)).toEqual([])
+    expect(flat(checkDoc(mk('10.0.99.1')).byEl).join()).toMatch(/pas dans le même sous-réseau/)
+  })
   it('trunk d’un côté, accès de l’autre ; passerelle hors réseau', () => {
     const d: InkDoc = { nv: 1, els: [
       st('s1', 'switch', { p: { name: 'S1' }, ifs: [{ id: 'a', name: 'Gi0/1', trunk: 'tous' }] }),

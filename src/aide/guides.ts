@@ -8,6 +8,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import type { App } from '../ui/app'
 import { view } from '../ui/phone'
 import { isDesktop } from '../platform/desktop'
+import { isNetSrc } from '../share/net'
 import { config, loadConfig, missing } from '../ai/providers'
 import { candidates } from '../ai/organize'
 
@@ -126,6 +127,17 @@ const SELECT = (what: string): Step => ({
   show: (c) => { const t = firstText(c); if (t) editor(c).chain().focus().setTextSelection(t).run() },
 })
 const hasTable = (c: Ctx) => { let yes = false; editor(c).state.doc.descendants((n) => { if (n.type.name === 'table') yes = true; return !yes }); return yes }
+const net = (label: string) => [...document.querySelectorAll('.tr-net button')].find((b) => shown(b) && b.textContent === label)
+/** Un bouton sous le schéma de la note ; sans schéma, on ouvre l'outil pour en faire un. */
+const NET = (name: string, label: string, after: string, empty: string): Guide => ({
+  yours: true, name, note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(),
+  after: (c) => (hasNet(c) ? after : empty),
+  steps: [OPEN, { ...PENCIL, when: (c) => c.phone && !hasNet(c) }, {
+    at: (c) => (hasNet(c) ? net(label) ?? net('Modifier') : q(tool('Dessin / schéma'))),
+    text: (c) => (hasNet(c) ? (net(label) ? `§ {${label}}, sous le schéma.` : 'Ce schéma garde son ancien aspect. § {Modifier}, puis {Passer au nouveau style}.') : 'Il n’y a pas de schéma dans cette note. § {✏️} pour en faire un.'),
+  }],
+})
+const hasNet = (c: Ctx) => { let yes = false; editor(c).state.doc.descendants((n) => { if (n.type.name === 'drawing' && isNetSrc(n.attrs.src)) yes = true; return !yes }); return yes }
 const TABLE: Step = {
   when: (c) => !!c.app.current && !hasTable(c), must: true, done: hasTable,
   at: tool('Insérer un tableau'), text: 'Il n’y a pas de tableau dans cette note. § {▦} pour en ajouter un.',
@@ -266,7 +278,14 @@ export const GUIDES: Record<string, Guide> = {
   raccourcis: { name: 'Voir les raccourcis', after: '{F1} ouvre la même liste.', steps: [...SETTINGS, setting('keysBtn', '⌨ Raccourcis')] },
 
   // ---------- Schémas et réseau
-  schema: { yours: true, name: 'Dessiner un schéma', after: 'Le dessin est ouvert. Choisis un équipement dans la barre, pose-le, puis {✓ Terminer} le met dans la note.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {✏️}, dans la barre d’outils.' }] },
+  schema: { yours: true, name: 'Dessiner un schéma', after: 'L’outil est ouvert. Choisis un équipement dans la liste, donne-lui un nom, puis {Terminer} le met dans la note.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {✏️}, dans la barre d’outils.' }] },
+  'clavier-schema': { yours: true, name: 'Écrire un réseau au clavier', after: 'L’outil est ouvert. Choisis {Clavier}, puis écris une ligne par câble : {PC-01 > SW1}.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {✏️}, dans la barre d’outils.' }] },
+  simuler: NET('Simuler un trajet ou une panne', 'Simuler', 'Choisis les deux machines, et Trame suit le chemin. {Et si je coupe ?} essaie une panne.', 'L’outil est ouvert. Dessine ton réseau, puis passe en mode {Vérifier}.'),
+  'dossier-technique': NET('Sortir un dossier technique', 'Dossier', 'Coche ce que tu veux dedans, puis {Enregistrer en PDF}.', 'L’outil est ouvert. Dessine ton réseau, puis {Plus} › «Dossier technique».'),
+  'fiche-schema': NET('Lire un schéma', 'VLAN', 'Le schéma ne montre plus que les VLAN ; {Tout} revient. Pour la fiche d’un équipement, passe la souris dessus, ou touche-le.', 'L’outil est ouvert. Dessine ton réseau, puis {Terminer} : dans la note, chaque équipement a sa fiche.'),
+  'ancien-schema': NET('Passer un ancien schéma au nouveau style', 'Modifier', 'Choisis {Passer au nouveau style}, en haut. S’il n’y est pas, ce schéma est déjà au nouveau style.', 'L’outil est ouvert. Un nouveau schéma prend tout de suite le nouveau style.'),
+  'verifier-ip': NET('Vérifier les adresses', 'Modifier', 'Clique sur le repère, en haut à droite, ou passe en mode {Vérifier}. Chaque erreur a sa correction.', 'L’outil est ouvert. Dessine ton réseau : le repère, en haut, compte les erreurs.'),
+  'config-schema': NET('Tirer une configuration du schéma', 'Modifier', 'Choisis un équipement, puis {Générer sa configuration} dans ses réglages.', 'L’outil est ouvert. Pose un équipement, puis {Générer sa configuration} dans ses réglages.'),
   commande: {
     name: 'Remplir une commande à trous', after: 'La commande complète est copiée. Colle-la dans ton terminal.', note: true,
     no: (c) => (c.app.current && !c.app.atHome && !shown(q('.cb-gen')) ? 'Cette note n’a pas de commande à trous. Mets un trou entre accolades dans un bloc de code, comme ⦃vlan⦄, ou ouvre une note qui en a.' : null),

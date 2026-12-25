@@ -63,13 +63,51 @@ export interface InkEl {
   l1?: string; l2?: string
   /** liaison : interface rattachée aux deux bouts */
   i1?: string; i2?: string
+  /** liaison : type de câble (eth, trunk…) et texte au milieu */
+  cb?: string; lm?: string
+  /** couleur, épaisseur */
+  c?: string; w?: number
+  /**
+   * Nouveau style (0.3.15) : cartes, câbles à angle droit, zones ajustées. Porté par l'élément, jamais par le dessin :
+   * un Trame plus ancien qui réenregistre garde les champs inconnus des éléments, mais pas ceux du dessin.
+   */
+  ns?: 1
+  /** zone de l'équipement (ou zone qui contient cette zone) */
+  zn?: string
+  /** épinglé : « Ranger » ne le déplace pas */
+  pin?: 1
+  /** gros schéma : machine rangée en colonne, son câble arrive par le côté (posé par « Ranger ») */
+  sq?: 1
+  /** verrouillé */
+  lk?: 1
   [k: string]: unknown
 }
+
+/** Réglages d'affichage d'un schéma au nouveau style. */
+export interface Look {
+  /** équipements en cartes (sinon sans cadre) */
+  card: boolean
+  /** câbles colorés par VLAN (sinon par type) */
+  byV: boolean
+  ip: boolean
+  port: boolean
+  leg: boolean
+  /** ranger au fur et à mesure */
+  auto: boolean
+}
+export const LOOK: Look = { card: true, byV: true, ip: true, port: true, leg: true, auto: true }
+
+/** Ce qu'on regarde : tout, le câblage, les VLAN, ou les réseaux IP (les switchs s'effacent). */
+export type Layer = 'all' | 'cab' | 'vlan' | 'ip'
 
 export interface InkDoc {
   els: InkEl[]
   /** version du modèle réseau (1 = interfaces) */
   nv?: number
+  /** unité du dessin (1 px écran à 100 %), plus grande sur une grosse image annotée */
+  u?: number
+  /** réglages d'affichage du nouveau style (perdus sans dommage par un Trame plus ancien : on reprend ceux par défaut) */
+  lk2?: Partial<Look>
   [k: string]: unknown
 }
 
@@ -80,3 +118,16 @@ export const isConn = (e: InkEl) => e.t === 'line' || e.t === 'arrow'
 export const ROUTERS = ['router', 'firewall', 'l3switch', 'modem', 'isp', 'loadbal', 'proxy', 'vpn']
 /** équipements de niveau 2 : leurs ports sans IP relient les câbles entre eux (même domaine de diffusion) */
 export const L2 = ['switch', 'l3switch', 'ap', 'rj45']
+
+/** réglages d'affichage du dessin, avec les valeurs d'origine */
+export const lookFull = (doc: InkDoc): Look => ({ ...LOOK, ...(doc.lk2 || {}) })
+
+/** switchs : cartes en largeur, reliés entre eux */
+export const SWITCHES = ['switch', 'l3switch']
+export const isSwitch = (e?: InkEl) => SWITCHES.includes(e?.k || '')
+export const isRouter = (e?: InkEl) => ROUTERS.includes(e?.k || '')
+/** dehors : Internet, opérateur, nuage */
+export const isOutside = (e?: InkEl) => ['globe', 'cloud', 'isp'].includes(e?.k || '')
+/** machine : ni switch, ni routeur, ni borne, ni Internet, ni simple personne ou document */
+const NOT_HOST = ['ap', 'rj45', 'globe', 'cloud', 'user', 'users', 'admin', 'support', 'lock', 'shield', 'key', 'rack', 'ups', 'building', 'doc', 'gear', 'backup']
+export const isHost = (e?: InkEl) => !!e && isStamp(e) && !L2.includes(e.k || '') && !ROUTERS.includes(e.k || '') && !NOT_HOST.includes(e.k || '')

@@ -140,10 +140,10 @@ export function forgetSealCache() {
 }
 
 /** Version complète scellée (FullDoc v2) des notes, pour la clé `full`. */
-export async function sealFull(notes: Note[], title: string, expires: number | null, pdf: boolean, full: CryptoKey): Promise<Uint8Array> {
+export async function sealFull(notes: Note[], title: string, expires: number | null, pdf: boolean, full: CryptoKey, /** ce qui part avec les schémas : change le HTML d'une même note */ net = ''): Promise<Uint8Array> {
   await loadCodeColors() // chargées à la demande : la page partagée a ses couleurs dès la première fois
   const shared = new Set(notes.map((n) => n.id))
-  const sharedKey = [...shared].sort().join('\n')
+  const sharedKey = [...shared].sort().join('\n') + net
   const back = backlinks(notes)
   const list = await Promise.all(notes.map((n) => bodyOf(n, shared, sharedKey)))
   await loadNoteCss()

@@ -427,7 +427,7 @@ export class App {
     syncCodeCmd(); onModules(syncCodeCmd)
     ctx.isMainEditor = (e) => e === this.editor
     ctx.goToHeading = (i) => { this.toc.refresh(); return this.toc.go(i) }
-    ctx.editDrawing = (src, done) => {
+    ctx.editDrawing = (src, done, view) => {
       if (this.readOnly) { toast('Lecture seule'); return }
       // audit 0.3.8 v6 (données M1) : la note ne serait pas enregistrée (commitEditor l'ignore), le dessin serait perdu
       if (this.newer) { toast('Cette note vient d’une version plus récente de Trame : mets Trame à jour pour modifier ce dessin.'); return }
@@ -454,7 +454,7 @@ export class App {
         const st = this.store.state
         return !!into && !this.store.readOnly && !!this.store.get(into) && !(st.kind === 'error' && st.ids.includes(into))
       }
-      void openDrawing(src, safe, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), start?.id ?? null, persist)
+      void openDrawing(src, safe, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), start?.id ?? null, persist, view)
     }
   }
 

@@ -12,6 +12,8 @@ import { putServed } from './served'
 import { startSharing } from './service'
 import { storeHalves } from './host'
 import { RDV } from './config'
+import { shareNets } from '../net'
+import type { Keep } from '../../drawing/net/fiche'
 import { cleanForShare } from '../collect'
 import { hostSecret, sealFull, signature, versionOf } from './maintain'
 export { hostSecret, sealFull, maintainServed, revokeServed, type FullDoc } from './maintain'
@@ -21,7 +23,7 @@ export { hostSecret, sealFull, maintainServed, revokeServed, type FullDoc } from
  * quand la moitié de clé part au point de rendez-vous ; à partir de là on ne lâche plus (audit 0.3.8 : sinon
  * un lien pouvait être enregistré, ou une moitié de clé rester sans lien, alors que l'écran disait « réessaie »).
  */
-export interface CreateOpts { title: string; expires: number | null; live: boolean; pdf: boolean; password?: string; base: string; stop?: { cancelled: boolean; committed?: boolean } }
+export interface CreateOpts { title: string; expires: number | null; live: boolean; pdf: boolean; password?: string; base: string; /** ce qui part avec les schémas */ net?: Keep; stop?: { cancelled: boolean; committed?: boolean } }
 export interface Created { link: ShareLink; url: string; short: string; lite: LiteResult; chars: number }
 
 export async function createP2PLink(notes: Note[], o: CreateOpts): Promise<Created> {
@@ -31,7 +33,7 @@ export async function createP2PLink(notes: Note[], o: CreateOpts): Promise<Creat
   // clé coupée en deux : la moitié `key` va dans le lien, `half` au point de rendez-vous (révocable)
   const half = random(32)
   const keys = await shareKeys(key, o.password && salt ? await passwordBytes(o.password, salt) : undefined, half)
-  const clean = notes.map(cleanForShare)
+  const clean = await shareNets(notes.map(cleanForShare), o.net)
   // place pour la version allégée : le budget du lien, moins l'adresse et l'en-tête
   const head = encodeLink(o.base, { flags: 0, host: new Uint8Array(16), share, key, salt }).length
   const maxBytes = Math.floor((LINK_BUDGET - head) * 3 / 4)
@@ -46,7 +48,7 @@ export async function createP2PLink(notes: Note[], o: CreateOpts): Promise<Creat
   const shareHex = hexOf(share)
   const sig = await signature(notes, o.title, o.expires, o.pdf)
   check()
-  const sealed = await sealFull(clean, o.title, o.expires, o.pdf, keys.full)
+  const sealed = await sealFull(clean, o.title, o.expires, o.pdf, keys.full, JSON.stringify(o.net ?? ''))
   check()
   if (o.stop) o.stop.committed = true
   // sans sa moitié rangée au point de rendez-vous, le lien ne s'ouvrirait pas : on ne le donne qu'une fois rangée
@@ -57,7 +59,7 @@ export async function createP2PLink(notes: Note[], o: CreateOpts): Promise<Creat
   await putServed({ share: shareHex, host: hostId, secret, auth: keys.auth, sealed, expires: o.expires, v: versionOf(notes), sig, live: o.live, half: halfB })
   const link = await addLink({
     title: o.title, notes: notes.length, host: P2P_HOST, url, expires: o.expires,
-    p2p: { host: hostId, secret, share: shareHex, full: toB64(keys.fullRaw), auth: toB64(keys.auth), live: o.live, pdf: o.pdf, password: !!o.password, noteIds: notes.map((n) => n.id), short, chars: url.length, half: halfB },
+    p2p: { host: hostId, secret, share: shareHex, full: toB64(keys.fullRaw), auth: toB64(keys.auth), live: o.live, pdf: o.pdf, password: !!o.password, noteIds: notes.map((n) => n.id), ...(o.net ? { net: o.net } : {}), short, chars: url.length, half: halfB },
   })
   void startSharing()
   return { link, url, short, lite, chars: url.length }

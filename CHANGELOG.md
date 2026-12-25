@@ -2,6 +2,30 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.15
+
+### En bref
+
+- **L'outil schéma est entièrement refait** : trois modes, et chacun ne montre que ses boutons. **Schéma** pour les équipements et les câbles, **Dessin** pour annoter par-dessus, **Vérifier** pour contrôler et simuler. Les équipements sont à gauche, les réglages de ce que tu sélectionnes à droite, et une recherche trouve n'importe quelle action.
+- **Des schémas toujours nets** : Trame range au fur et à mesure, trace les câbles à angle droit, place les noms de ports sans qu'ils se chevauchent et colore les câbles par VLAN. Le bouton **Ranger** remet tout au propre, et ce que tu places à la main y reste.
+- **Moins de choses à taper** : glisse un équipement dans une zone, il prend une adresse libre et le port du switch suit. Tu peux aussi écrire tout le réseau au clavier (« PC-01..03 > SW1 vlan 10 »), ou coller un « show running-config » pour ajouter un équipement.
+- **Trame vérifie et corrige** : chaque erreur vient avec sa correction, en un clic. Demande « A joint B ? » pour suivre le trajet pas à pas, ou « Et si je coupe ? » pour voir qui serait touché par une panne.
+- **La fiche d'un équipement au survol**, dans l'outil, dans la note et dans une page partagée. Dans un PDF, c'est un tableau sous le schéma. En partageant, tu choisis ce qui part : ce que tu ne coches pas est absent du fichier, et tes remarques restent chez toi.
+- **Sous chaque schéma de tes notes** : montre seulement le câblage, les VLAN ou les adresses, lance une simulation, ou sors un **dossier technique** complet à imprimer.
+- **Tes anciens schémas s'ouvrent tels quels** et gardent leur aspect. Un bouton les passe au nouveau style quand tu veux, et Ctrl+Z revient en arrière.
+
+### Détails
+
+- L'adresse d'administration d'un switch (« vlan1 ») n'est plus signalée comme une erreur quand son VLAN n'est pas rempli : Trame le lit dans le nom de l'interface, et fait pareil pour les sous-interfaces d'un routeur (« Gi0/0.10 »).
+- Un trait ou une flèche dessinés près d'un équipement le suivent quand il bouge.
+- À partir de 30 équipements, Trame range les machines d'un même switch en colonnes, pour que le schéma reste lisible à l'écran et sur une page.
+- Au clavier, un switch au nom libre (« COEUR ») est reconnu à ses liaisons.
+- L'aide a suivi : les fiches des schémas sont refaites, et cinq sont nouvelles (écrire un réseau au clavier, simuler, dossier technique, fiche au survol, anciens schémas), avec leur film et leur guide.
+- Au téléphone, tous les menus de l'outil restent à l'écran.
+- La simulation se calcule à partir du schéma seul : elle ne connaît ni les pare-feu et ACL, ni les routes entre plusieurs routeurs, ni le NAT, le DHCP ou le Spanning Tree.
+- Une page web, un PDF ou un lien partagé ne contient plus les données modifiables du dessin. Pour envoyer un schéma modifiable, utilise le paquet .trame.
+- Un schéma au nouveau style, modifié sur un appareil resté en 0.3.14, reprend l'ancien aspect jusqu'à sa prochaine ouverture ici. Rien n'est perdu.
+
 ## 0.3.14
 
 ### En bref
