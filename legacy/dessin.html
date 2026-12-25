@@ -1265,7 +1265,8 @@ function updBar(){
   stage.className='inkstage '+({hand:'t-hand',text:'t-text',select:'t-select',chk:'t-select',way:'t-select',cut:'t-select'}[S.tool]||'t-draw');
   const a=UI();if(a)a.refresh();
 }
-function setTool(t){if(txt)commitText();const m=MODE_OF[t]||(mode==='v'?'s':mode);if(m!==mode||(t!=='select'&&t!==S.tool))sel=[];mode=m;S.tool=t;saveS();closeMenus();{const a=UI();if(a)a.tool()}updBar();render()}
+/* « Sélection » et « Texte » existent dans deux modes : to dit lequel, sinon on reste où on est */
+function setTool(t,to){if(txt)commitText();const m=to||MODE_OF[t]||(mode==='v'?'s':mode);if(m!==mode||(t!=='select'&&t!==S.tool))sel=[];mode=m;S.tool=t;saveS();closeMenus();{const a=UI();if(a)a.tool()}updBar();render()}
 function closeMenus(){const a=UI();if(a)a.closeMenus()}
 function setColor(c){
   if(S.tool==='hl')S.hlColor=c;else S.color=c;saveS();

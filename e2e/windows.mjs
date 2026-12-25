@@ -255,6 +255,9 @@ try {
     await p.click('.tr-net button:has-text("Modifier")')
     f = await tool()
     ok(await f.evaluate(() => window.InkEngine.doc.els.some((e) => e.p?.name === 'SRV-01' && e.ifs?.[0]?.ip)), 'schéma : dans la note, puis rouvert avec ses adresses')
+    const modes = []
+    for (const m of 'scsvcvs') { await f.click(`#inkMode [data-m=${m}]`); modes.push(await f.evaluate(() => window.InkEngine.mode)) }
+    ok(modes.join('') === 'scsvcvs', `schéma : les trois modes répondent dans tous les sens (${modes.join('')})`)
     await done(f)
   })
   await photo('schema')

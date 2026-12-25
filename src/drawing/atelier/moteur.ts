@@ -31,7 +31,7 @@ export interface Engine {
   customStamp(e: InkEl): boolean; placeLib(id: string, x: number, y: number): void
   saveS(): void; snap(): string; restore(s: string): void; pushU(before: string): void; commit(before: string): void; undo(): void; redo(): void
   render(viewOnly?: boolean): void; live(): void; fit(): void; zoomAt(x: number, y: number, f: number): void; centerOn(e: InkEl): void; growToFit(): void
-  updBar(): void; setTool(t: string): void; setColor(c: string): void; setOpt(k: string, v: unknown): void; setBg(v: string): void; touch(): void
+  updBar(): void; setTool(t: string, to?: Mode): void; setColor(c: string): void; setOpt(k: string, v: unknown): void; setBg(v: string): void; touch(): void
   selAct(a: string): void; alignSel(m: string): void; selSimilar(): void; styleCopy(): void; stylePaste(): void; libAdd(): void; editEl(e: InkEl): void
   applyProps(e: InkEl, p: LegacyProps, pv: string[], ifs?: Iface[]): void; freeFor(e: InkEl, f: Iface): { ip: string; mask: string } | null
   noteOpts(id: string): string; openLinked(e: InkEl): void; showConfig(e: InkEl): void; findText(e: InkEl): string
