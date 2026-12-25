@@ -14,7 +14,7 @@ export function webpSize(file) {
   return [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff]
 }
 
-async function bundle(root, entry, format, name) {
+export async function bundle(root, entry, format, name) {
   const r = await build({ root, configFile: false, publicDir: false, logLevel: 'warn', build: { write: false, minify: format === 'iife', target: 'es2020', lib: { entry: join(root, entry), formats: [format], name } } })
   return (Array.isArray(r) ? r[0] : r).output.find((o) => o.type === 'chunk').code
 }

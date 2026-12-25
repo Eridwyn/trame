@@ -19,7 +19,7 @@ Carnet de notes **local-first** et **chiffré** : tes notes restent chez toi (to
 - **Windows** (installable ou portable sur clé USB, une note par fenêtre si tu veux) et **navigateur** (installable, fonctionne hors ligne).
 
 <table><tr>
-<td><img src="site/captures/schema-clair.webp" alt="Un schéma réseau dans une note : pare-feu, switch, serveur, poste et borne Wi-Fi avec leurs interfaces et adresses"></td>
+<td><img src="site/captures/outil-clair.webp" alt="L’outil de schéma : un routeur, deux switchs et des machines rangées par VLAN"></td>
 <td><img src="site/captures/note-clair.webp" alt="Une note de cours avec un encadré, une configuration Cisco colorée et un sommaire"></td>
 </tr><tr>
 <td><img src="site/captures/graphe-clair.webp" alt="Le graphe des liens entre les notes, une couleur par dossier"></td>

@@ -6,6 +6,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { section, bref, toHtml, historique } from './notes.mjs'
 import { writeHelp } from './aide.mjs'
+import { writeAtelier } from './atelier.mjs'
 
 const SITE = 'https://trame.markcha.fr'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -26,14 +27,16 @@ cpSync(join(app, 'icon.svg'), join(dist, 'icon.svg'))
 const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
 cpSync(join(root, 'site'), dist, { recursive: true })
 const index = join(dist, 'index.html')
-// nouveautés : parties « En bref » de cette version dans CHANGELOG.md, puis des précédentes jusqu'à 5 points au moins
+// une ligne de nouveautés : le premier titre « En bref » de cette version dans CHANGELOG.md
 const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8')
-const notes = recentes(changelog, version)
-if (!notes) console.warn(`⚠ Pas de section ${version} dans CHANGELOG.md : nouveautés vides sur la page d'accueil.`)
-writeFileSync(index, readFileSync(index, 'utf8').replaceAll('{{NOUVEAUTES}}', toHtml(notes)).replaceAll('{{VERSION}}', version))
+const titre = /^- \*\*(.+?)[ .:]*\*\*/m.exec(bref(section(changelog, version)))?.[1]
+if (!titre) throw new Error(`Pas de titre « En bref » pour ${version} dans CHANGELOG.md : rien à annoncer sur la page d'accueil.`)
+writeFileSync(index, readFileSync(index, 'utf8').replaceAll('{{NOUVEAU}}', toHtml(titre).replace(/<\/?p>/g, '')).replaceAll('{{VERSION}}', version))
 // page « Nouveautés » (/nouveautes) : toutes les versions de CHANGELOG.md
 const news = join(dist, 'nouveautes.html')
 writeFileSync(news, readFileSync(news, 'utf8').replaceAll('{{HISTORIQUE}}', historique(changelog)).replaceAll('{{VERSION}}', version))
+
+await writeAtelier(root, dist)
 
 const headers = join(dist, '_headers')
 // l'appli (et les liens de partage /app/lire) reste hors des moteurs de recherche : seules les pages publiques y vont
@@ -45,20 +48,3 @@ const today = new Date().toISOString().slice(0, 10)
 writeFileSync(join(dist, 'sitemap.xml'), '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
   + pages.map((p) => `  <url><loc>${SITE}/${p}</loc><lastmod>${today}</lastmod></url>`).join('\n') + '\n</urlset>\n')
 console.log(`Site prêt dans dist/ : accueil à la racine, appli ${version} sous /app/`)
-
-/** « En bref » de `version` et des versions d'avant, chacune sous « ### Version X.Y.Z », jusqu'à `min` points. */
-function recentes(text, version, min = 5) {
-  const versions = [...text.matchAll(/^## (\d+\.\d+\.\d+)\s*$/gm)].map((m) => m[1])
-  const from = versions.indexOf(version)
-  if (from < 0) return ''
-  const out = []
-  let n = 0
-  for (const v of versions.slice(from, from + 4)) {
-    const b = bref(section(text, v)).replace(/^### .*en bref.*$/gim, '').trim()
-    if (!b) continue
-    out.push(`### Version ${v}`, b)
-    n += (b.match(/^- /gm) || []).length
-    if (n >= min) break
-  }
-  return out.join('\n\n')
-}

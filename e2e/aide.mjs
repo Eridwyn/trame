@@ -14,6 +14,7 @@ import { extname, join } from 'node:path'
 import { ouvrirCoffre } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 import { writeHelp } from '../scripts/aide.mjs'
+import { writeAtelier } from '../scripts/atelier.mjs'
 
 const [appareil, choix] = process.argv.slice(2)
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
@@ -218,6 +219,7 @@ async function site() {
   const dist = mkdtempSync(join(tmpdir(), 'trame-aide-'))
   cpSync(join(ROOT, 'site'), dist, { recursive: true })
   const pages = await writeHelp(ROOT, dist, 'https://exemple.test')
+  await writeAtelier(ROOT, dist)
   const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.webp': 'image/webp', '.mp4': 'video/mp4' }
   const http = createServer((q, r) => {
     const u = decodeURIComponent(new URL(q.url, 'http://x').pathname)
@@ -246,6 +248,48 @@ async function site() {
       await page.waitForURL(/\/aide\/.+/)
       ok(await page.isVisible('.a-gd[href^="/app/#guide="]'), `site (${d}) : recherche, fiche et « Me guider dans Trame »`)
       ok(await page.isVisible(d === 'pc' ? '.a-dev.a-pc' : '.a-dev.a-tel') && !(await page.isVisible(d === 'pc' ? '.a-dev.a-tel' : '.a-dev.a-pc')), `site (${d}) : la fiche montre l’appareil de la personne`)
+      // l'accueil ne renvoie plus vers l'appli : il propose « Ouvrir mon carnet » à qui s'en sert déjà
+      const boutons = () => page.$$eval('.hero .ctas a', (l) => l.filter((x) => x.checkVisibility()).map((x) => x.textContent.trim()))
+      await page.goto(`${base}/index.html`)
+      ok((await boutons())[0] === 'Télécharger pour Windows', `site (${d}) : nouveau venu, le téléchargement d’abord`)
+      await page.evaluate(() => localStorage.setItem('trame-last', 'x'))
+      await page.reload()
+      ok(/index\.html$/.test(page.url()) && (await boutons())[0] === 'Ouvrir mon carnet', `site (${d}) : déjà utilisée, l’accueil reste affiché avec « Ouvrir mon carnet »`)
+      // la grande fenêtre à essayer : le vrai contrôle d'adresses, le vrai chiffrement, et la mosaïque qui s'ouvre
+      await page.click('#t-schema')
+      await page.click('#s-double')
+      ok(/bon réseau/.test(await page.textContent('#s-alerte')) && /192\.168\.30\.11/.test(await page.textContent('#s-config')), `site (${d}) : accueil, le schéma repère l’adresse fautive et réécrit la config`)
+      await page.click('#s-corriger')
+      ok(/Tout est bon/.test(await page.textContent('#s-alerte')) && /192\.168\.10\.11/.test(await page.textContent('#s-config')), `site (${d}) : accueil, l’erreur du schéma se corrige en un clic`)
+      await page.click('#s-plan [aria-label="PC-01"]')
+      ok(/192\.168\.10\.254/.test(await page.textContent('#s-plan .netfiche')), `site (${d}) : accueil, toucher un équipement montre sa fiche`)
+      await page.click('#s-modes [data-m="trajet"]')
+      await page.waitForFunction(() => /Oui, ça passe/.test(document.querySelector('#s-dit').textContent), null, { timeout: 8000 })
+      await page.click('#s-modes [data-m="coupe"]')
+      await page.click('#s-plan [aria-label="SW1"]')
+      ok(/touchées/.test(await page.textContent('#s-dit')), `site (${d}) : accueil, couper le switch dit qui est touché`)
+      await page.click('#t-coffre')
+      await page.fill('#k-clair', 'bonjour')
+      await page.waitForFunction(() => /^[\w+/=]{100,}$/.test(document.querySelector('#k-chiffre').textContent))
+      for (const t of ['commande', 'partage', 'ia', 'aide']) { await page.click('#t-' + t); await page.waitForSelector('#sc-' + t, { state: 'visible' }) }
+      // la pile : une languette sort sa fiche, un geste lance celle du dessus, les 16 languettes restent touchables
+      const devant = () => page.locator('.fiche.devant .languette').textContent()
+      await page.evaluate(() => scrollTo({ top: document.querySelector('.pile').getBoundingClientRect().top + scrollY - 80, behavior: 'instant' }))
+      await page.waitForTimeout(800)
+      const cachees = await page.$$eval('.languette', (l) => l.filter((b) => { const r = b.getBoundingClientRect(); return !b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 14)) }).map((b) => b.textContent))
+      ok(!cachees.length, `site (${d}) : pile, les 16 languettes dépassent ${cachees.join(', ')}`)
+      await page.click('.fiche:nth-child(7) .languette', { position: { x: 30, y: 14 } })
+      ok(/Graphe/.test(await devant()), `site (${d}) : pile, une languette amène sa fiche devant`)
+      await page.waitForTimeout(900)
+      const r = await page.locator('.fiche.devant .corps').boundingBox()
+      await page.mouse.move(r.x + r.width / 2, r.y + 60)
+      await page.mouse.down(); await page.mouse.move(r.x + r.width / 2 - 150, r.y + 64, { steps: 5 }); await page.mouse.up()
+      ok(/Clavier/.test(await devant()), `site (${d}) : pile, la fiche lancée passe dessous`)
+      await page.focus('.devant .languette'); await page.keyboard.press('ArrowRight')
+      ok(/Partage/.test(await devant()) && await page.evaluate(() => document.activeElement === document.querySelector('.devant .languette') && document.querySelectorAll('.fiche .corps:not([inert])').length === 1), `site (${d}) : pile, au clavier, et seule la fiche du dessus se lit`)
+      await page.waitForTimeout(900)
+      const haut = await page.evaluate(() => document.documentElement.scrollHeight / innerHeight)
+      ok(haut < 6 && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `site (${d}) : accueil court (${haut.toFixed(1)} écrans) et rien ne dépasse`)
       ok(!soucis.length, `site (${d}) : ${pages.length} pages sans erreur ni débordement ${soucis.slice(0, 5).join(' | ')}`)
       await page.context().close()
     }

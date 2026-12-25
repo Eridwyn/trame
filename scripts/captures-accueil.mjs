@@ -34,17 +34,18 @@ const NOTES = [
   [R, 'Routage inter-VLAN', `<p>Le routeur (ou le switch de niveau 3) a une sous-interface par VLAN, avec l’adresse de passerelle du réseau.</p>
 <table><tbody><tr><th><p>VLAN</p></th><th><p>Réseau</p></th><th><p>Passerelle</p></th></tr><tr><td><p>10 ADMIN</p></td><td><p>192.168.10.0/24</p></td><td><p>192.168.10.254</p></td></tr><tr><td><p>20 USERS</p></td><td><p>192.168.20.0/24</p></td><td><p>192.168.20.254</p></td></tr><tr><td><p>30 SERVEURS</p></td><td><p>192.168.30.0/24</p></td><td><p>192.168.30.254</p></td></tr></tbody></table>
 <p>Voir aussi [[VLAN et trunk 802.1Q]] et [[DHCP : relais et étendues]].</p>`],
-  [R, 'DHCP : relais et étendues', `<p>Un seul serveur DHCP pour tous les VLAN : la passerelle relaie les demandes (<code>ip helper-address</code>).</p>${code('cisco', 'interface Gi0/0.20\n ip helper-address 192.168.30.10')}<p>Serveur décrit dans [[Active Directory : installation]].</p>`],
+  [R, 'DHCP : relais et étendues', `<p>Un seul serveur DHCP pour tous les VLAN : la passerelle relaie les demandes (<code>ip helper-address</code>).</p>${code('cisco', 'interface Gi0/0.20\n ip helper-address 192.168.30.11')}<p>Serveur décrit dans [[Active Directory : installation]].</p>`],
   [R, 'Spanning Tree', `<p>Évite les boucles entre switchs. Pont racine = priorité la plus basse.</p>${tasks(task('Réviser RSTP et les rôles de ports', 2))}<p>Lié à [[VLAN et trunk 802.1Q]].</p>`],
-  [R, 'Plan d’adressage du labo', `<p>Le labo de la formation : un pare-feu, un switch de cœur, trois VLAN. Schéma ci-dessous, avec les interfaces de chaque équipement.</p>{{SCHEMA}}<p>Détail des VLAN dans [[Routage inter-VLAN]].</p>`, true],
-  [S, 'Active Directory : installation', `<h2>Étapes</h2><ol><li><p>Adresse IP fixe : 192.168.30.10/24</p></li><li><p>Rôle AD DS, promotion en contrôleur de domaine <code>labo.local</code></p></li><li><p>DNS intégré, redirecteurs vers la box</p></li></ol>${code('powershell', 'Install-WindowsFeature AD-Domain-Services -IncludeManagementTools\nInstall-ADDSForest -DomainName "labo.local" -InstallDns')}<p>Ensuite : [[GPO utiles]] et [[Ajouter un poste au domaine]].</p>`, true],
+  [R, 'Plan d’adressage du labo', `<p>Le labo de la formation : un routeur, deux switchs, trois VLAN. Touche un équipement du schéma pour voir sa fiche.</p>{{SCHEMA}}<p>Détail des VLAN dans [[Routage inter-VLAN]].</p>`, true],
+  [S, 'Active Directory : installation', `<h2>Étapes</h2><ol><li><p>Adresse IP fixe : 192.168.30.11/24</p></li><li><p>Rôle AD DS, promotion en contrôleur de domaine <code>labo.local</code></p></li><li><p>DNS intégré, redirecteurs vers la box</p></li></ol>${code('powershell', 'Install-WindowsFeature AD-Domain-Services -IncludeManagementTools\nInstall-ADDSForest -DomainName "labo.local" -InstallDns')}<p>Ensuite : [[GPO utiles]] et [[Ajouter un poste au domaine]].</p>`, true],
   [S, 'GPO utiles', `<ul><li><p>Mappage des lecteurs réseau</p></li><li><p>Fond d’écran et verrouillage après 10 min</p></li><li><p>Déploiement de logiciels (.msi)</p></li></ul><p>Base : [[Active Directory : installation]].</p>`],
-  [S, 'PowerShell : commandes du quotidien', `${code('powershell', 'Get-Service | Where-Object { $_.Status -eq "Running" }\nGet-ADUser -Filter * -SearchBase "OU=Stagiaires,DC=labo,DC=local"\nTest-NetConnection 192.168.30.10 -Port 389')}<p>Utilisé dans [[Ajouter un poste au domaine]].</p>`],
+  [S, 'PowerShell : commandes du quotidien', `${code('powershell', 'Get-Service | Where-Object { $_.Status -eq "Running" }\nGet-ADUser -Filter * -SearchBase "OU=Stagiaires,DC=labo,DC=local"\nTest-NetConnection 192.168.30.11 -Port 389')}<p>Utilisé dans [[Ajouter un poste au domaine]].</p>`],
   [S, 'Linux : services systemd', `${code('bash', 'systemctl status ssh\nsudo systemctl enable --now nginx\njournalctl -u nginx --since today')}`],
   [SEC, 'Pare-feu pfSense', `<p>Règles par VLAN, du plus précis au plus large. Tout ce qui n’est pas autorisé est bloqué.</p>${tasks(task('Ajouter la règle DNS vers le contrôleur', 1), task('Exporter la config', -3, true))}<p>Placé dans le [[Plan d’adressage du labo]].</p>`],
   [SEC, 'Sauvegardes 3-2-1', `<p>3 copies, 2 supports, 1 hors site. Le NAS garde les versions : voir [[NAS Synology : partages]].</p>`],
   ['Procédures', 'Ajouter un poste au domaine', `<ol><li><p>DNS du poste = contrôleur de domaine</p></li><li><p>Paramètres → Système → Domaine</p></li><li><p>Redémarrer, se connecter avec un compte du domaine</p></li></ol><div class="callout warn"><p>Vérifier l’heure du poste : un écart de plus de 5 minutes bloque Kerberos.</p></div><p>Prérequis : [[Active Directory : installation]].</p>`],
   ['Procédures', 'Remplacer un switch', `${tasks(task('Sauvegarder la config de l’ancien', 3), task('Étiqueter les câbles', 3), task('Vérifier les trunks', 4))}<p>Rappel : [[VLAN et trunk 802.1Q]], [[Spanning Tree]].</p>`],
+  ['Procédures', 'Ajouter un port d’accès', `<p>À chaque nouveau poste, la même commande sur le switch de l’étage. Remplis les trous, copie, colle.</p>${code('cisco', 'interface {interface=Gi0/1}\n description {poste}\n switchport mode access\n switchport access vlan {vlan=10|20|30}\n spanning-tree portfast\n no shutdown')}<p>Les VLAN sont dans [[Routage inter-VLAN]].</p>`],
   ['Procédures', 'Fiche incident : imprimante', `<p><b>Symptôme</b> : impression bloquée au 2e étage.</p><p><b>Cause</b> : étendue DHCP pleine, voir [[DHCP : relais et étendues]].</p>`],
   ['Labo maison', 'NAS Synology : partages', `<p>Partages SMB par service, corbeille réseau activée, instantanés tous les jours.</p>${tasks(task('Tester la restauration d’un instantané', 6))}`],
   ['Labo maison', 'Proxmox : VM de test', `<p>Une VM Windows Server et une Debian pour les TP. Réseau du labo : [[Plan d’adressage du labo]].</p>`],
@@ -62,23 +63,21 @@ const NOTES = [
   ['Modèles', 'Fiche équipement', `<h2>{hôte}</h2><table><tbody><tr><th><p>Modèle</p></th><td><p></p></td></tr><tr><th><p>Adresse</p></th><td><p>{ip}</p></td></tr></tbody></table>`],
 ]
 
-// schéma réseau (format de dessin : équipements à plusieurs interfaces, liaisons rattachées aux interfaces)
-const st = (id, k, x, y, name, ifs, pv = ['name', 'ip'], p = {}) => ({ t: 'stamp', id, k, c: '#1d2033', x, y, s: 72, p: { name, ...p }, pv, ifs })
-const ifc = (id, name, ip, mask = '/24', more = {}) => ({ id, name, ...(ip ? { ip, mask } : {}), ...more })
-const SCHEMA = { W: 1100, H: 720, u: 1, nv: 1, bg: 'white', ix: 0, iy: 0, iw: 0, ih: 0, as: {}, els: [
-  st('fw', 'firewall', 500, 20, 'FW-pfSense', [ifc('fw0', 'WAN', '203.0.113.2', '/30'), ifc('fw1', 'LAN', '', '', { trunk: '10,20,30' }),
-    ifc('fw2', 'LAN.10', '192.168.10.254', '/24', { vlan: '10' }), ifc('fw3', 'LAN.20', '192.168.20.254', '/24', { vlan: '20' }), ifc('fw4', 'LAN.30', '192.168.30.254', '/24', { vlan: '30' })]),
-  st('sw', 'switch', 500, 360, 'SW-CORE', [ifc('sw0', 'Gi0/24', '', '', { trunk: '10,20,30' }), ifc('sw1', 'Gi0/1', '', '', { vlan: '10' }), ifc('sw2', 'Gi0/2', '', '', { vlan: '20' }), ifc('sw3', 'Gi0/3', '', '', { vlan: '30' })], ['name']),
-  st('srv', 'server', 860, 560, 'SRV-AD', [ifc('srv0', 'Ethernet0', '192.168.30.10')], ['name', 'ip', 'mask'], { gw: '192.168.30.254' }),
-  st('pc', 'pc', 500, 570, 'PC-ADMIN', [ifc('pc0', 'Ethernet', '192.168.10.21')], ['name', 'ip', 'mask'], { gw: '192.168.10.254' }),
-  st('ap', 'ap', 140, 560, 'Borne Wi-Fi', [ifc('ap0', 'eth0', '192.168.20.5')], ['name', 'ip', 'mask'], { gw: '192.168.20.254' }),
-  { t: 'line', c: '#1d2033', w: 2.5, a1: 'fw', a2: 'sw', i1: 'fw1', i2: 'sw0', l1: 'LAN', l2: 'Gi0/24', x1: 536, y1: 92, x2: 536, y2: 360 },
-  { t: 'line', c: '#1d2033', w: 2.5, a1: 'sw', a2: 'srv', i1: 'sw3', i2: 'srv0', l1: 'Gi0/3', l2: 'Ethernet0', x1: 572, y1: 396, x2: 860, y2: 596 },
-  { t: 'line', c: '#1d2033', w: 2.5, a1: 'sw', a2: 'pc', i1: 'sw1', i2: 'pc0', l1: 'Gi0/1', l2: 'Ethernet', x1: 536, y1: 432, x2: 536, y2: 570 },
-  { t: 'line', c: '#1d2033', w: 2.5, a1: 'sw', a2: 'ap', i1: 'sw2', i2: 'ap0', l1: 'Gi0/2', l2: 'eth0', x1: 500, y1: 396, x2: 212, y2: 596 },
-] }
-const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-const svgOf = (d) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${d.W}' height='${d.H}'><metadata id='inkdata'>${xml(JSON.stringify(d))}</metadata></svg>`)
+// schéma réseau, tapé en texte dans l'outil comme le ferait quelqu'un (onglet « Clavier »)
+const NET = `vlan 10 Compta 192.168.10.0/24
+vlan 20 Direction 192.168.20.0/24
+vlan 30 Serveurs 192.168.30.0/24
+R1 Gi0/1.10 192.168.10.254/24
+R1 Gi0/1.20 192.168.20.254/24
+R1 Gi0/1.30 192.168.30.254/24
+Internet > R1
+R1 Gi0/1 > SW-COEUR trunk 10,20,30
+SW-COEUR > SW-ETAGE trunk 10,20
+SRV-AD > SW-COEUR vlan 30
+SRV-FICHIERS > SW-COEUR vlan 30
+PC-COMPTA-01..02 > SW-ETAGE vlan 10
+PC-DIR-01..02 > SW-ETAGE vlan 20`
+const EQUIPEMENTS = 10
 
 // ---------------------------------------------------------------- faux Claude (réponse en flux)
 const sse = (text) => {
@@ -110,33 +109,29 @@ const calme = () => page.addStyleTag({ content: '#toast,.banner{display:none!imp
 /** Capture en clair puis en sombre ; `prep` remet l'écran en place après le changement de thème. */
 /** Zone à droite de la barre latérale (les captures de détail se lisent mieux sans elle). */
 const sansBarre = () => page.evaluate(([w, h]) => { const x = Math.round(document.querySelector('.side-foot').parentElement.getBoundingClientRect().right); return { x, y: 0, width: w - x, height: h } }, [W, H])
-async function shot(name, prep = async () => {}, { barre = true } = {}) {
+async function shot(name, prep = async () => {}, { barre = true, clip = null } = {}) {
   for (const t of ['clair', 'sombre']) {
     await theme(t)
     await prep(t)
     await wait(500)
-    await page.screenshot({ path: join(OUT, `${name}-${t}.png`), ...(barre ? {} : { clip: await sansBarre() }) })
+    await page.screenshot({ path: join(OUT, `${name}-${t}.png`), ...(clip ? { clip } : barre ? {} : { clip: await sansBarre() }) })
     console.log('✓', `${name}-${t}`)
   }
 }
 
 try {
-  // étiquettes des équipements calculées par le module de dessin, et schéma vérifié (aucune alerte)
-  // (dans un contexte à part : la page du dessin seule ouvre sa propre base, qui gênerait l'appli)
-  const ctx2 = await browser.newContext()
+  // le schéma se dessine dans un contexte à part : la page du dessin seule ouvre sa propre base, qui gênerait l'appli
+  const ctx2 = await browser.newContext({ viewport: { width: W, height: H } })
   const lp = await ctx2.newPage()
   await lp.goto(`http://localhost:${PORT}/legacy/dessin.html`)
-  await lp.waitForFunction(() => window.TrameNet && window.TrameInk)
-  for (const e of SCHEMA.els) if (e.t === 'stamp') e.lb = await lp.evaluate((e) => window.TrameNet.stampLabel(e.p, e.ifs, e.pv), e)
-  const rendu = lp.evaluate((s) => window.TrameInk.open(s, [], 'light'), svgOf(SCHEMA))
-  await lp.waitForTimeout(600)
-  const alertes = await lp.evaluate(() => [...window.__inkTest.checkNet().values()].flat())
-  if (alertes.length) console.log('⚠ alertes du schéma :', alertes)
-  // un aller-retour au clavier marque le dessin comme modifié, pour que « Terminer » produise l'image
-  await lp.keyboard.press('Control+a'); await lp.keyboard.press('ArrowRight'); await lp.keyboard.press('ArrowLeft'); await lp.keyboard.press('Escape')
-  const nEls = await lp.evaluate(() => window.__inkTest.doc().els.length)
-  if (nEls !== SCHEMA.els.length) throw new Error(`schéma : ${nEls} éléments au lieu de ${SCHEMA.els.length}`)
-  await lp.click('#inkOv [data-a="done"]')
+  await lp.waitForFunction(() => window.TrameInk)
+  const rendu = lp.evaluate(() => window.TrameInk.open('', [], 'light'))
+  await lp.click('[data-e=k]')
+  await lp.fill('#kbT', NET)
+  await wait(900)
+  const vu = await lp.evaluate(() => ({ n: window.InkEngine.doc.els.filter((e) => e.t === 'stamp').length, alertes: window.Atelier.issues.filter((i) => !i.tip).map((i) => i.msg) }))
+  if (vu.n !== EQUIPEMENTS || vu.alertes.length) throw new Error(`schéma : ${vu.n} équipements au lieu de ${EQUIPEMENTS}, alertes : ${vu.alertes.join(' ; ')}`)
+  await lp.click('[data-a=done]')
   const SCHEMA_SRC = (await rendu)?.src
   if (!SCHEMA_SRC) throw new Error('schéma non rendu')
   await ctx2.close()
@@ -183,19 +178,7 @@ try {
   }, { folders: FOLDERS, notes: NOTES, schema: SCHEMA_SRC })
   console.log('coffre de démo rempli :', NOTES.length, 'notes')
 
-  // ---- le schéma ouvert dans l'éditeur de dessin (Annuler : rien ne change)
   const id = (t) => page.evaluate((t) => [...window.trame.store.notes.values()].find((n) => n.title === t).id, t)
-  await page.evaluate((i) => window.trame.open(i), await id('Plan d’adressage du labo'))
-  await page.waitForSelector('.ProseMirror img')
-  await page.locator('.ProseMirror img').first().dblclick()
-  await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
-  const ink = page.frames().find((fr) => /legacy\/dessin\.html/.test(fr.url()))
-  await ink.waitForSelector('#inkOv.open', { timeout: 10000 })
-  await wait(800)
-  await page.screenshot({ path: join(OUT, 'dessin-editeur.png') })
-  await page.frameLocator('iframe.ink-frame').locator('#inkOv [data-a="cancel"]').first().click()
-  await page.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached', timeout: 10000 })
-  await wait(300)
 
   if (process.argv.includes('--remplir')) {
     console.log('arrêt après remplissage'); process.exit(0) }
@@ -207,21 +190,59 @@ try {
   // ---- tableau de bord (haut de page)
   await shot('accueil', accueil)
 
-  // ---- note avec son schéma réseau
-  await shot('schema', async () => { await ouvrir('Plan d’adressage du labo') }, { barre: false })
-
   // ---- note de cours : code coloré, encadré, liens
   await shot('note', async () => { await ouvrir('VLAN et trunk 802.1Q') }, { barre: false })
 
+  // ---- guide pas à pas (0.3.14) : une case du tableau choisie, le bon bouton éclairé et la bulle du logo
+  await shot('guide', async () => {
+    await page.evaluate(() => document.querySelector('.g-x')?.click())
+    await ouvrir('Routage inter-VLAN')
+    await page.evaluate(() => { location.hash = ''; location.hash = '#guide=couleur-tableau' })
+    await page.waitForSelector('.g-spot:not([hidden])')
+    await page.click('.editor td')
+    await page.waitForFunction(() => /🎨/.test(document.querySelector('.g-tx')?.textContent ?? ''))
+    await page.addStyleTag({ content: '.g-again{display:none!important}' })
+    await wait(900)
+  }, { clip: { x: 300, y: 0, width: 980, height: 560 } })
+  await page.evaluate(() => document.querySelector('.g-x')?.click()); await wait(200)
+
+  // ---- ▶ Générer : une commande à trous remplie dans la note
+  await shot('generer', async () => {
+    await page.keyboard.press('Escape'); await wait(200)
+    await ouvrir('Ajouter un port d’accès')
+    await page.click('.cb-gen')
+    await page.waitForSelector('.cm-form input')
+    const ins = page.locator('.cm-form input')
+    await ins.nth(0).fill('Gi0/12'); await ins.nth(1).fill('PC-ACCUEIL')
+    await page.locator('.cm-form select').first().selectOption('20').catch(() => {})
+    await page.evaluate(() => document.activeElement?.blur())
+  }, { clip: { x: 230, y: 180, width: 980, height: 560 } })
+  await page.keyboard.press('Escape'); await wait(300)
+
   // ---- plier / déplier (titres, bloc dépliant, image réduite) avec le sommaire
   await shot('plier', async () => { await ouvrir('Installer un serveur Debian') }, { barre: false })
+
+  // ---- le schéma ouvert dans l'outil, le serveur choisi (Fermer : rien ne change)
+  for (const t of ['clair', 'sombre']) {
+    await theme(t); await ouvrir('Plan d’adressage du labo')
+    await page.locator('.tr-drawing img').first().dblclick()
+    await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
+    const fr = page.frames().find((x) => /legacy\/dessin\.html/.test(x.url()))
+    await fr.waitForSelector('#inkOv.open'); await wait(900)
+    const at = await fr.evaluate(() => { const E = window.InkEngine, q = E.bbox(E.doc.els.find((e) => e.p?.name === 'SRV-AD')), r = E.stage.getBoundingClientRect(), [x, y] = E.toScr((q.x + q.X) / 2, (q.y + q.Y) / 2); return [r.left + x, r.top + y] })
+    await page.mouse.click(...at); await wait(500)
+    await page.screenshot({ path: join(OUT, `outil-${t}.png`) })
+    console.log('✓', `outil-${t}`)
+    await fr.click('[data-a=cancel]')
+    await page.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached', timeout: 10000 }); await wait(300)
+  }
 
   // ---- Apparence : taille et police du texte
   await shot('apparence', async () => {
     await page.keyboard.press('Escape'); await wait(200)
     await ouvrir('VLAN et trunk 802.1Q')
     await page.evaluate(() => window.trame.run('taille', '')); await wait(700)
-  }, { barre: false })
+  })
   await page.keyboard.press('Escape'); await wait(300)
 
   // ---- graphe des liens, une couleur par dossier
@@ -257,7 +278,7 @@ try {
   // ---- assistant IA : questions à mes notes (réponse d'un faux Claude, avec les liens vers les notes)
   reply = (prompt) => {
     const lien = (t) => { const m = new RegExp(`\\[lien:(\\d+)\\] « ${t}`).exec(prompt); return m ? ` (voir [lien:${m[1]}])` : '' }
-    return `<p>Le serveur DHCP est <b>SRV-AD</b>, en <b>192.168.30.10</b>${lien('Active Directory')}. Les postes des autres VLAN le joignent grâce au relais DHCP : la passerelle de chaque VLAN a une ligne <code>ip helper-address 192.168.30.10</code>${lien('DHCP')}.</p><p>Si un étage n’obtient plus d’adresse, vérifie que l’étendue n’est pas pleine${lien('Fiche incident')}.</p>`
+    return `<p>Le serveur DHCP est <b>SRV-AD</b>, en <b>192.168.30.11</b>${lien('Active Directory')}. Les postes des autres VLAN le joignent grâce au relais DHCP : la passerelle de chaque VLAN a une ligne <code>ip helper-address 192.168.30.11</code>${lien('DHCP')}.</p><p>Si un étage n’obtient plus d’adresse, vérifie que l’étendue n’est pas pleine${lien('Fiche incident')}.</p>`
   }
   await ouvrir('Routage inter-VLAN')
   await page.click('.editor p')
