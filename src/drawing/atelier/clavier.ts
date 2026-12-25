@@ -2,7 +2,8 @@
 import { fromText, toText } from '../net/saisie'
 import { CASES, NETS, RULES } from '../net/exemples'
 import { propose, type Tip } from '../net/propose'
-import type { TextError } from '../net/texte'
+import { parse, type TextError } from '../net/texte'
+import { isStamp, type InkEl } from '../net/types'
 import type { Atelier } from './atelier'
 
 /** empreinte courte du texte produit : tant qu'elle ne bouge pas, le texte écrit par la personne reste le sien */
@@ -19,6 +20,7 @@ export class Clavier {
   /** texte appliqué, à garder dès que le schéma ne bouge plus */
   private wrote: string | null = null
   private busy = false
+  private gone = new Map<string, InkEl>()
   private tips: Tip[] = []
   private word = ''
   private errors: TextError[] = []
@@ -45,21 +47,29 @@ export class Clavier {
   }
   private get ta() { return this.el.querySelector('textarea')! }
   open() { this.el.querySelector<HTMLDetailsElement>('.memo')!.open = innerWidth > 900; this.fill(); setTimeout(() => { if (innerWidth > 900) this.ta.focus() }, 0) }
-  close() { clearTimeout(this.t); this.t = undefined; this.base = this.wrote = null; this.el.hidden = true }
+  close() { clearTimeout(this.t); this.t = undefined; this.base = this.wrote = null; this.gone.clear(); this.el.hidden = true }
+  get typing() { return !!this.t }
   /** ce qui vient d'être tapé est appliqué tout de suite, et cette saisie est finie */
-  flush() { if (this.t) { clearTimeout(this.t); this.t = undefined; this.typed() } if (this.base != null) this.was = this.ta.value; this.base = null }
+  flush() { if (this.t) { clearTimeout(this.t); this.t = undefined; this.typed() } if (this.base != null) {
+      this.was = this.ta.value
+      // ce que le texte vient d'effacer est gardé de côté : si la ligne revient (Ctrl+Z), sa fiche revient avec
+      const have = new Set(this.at.doc.els.map((e) => e.id))
+      for (const n of (JSON.parse(this.base) as { els: InkEl[] }).els) if (isStamp(n) && n.id && !have.has(n.id) && n.p?.name) this.gone.set(n.p.name.toLowerCase(), n)
+    }
+    this.base = null
+  }
   /** le schéma a changé ailleurs (annuler, glisser) : le texte suit, sauf pendant qu'on écrit */
-  sync() {
+  sync(force = false) {
     if (this.busy || this.at.tidying) return
     this.keep()
-    if (!this.el.hidden && document.activeElement !== this.ta && !this.t && this.text() !== this.ta.value) this.fill()
+    if (!this.el.hidden && (force || document.activeElement !== this.ta) && !this.t && this.text() !== this.ta.value) this.fill()
   }
   /** le texte à montrer : celui de la personne tant que le schéma n'a pas changé ailleurs, sinon le nôtre avec ses commentaires */
   private text() {
     const D = this.at.doc, s = toText(D, this.at.E.kname), x = D.tx
     if (!x) return s
     if (x.c === print(s)) return x.t
-    const notes = x.t.split('\n').filter((l) => /^\s*#/.test(l)).join('\n')
+    const bad = new Set(parse(x.t).errors.map((e) => e.line)), notes = x.t.split('\n').filter((l, i) => /^\s*#/.test(l) || bad.has(i)).join('\n')
     return notes ? notes + '\n\n' + s : s
   }
   private fill() { this.ta.value = this.was = this.text(); this.errors = []; this.showErr(true); this.suggest() }
@@ -72,8 +82,17 @@ export class Clavier {
   /** ajoute un exemple à la fin, et le montre */
   private add(text: string) {
     this.flush()
-    const v = this.ta.value.trimEnd(), have = new Set(v.split('\n').map((l) => l.trim())), neu = text.split('\n').filter((l) => !l.trim() || !have.has(l.trim())).join('\n').trim()
-    if (!neu) { this.at.E.toast('C\'est déjà dans ton texte.'); return }
+    const v = this.ta.value.trimEnd(), L = v.split('\n'), have = new Set(L.map((l) => l.trim())), pair = (a: string, b: string) => [a, b].map((s) => s.toLowerCase()).sort().join('|')
+    // deux équipements déjà reliés ne reçoivent pas un second câble par mégarde
+    const linked = new Map(parse(v).items.flatMap((it) => (it.k === 'eq' && it.b ? [[pair(it.a.n, it.b.n), it.line] as const] : [])))
+    let at = -1
+    const neu = text.split('\n').filter((l) => {
+      if (!l.trim()) return true
+      const twice = parse(l).items.map((it) => (it.k === 'eq' && it.b ? linked.get(pair(it.a.n, it.b.n)) : undefined)).find((x) => x != null) ?? (have.has(l.trim()) ? L.findIndex((x) => x.trim() === l.trim()) : undefined)
+      if (twice != null) at = twice
+      return twice == null
+    }).join('\n').trim()
+    if (!neu) { this.at.E.toast('Ces équipements sont déjà reliés dans ton texte : change les noms, ou modifie la ligne.'); if (at >= 0 && innerWidth > 900) this.pick(at, at); return }
     if (innerWidth > 900) this.write(v.length, this.ta.value.length, (v ? '\n' : '') + neu); else this.ta.value = (v ? v + '\n' : '') + neu
     clearTimeout(this.t)
     this.typed(); this.flush()
@@ -120,6 +139,7 @@ export class Clavier {
     const { E } = this.at, first = this.base == null
     this.at.settle()
     if (first) this.base = E.snap(); else E.restore(this.base!)
+    this.back()
     const { errors, fresh } = fromText(this.at.doc, E.kname, this.ta.value, this.was)
     this.errors = errors
     E.sel = []
@@ -132,6 +152,13 @@ export class Clavier {
     if (!this.at.tidying) this.keep()
     this.showErr(false)
     this.suggest()
+  }
+  /** remet les fiches des équipements dont la ligne vient de revenir */
+  private back() {
+    if (!this.gone.size) return
+    const D = this.at.doc, names = new Set(D.els.filter(isStamp).map((n) => (n.p?.name || '').toLowerCase())), ids = new Set(D.els.map((e) => e.id))
+    const said = new Set(parse(this.ta.value).items.flatMap((it) => (it.k === 'eq' ? [it.a.n, it.b?.n || ''] : it.k === 'zone' ? [] : [it.n])).map((s) => s.toLowerCase()))
+    for (const [k, n] of this.gone) if (said.has(k) && !names.has(k) && !ids.has(n.id)) { const c = structuredClone(n); if (c.zn && !ids.has(c.zn)) delete c.zn; D.els.push(c) }
   }
   /** garde les commentaires et les plages tels qu'ils sont écrits, une fois le schéma rangé (une place peut décider d'une zone) */
   private keep() {

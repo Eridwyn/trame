@@ -120,7 +120,7 @@ function mdLite(t: string): string {
 }
 
 const isInlineObj = (n: JSONContent) => !!(n.type && INLINE_OBJ[n.type])
-const CAN_HOLD_BLOCKS = new Set(['doc', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'blockquote', 'callout'])
+const CAN_HOLD_BLOCKS = new Set(['doc', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'blockquote', 'callout', 'foldBlock'])
 
 /**
  * Remet les objets à la place de leurs marqueurs. Un marqueur d'image seul dans un paragraphe

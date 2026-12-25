@@ -86,9 +86,9 @@ function extras(n: InkEl): string[] {
   if (pv.includes('note') && p.note) o.push(p.note)
   if (pv.includes('dns')) { const d = [...new Set((n.ifs || []).flatMap((f) => dnsList(f.dns)))]; if (d.length) o.push('DNS ' + d.join(', ')) }
   if (pv.includes('routes')) for (const r of n.routes || []) o.push(`${r.net} via ${r.via}`)
-  for (const s of n.ssid || []) o.push(`Wi-Fi ${s.name}${s.vlan ? ', VLAN ' + s.vlan : ''}`)
+  for (const s of n.ssid || []) o.push(`${/^wi-?fi/i.test(s.name) ? '' : 'Wi-Fi '}${s.name}${s.vlan ? ', VLAN ' + s.vlan : ''}`)
   if (pv.includes('mac')) for (const f of n.ifs || []) if (f.mac) o.push('MAC ' + f.mac)
-  return o.map((s) => (s.length > 34 ? s.slice(0, 33) + '…' : s))
+  return o.map((s) => { const L = [...s]; return L.length > 34 ? L.slice(0, 33).join('') + '…' : s })
 }
 
 export interface CardText { row: boolean; name: string; ad: [string, string][]; ex: string[] }
@@ -288,7 +288,7 @@ function column(c: { w: { ap: number; ai: number; na: number }; sw: NodeBox; id:
     for (const [x, z] of down) n += hit([R[R.length - 1][0], y], [x, y], skip) + hit([x, y], [x, z], skip) + (lane(y, R[R.length - 1][0], x) ? 0.4 : 0)
     if (n < best.c) best = { c: n, R }
   }
-  for (const s of [0, 13, -13, 26, -26, 39, 52]) { const y = p[1] + off + s; if (best.c && y > p[1] + 18 && y < top - 20) test([p, [p[0], y]]) }
+  for (const s of Array.from({ length: 80 }, (_, i) => (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 13)) { const y = p[1] + off + s; if (best.c && y > p[1] + 18 && y < top - 20) test([p, [p[0], y]]) }
   if (best.c >= 1) for (const x of boxes.flatMap(([, b]) => [b.x - 14, b.x + b.w + 14]).sort((a, b) => Math.abs(a - p[0]) + Math.abs(a - X[0]) - Math.abs(b - p[0]) - Math.abs(b - X[0])).slice(0, 24)) for (const y of [26, 39]) if (best.c) test([p, [p[0], p[1] + y], [x, p[1] + y], [x, top - y - 10]])
   const y = best.R[best.R.length - 1][1]
   for (const { e, b, s, x } of W) {
@@ -452,7 +452,8 @@ function head(P: Pt[], c: string): Piece {
   return { k: 'path', d: `M${n1(z[0])} ${n1(z[1])}L${q(0.45)}L${q(-0.45)}Z`, fill: c }
 }
 
-const xe = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&apos;')
+/** sans les caractères qu'une image SVG ne sait pas lire, ni les émojis coupés en deux */
+const xe = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, ' ').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&apos;')
 const FONT = 'Segoe UI, system-ui, sans-serif'
 /** même rendu en SVG ; chaque équipement est repérable (data-n), pour la fiche au survol dans une page web */
 export function svgOf(G: Group[], icon: (el: InkEl) => string, u = 1): string {

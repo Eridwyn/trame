@@ -4,7 +4,7 @@ import { ipNum, ipStr, bcOf, netOf, maskBits } from './ip'
 import type { Graph, Link } from './graph'
 import { newIfaceId } from './migrate'
 
-export interface Fix { t: string; run: () => void }
+export interface Fix { t: string; run: () => void; /** ne touche que cette machine : peut se faire avec les autres du même genre */ lone?: true; /** remplace quelque chose d'écrit à la main : jamais dans « Tout corriger » */ ask?: true }
 
 /** adresses déjà prises (interfaces et passerelles) */
 export function usedIps(g: Graph, but?: InkEl): Set<number> {
@@ -55,7 +55,7 @@ export function fixAddress(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
 }
 export function fixGateway(g: Graph, n: InkEl): Fix | undefined {
   const w = gatewayOf(g, g.zone(n)) || sameNetGateway(g, n)
-  return w && w !== n.p?.gw ? { t: `Mettre la passerelle ${w}`, run: () => { n.p = { ...n.p, gw: w } } } : undefined
+  return w && w !== n.p?.gw ? { t: `Mettre la passerelle ${w}`, lone: true, run: () => { n.p = { ...n.p, gw: w } } } : undefined
 }
 /** hors de toute zone : le routeur qui a une adresse dans le même réseau */
 export function sameNetGateway(g: Graph, n: InkEl) {
@@ -65,7 +65,7 @@ export function sameNetGateway(g: Graph, n: InkEl) {
 export function fixMask(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
   const z = g.zoneNet(g.zone(n)), i = f || n.ifs?.[0], a = ipNum(i?.ip)
   if (!z || !i || a == null || maskBits(i.mask) === z.bits || netOf(a, z.bits) !== netOf(z.net, z.bits)) return undefined
-  return { t: `Mettre le masque /${z.bits}`, run: () => { i.mask = '/' + z.bits } }
+  return { t: `Mettre le masque /${z.bits}`, lone: true, run: () => { i.mask = '/' + z.bits } }
 }
 const vlans = (s: string) => s.split(/[\s,;]+/).filter(Boolean)
 const addVlan = (s: string, v: string) => [...new Set([...vlans(s), v])].sort((a, b) => parseInt(a) - parseInt(b)).join(',')

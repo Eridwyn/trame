@@ -26,6 +26,8 @@ const word = (s: string) => s.trim().replace(/\s+/g, '-'), key = (s: string) => 
 /** nom d'un port, écrit tel quel ou après « port » */
 const portText = (s: string, bare = true) => { const w = s.trim(); return !w ? '' : bare && PORT.test(w) ? w : 'port ' + valueWord(w) }
 const trunkText = (t?: string) => (allVlans(t) ? 'trunk' : 'trunk ' + (vlanText(vlanList(t)).replace(/-/g, '..') || t!.replace(/\s+/g, ',')))
+/** le nom d'un VLAN s'écrit tel quel, sauf s'il contient un signe de l'écriture */
+const labelText = (s: string) => (/[#>→"«»]/.test(s) ? quote(s) : s)
 const vlanName = (z: InkEl) => zoneText(z).name.replace(/vlan\s*\d+\s*[—–-]?\s*/i, '')
 
 const plain = (s: string) => s.replace(/"/g, '\'')
@@ -59,7 +61,7 @@ export function toText(doc: InkDoc, kind: Kind): string {
   const gap = () => { if (o.length && o[o.length - 1]) o.push('') }
   for (const z of g.zones) {
     const t = zoneText(z), v = g.zoneVlan(z)
-    if (v) put('vlan', v, vlanName(z), t.net); else put('zone', word(t.name) || 'Zone', t.net)
+    if (v) put('vlan', v, labelText(vlanName(z)), t.net); else put('zone', valueWord(word(t.name) || 'Zone'), t.net)
   }
   gap()
   // ce que le nom ne dit pas

@@ -34,6 +34,28 @@ export function drawingsOf(doc: JSONContent): JSONContent[] {
 /** ces notes contiennent un schéma réseau : le choix de ce qui part a un sens */
 export const hasNet = (notes: Note[]) => notes.some((n) => drawingsOf(n.doc).some((d) => isNetSrc(d.attrs?.src)))
 
+/** colonnes du tableau d'adressage, selon ce qui est coché (libellés de net/plan.ts) */
+const PLAN: Record<string, keyof Keep> = { 'Adresse IP': 'ip', Masque: 'ip', DNS: 'ip', 'Adresse de secours': 'ip', 'Adresse MAC': 'ip', Passerelle: 'ip', Routes: 'ip', Interface: 'port', 'Relié à': 'port', 'Interface distante': 'port', Liaison: 'port', 'Infos liaison': 'port', 'Système / modèle': 'role', 'Rôle / services': 'role', Remarque: 'note' }
+const textOf = (n: JSONContent): string => n.text ?? (n.content || []).map(textOf).join('')
+const noIp = (n: JSONContent): JSONContent => (n.text != null ? { ...n, text: n.text.replace(/\s*\(?\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b\)?/g, '') || ' ' } : n.content ? { ...n, content: n.content.map(noIp) } : n)
+/** le tableau d'adressage ajouté sous le schéma perd les mêmes détails que lui */
+export function reducePlan(t: JSONContent, keep: Keep): JSONContent {
+  const rows = t.content || [], head = (rows[0]?.content || []).map((c) => textOf(c).trim()), out = new Set(head.flatMap((h, i) => (PLAN[h] && !keep[PLAN[h]] ? [i] : []))), zone = keep.ip ? -1 : head.indexOf('Zone')
+  if (!out.size && zone < 0) return t
+  const busy: number[] = [] // lignes encore couvertes, par colonne, par une cellule fusionnée
+  return { ...t, content: rows.map((r) => {
+    let col = 0
+    const cells = (r.content || []).flatMap((c) => {
+      while (busy[col] > 0) busy[col++]--
+      const at = col, w = Number(c.attrs?.colspan) || 1
+      for (let i = 0; i < w; i++) busy[col++] = (Number(c.attrs?.rowspan) || 1) - 1
+      return out.has(at) ? [] : [at === zone ? noIp(c) : c]
+    })
+    while (col < head.length) { if (busy[col] > 0) busy[col]--; col++ }
+    return { ...r, content: cells }
+  }) }
+}
+
 /** Copies des notes prêtes à partager : dessins sans leurs données, schémas avec les fiches choisies (attribut `net`). */
 export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[]> {
   const one = async (src: string): Promise<Record<string, unknown>> => {
@@ -49,6 +71,7 @@ export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[
   }
   const walk = async (n: JSONContent): Promise<JSONContent> => {
     if (n.type === 'drawing' && isSvg(n.attrs?.src)) return { ...n, attrs: { ...n.attrs, ...(await one(n.attrs.src)) } }
+    if (n.type === 'table' && n.attrs?.cls === 'inkplan') return reducePlan(n, keep)
     return n.content ? { ...n, content: await Promise.all(n.content.map(walk)) } : n
   }
   return Promise.all(notes.map(async (n) => (drawingsOf(n.doc).length ? { ...n, doc: await walk(n.doc) } : n)))

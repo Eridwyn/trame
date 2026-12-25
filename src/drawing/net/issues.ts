@@ -160,7 +160,8 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
   function fixOf(f: Finding): Fix | undefined {
     const n = f.at
     switch (f.code) {
-      case 'ip-dup': case 'ip-bad': case 'ip-net': case 'ip-bc': case 'ip-zone': return isHost(n) ? fixAddress(g, n, f.f) : undefined
+      case 'ip-bad': { const x = isHost(n) ? fixAddress(g, n, f.f) : undefined; return x && { ...x, ask: true } }
+      case 'ip-dup': case 'ip-net': case 'ip-bc': case 'ip-zone': return isHost(n) ? fixAddress(g, n, f.f) : undefined
       case 'mask-bad': case 'mask-zone': case 'mask-diff': return fixMask(g, n, f.f) || (f.e2 && fixMask(g, f.e2, f.f2))
       case 'gw-bad': case 'gw-self': case 'gw-out': case 'gw-absent': return fixGateway(g, n)
       case 'vlan-zone': return f.z?.vlan && f.f ? { t: `Mettre le VLAN ${f.z.vlan}`, run: () => { f.f!.vlan = f.z!.vlan } } : undefined
@@ -194,12 +195,18 @@ export function connect(doc: InkDoc, kind: (k?: string) => string, aid: string, 
 /** toutes les corrections, l'une après l'autre (chacune peut en faire disparaître d'autres) */
 export function fixAll(doc: InkDoc, kind?: (k?: string) => string): number {
   let n = 0
-  for (const seen = new Map<string, number>(); n < 200;) {
-    const i = issuesOf(doc, kind).find((x) => x.fix && (seen.get(x.at + x.msg) || 0) < 2)
-    if (!i) break
-    seen.set(i.at + i.msg, (seen.get(i.at + i.msg) || 0) + 1)
-    i.fix!.run()
-    n++
+  const seen = new Map<string, number>(), ok = (x: Issue) => x.fix && !x.fix.ask && (seen.get(x.at + x.msg) || 0) < 2
+  for (const end = Date.now() + 20_000; Date.now() < end;) {
+    const L = issuesOf(doc, kind).filter(ok), at = new Set<string>()
+    if (!L.length) break
+    // les corrections qui ne touchent que leur machine se font ensemble, les autres une à une
+    for (const i of L[0].fix!.lone ? L.filter((x) => x.fix!.lone) : [L[0]]) {
+      if (at.has(i.at)) continue
+      at.add(i.at)
+      seen.set(i.at + i.msg, (seen.get(i.at + i.msg) || 0) + 1)
+      i.fix!.run()
+      n++
+    }
   }
   return n
 }

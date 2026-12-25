@@ -15,7 +15,7 @@ export const KEEP_NAMES: [keyof Keep, string][] = [['ip', 'Adresses'], ['port', 
 export type Col = 'role' | 'zone' | 'ip' | 'port'
 export interface Fiche { id: string; name: string; type: string; rows: [string, string, Col][]; note?: string }
 
-export function ficheOf(g: Graph, n: InkEl, k: Keep = KEEP_ALL): Fiche {
+export function ficheOf(g: Graph, n: InkEl, k: Keep = KEEP_ALL, show: (e: InkEl) => boolean = () => true): Fiche {
   const R: [string, string, Col][] = [], z = g.zone(n), F = n.ifs || [], one = isHost(n) && F.filter((f) => f.ip || f.dhcp).length < 2
   if (k.role && n.p?.role) R.push(['Rôle', n.p.role, 'role'])
   if (k.role && n.p?.os) R.push(['Système', n.p.os, 'role'])
@@ -30,13 +30,15 @@ export function ficheOf(g: Graph, n: InkEl, k: Keep = KEEP_ALL): Fiche {
     for (const f of F) if (f.mac) R.push(['MAC' + (one || !f.name ? '' : ' ' + f.name), f.mac, 'ip'])
   }
   if (k.port) for (const l of g.linksOf(n)) {
+    // un câble ou un voisin d'un calque masqué ne se dit pas non plus
+    if (!show(l.c) || !show(g.other(l, n))) continue
     const f = g.portOf(l, n), v = [l.trunk ? 'trunk' : f?.vlan ? 'VLAN ' + String(f.vlan).replace(/^\D+/, '') : '', l.trunk && f?.native ? 'natif ' + f.native : '', !l.trunk && f?.voice ? 'voix ' + f.voice : '', l.c.cb === 'lacp' ? 'LACP' : '', f?.off ? 'éteint' : ''].filter(Boolean).join(', ')
     R.push([portLabel(l, l.a === n ? 'a' : 'b') || 'Câble', `vers ${g.name(g.other(l, n))}${v ? `, ${v}` : ''}`, 'port'])
   }
   if (k.port) for (const s of n.ssid || []) R.push(['Wi-Fi', s.name + (s.vlan ? `, VLAN ${s.vlan}` : ''), 'port'])
   return { id: n.id!, name: g.name(n), type: g.kindName(n.k), rows: R, ...(k.note && n.p?.note ? { note: n.p.note } : {}) }
 }
-export const fichesOf = (doc: InkDoc, kind: (k?: string) => string, k: Keep = KEEP_ALL, show: (e: InkEl) => boolean = () => true): Fiche[] => { const g = new Graph(doc, kind); return g.nodes.filter((n) => n.id && isStamp(n) && show(n)).map((n) => ficheOf(g, n, k)) }
+export const fichesOf = (doc: InkDoc, kind: (k?: string) => string, k: Keep = KEEP_ALL, show: (e: InkEl) => boolean = () => true): Fiche[] => { const g = new Graph(doc, kind); return g.nodes.filter((n) => n.id && isStamp(n) && show(n)).map((n) => ficheOf(g, n, k, show)) }
 
 const xe = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 export const ficheHtml = (f: Fiche) => `<b>${xe(f.name)}</b><i>${xe(f.type)}</i>${f.rows.length ? `<dl>${f.rows.map(([a, b]) => `<dt>${xe(a)}</dt><dd>${xe(b)}</dd>`).join('')}</dl>` : ''}${f.note ? `<div class="pv">${xe(f.note)}</div>` : ''}`

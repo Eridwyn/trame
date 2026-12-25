@@ -7,7 +7,6 @@ import { newIfaceId } from '../net/migrate'
 import { ipNum, maskBits } from '../net/ip'
 import { carriesData, portLabel, vlanNum, type Graph } from '../net/graph'
 import { allVlans, groupOf, netParse, netText } from '../net/extra'
-import { Sim } from '../net/sim'
 import { press } from './moteur'
 import type { Atelier } from './atelier'
 
@@ -28,17 +27,18 @@ export class Panneau {
   private before: string | null = null
   private down = false
   private hold = false
+  private stale = false
   private open = new Set<string>()
   private fixes: Issue[] = []
   private wait: HTMLInputElement | null = null
 
   constructor(private at: Atelier, private el: HTMLElement) {
-    el.addEventListener('pointerdown', () => { this.down = true; addEventListener('pointerup', () => setTimeout(() => { this.down = false; this.refresh() }, 0), { once: true }) })
+    el.addEventListener('pointerdown', () => { this.down = true; addEventListener('pointerup', () => setTimeout(() => { this.down = false; if (this.stale) { this.stale = false; this.draw() } else this.refresh() }, 0), { once: true }) })
     el.addEventListener('focusin', (e) => { if (this.live(e.target)) { this.at.settle(); this.before ??= this.at.E.snap() } })
     el.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; if (!this.live(t)) return; if (LATE.includes(t.dataset.f!)) { this.wait = t; return } this.type(t); this.at.E.render() })
     el.addEventListener('change', (e) => this.changed(e.target as HTMLInputElement))
     el.addEventListener('focusout', (e) => { if (this.live(e.target)) setTimeout(() => { if (!this.live(document.activeElement)) { this.flush(); this.refresh() } }, 0) })
-    el.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) this.click(b) })
+    el.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) { this.down = false; this.click(b) } })
     el.addEventListener('toggle', (e) => { const d = e.target as HTMLDetailsElement; if (d.dataset.k) { if (d.open) this.open.add(d.dataset.k); else this.open.delete(d.dataset.k) } }, true)
   }
   private get E() { return this.at.E }
@@ -50,23 +50,29 @@ export class Panneau {
     this.wait = null
     if (w && b != null) { this.type(w); this.at.E.render() }
     this.before = null
-    if (b == null) return
-    this.at.relabel()
+    if (b == null || !this.at.doc) return
+    this.at.relabel(b)
     if (this.E.snap() !== b) { this.E.commit(b); if (tidy) this.at.changed() }
   }
-  draw() { if (this.hold) return; this.last = ''; this.refresh() }
+  /** une saisie est en cours et change quelque chose */
+  get typing() { return this.before != null && (!!this.wait || this.E.snap() !== this.before) }
+  /** le dessin vient de se fermer */
+  drop() { this.before = this.wait = null; this.last = '' }
+  // pas pendant qu'on appuie sur un bouton du panneau : il disparaîtrait sous le doigt
+  draw() { if (this.hold) return; if (this.down) { this.stale = true; return } this.last = ''; this.refresh() }
   refresh(force = false) {
     if (!this.E.isOpen || this.hold) return
     const a = document.activeElement as HTMLInputElement | null
     if (this.last && !force && (this.down || (this.live(a) && this.before != null))) return
     const h = this.html()
     if (h === this.last) return
-    const id = a && this.el.contains(a) ? a.id : '', at = id && 'selectionStart' in a! ? [a!.selectionStart, a!.selectionEnd] : null, y = this.last ? this.el.scrollTop : 0
+    const own = a && a !== this.el && this.el.contains(a), id = own ? a.id : '', like = (x: HTMLElement) => x.tagName + JSON.stringify(x.dataset), sig = own && !id ? like(a) : '', nth = sig ? [...this.el.querySelectorAll<HTMLElement>(a!.tagName)].filter((x) => like(x) === sig).indexOf(a!) : 0, at = id && 'selectionStart' in a! ? [a!.selectionStart, a!.selectionEnd] : null, y = this.last ? this.el.scrollTop : 0
     this.last = h
     const b = this.before
     this.el.innerHTML = h
     this.before = b
     this.el.scrollTop = y
+    if (sig) [...this.el.querySelectorAll<HTMLElement>(a!.tagName)].filter((x) => like(x) === sig)[nth]?.focus()
     if (id) { const n = this.el.querySelector<HTMLInputElement>('#' + CSS.escape(id)); n?.focus(); if (at) try { n?.setSelectionRange(at[0], at[1]) } catch { /* pas un texte */ } }
   }
   focusFirst() { const f = this.el.querySelector<HTMLInputElement>('[data-f=name],[data-f=zname],[data-f=text],[data-f=pa]'); f?.focus(); f?.select?.(); f?.scrollIntoView({ block: 'nearest' }) }
@@ -263,7 +269,7 @@ export class Panneau {
     const { at, E } = this, S = at.scene, e = E.esc, g = at.graph(), nm = (id: string) => { const l = g.links.find((x) => x.c.id === id); return l ? `Câble ${g.name(l.a)} vers ${g.name(l.b)}` : g.name(g.byId.get(id)) }
     let h = '<h2>Et si je coupe ?</h2><p>Clique sur un équipement ou un câble pour le couper, puis reclique pour le remettre.</p>'
     if (S.off.size) {
-      const { hit, total } = Sim.impact(g, S.off)
+      const { hit, total } = S.impact()
       // les machines isolées d'abord ; une longue liste de noms ne se lit pas
       hit.sort((a, b) => +b.all - +a.all)
       const names = (L: InkEl[]) => (L.length > 5 ? `${L.slice(0, 3).map((n) => g.name(n)).join(', ')} et ${L.length - 3} autres` : L.map((n) => g.name(n)).join(', '))
@@ -300,7 +306,7 @@ export class Panneau {
       case 'text': n.s = v as never; break
       case 'lb': if (s) n.lb = s; else delete n.lb; break
     }
-    at.relabel()
+    at.relabel(this.before)
     E.inval(n)
   }
   /** « VLAN 10 voix 20 », « trunk 10,20 natif 99 », ou une adresse, dans le champ d'une interface */

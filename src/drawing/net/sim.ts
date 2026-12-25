@@ -206,14 +206,35 @@ export class Sim {
   /** équipements entre lesquels un essai a un sens */
   static targets(g: Graph) { const s = new Sim(g); return g.nodes.filter((n) => n.id && (isOutside(n) || ((isHost(n) || isSwitch(n) || isRouter(n)) && s.addrs(n).length))) }
 
+  /**
+   * Machines qui se valent : même switch, même réglage de port, même réseau, même passerelle. Ce qui est vrai de l'une
+   * l'est des autres, un essai par famille suffit (200 postes : quelques dizaines de trajets au lieu de 40 000).
+   */
+  private static family(g: Graph, T: InkEl[], off: Set<string>): Map<InkEl, string> {
+    const seen = new Map<string, number>(), named = new Set<string>()
+    for (const n of g.nodes) { for (const f of n.ifs || []) { if (f.ip) seen.set(f.ip, (seen.get(f.ip) || 0) + 1); if (f.vip) named.add(f.vip) } if (n.p?.gw) named.add(n.p.gw); for (const r of n.routes || []) named.add(r.via) }
+    return new Map(T.map((n) => {
+      const L = g.linksOf(n), l = L[0], F = n.ifs || [], f = F[0], a = g.addrs(n)[0]
+      if (isOutside(n) || isRouter(n) || BEHIND.includes(n.k || '') || n.routes?.length || L.length !== 1 || F.length > 1 || off.has(n.id!) || off.has(l.c.id || '') || (f?.ip && (!a || seen.get(f.ip)! > 1 || named.has(f.ip)))) return [n, n.id!]
+      const p = g.portOf(l, g.other(l, n)), mine = g.portOf(l, n)
+      return [n, JSON.stringify([g.other(l, n).id, p && [p.vlan, p.trunk, p.voice, p.native, p.off, p.ip, p.dhcp], !!mine, f && [f.dhcp, f.off, f.vlan, f.trunk, f.native, f.voice], a && [netOf(a.ip, a.bits), a.bits], n.p?.gw, n.k, l.c.cb, g.zone(n)?.id])]
+    }))
+  }
   /** qui perd quoi quand on coupe : comparé au même schéma, tout allumé */
   static impact(g: Graph, off: Set<string>) {
     const T = Sim.targets(g).filter((n) => isHost(n) || isOutside(n)), on = new Sim(g), cut = new Sim(g, off), hosts = T.filter((n) => !isOutside(n))
-    const hit: { n: InkEl; lost: InkEl[]; all: boolean }[] = []
+    const hit: { n: InkEl; lost: InkEl[]; all: boolean }[] = [], fam = Sim.family(g, T, off), done = new Map<string, 0 | 1 | 2>()
+    /** 0 : ne se joignaient pas ; 1 : se joignent encore ; 2 : ne se joignent plus */
+    const what = (a: InkEl, b: InkEl) => {
+      const k = fam.get(a) + '\n' + fam.get(b)
+      let r = done.get(k)
+      if (r == null) done.set(k, r = !on.run(a.id!, b.id!)?.ok ? 0 : cut.run(a.id!, b.id!)?.ok ? 1 : 2)
+      return r
+    }
     for (const a of hosts) {
       if (off.has(a.id!)) continue
-      const before = T.filter((b) => b !== a && on.run(a.id!, b.id!)?.ok), lost = before.filter((b) => !cut.run(a.id!, b.id!)?.ok)
-      if (lost.length) hit.push({ n: a, lost, all: lost.length === before.length })
+      const R = T.filter((b) => b !== a).map((b) => [b, what(a, b)] as const), before = R.filter((r) => r[1]).length, lost = R.filter((r) => r[1] === 2).map((r) => r[0])
+      if (lost.length) hit.push({ n: a, lost, all: lost.length === before })
     }
     return { hit, total: hosts.length }
   }

@@ -45,7 +45,7 @@ export function startNet(root: HTMLElement, later: (ms: number, f: () => void) =
   let doc: InkDoc, mode: NetMode = 'config', picked = '', from = '', to = '', off = new Set<string>(), step = Infinity, card = false
   const node = (name: string) => doc.els.find((e) => e.p?.name === name)!
   const byId = (id: string) => doc.els.find((e) => e.id === id)!
-  const ip = (e: InkEl) => e.ifs?.find((f) => f.ip)
+  const ip = (e: InkEl) => e.ifs?.find((f) => f.ip) ?? (isHost(e) ? e.ifs?.[0] : undefined)
 
   function reset() {
     doc = { els: [], nv: 1 }
