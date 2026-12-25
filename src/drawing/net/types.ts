@@ -21,7 +21,25 @@ export interface Iface {
   trunk?: string
   mac?: string
   desc?: string
+  /** adresse donnée par un serveur DHCP ('1') ; `ip` est alors la dernière adresse vue, si on la connaît */
+  dhcp?: string
+  /** serveurs DNS, séparés par des virgules */
+  dns?: string
+  /** trunk : VLAN natif (non étiqueté) ; absent = 1 */
+  native?: string
+  /** port d'accès : VLAN voix, pour un téléphone avec un PC derrière */
+  voice?: string
+  /** port éteint ('1') */
+  off?: string
+  /** numéro de groupe LACP lu dans une configuration ; sinon déduit des câbles */
+  lag?: string
+  /** passerelle de secours : protocole (hsrp, vrrp), adresse partagée, groupe (sinon le VLAN), priorité (sinon 100) */
+  vr?: string; vip?: string; vgrp?: string; vprio?: string
 }
+/** route statique : réseau à joindre (« 192.168.20.0/24 ») et routeur suivant */
+export interface Route { net: string; via: string }
+/** réseau Wi-Fi d'une borne */
+export interface Ssid { name: string; vlan?: string }
 
 /** Champs propres à l'équipement (le reste est sur les interfaces). */
 export interface EquipProps {
@@ -57,6 +75,10 @@ export interface InkEl {
   pv?: string[]
   /** interfaces de l'équipement */
   ifs?: Iface[]
+  /** routes statiques (portées par l'élément, comme `ssid` : un Trame plus ancien les garde sans les connaître) */
+  routes?: Route[]
+  /** réseaux Wi-Fi d'une borne */
+  ssid?: Ssid[]
   /** liaison : équipements aux deux bouts */
   a1?: string; a2?: string
   /** liaison : étiquettes d'interface aux deux bouts (texte affiché) */
@@ -108,6 +130,8 @@ export interface InkDoc {
   u?: number
   /** réglages d'affichage du nouveau style (perdus sans dommage par un Trame plus ancien : on reprend ceux par défaut) */
   lk2?: Partial<Look>
+  /** texte tel qu'il a été écrit au clavier (commentaires, plages), avec l'empreinte du schéma qu'il décrit */
+  tx?: { t: string; c: string }
   [k: string]: unknown
 }
 
