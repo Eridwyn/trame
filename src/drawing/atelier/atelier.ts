@@ -16,6 +16,7 @@ import { Ride, riders } from './suivre'
 import { Panneau } from './panneau'
 import { Scene } from './scene'
 import { Clavier } from './clavier'
+import { NETS } from '../net/exemples'
 import { pasteConf } from './coller'
 import { Dossier } from './dossier'
 
@@ -34,7 +35,7 @@ const COMMON = ['pc', 'laptop', 'server', 'switch', 'router', 'firewall', 'ap', 
 const PREFIX: Record<string, string> = { pc: 'PC-', laptop: 'PORTABLE-', server: 'SRV-', switch: 'SW', l3switch: 'SW', router: 'R', firewall: 'FW', ap: 'AP', nas: 'NAS', globe: 'Internet', cloud: 'Cloud', printer: 'IMP-', dc: 'DC-', user: 'Utilisateur-', users: 'Équipe-' }
 const LAYERS: [Layer, string][] = [['all', 'Tout'], ['cab', 'Câblage'], ['vlan', 'VLAN'], ['ip', 'Adresses IP']]
 const MODE_NAME: Record<Mode, string> = { s: 'Schéma', c: 'Dessin', v: 'Vérifier' }
-const SAMPLE = 'vlan 10 Bureau 192.168.10.0/24\nvlan 30 Serveurs 192.168.30.0/24\n\nR1 Gi0/0 203.0.113.2/30\nR1 Gi0/1.10 192.168.10.254/24\nR1 Gi0/1.30 192.168.30.254/24\n\nInternet > R1 Gi0/0\nR1 Gi0/1 > SW1 trunk 10,30\nPC-01..03 > SW1 vlan 10\nSRV-01 > SW1 vlan 30\nNAS > SW1 vlan 30'
+const SAMPLE = NETS[0].t
 
 type Action = [name: string, words: string, run: () => void, modes: string, sub?: string]
 
@@ -162,7 +163,7 @@ export class Atelier {
   start(view: string) { if (view === 'dossier') this.dossier.open(); else if (view === 'way') this.E.setTool('way') }
   closed() { this.anim = null; this.closeMenus(); this.dossier.close(); this.scene.reset(); for (const d of this.E.ov.querySelectorAll('.inkdlg,.inkcfg')) d.remove() }
   /** avant d'enregistrer : rien ne reste à moitié déplacé */
-  leave() { this.settle(); this.panel.flush() }
+  leave() { this.settle(); this.panel.flush(); this.keys.flush(); this.settle(); this.keys.sync() }
 
   rendered(viewOnly: boolean) {
     this.$('#inkZv').textContent = Math.round(this.E.view.z * 100) + ' %'
@@ -235,6 +236,7 @@ export class Atelier {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const n = this.hits.length || 1; this.hi = (this.hi + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; this.showHits(); return true }
       return false
     }
+    if (this.keys.tab(e)) return true
     if (e.key === 'Escape') { if (!t.closest('.inkdlg') || !this.escape()) t.blur(); return true }
     if (e.key === 'Enter' && t.tagName === 'INPUT' && t.closest('.inkprop')) { t.blur(); return true }
     if (e.key === 'Enter' && t.id === 'inkQ') { this.$('#inkList').querySelector<HTMLButtonElement>('button[data-k]')?.click(); return true }
@@ -321,6 +323,8 @@ export class Atelier {
     raf = requestAnimationFrame(step)
   }
   /** fin immédiate d'un rangement en cours */
+  /** le schéma est en train de se ranger à l'écran */
+  get tidying() { return !!this.anim }
   settle() { const a = this.anim; this.anim = null; a?.stop(true) }
   private sheetSeen() {
     const [w, h] = this.E.size, [x, y] = this.E.toScr(0, 0), [X, Y] = this.E.toScr(this.doc.W, this.doc.H)

@@ -14,7 +14,7 @@ const SEC = [['sch', 'Schéma et réseaux'], ['adr', 'Adressage'], ['cab', 'Câb
 const CSS = `.a4{background:#fff;color:#1d2033;width:210mm;height:296.5mm;padding:15mm;box-sizing:border-box;display:flex;flex-direction:column;font:10pt/1.45 "Segoe UI",system-ui,sans-serif;overflow:hidden}
 .a4 h3{font-size:19pt;line-height:1.2;font-weight:600;margin:0 0 1mm}.a4 h4{font-size:12pt;margin:6mm 0 2mm}.a4 p{margin:0}.a4 .sub{color:#5d6283;margin:0 0 5mm}
 .a4 table{width:100%;border-collapse:collapse;font-size:9pt}.a4 th,.a4 td{text-align:left;padding:1.3mm 1.6mm;border-bottom:.2mm solid #dfe2ee;overflow-wrap:anywhere;vertical-align:top}.a4 th{color:#5d6283;font-weight:600}
-.a4 .fix{table-layout:fixed}.a4 .fig{flex:0 1 auto;min-height:0;display:flex;justify-content:center;margin:0 0 2mm}.a4 .fig svg{max-width:100%;height:auto;max-height:120mm}
+.a4 .fix{table-layout:fixed}.a4 th{white-space:nowrap}.a4 .fig{flex:0 1 auto;min-height:0;display:flex;justify-content:center;margin:0 0 2mm}.a4 .fig svg{max-width:100%;height:auto;max-height:120mm}
 .a4 pre{font:8.5pt/1.5 ui-monospace,Consolas,monospace;background:#f3f4fa;padding:4mm;margin:0;white-space:pre-wrap}.a4 footer{margin-top:auto;padding-top:4mm;color:#5d6283;font-size:8.5pt;display:flex;justify-content:space-between}`
 
 export class Dossier {
@@ -51,9 +51,9 @@ export class Dossier {
       if (!all.length) return
       // une colonne vide partout ne sert à rien
       const keep = h.map((_x, k) => k < 2 || all.some((r) => r[k])), H = h.filter((_x, k) => keep[k]), R = all.map((r) => r.filter((_x, k) => keep[k]))
-      const head = (k: number) => `<h3>${title}${k ? ', suite' : ''}</h3><p class="sub">${sub}</p>`, d = probe(first + head(1) + T(H, R)), t = d.querySelector('table')!, th = [...t.querySelectorAll('th')].map((x) => x.offsetWidth), W = th.reduce((a, b) => a + b, 0), w = th.map((x) => Math.round(x * 1000 / W) / 10)
+      const head = (k: number) => `<h3>${title}${k ? ', suite' : ''}</h3><p class="sub">${sub}</p>`, d = probe(first + head(1) + T(H, R)), t = d.querySelector('table')!, th = [...t.querySelectorAll('th')].map((x) => x.getBoundingClientRect().width), W = th.reduce((a, b) => a + b, 0), w = th.map((x) => Math.round(x * 1000 / W) / 10)
       d.remove()
-      const e = probe(first + head(1) + T(H, R, w) + '<footer><span>x</span></footer>'), sec = e.querySelector<HTMLElement>('.a4')!, rows = [...e.querySelectorAll<HTMLElement>('tr')].map((x) => x.offsetHeight), rest = sec.offsetHeight - rows.reduce((a, b) => a + b, 0) + rows[0]
+      const e = probe(first + head(1) + T(H, R, w) + '<footer><span>x</span></footer>'), sec = e.querySelector<HTMLElement>('.a4')!, rows = [...e.querySelectorAll<HTMLElement>('tr')].map((x) => x.getBoundingClientRect().height), rest = sec.offsetHeight - rows.reduce((a, b) => a + b, 0) + rows[0]
       e.remove()
       cut(rows.slice(1), full() - rest - 8).forEach(([a, b], k) => P.push(first + head(k) + T(H, R.slice(a, b), w)))
     }
@@ -90,7 +90,7 @@ export class Dossier {
     }
     if (this.on.has('cfg')) for (const x of g.nodes.filter((q) => isRouter(q) || isSwitch(q))) {
       const L = genConfig(D, x).split('\n'), head = (k: number) => `<h3>Configuration de ${esc(g.name(x))}${k ? ', suite' : ''}</h3><p class="sub">Déduite du schéma, à relire avant de l'appliquer</p>`
-      const d = probe(head(1) + `<pre>${L.map((q) => `<div>${esc(q) || ' '}</div>`).join('')}</pre><footer><span>x</span></footer>`), hs = [...d.querySelectorAll<HTMLElement>('pre div')].map((q) => q.offsetHeight), rest = d.querySelector<HTMLElement>('.a4')!.offsetHeight - hs.reduce((a, b) => a + b, 0)
+      const d = probe(head(1) + `<pre>${L.map((q) => `<div>${esc(q) || ' '}</div>`).join('')}</pre><footer><span>x</span></footer>`), hs = [...d.querySelectorAll<HTMLElement>('pre div')].map((q) => q.getBoundingClientRect().height), rest = d.querySelector<HTMLElement>('.a4')!.offsetHeight - hs.reduce((a, b) => a + b, 0)
       d.remove()
       cut(hs, full() - rest - 8).forEach(([a, b], k) => P.push(head(k) + `<pre>${esc(L.slice(a, b).join('\n'))}</pre>`))
     }

@@ -227,7 +227,7 @@ export class Scene {
       const n = this.node(x, y)
       if (!n) return this.pan(_e)
       const g = this.at.graph()
-      if (!n.id || !Sim.targets(g).includes(n)) { E.toast(isHost(n) || isSwitch(n) ? `${g.name(n)} n'a pas d'adresse IP.` : 'Choisis un poste, un serveur, un switch ou Internet.'); return true }
+      if (!n.id || !Sim.targets(g).includes(n)) { E.toast(isHost(n) || isSwitch(n) ? `${g.name(n)} n'a pas d'adresse IP.` : 'Choisis un poste, un serveur, un switch, un routeur ou Internet.'); return true }
       if (this.half && n.id !== this.a) { this.b = n.id; this.half = false } else if (!isOutside(n)) { this.a = n.id; this.half = true; if (this.b === this.a) this.b = ''; E.toast(`De ${g.name(n)}. Clique sur la machine à joindre.`) }
       this.step = null
       this.changed()

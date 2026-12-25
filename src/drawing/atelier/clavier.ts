@@ -1,44 +1,145 @@
 /** Écrire le réseau au clavier : le texte et le schéma restent d'accord. */
 import { fromText, toText } from '../net/saisie'
+import { CASES, NETS, RULES } from '../net/exemples'
+import { propose, type Tip } from '../net/propose'
+import type { TextError } from '../net/texte'
 import type { Atelier } from './atelier'
 
-const EX: [string, string][] = [['PC-01..03 > SW1 vlan 10', 'Trois postes d\'un coup'], ['SW1 > SW2 trunk 10,20', 'Un switch de plus'], ['vlan 40 Wifi 192.168.40.0/24\nAP1 > SW1 vlan 40', 'Un VLAN et sa borne']]
+/** empreinte courte du texte produit : tant qu'elle ne bouge pas, le texte écrit par la personne reste le sien */
+const print = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + s.length }
+const SHOWN = 4
 
 export class Clavier {
   private t: ReturnType<typeof setTimeout> | undefined
+  private late: ReturnType<typeof setTimeout> | undefined
   /** schéma tel qu'il était au début de la saisie : chaque frappe repart de lui, une seule annulation à la fin */
   private base: string | null = null
+  /** le texte qui décrivait ce schéma-là */
+  private was = ''
+  /** texte appliqué, à garder dès que le schéma ne bouge plus */
+  private wrote: string | null = null
+  private busy = false
+  private tips: Tip[] = []
+  private word = ''
+  private errors: TextError[] = []
   constructor(private at: Atelier, private el: HTMLElement) {
-    el.innerHTML = `<textarea id="kbT" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Description du réseau"></textarea><div class="err" role="status"></div><div class="lab">Essaie, d'un clic</div><div class="ex">${EX.map((x, i) => `<button type="button" data-x="${i}">${at.E.esc(x[0])}<small>${x[1]}</small></button>`).join('')}</div><p>Une ligne par câble. Le port et l'adresse se remplissent seuls si tu ne les écris pas.</p>`
-    this.ta.addEventListener('input', () => { clearTimeout(this.t); this.t = setTimeout(() => this.typed(), 250) })
-    this.ta.addEventListener('blur', () => { if (this.t) { clearTimeout(this.t); this.t = undefined; this.typed() } this.base = null })
+    const { esc } = at.E
+    el.innerHTML = `<div class="sug" role="group" aria-label="Mots proposés"></div><textarea id="kbT" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Description du réseau"></textarea><div class="err" role="status"></div>
+      <details class="memo"><summary>Aide-mémoire</summary><div class="lab">Réseaux tout prêts</div><div class="nets">${NETS.map((n) => `<button type="button" data-net="${n.id}" title="${esc(n.d)}">${esc(n.name)}</button>`).join('')}</div>
+      <div class="lab">Exemples : un clic les ajoute à ton texte</div>${CASES.map((c, i) => `<details class="cas"${i ? '' : ' open'}><summary>${esc(c.name)}</summary><div class="ex">${c.list.map((x, j) => `<button type="button" data-x="${i}.${j}"><small>${esc(x.d)}</small>${esc(x.t)}</button>`).join('')}</div></details>`).join('')}
+      <details class="cas"><summary>Les cinq règles</summary><dl>${RULES.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></details>
+      <p>Le port et l'adresse se remplissent seuls si tu ne les écris pas.</p></details>`
+    const ta = this.ta
+    ta.addEventListener('input', () => { clearTimeout(this.t); this.t = setTimeout(() => this.typed(), 250); this.suggest() })
+    ta.addEventListener('blur', () => { this.flush(); this.showErr(true) })
+    for (const k of ['keyup', 'click', 'focus']) ta.addEventListener(k, () => this.suggest())
+    el.addEventListener('pointerdown', (e) => { if ((e.target as HTMLElement).closest('.sug button')) e.preventDefault() }) // le champ garde la main
     el.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-x]')
+      const b = (e.target as HTMLElement).closest<HTMLElement>('button')
       if (!b) return
-      this.ta.value = (this.ta.value.trimEnd() + '\n' + EX[+b.dataset.x!][0]).trim()
-      this.ta.scrollTop = 1e6
-      this.typed(); this.base = null
+      if (b.dataset.s) this.put(this.tips[+b.dataset.s].w)
+      else if (b.dataset.l) this.pick(+b.dataset.l, +b.dataset.l)
+      else if (b.dataset.net) this.add(NETS.find((n) => n.id === b.dataset.net)!.t)
+      else if (b.dataset.x) { const [i, j] = b.dataset.x.split('.'); this.add(CASES[+i].list[+j].t) }
     })
   }
   private get ta() { return this.el.querySelector('textarea')! }
-  open() { this.fill(); setTimeout(() => { if (innerWidth > 900) this.ta.focus() }, 0) }
-  close() { clearTimeout(this.t); this.t = undefined; this.base = null; this.el.hidden = true }
+  open() { this.el.querySelector<HTMLDetailsElement>('.memo')!.open = innerWidth > 900; this.fill(); setTimeout(() => { if (innerWidth > 900) this.ta.focus() }, 0) }
+  close() { clearTimeout(this.t); this.t = undefined; this.base = this.wrote = null; this.el.hidden = true }
+  /** ce qui vient d'être tapé est appliqué tout de suite, et cette saisie est finie */
+  flush() { if (this.t) { clearTimeout(this.t); this.t = undefined; this.typed() } if (this.base != null) this.was = this.ta.value; this.base = null }
   /** le schéma a changé ailleurs (annuler, glisser) : le texte suit, sauf pendant qu'on écrit */
-  sync() { if (!this.el.hidden && document.activeElement !== this.ta && !this.t) { const s = toText(this.at.doc, this.at.E.kname); if (s !== this.ta.value.trim()) this.fill() } }
-  private fill() { this.ta.value = toText(this.at.doc, this.at.E.kname); this.err('') }
-  private err(s: string) { this.el.querySelector('.err')!.textContent = s }
+  sync() {
+    if (this.busy || this.at.tidying) return
+    this.keep()
+    if (!this.el.hidden && document.activeElement !== this.ta && !this.t && this.text() !== this.ta.value) this.fill()
+  }
+  /** le texte à montrer : celui de la personne tant que le schéma n'a pas changé ailleurs, sinon le nôtre avec ses commentaires */
+  private text() {
+    const D = this.at.doc, s = toText(D, this.at.E.kname), x = D.tx
+    if (!x) return s
+    if (x.c === print(s)) return x.t
+    const notes = x.t.split('\n').filter((l) => /^\s*#/.test(l)).join('\n')
+    return notes ? notes + '\n\n' + s : s
+  }
+  private fill() { this.ta.value = this.was = this.text(); this.errors = []; this.showErr(true); this.suggest() }
+  private pick(from: number, to: number) {
+    const L = this.ta.value.split('\n'), a = L.slice(0, from).join('\n').length + (from ? 1 : 0), b = L.slice(0, to + 1).join('\n').length
+    this.ta.focus()
+    this.ta.setSelectionRange(a, b)
+    this.ta.scrollTop = Math.max(0, (from - 3) * parseFloat(getComputedStyle(this.ta).lineHeight))
+  }
+  /** ajoute un exemple à la fin, et le montre */
+  private add(text: string) {
+    this.flush()
+    const v = this.ta.value.trimEnd(), have = new Set(v.split('\n').map((l) => l.trim())), neu = text.split('\n').filter((l) => !l.trim() || !have.has(l.trim())).join('\n').trim()
+    if (!neu) { this.at.E.toast('C\'est déjà dans ton texte.'); return }
+    if (innerWidth > 900) this.write(v.length, this.ta.value.length, (v ? '\n' : '') + neu); else this.ta.value = (v ? v + '\n' : '') + neu
+    clearTimeout(this.t)
+    this.typed(); this.flush()
+    const n = v ? v.split('\n').length : 0
+    if (innerWidth > 900) this.pick(n, n + neu.split('\n').length - 1)
+    this.showErr(true)
+  }
+  /** met un mot proposé à la place de celui qui est commencé */
+  private put(w: string) {
+    const ta = this.ta, p = ta.selectionStart
+    this.write(p - this.word.length, p, w + (/[^\S\n]/.test(ta.value[p] || '') ? '' : ' '))
+  }
+  /** écrit comme si on tapait : Ctrl+Z dans le champ sait revenir en arrière */
+  private write(from: number, to: number, text: string) {
+    const ta = this.ta
+    ta.focus()
+    ta.setSelectionRange(from, to)
+    if (!document.execCommand('insertText', false, text)) { ta.setRangeText(text, from, to, 'end'); ta.dispatchEvent(new Event('input', { bubbles: true })) }
+  }
+  /** Tab finit le mot commencé ; sans mot commencé, il passe au bouton suivant comme partout */
+  tab(e: KeyboardEvent): boolean {
+    if (e.target !== this.ta || e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || !this.word || !this.tips.length) return false
+    this.put(this.tips[0].w)
+    return true
+  }
+  private suggest() {
+    const ta = this.ta, box = this.el.querySelector<HTMLElement>('.sug')!, { esc } = this.at.E
+    const p = ta.selectionStart, rest = ta.value.slice(p).split('\n')[0], r = document.activeElement === ta && p === ta.selectionEnd && !/^\S/.test(rest) ? propose(this.at.doc, this.at.E.kname, ta.value.slice(0, p).split('\n').pop()!) : { word: '', tips: [] }
+    this.word = r.word; this.tips = r.tips
+    const h = r.tips.length ? r.tips.map((x, i) => `<button type="button" tabindex="-1" data-s="${i}" title="${esc(x.d)}">${esc(x.w)}</button>`).join('') + (r.word ? '<span>Tab</span>' : '') : '<span>Des mots te sont proposés ici pendant que tu écris.</span>'
+    if (box.innerHTML !== h) box.innerHTML = h
+  }
+  private caretLine() { return document.activeElement === this.ta ? this.ta.value.slice(0, this.ta.selectionStart).split('\n').length - 1 : -1 }
+  /** la ligne en cours d'écriture n'est signalée qu'après une petite pause */
+  private showErr(all: boolean) {
+    clearTimeout(this.late)
+    const cur = all ? -1 : this.caretLine(), L = this.errors.filter((e) => e.line !== cur), { esc } = this.at.E
+    this.el.querySelector('.err')!.innerHTML = L.slice(0, SHOWN).map((e) => `<button type="button" data-l="${e.line}"><b>Ligne ${e.line + 1}</b> : ${esc(e.msg)}${/[?!]$/.test(e.msg) ? '' : '.'}${e.ex ? `<code>${esc(e.ex)}</code>` : ''}</button>`).join('') + (L.length > SHOWN ? `<p>Et ${L.length - SHOWN} autre${L.length - SHOWN > 1 ? 's' : ''}.</p>` : '')
+    if (L.length < this.errors.length) this.late = setTimeout(() => this.showErr(true), 1300)
+  }
   private typed() {
     this.t = undefined
+    this.busy = true
     const { E } = this.at, first = this.base == null
     this.at.settle()
     if (first) this.base = E.snap(); else E.restore(this.base!)
-    const { errors, fresh } = fromText(this.at.doc, E.kname, this.ta.value)
-    this.err(errors.length ? `Ligne ${errors[0].line + 1} : ${errors[0].msg}.` : '')
+    const { errors, fresh } = fromText(this.at.doc, E.kname, this.ta.value, this.was)
+    this.errors = errors
     E.sel = []
     this.at.relabel()
     if (first) E.pushU(this.base!); else E.touch()
     E.render() // la mise en page suit le nouveau texte avant de ranger
+    this.wrote = this.ta.value
     this.at.go(fresh, true, true)
+    this.busy = false
+    if (!this.at.tidying) this.keep()
+    this.showErr(false)
+    this.suggest()
+  }
+  /** garde les commentaires et les plages tels qu'ils sont écrits, une fois le schéma rangé (une place peut décider d'une zone) */
+  private keep() {
+    const t = this.wrote
+    if (t == null) return
+    this.wrote = null
+    const D = this.at.doc, s = toText(D, this.at.E.kname)
+    if (t.trim() === s.trim() || !t.trim()) delete D.tx; else D.tx = { t, c: print(s) }
   }
   /** le même langage, sans passer par le champ (modèles) */
   apply(text: string) {

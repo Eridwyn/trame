@@ -112,7 +112,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 .inkwork{flex:1;display:grid;grid-template-columns:214px minmax(0,1fr) 278px;grid-template-rows:minmax(0,1fr);min-height:0}
 .inkwork>*{min-width:0;min-height:0}
 .inkwork.nolib{grid-template-columns:minmax(0,1fr) 300px}.inkwork.nolib .inklib{display:none}
-.inkwork.txt{grid-template-columns:370px minmax(0,1fr) 278px}.inkwork.txt.nolib{grid-template-columns:minmax(0,1fr) 300px}
+.inkwork.txt{grid-template-columns:minmax(370px,27vw) minmax(0,1fr) 278px}.inkwork.txt.nolib{grid-template-columns:minmax(0,1fr) 300px}
 .inklib,.inkprop{background:var(--panel);overflow:auto;padding:12px}
 .inklib{border-right:1px solid var(--border)}.inkprop{border-left:1px solid var(--border);padding:16px}
 .inkov .in{width:100%;height:36px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:inherit;font:inherit;padding:0 10px;min-width:0}
@@ -125,9 +125,12 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 .inkov .item i{margin-left:auto;font-style:normal;color:var(--muted);padding:2px 6px;cursor:pointer}.inkov .item i:hover{color:var(--bad)}
 .inkov .item.add{color:var(--accent);cursor:pointer}
 .inkghost{position:fixed;z-index:50;pointer-events:none;background:var(--panel);border:1px solid var(--accent);border-radius:9px;padding:6px 10px;box-shadow:0 6px 18px #0004}
-#kbT{width:100%;height:330px;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:inherit;padding:10px;font:13px/1.6 ui-monospace,Consolas,monospace;resize:vertical;white-space:pre;overflow:auto}
-#kb .err{font-size:13px;color:var(--bad);min-height:20px}#kb p{color:var(--muted);font-size:13px}
-#kb .ex button{display:block;width:100%;text-align:left;white-space:pre-line;border-color:var(--border);padding:8px 10px;margin-bottom:6px;font:12.5px/1.4 ui-monospace,Consolas,monospace}#kb .ex button:hover{border-color:var(--accent)}#kb .ex small{display:block;font:13px "Segoe UI",system-ui,sans-serif;color:var(--muted)}
+#kbT{width:100%;height:330px;border:1px solid var(--border);border-radius:9px;background:var(--bg);color:inherit;padding:10px;font:13px/1.6 ui-monospace,Consolas,monospace;resize:vertical;white-space:pre;overflow:auto;display:block}
+#kb .sug{display:flex;gap:5px;align-items:center;height:38px;overflow-x:auto;scrollbar-width:none;margin-bottom:4px}#kb .sug>*{flex:none}#kb .sug span{color:var(--muted);font-size:13px}#kb .sug button{border-color:var(--border);padding:4px 9px;min-height:30px;font:12.5px/1.4 ui-monospace,Consolas,monospace}#kb .sug button:first-child{border-color:var(--accent);color:var(--accent)}
+#kb .err{min-height:10px;margin-top:6px}#kb .err button{display:block;width:100%;text-align:left;font-size:13px;color:var(--bad);padding:6px 8px;white-space:normal}#kb .err code{display:block;color:var(--text);font:12.5px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}#kb p{color:var(--muted);font-size:13px}
+#kb .nets{display:flex;flex-wrap:wrap;gap:6px}#kb .nets button{border-color:var(--border);font-size:13px;padding:6px 10px}
+#kb .memo>summary{cursor:pointer;padding:9px 4px;font-weight:600;border-top:1px solid var(--border)}#kb .cas{border-top:1px solid var(--border)}#kb .cas summary{cursor:pointer;padding:9px 4px;font-weight:600}#kb dl{margin:0 4px 10px;font-size:13px}#kb dt{font-weight:600}#kb dd{margin:0 0 8px;color:var(--muted)}
+#kb .ex button{display:block;width:100%;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;border-color:var(--border);padding:8px 10px;margin-bottom:6px;font:12.5px/1.45 ui-monospace,Consolas,monospace}#kb .ex button:hover,#kb .nets button:hover{border-color:var(--accent)}#kb .ex small{display:block;font:13px "Segoe UI",system-ui,sans-serif;color:var(--muted)}
 #inkLayer{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:3;border:1px solid var(--border);max-width:calc(100% - 16px)}
 #inkZoom{position:absolute;right:12px;bottom:12px;z-index:3;display:flex;background:var(--panel);border:1px solid var(--border);border-radius:10px}#inkZoom button{min-width:40px;height:38px;padding:0 8px}
 #inkHint{position:absolute;left:12px;bottom:12px;z-index:3;max-width:calc(100% - 200px);background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--muted);pointer-events:none}
@@ -183,7 +186,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
  .inkov .inkwork{display:flex;flex-direction:column}
  .inklib{border:0;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px;overflow-x:auto;padding:8px 12px;flex:none}.inklib h2{display:none}#inkQ{width:120px;flex:none}#inkList{display:flex;gap:2px}#inkLm{flex:none;margin:0}
  .inkov .item{width:auto;white-space:nowrap;flex:none;touch-action:pan-x}.inkov .item.add{display:none}
- .inkwork.txt .inklib{display:block}.inkwork.txt #inkLm{margin-bottom:10px}#kbT{height:200px}
+ .inkwork.txt .inklib{display:block}.inkwork.txt #inkLm{margin-bottom:10px}#kbT{height:200px;font-size:16px}#kb .memo:not([open]){margin-bottom:0}
  .inkstage{flex:none;height:56vh;min-height:300px}#inkHint{display:none}
  .inkwork.nolib .inkstage{height:66vh}.inkwork.nolib.noprop .inkstage{height:calc(100vh - 150px)}.inkwork.noprop .inkprop{display:none}
  .inkprop{border:0;border-top:1px solid var(--border);overflow:visible}
@@ -1681,7 +1684,7 @@ window.addEventListener('keydown',e=>{
   {const a=UI(),t=e.target;if((e.ctrlKey||e.metaKey)&&/^[kf]$/i.test(e.key)&&a){e.preventDefault();e.stopPropagation();a.search();return}
     if(t.closest&&t.closest('.inkcfg'))return;
     if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')&&!((e.ctrlKey||e.metaKey)&&e.key==='Enter')){if(a&&a.field(e))e.preventDefault();e.stopPropagation();return}
-    if((e.key==='Enter'||e.key===' ')&&t.closest&&t.closest('button')){e.stopPropagation();return}}
+    if((e.key==='Enter'||e.key===' ')&&t.closest&&t.closest('button,summary')){e.stopPropagation();return}}
   e.stopPropagation();
   const k=e.key,ctrl=e.ctrlKey||e.metaKey;let h=true;
   // lettre réellement tapée (AZERTY : la touche Z a le code « KeyW ») ; repli sur le code physique si la touche ne donne pas de lettre
