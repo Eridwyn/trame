@@ -138,7 +138,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
 .inkov input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent-fill);flex:none}.inkprop input[type=range]{width:100%;accent-color:var(--accent-fill)}
 .inkprop .seg{display:flex}.inkprop .seg button{flex:1;padding:7px 4px}
 .inkprop .fr{display:flex;gap:5px}.inkov .mini{border-color:var(--border);padding:0 10px;color:var(--accent);font-size:13px;flex:none}
-.inkprop .ifr{display:grid;grid-template-columns:5fr 8fr 30px;gap:5px;margin-bottom:5px}.inkprop .ifr .mini{padding:0}.inkprop .ifr .in{padding:0 7px;font-size:13px}
+.inkprop .ifr{display:grid;grid-template-columns:5fr 8fr 30px;gap:5px;margin-bottom:5px}.inkprop .ifr .mini{padding:0}.inkprop .ifr .in{padding:0 7px;font-size:13px}.inkprop .ifr.one{grid-template-columns:5fr 9fr auto}.inkprop .ifr.eq{grid-template-columns:1fr 1fr 30px}.inkprop .ifr.one .mini{padding:0 7px}
 .inkprop .ifx{border:1px solid var(--border);border-radius:9px;padding:2px 10px 10px;margin:0 0 9px}.inkprop .ifx p{margin:8px 0 0}
 .inkov .lk{color:var(--accent);padding:6px 0;font-weight:500}.inkov .lk:hover{text-decoration:underline}.inkprop .back{margin-bottom:6px}
 .inkprop details{border-top:1px solid var(--border);margin-top:14px;padding-top:4px}.inkprop details+details{margin-top:4px}.inkprop summary{cursor:pointer;padding:7px 0;font-weight:500}
@@ -831,7 +831,7 @@ function centerOn(el){const b=bbox(el);view.ox=SW/2-((b.x+b.X)/2)*view.z;view.oy
    Le modèle réseau (interfaces, vérifications, étiquettes, config) est dans src/drawing/net (window.TrameNet). */
 const PF=[['name','Nom (hostname)','ex : SRV-AD01'],['gw','Passerelle par défaut','ex : 192.168.10.254'],['os','Système / modèle','ex : Windows Server 2022'],['role','Rôle / services','ex : AD DS, DNS, DHCP'],['note','Remarque','']];
 const IFV=[['ip','IP'],['mask','masque'],['vlan','VLAN'],['mac','MAC']]; // ce qu'on affiche des interfaces sous l'icône
-const IFK=['name','ip','mask','vlan','trunk','mac','desc'];
+const IFK=['name','ip','mask','vlan','trunk','mac','desc','dhcp','dns','native','voice','off','lag','vr','vip','vgrp','vprio'];
 const PDEF=['name','ip'];
 function propsOf(el){ // p = champs de l'équipement + ceux de sa 1re interface (pour les anciens usages)
   const p={...(el.p||{})},f=(el.ifs||[])[0];if(f)for(const k of ['ip','mask','vlan','mac'])if(f[k])p[k]=f[k];
@@ -1747,7 +1747,7 @@ function elSVG0(el){
   return '';
 }
 function toSVG(layer='all'){
-  relay(layer);computeVC();computeJumps();const {W,H}=doc,data={as:usedAssets(),v:1,W,H,u:U1(),bg:doc.bg,ix:doc.ix,iy:doc.iy,iw:doc.iw,ih:doc.ih,vc:doc.vc?1:undefined,lh:doc.lh&&doc.lh.length?doc.lh:undefined,la:doc.la||undefined,jmp:doc.jmp===0?0:undefined,gsz:undefined,nv:doc.nv||undefined,lk2:NL&&doc.lk2?doc.lk2:undefined,els:doc.els};
+  relay(layer);computeVC();computeJumps();const {W,H}=doc,data={as:usedAssets(),v:1,W,H,u:U1(),bg:doc.bg,ix:doc.ix,iy:doc.iy,iw:doc.iw,ih:doc.ih,vc:doc.vc?1:undefined,lh:doc.lh&&doc.lh.length?doc.lh:undefined,la:doc.la||undefined,jmp:doc.jmp===0?0:undefined,gsz:undefined,nv:doc.nv||undefined,lk2:NL&&doc.lk2?doc.lk2:undefined,tx:NL&&doc.tx?doc.tx:undefined,els:doc.els};
   const json=JSON.stringify(data,(k,v)=>k[0]==='_'?undefined:v);
   let s=`<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'><metadata id='inkdata'>${xmlEsc(json)}</metadata>`;
   if(doc.bg!=='none')s+=`<rect width='100%' height='100%' fill='#ffffff'/>`;
@@ -2063,7 +2063,7 @@ function aiBuild(spec,baseSrc){
       let ifs=(el.ifs||[]).map(f=>({...f}));
       if(Array.isArray(n.interfaces)){const old=ifs;ifs=n.interfaces.filter(x=>x&&typeof x==='object').map(x=>{const nm=String(x.nom||x.name||'').trim(),ip=String(x.ip||'').trim();
           const o=old.find(f=>(nm&&(f.name||'').toLowerCase()===nm.toLowerCase())||(ip&&f.ip===ip));let m=String(x.masque||x.mask||x.cidr||'').trim();if(/^\d{1,2}$/.test(m))m='/'+m;
-          return {id:o?o.id:window.TrameNet.newIfaceId(),name:nm,ip,mask:m,vlan:String(x.vlan==null?'':x.vlan),trunk:x.trunk===true?'tous':String(x.trunk||''),mac:String(x.mac||'')}});
+          return {...(o||{}),id:o?o.id:window.TrameNet.newIfaceId(),name:nm,ip,mask:m,vlan:String(x.vlan==null?'':x.vlan),trunk:x.trunk===true?'tous':String(x.trunk||''),mac:String(x.mac||'')}});
         if(!p.ip&&ifs[0]){p.ip=ifs[0].ip;p.mask=ifs[0].mask}}
       else if(p.ip||p.mask||p.vlan||p.mac){if(!ifs.length)ifs.push({id:window.TrameNet.newIfaceId()});for(const k of ['ip','mask','vlan','mac'])if(p[k])ifs[0][k]=p[k]}
       const pv=(el.pv&&!isNew?el.pv:['name','ip','mask']).filter(k=>p[k]);if(!pv.length)pv.push('name');

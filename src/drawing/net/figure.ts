@@ -13,6 +13,8 @@ export const noAddress = (s: string) => s.split('\n').map((l) => (l.search(IP) <
 
 /** retire du dessin ce qui n'est pas gardé ; vrai si l'image change (à redessiner) */
 export function reduce(doc: InkDoc, k: Keep, pdef: string[]): boolean {
+  // le texte tel qu'il a été tapé (commentaires compris) ne sort jamais de l'outil
+  delete doc.tx
   const seen = (n: InkEl, f: string) => (n.pv || pdef).includes(f)
   if (k.ip && k.port && k.role && (k.note || !doc.els.some((n) => isStamp(n) && n.p?.note && seen(n, 'note')))) return false
   const ports = new Map<string, InkEl>()
@@ -23,10 +25,12 @@ export function reduce(doc: InkDoc, k: Keep, pdef: string[]): boolean {
     if (p && !k.role) { delete p.role; delete p.os }
     if (p && !k.ip) { delete p.gw; delete p.ip; delete p.mask; delete p.mac }
     for (const f of n.ifs || []) {
-      if (!k.ip) { delete f.ip; delete f.mask; delete f.mac }
-      if (!k.port) delete f.name
+      if (!k.ip) for (const q of ['ip', 'mask', 'mac', 'dns', 'dhcp', 'vr', 'vip', 'vgrp', 'vprio'] as const) delete f[q]
+      if (!k.port) { delete f.name; delete f.lag }
       delete f.desc
     }
+    if (!k.ip) delete n.routes
+    if (!k.port) delete n.ssid
     // l'interface d'administration d'un switch ne sert plus à rien sans adresse
     if (!k.ip && isSwitch(n)) n.ifs = (n.ifs || []).filter((f) => !/^(vlan|lo)/i.test(f.name || ''))
     if (own) { const lb = stampLabel(n.p || {}, n.ifs || [], n.pv || pdef); if (lb) n.lb = lb; else delete n.lb } else if (!k.ip && n.lb) n.lb = noAddress(n.lb)

@@ -3,6 +3,7 @@ import { isHost, isStamp, isSwitch, type InkDoc, type InkEl } from './types'
 import { Graph, portLabel } from './graph'
 import { zoneText } from './look'
 import { maskBits } from './ip'
+import { VR_NAME, dnsList, groupOf, prioOf } from './extra'
 
 /** ce qu'on accepte d'envoyer avec un schéma */
 export interface Keep { ip: boolean; port: boolean; role: boolean; note: boolean }
@@ -15,19 +16,24 @@ export type Col = 'role' | 'zone' | 'ip' | 'port'
 export interface Fiche { id: string; name: string; type: string; rows: [string, string, Col][]; note?: string }
 
 export function ficheOf(g: Graph, n: InkEl, k: Keep = KEEP_ALL): Fiche {
-  const R: [string, string, Col][] = [], z = g.zone(n), F = n.ifs || [], one = isHost(n) && F.filter((f) => f.ip).length < 2
+  const R: [string, string, Col][] = [], z = g.zone(n), F = n.ifs || [], one = isHost(n) && F.filter((f) => f.ip || f.dhcp).length < 2
   if (k.role && n.p?.role) R.push(['Rôle', n.p.role, 'role'])
   if (k.role && n.p?.os) R.push(['Système', n.p.os, 'role'])
   if (z) R.push(['Zone', zoneText(z).name || (k.ip ? zoneText(z).net : 'Sans nom'), 'zone'])
   if (k.ip) {
-    for (const f of F) if (f.ip) { const b = maskBits(f.mask); R.push([one ? 'Adresse' : f.name || (isSwitch(n) ? 'Administration' : 'Adresse'), f.ip + (b == null ? '' : '/' + b), 'ip']) }
+    for (const f of F) if (f.ip || f.dhcp) { const b = maskBits(f.mask); R.push([one ? 'Adresse' : f.name || (isSwitch(n) ? 'Administration' : 'Adresse'), f.ip ? f.ip + (b == null ? '' : '/' + b) + (f.dhcp ? ' (DHCP)' : '') : 'par DHCP', 'ip']) }
+    for (const f of F) if (f.vr && f.vip) R.push([VR_NAME[f.vr] || 'Secours', `${f.vip}, groupe ${groupOf(f)}, priorité ${prioOf(f)}`, 'ip'])
     if (n.p?.gw) R.push(['Passerelle', n.p.gw, 'ip'])
+    const dns = [...new Set(F.flatMap((f) => dnsList(f.dns)))]
+    if (dns.length) R.push(['DNS', dns.join(', '), 'ip'])
+    for (const r of n.routes || []) R.push(['Route', `${r.net} via ${r.via}`, 'ip'])
     for (const f of F) if (f.mac) R.push(['MAC' + (one || !f.name ? '' : ' ' + f.name), f.mac, 'ip'])
   }
   if (k.port) for (const l of g.linksOf(n)) {
-    const f = g.portOf(l, n), v = l.trunk ? 'trunk' : f?.vlan ? 'VLAN ' + String(f.vlan).replace(/^\D+/, '') : ''
+    const f = g.portOf(l, n), v = [l.trunk ? 'trunk' : f?.vlan ? 'VLAN ' + String(f.vlan).replace(/^\D+/, '') : '', l.trunk && f?.native ? 'natif ' + f.native : '', !l.trunk && f?.voice ? 'voix ' + f.voice : '', l.c.cb === 'lacp' ? 'LACP' : '', f?.off ? 'éteint' : ''].filter(Boolean).join(', ')
     R.push([portLabel(l, l.a === n ? 'a' : 'b') || 'Câble', `vers ${g.name(g.other(l, n))}${v ? `, ${v}` : ''}`, 'port'])
   }
+  if (k.port) for (const s of n.ssid || []) R.push(['Wi-Fi', s.name + (s.vlan ? `, VLAN ${s.vlan}` : ''), 'port'])
   return { id: n.id!, name: g.name(n), type: g.kindName(n.k), rows: R, ...(k.note && n.p?.note ? { note: n.p.note } : {}) }
 }
 export const fichesOf = (doc: InkDoc, kind: (k?: string) => string, k: Keep = KEEP_ALL, show: (e: InkEl) => boolean = () => true): Fiche[] => { const g = new Graph(doc, kind); return g.nodes.filter((n) => n.id && isStamp(n) && show(n)).map((n) => ficheOf(g, n, k)) }

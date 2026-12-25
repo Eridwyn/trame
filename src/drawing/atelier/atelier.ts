@@ -401,8 +401,11 @@ export class Atelier {
     const g = this.graph(), a = w === 1 ? 'a1' : 'a2', i = w === 1 ? 'i1' : 'i2', l = w === 1 ? 'l1' : 'l2', from = g.byId.get(c[a] || ''), other = g.byId.get((w === 1 ? c.a2 : c.a1) || '')
     // le port libéré d'un switch disparaît avec son câble, s'il ne portait rien d'autre
     if (from && isSwitch(from) && c[i]) from.ifs = (from.ifs || []).filter((f) => f.id !== c[i] || f.ip || f.desc || f.mac)
+    const cur = isSwitch(from) ? g.iface(from!, c[i]) : undefined
     c[a] = this.E.nid(to); delete c[i]; delete c[l]
-    const f = other && portFor(this.graph(), to, other, c.cb === 'trunk')
+    const f = other && portFor(this.graph(), to, other, c.cb === 'trunk' || !!cur?.trunk)
+    // le nouveau port reprend les réglages de l'ancien : VLAN, trunk, voix, natif
+    if (f && cur && !cur.ip && isSwitch(to)) for (const k of ['vlan', 'trunk', 'voice', 'native'] as const) if (cur[k]) f[k] = cur[k]; else if (cur.vlan || cur.trunk) delete f[k]
     if (f) { c[i] = f.id; c[l] = f.name }
     this.relabel()
   }
@@ -416,11 +419,14 @@ export class Atelier {
     m.p = { ...m.p, name: nm() }
     delete m.p.note; delete m.pin; delete m.g; delete m.nl
     const g = this.graph(), host = isHost(n), sw = g.linksOf(n).map((l) => ({ o: g.other(l, n), cb: l.c.cb })).find((x) => isSwitch(x.o))
-    m.ifs = host ? (n.ifs || []).slice(0, 1).map((f) => ({ id: 'if' + Math.random().toString(36).slice(2, 10), ...(f.name ? { name: f.name } : {}) })) : []
+    // la copie garde ses cartes, ses ports et leurs réglages ; jamais les adresses, qui seraient en double
+    m.ifs = (n.ifs || []).filter((f) => host || f.name).map((f) => { const q = { ...f, id: 'if' + Math.random().toString(36).slice(2, 10) }; for (const k of ['ip', 'mask', 'mac', 'vr', 'vip', 'vgrp', 'vprio', 'desc', 'off', 'lag'] as const) delete q[k]; return q })
+    if (!m.ifs.length) delete m.ifs
+    if (!host) { delete m.routes; delete m.p.gw }
     m.x = n.x! + (E.bbox(n).X - E.bbox(n).x) + 16 * u
     this.change(() => {
       this.doc.els.push(m)
-      if (host) { newAddress(this.graph(), m, g.zone(n)); if (sw) { const c = connect(this.doc, E.kname, sw.o.id!, m.id!, sw.cb); const p = g.linksOf(n).find((l) => g.other(l, n) === sw.o); const f = c && p && g.portOf(p, sw.o), nf = c && sw.o.ifs?.find((x) => x.id === c.i1); if (f?.vlan && nf) nf.vlan = f.vlan } }
+      if (host) { if (!m.ifs?.some((f) => f.dhcp)) newAddress(this.graph(), m, g.zone(n)); if (sw) { const c = connect(this.doc, E.kname, sw.o.id!, m.id!, sw.cb); const p = g.linksOf(n).find((l) => g.other(l, n) === sw.o); const f = c && p && g.portOf(p, sw.o), nf = c && sw.o.ifs?.find((x) => x.id === c.i1); if (nf && f) for (const k of ['vlan', 'voice'] as const) if (f[k] && !nf.trunk) nf[k] = f[k] } }
       this.freeSpot(m)
       E.sel = [m]
     }, { fresh: new Set([m.id]) })

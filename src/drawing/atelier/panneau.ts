@@ -5,14 +5,20 @@ import { setTrunk, type Issue } from '../net/issues'
 import { newAddress } from '../net/fix'
 import { newIfaceId } from '../net/migrate'
 import { ipNum, maskBits } from '../net/ip'
-import { portLabel, vlanNum } from '../net/graph'
+import { carriesData, portLabel, vlanNum, type Graph } from '../net/graph'
+import { allVlans, groupOf, netParse, netText } from '../net/extra'
 import { Sim } from '../net/sim'
 import { press } from './moteur'
 import type { Atelier } from './atelier'
 
-const PLAIN = 'Calculé à partir du schéma seul. Pas pris en compte : pare-feu et ACL, routes entre plusieurs routeurs, NAT, DHCP, Spanning Tree.'
-const SHOW: [string, string][] = [['gw', 'Passerelle'], ['role', 'Rôle'], ['os', 'Système'], ['mac', 'Adresse MAC'], ['note', 'Remarque']]
-const SHOW_OLD: [string, string][] = [['name', 'Nom'], ['ip', 'Adresses IP'], ['mask', 'Masque'], ['vlan', 'VLAN'], ...SHOW]
+const PLAIN = 'Calculé à partir du schéma seul. Pas pris en compte : pare-feu et ACL, routage dynamique, NAT, Spanning Tree.'
+const SHOW: [string, string][] = [['gw', 'Passerelle'], ['role', 'Rôle'], ['os', 'Système'], ['dns', 'DNS'], ['routes', 'Routes'], ['mac', 'Adresse MAC'], ['note', 'Remarque']]
+const SHOW_OLD: [string, string][] = [['name', 'Nom'], ['ip', 'Adresses IP'], ['mask', 'Masque'], ['vlan', 'VLAN'], ...SHOW.filter(([k]) => k !== 'dns' && k !== 'routes')]
+/**
+ * Champs lus une fois finis, jamais à chaque frappe : « Gi0/24 » passe par « Gi0/2 », qui est peut-être le port d'un autre,
+ * et « 192 » a l'air d'un VLAN tant que l'adresse n'est pas entière.
+ */
+const LATE = ['pa', 'pb', 'iv', 'rnet', 'rvia', 'allow', 'sname', 'svlan']
 const SIZES: Record<string, [number, string][]> = { ink: [[2, 'Fin'], [3, 'Moyen'], [6, 'Épais']], hl: [[10, 'Fin'], [16, 'Moyen'], [28, 'Large']], text: [[4, 'Petit'], [6, 'Moyen'], [11, 'Grand']], eraser: [[8, 'Petite'], [14, 'Moyenne'], [30, 'Grande']] }
 
 export class Panneau {
@@ -24,11 +30,12 @@ export class Panneau {
   private hold = false
   private open = new Set<string>()
   private fixes: Issue[] = []
+  private wait: HTMLInputElement | null = null
 
   constructor(private at: Atelier, private el: HTMLElement) {
     el.addEventListener('pointerdown', () => { this.down = true; addEventListener('pointerup', () => setTimeout(() => { this.down = false; this.refresh() }, 0), { once: true }) })
     el.addEventListener('focusin', (e) => { if (this.live(e.target)) { this.at.settle(); this.before ??= this.at.E.snap() } })
-    el.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; if (this.live(t)) { this.type(t); this.at.E.render() } })
+    el.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; if (!this.live(t)) return; if (LATE.includes(t.dataset.f!)) { this.wait = t; return } this.type(t); this.at.E.render() })
     el.addEventListener('change', (e) => this.changed(e.target as HTMLInputElement))
     el.addEventListener('focusout', (e) => { if (this.live(e.target)) setTimeout(() => { if (!this.live(document.activeElement)) { this.flush(); this.refresh() } }, 0) })
     el.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) this.click(b) })
@@ -39,7 +46,9 @@ export class Panneau {
 
   /** enregistre ce qui vient d'être tapé */
   flush(tidy = true) {
-    const b = this.before
+    const b = this.before, w = this.wait
+    this.wait = null
+    if (w && b != null) { this.type(w); this.at.E.render() }
     this.before = null
     if (b == null) return
     this.at.relabel()
@@ -94,32 +103,55 @@ export class Panneau {
   }
 
   private node(n: InkEl) {
-    const { E, at } = this, e = E.esc, p = n.p || {}, F = n.ifs || [], g = at.graph(), one = isHost(n) && F.length < 2, f = F[0], pv = n.pv || E.PDEF
-    const free = (i: string) => `<button type="button" class="mini" data-free="${e(i)}" title="Prochaine adresse libre du réseau">Libre</button>`, addr = (x?: Iface) => (x?.ip ? x.ip + (maskBits(x.mask) == null ? '' : '/' + maskBits(x.mask)) : '')
+    const { E, at } = this, e = E.esc, p = n.p || {}, F = n.ifs || [], g = at.graph(), host = isHost(n), one = host && F.length < 2, pv = n.pv || E.PDEF, rt = isRouter(n), out = isOutside(n)
     let h = `<h2>${e(E.kname(n.k))}</h2>${this.f('name', 'Nom', p.name || (F.length || n.p ? '' : g.name(n) === E.kname(n.k) ? '' : g.name(n)), { ph: 'SRV-AD01' })}`
-    if (isOutside(n)) h += ''
-    else if (one) h += this.f('ip', 'Adresse IP', addr(f), { ph: '192.168.10.11/24', after: free(f?.id || '') }) + this.f('gw', 'Passerelle', p.gw || '', { ph: '192.168.10.254' })
-    if (!one && !isOutside(n)) {
-      h += '<div class="lab">Interfaces</div>' + F.map((x) => {
-        const l = g.linksOf(n).find((q) => g.portOf(q, n) === x), port = isSwitch(n) && !x.ip, v = port ? (x.trunk ? 'trunk ' + (/tous|all/i.test(x.trunk) ? '' : x.trunk) : vlanNum(x.vlan) ? 'VLAN ' + vlanNum(x.vlan) : '') : addr(x), k = 'if-' + x.id
-        return `<div class="ifr"><input class="in" id="pf-in${e(x.id)}" data-f="in" data-i="${e(x.id)}" value="${e(x.name || '')}" aria-label="Interface" placeholder="Gi0/1" spellcheck="false"><input class="in" id="pf-iv${e(x.id)}" data-f="iv" data-i="${e(x.id)}" value="${e(v.trim())}" aria-label="${port ? 'VLAN ou adresse' : 'Adresse'}" placeholder="${isSwitch(n) ? 'VLAN 10' : '192.168.10.254/24'}" spellcheck="false"><button type="button" class="mini" data-more="${e(k)}" aria-expanded="${this.open.has(k)}" aria-label="Détails de l'interface" title="Détails">…</button></div>` +
-          (this.open.has(k) ? `<div class="ifx">${l ? `<p>Branchée vers ${e(g.name(g.other(l, n)))}</p>` : ''}${isRouter(n) ? this.f('vlan', 'VLAN', x.vlan || '', { id: x.id, ph: '10' }) : ''}${this.f('mac', 'Adresse MAC', x.mac || '', { id: x.id })}${this.f('desc', 'Description', x.desc || '', { id: x.id })}<button type="button" class="lk" data-ifdel="${e(x.id)}">Retirer cette interface</button></div>` : '')
-      }).join('') + '<button type="button" class="opt full" data-ifadd="1">Ajouter une interface</button>'
-      if (!isRouter(n)) h += this.f('gw', 'Passerelle', p.gw || '')
+    if (!out) {
+      // une machine a toujours au moins une carte réseau, même tant qu'on n'a rien écrit dessus
+      h += `<div class="lab">${host ? (one ? 'Carte réseau' : 'Cartes réseau') : 'Interfaces'}</div>` + (one && !F.length ? [{ id: '' } as Iface] : F).map((x) => this.card(n, x, one, g)).join('')
+      if (one) h += this.cardMore(n, F[0] || { id: '' }, true)
+      h += `<button type="button" class="opt full" data-ifadd="1">${host ? 'Ajouter une carte réseau' : 'Ajouter une interface'}</button>`
+      h += this.f('gw', rt ? 'Passerelle par défaut' : 'Passerelle', p.gw || '', { ph: one && F[0]?.dhcp ? 'donnée par le DHCP' : '192.168.10.254' })
+      if (rt || n.routes?.length || this.open.has('route')) h += this.rows('Routes', [...(n.routes || []).map((r) => [r.net, r.via]), ...(this.open.has('route') || !rt ? [['', '']] : [])], 'rnet', 'rvia', ['Réseau à joindre', 'Routeur suivant'], ['192.168.20.0/24', '10.0.0.2'], 'routedel') + '<button type="button" class="opt full" data-rowadd="route">Ajouter une route</button>'
+      if (n.k === 'ap') h += this.rows('Réseaux Wi-Fi', [...(n.ssid || []).map((q) => [q.name, q.vlan || '']), ...(this.open.has('ssid') || !n.ssid?.length ? [['', '']] : [])], 'sname', 'svlan', ['Nom du réseau Wi-Fi', 'VLAN'], ['Wifi Invités', 'VLAN 30'], 'ssiddel') + '<button type="button" class="opt full" data-rowadd="ssid">Ajouter un réseau Wi-Fi</button>'
     }
     const Z = at.zoneNames(), z = g.zone(n)
     if (Z.length && !isOutside(n)) h += `<label for="pf-zone">Zone</label><select class="in" id="pf-zone" data-c="zone"><option value="">Aucune</option>${Z.map((q) => `<option value="${e(q.z.id!)}"${q.z === z ? ' selected' : ''}>${e(q.name)}</option>`).join('')}</select>`
     if (!isOutside(n)) h += this.f('role', 'Rôle', p.role || '', { ph: 'AD DS, DNS, DHCP' })
     h += this.f('note', 'Remarque, pour toi seul', p.note || '')
     if (n.ns) h += `<label class="ck gap"><input type="checkbox" data-c="pin"${n.pin ? ' checked' : ''}>Garder ici quand je range</label>`
-    const more = (one && f ? this.f('in', 'Nom de l\'interface', f.name || '', { id: f.id, ph: 'eth0' }) + this.f('mac', 'Adresse MAC', f.mac || '', { id: f.id }) + this.f('vlan', 'VLAN', f.vlan || '', { id: f.id }) : '') + (one ? '<button type="button" class="lk" data-ifadd="1">Ajouter une carte réseau</button>' : '') +
-      this.f('os', 'Système, modèle', p.os || '', { ph: 'Windows Server 2022' }) +
+    const more = this.f('os', 'Système, modèle', p.os || '', { ph: 'Windows Server 2022' }) +
       `<label for="pf-nl">Note liée</label><select class="in" id="pf-nl" data-c="nl">${E.noteOpts(String(n.nl || ''))}</select>${n.nl ? '<button type="button" class="lk" data-nl="1">Ouvrir la note liée</button>' : ''}`
     h += this.fold('det', 'Plus de détails', more)
     h += this.fold('show', 'Écrire aussi sur le schéma', (n.ns ? SHOW : SHOW_OLD).map(([k, s]) => `<label class="ck"><input type="checkbox" data-c="pv" value="${k}"${pv.includes(k) ? ' checked' : ''}>${s}</label>`).join(''))
     h += this.fold('col', 'Couleur de l\'icône', this.colors(E.INK_COLORS.filter((c) => c !== '#ffffff'), n.c || '', 'ec'))
     if (!isOutside(n)) h += '<button type="button" class="opt full" data-cfg="1">Générer sa configuration</button>'
     return h + this.arrange(n) + this.acts(true)
+  }
+  /** une carte réseau, ou un port : son nom, puis son adresse (ou son VLAN) */
+  private card(n: InkEl, x: Iface, one: boolean, g: Graph) {
+    const e = this.E.esc, sw = isSwitch(n), port = sw && !x.ip && !x.dhcp && !/^(vlan|lo)/i.test(x.name || ''), addr = x.ip ? x.ip + (maskBits(x.mask) == null ? '' : '/' + maskBits(x.mask)) : '', k = 'if-' + x.id, on = !one && this.open.has(k)
+    const v = port ? [x.trunk ? 'trunk ' + (allVlans(x.trunk) ? '' : x.trunk) : vlanNum(x.vlan) ? 'VLAN ' + vlanNum(x.vlan) : '', x.trunk && x.native ? 'natif ' + x.native : '', !x.trunk && x.voice ? 'voix ' + x.voice : ''].filter(Boolean).join(' ') : addr
+    const ph = x.dhcp ? 'donnée par le DHCP' : port ? 'VLAN 10' : isHost(n) ? '192.168.10.11/24' : '192.168.10.254/24'
+    return `<div class="ifr${one ? ' one' : ''}"><input class="in" id="pf-in${e(x.id)}" data-f="in" data-i="${e(x.id)}" value="${e(x.name || '')}" aria-label="Nom de l'interface" placeholder="${isHost(n) ? 'eth0' : 'Gi0/1'}" spellcheck="false"><input class="in" id="${one ? 'pf-ip' : 'pf-iv' + e(x.id)}" data-f="${one ? 'ip' : 'iv'}" data-i="${e(x.id)}" value="${e(v.replace(/ {2,}/g, ' ').trim())}" aria-label="${one ? 'Adresse IP' : port ? 'VLAN ou adresse' : 'Adresse'}" placeholder="${ph}" spellcheck="false">` +
+      (one ? `<button type="button" class="mini" data-free="${e(x.id)}" title="Prochaine adresse libre du réseau">Libre</button></div>` : `<button type="button" class="mini" data-more="${e(k)}" aria-expanded="${on}" aria-label="Détails de l'interface" title="Détails">…</button></div>${on ? `<div class="ifx">${this.cardMore(n, x, false, g)}</div>` : ''}`)
+  }
+  /** le reste d'une carte : DHCP, DNS, VLAN, passerelle de secours, port éteint… */
+  private cardMore(n: InkEl, x: Iface, one: boolean, g?: Graph): string {
+    const e = this.E.esc, id = x.id, host = isHost(n), rt = isRouter(n), sw = isSwitch(n), svi = /^(vlan|lo)/i.test(x.name || ''), l = g?.linksOf(n).find((q) => g.portOf(q, n) === x), port = sw && !x.ip && !x.dhcp && !svi
+    const ck = (k: string, on: boolean, s: string) => `<label class="ck"><input type="checkbox" data-c="${k}" data-i="${e(id)}"${on ? ' checked' : ''}>${s}</label>`
+    let h = l ? `<p>Branchée vers ${e(g!.name(g!.other(l, n)))}</p>` : ''
+    if (!port) h += ck('dhcp', !!x.dhcp, 'Adresse donnée par le DHCP')
+    if (host || rt || x.dns) h += port ? '' : this.f('dns', 'Serveurs DNS', x.dns || '', { id, ph: '192.168.10.1, 9.9.9.9' })
+    const fine = (host || rt ? (port ? '' : this.f('vlan', 'VLAN', x.vlan || '', { id, ph: '10' })) : '') + (port ? this.f('voice', 'VLAN voix (téléphones)', x.voice || '', { id, ph: '20' }) + (x.trunk ? this.f('native', 'VLAN natif', x.native || '', { id, ph: '1' }) : '') : '') +
+      (rt && !port ? `<label for="pf-vr${e(id)}">Passerelle de secours</label><select class="in" id="pf-vr${e(id)}" data-c="vr" data-i="${e(id)}">${[['', 'Aucune'], ['hsrp', 'HSRP'], ['vrrp', 'VRRP']].map(([v, s]) => `<option value="${v}"${v === (x.vr || '') ? ' selected' : ''}>${s}</option>`).join('')}</select>${x.vr ? this.f('vip', 'Adresse partagée', x.vip || '', { id, ph: '192.168.10.254' }) + this.f('vprio', 'Priorité (le plus haut répond)', x.vprio || '', { id, ph: '100' }) + this.f('vgrp', 'Groupe', x.vgrp || '', { id, ph: groupOf(x) }) : ''}` : '') +
+      this.f('mac', 'Adresse MAC', x.mac || '', { id }) + this.f('desc', 'Description', x.desc || '', { id }) + ck('off', !!x.off, host ? 'Carte éteinte' : 'Port éteint (shutdown)')
+    if (one) return h + this.fold('card', 'Plus sur cette carte', fine)
+    return h + fine + `<button type="button" class="lk" data-ifdel="${e(id)}">Retirer cette ${host ? 'carte' : 'interface'}</button>`
+  }
+  /** liste à deux colonnes : routes, réseaux Wi-Fi */
+  private rows(title: string, L: string[][], a: string, b: string, names: string[], ph: string[], del: string) {
+    const e = this.E.esc
+    return `<div class="lab">${title}</div>` + L.map((r, i) => `<div class="ifr eq"><input class="in" id="pf-${a}${i}" data-f="${a}" data-i="${i}" value="${e(r[0])}" aria-label="${names[0]}" placeholder="${ph[0]}" spellcheck="false"><input class="in" id="pf-${b}${i}" data-f="${b}" data-i="${i}" value="${e(r[1])}" aria-label="${names[1]}" placeholder="${ph[1]}" spellcheck="false"><button type="button" class="mini" data-rowdel="${del}" data-i="${i}" aria-label="Retirer" title="Retirer">✕</button></div>`).join('')
   }
   private arrange(n?: InkEl) {
     const E = this.E, B = (a: string, s: string) => `<button type="button" class="opt" data-s="${a}">${s}</button>`
@@ -131,8 +163,10 @@ export class Panneau {
     let h = `<h2>Liaison</h2><p>${e(nm(a))} vers ${e(nm(b))}</p><div class="lab">Type</div><div class="grid2">${Object.entries(CABLE_LOOK).map(([k, s]) => `<button type="button" class="opt" data-cb="${k}" aria-pressed="${k === c.cb}"><i style="border-color:${c.ns ? s.c : E.CABLES[k]?.c || s.c};${s.d ? 'border-top-style:dashed' : ''}"></i>${s.n}</button>`).join('')}</div>`
     if (a && isStamp(a)) h += this.f('pa', 'Port côté ' + e(nm(a)), l ? portLabel(l, 'a') : c.l1 || '', { ph: isSwitch(a) ? 'Fa0/1' : 'eth0' })
     if (b && isStamp(b)) h += this.f('pb', 'Port côté ' + e(nm(b)), l ? portLabel(l, 'b') : c.l2 || '', { ph: isSwitch(b) ? 'Fa0/1' : 'eth0' })
-    if (l?.trunk) h += this.f('allow', 'VLAN autorisés (vide : tous)', g.allowed(l), { ph: '10,20,30' })
-    else if (l && [l.fa, l.fb].some((f, i) => f && isSwitch(i ? l.b : l.a))) { const f = isSwitch(l.a) && l.fa ? l.fa : l.fb!; h += this.f('acc', 'VLAN du port', vlanNum(f.vlan), { ph: '10' }) }
+    if (l && carriesData(l) && (isSwitch(l.a) || isSwitch(l.b))) h += `<label class="ck gap"><input type="checkbox" data-c="trunk"${l.trunk ? ' checked' : ''}>Trunk : plusieurs VLAN sur ce câble</label>`
+    if (l?.trunk) h += this.f('allow', 'VLAN autorisés (vide : tous)', g.allowed(l), { ph: '10,20,30' }) + (l.fa?.trunk || l.fb?.trunk ? this.f('nat', 'VLAN natif', [l.fa, l.fb].map((f) => vlanNum(f?.native)).find(Boolean) || '', { ph: '1' }) : '')
+    else if (l && [l.fa, l.fb].some((f, i) => f && isSwitch(i ? l.b : l.a))) { const f = isSwitch(l.a) && l.fa ? l.fa : l.fb!; h += this.f('acc', 'VLAN du port', vlanNum(f.vlan), { ph: '10' }) + ([l.a, l.b].some((n) => n.k === 'ipphone') || f.voice ? this.f('voi', 'VLAN voix', vlanNum(f.voice), { ph: '20' }) : '') }
+    if (l) h += ([['a', l.a, l.fa], ['b', l.b, l.fb]] as const).map(([q, n, f]) => (f && (isSwitch(n) || isRouter(n) || f.off) ? `<label class="ck"><input type="checkbox" data-c="off${q}"${f.off ? ' checked' : ''}>Port éteint côté ${e(g.name(n))}</label>` : '')).join('')
     h += this.f('lm', 'Texte sur le câble', c.lm || '', { ph: '10 Gb/s' })
     const o = l && [l.a, l.b].find((n) => isHost(n) && !g.zone(n)), Z = at.zoneNames()
     if (o && Z.length) h += `<div class="lab">Dans quelle zone mettre ${e(g.name(o))} ?</div><div class="chips">${Z.map((q) => `<button type="button" data-vz="${e(q.z.id!)}">${e(q.name)}</button>`).join('')}</div>`
@@ -245,13 +279,19 @@ export class Panneau {
     if (!n) return
     const p = (key: 'name' | 'gw' | 'os' | 'role' | 'note') => { const q = { ...(n.p || {}) }; if (s) q[key] = s; else delete q[key]; n.p = q }
     if (isStamp(n) && !n.pv) n.pv = E.PDEF.slice()
-    const f = (n.ifs || []).find((x) => x.id === t.dataset.i), put = (q: Iface, a: 'name' | 'mac' | 'desc' | 'vlan') => { if (s) q[a] = s; else delete q[a] }
+    // la première carte d'une machine n'existe dans le dessin qu'à partir du moment où on y écrit quelque chose
+    if (t.dataset.i === '' && ['in', 'mac', 'desc', 'vlan', 'dns'].includes(k) && !n.ifs?.length) { if (!s) return; n.ifs = [{ id: newIfaceId() }]; this.adopt(n.ifs[0].id) }
+    const f = (n.ifs || []).find((x) => x.id === t.dataset.i), put = (q: Iface, a: 'name' | 'mac' | 'desc' | 'vlan' | 'dns' | 'voice' | 'native' | 'vip' | 'vprio' | 'vgrp') => { if (s) q[a] = s; else delete q[a] }
     switch (k) {
       case 'name': case 'gw': case 'os': case 'role': case 'note': p(k); break
-      case 'ip': { let q = n.ifs?.[0]; if (!q) { if (!s) break; q = { id: newIfaceId() }; n.ifs = [q] } setAddr(q, s); break }
+      case 'ip': { let q = n.ifs?.[0]; if (!q) { if (!s) break; q = { id: newIfaceId() }; n.ifs = [q]; this.adopt(q.id) } setAddr(q, s); if (s) delete q.dhcp; break }
       case 'in': if (f) put(f, 'name'); break
-      case 'mac': case 'desc': case 'vlan': if (f) put(f, k); break
-      case 'iv': if (f) { const m = /^(?:vlan\s*)?(\d{1,4})$/i.exec(s), tr = /^trunk\s*(.*)$/i.exec(s); if (isSwitch(n) && (m || tr)) { delete f.ip; delete f.mask; if (m) { f.vlan = m[1]; delete f.trunk } else { f.trunk = tr![1].trim() || 'tous'; delete f.vlan } } else if (isSwitch(n) && !s) { if (f.ip) { delete f.ip; delete f.mask } else { delete f.vlan; delete f.trunk } } else if (!isSwitch(n) || ipNum(s.split('/')[0]) != null) setAddr(f, s) } break
+      case 'mac': case 'desc': case 'vlan': case 'dns': case 'voice': case 'native': case 'vip': case 'vprio': case 'vgrp': if (f) put(f, k); break
+      case 'nat': { const l = at.graph().links.find((x) => x.c === n); for (const q of l ? [l.fa, l.fb] : []) if (q?.trunk) { if (vlanNum(s)) q.native = vlanNum(s); else delete q.native } break }
+      case 'voi': { const l = at.graph().links.find((x) => x.c === n); for (const [m, q] of l ? ([[l.a, l.fa], [l.b, l.fb]] as const) : []) if (q && isSwitch(m)) { if (vlanNum(s)) q.voice = vlanNum(s); else delete q.voice } break }
+      case 'rnet': case 'rvia': { const L = [...(n.routes || [])], i = +t.dataset.i!, q = { ...(L[i] || { net: '', via: '' }) }, w = netParse(s); q[k === 'rnet' ? 'net' : 'via'] = k === 'rnet' && w && /[/\s]/.test(s) ? netText(w.net, w.bits) : s; L[i] = q; const M = L.filter((x) => x.net || x.via); if (M.length) n.routes = M; else delete n.routes; if (q.net && q.via) this.open.delete('route'); break }
+      case 'sname': case 'svlan': { const L = [...(n.ssid || [])], i = +t.dataset.i!, q = { ...(L[i] || { name: '' }) }; if (k === 'sname') q.name = s; else if (vlanNum(s)) q.vlan = vlanNum(s); else delete q.vlan; L[i] = q; const M = L.filter((x) => x.name || x.vlan); if (M.length) n.ssid = M; else delete n.ssid; if (q.name) this.open.delete('ssid'); break }
+      case 'iv': if (f) this.port1(n, f, s); break
       case 'pa': case 'pb': if (n.a1 || n.a2) this.port(n, k === 'pa' ? 1 : 2, s); break
       case 'allow': { const l = at.graph().links.find((x) => x.c === n); if (l) { for (const q of [l.fa, l.fb]) if (q?.trunk) q.trunk = s || 'tous'; if (![l.fa, l.fb].some((q) => q?.trunk)) setTrunk(l, s || 'tous') } break }
       case 'acc': { const l = at.graph().links.find((x) => x.c === n); if (l) for (const [m, q] of [[l.a, l.fa], [l.b, l.fb]] as const) if (q && isSwitch(m)) { if (vlanNum(s)) q.vlan = vlanNum(s); else delete q.vlan } break }
@@ -263,6 +303,23 @@ export class Panneau {
     at.relabel()
     E.inval(n)
   }
+  /** « VLAN 10 voix 20 », « trunk 10,20 natif 99 », ou une adresse, dans le champ d'une interface */
+  private port1(n: InkEl, f: Iface, s: string) {
+    if (isSwitch(n)) {
+      const m = /^(?:vlan\s*)?(\d{1,4})(?:\s+voix\s*(\d{1,4}))?$/i.exec(s), tr = /^trunk\s*([\d\s,;.-]*?|tous)(?:\s*natif\s*(\d{1,4}))?$/i.exec(s)
+      if (m || tr || !s) {
+        const had = !!f.ip
+        for (const k of ['ip', 'mask'] as const) delete f[k]
+        if (m) { f.vlan = m[1]; delete f.trunk; delete f.native; if (m[2]) f.voice = m[2]; else delete f.voice } else if (tr) { f.trunk = tr[1].trim().replace(/\.\./g, '-').replace(/[\s;]+/g, ',') || 'tous'; delete f.vlan; delete f.voice; if (tr[2]) f.native = tr[2]; else delete f.native } else if (!had) for (const k of ['vlan', 'trunk', 'voice', 'native'] as const) delete f[k]
+        return
+      }
+      if (ipNum(s.split(/[/\s]/)[0]) == null) { this.E.toast('Écris « VLAN 10 », « trunk 10,20 », ou une adresse entière comme 192.168.10.2/24.'); return }
+    }
+    setAddr(f, s)
+    if (s) delete f.dhcp
+  }
+  /** les champs de la première carte parlent maintenant de l'interface qui vient d'être créée */
+  private adopt(id: string) { this.el.querySelectorAll<HTMLElement>('[data-i=""]').forEach((x) => { x.dataset.i = id }) }
   /** nom du port d'un bout de câble : prend l'interface de ce nom, ou renomme celle qui est branchée */
   private port(c: InkEl, w: 1 | 2, s: string) {
     const n = this.at.doc.els.find((e) => e.id === (w === 1 ? c.a1 : c.a2)), i = w === 1 ? 'i1' : 'i2', l = w === 1 ? 'l1' : 'l2'
@@ -283,6 +340,19 @@ export class Panneau {
     if (!k) return
     if (k === 'zone' && n) at.putInZone([n], t.value)
     else if (k === 'gzone' && t.value) at.putInZone(E.sel.filter((x) => isHost(x)), t.value)
+    else if (n && ['dhcp', 'off', 'vr'].includes(k)) {
+      at.change(() => {
+        if (!n.ifs?.length) n.ifs = [{ id: newIfaceId() }]
+        const f = n.ifs.find((x) => x.id === t.dataset.i) || n.ifs[0]
+        if (k === 'vr') { if (t.value) f.vr = t.value; else for (const q of ['vr', 'vip', 'vprio', 'vgrp'] as const) delete f[q] } else if (t.checked) { f[k as 'dhcp' | 'off'] = '1'; if (k === 'dhcp') { delete f.ip; delete f.mask } } else delete f[k as 'dhcp' | 'off']
+      }, { tidy: false })
+      this.last = ' '; this.refresh()
+    } else if (n && (k === 'offa' || k === 'offb')) at.change(() => { const l = at.graph().links.find((x) => x.c === n), f = l && (k === 'offa' ? l.fa : l.fb); if (f) { if (t.checked) f.off = '1'; else delete f.off } }, { tidy: false })
+    else if (n && k === 'trunk') at.change(() => {
+      const l = at.graph().links.find((x) => x.c === n)
+      if (l && t.checked) setTrunk(l, 'tous')
+      else if (l) { for (const f of [l.fa, l.fb]) if (f) { delete f.trunk; delete f.native } if (n.cb === 'trunk') n.cb = 'eth' }
+    }, { tidy: false })
     else if (k === 'pin' && n) at.change(() => { if (t.checked) n.pin = 1; else delete n.pin }, { tidy: !t.checked })
     else if (k === 'pv' && n) at.change(() => { const s = new Set(n.pv || E.PDEF); if (t.checked) s.add(t.value); else s.delete(t.value); n.pv = [...s] })
     else if (k === 'nl' && n) at.change(() => { if (t.value) n.nl = t.value; else delete n.nl }, { tidy: false })
@@ -304,10 +374,17 @@ export class Panneau {
     if (d.fx) { const i = this.fixes[+d.fx]; if (i) at.fix(i); return }
     if (d.all) { at.fixEverything(); return }
     if (d.go) { const e = at.scene.el(d.go); if (e) { at.scene.focus = d.go; E.centerOn(e); at.scene.changed() } return }
-    if (d.free != null && n) { at.change(() => { const f = n.ifs?.find((x) => x.id === d.free) || n.ifs?.[0]; if (newAddress(at.graph(), n, undefined, f)) return; const q = f || { id: newIfaceId() }, a = E.freeFor(n, q); if (!a) { E.toast('Donne d\'abord un réseau : mets l\'équipement dans une zone.'); return } q.ip = a.ip; q.mask = a.mask; if (!f) n.ifs = [q] }, { tidy: false }); return }
+    if (d.free != null && n) { at.change(() => { const f = n.ifs?.find((x) => x.id === d.free) || n.ifs?.[0]; if (f) delete f.dhcp; if (newAddress(at.graph(), n, undefined, f)) return; const q = f || { id: newIfaceId() }, a = E.freeFor(n, q); if (!a) { E.toast('Donne d\'abord un réseau : mets l\'équipement dans une zone.'); return } q.ip = a.ip; q.mask = a.mask; if (!f) n.ifs = [q] }, { tidy: false }); return }
     if (d.more) { if (this.open.has(d.more)) this.open.delete(d.more); else this.open.add(d.more); this.last = ' '; this.refresh(); return }
     if (d.ifadd && n) { const id = newIfaceId(); at.change(() => { n.ifs = [...(n.ifs || []), { id, name: isSwitch(n) ? nextPort(n) : (n.ifs || []).length ? isHost(n) ? 'eth' + n.ifs!.length : 'Gi0/' + n.ifs!.length : isHost(n) ? 'eth0' : 'Gi0/0' }] }, { tidy: false }); this.last = ' '; this.refresh(); this.el.querySelector<HTMLInputElement>('#pf-iv' + CSS.escape(id))?.focus(); return }
-    if (d.ifdel && n) { at.change(() => { n.ifs = (n.ifs || []).filter((f) => f.id !== d.ifdel) }); return }
+    if (d.ifdel && n) {
+      const g = at.graph(), l = g.linksOf(n).find((x) => g.portOf(x, n)?.id === d.ifdel), o = l && g.name(g.other(l, n))
+      at.change(() => { n.ifs = (n.ifs || []).filter((f) => f.id !== d.ifdel) })
+      if (o) E.toast(`Le câble vers ${o} reste, mais il n'a plus de port. Annuler remet l'interface.`)
+      return
+    }
+    if (d.rowadd && n) { this.open.add(d.rowadd); this.last = ' '; this.refresh(); this.el.querySelector<HTMLInputElement>(d.rowadd === 'route' ? '#pf-rnet' + (n.routes?.length || 0) : '#pf-sname' + (n.ssid?.length || 0))?.focus(); return }
+    if (d.rowdel && n) { const i = +d.i!, k = d.rowdel === 'routedel' ? 'routes' : 'ssid', L = (n[k] || []) as unknown[]; this.open.delete(k === 'routes' ? 'route' : 'ssid'); at.change(() => { const M = L.filter((_x, j) => j !== i); if (M.length) (n[k] as unknown) = M; else delete n[k] }, { tidy: false }); this.last = ' '; this.refresh(); return }
     if (d.nl && n) { E.openLinked(n); return }
     if (d.cfg && n) { this.flush(); E.showConfig(n); return }
     if (d.cb && n) { this.cable(n, d.cb); return }
@@ -337,7 +414,9 @@ export class Panneau {
     at.change(() => {
       const l = at.graph().links.find((x) => x.c === c), was = l?.trunk || c.cb === 'trunk'
       if (l && k === 'trunk') setTrunk(l, 'tous')
-      else if (l && was) for (const f of [l.fa, l.fb]) if (f?.trunk) delete f.trunk
+      // une fibre ou un agrégat peut rester un trunk ; un simple câble Ethernet, non
+      else if (l && was && k === 'eth') for (const f of [l.fa, l.fb]) if (f?.trunk) { delete f.trunk; delete f.native }
+      else if (l && was && !carriesData({ c: { t: 'line', cb: k } })) for (const x of [l.fa, l.fb]) if (x?.trunk) { delete x.trunk; delete x.native }
       c.cb = k
       if (!c.ns) c.c = E.CABLES[k]?.c || c.c
     }, { tidy: false })

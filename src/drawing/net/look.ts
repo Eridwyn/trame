@@ -8,6 +8,7 @@
 import { isStamp, isSwitch, isRouter, lookFull, type InkDoc, type InkEl, type Layer, type Look } from './types'
 import { Graph, portLabel, vlanNum, zoneAround, type Link } from './graph'
 import { maskBits, netOf } from './ip'
+import { VR_NAME, dnsList } from './extra'
 
 export type Pt = [number, number]
 export interface Box { x: number; y: number; w: number; h: number }
@@ -68,7 +69,12 @@ export const zoneLabel = (name: string, net: string) => [name.trim(), net.trim()
 
 const short = (m?: string) => { const b = maskBits(m); return b == null ? '' : '/' + b }
 /** lignes « interface, adresse » écrites dans la carte */
-export const addrLines = (n: InkEl): [string, string][] => (n.ifs || []).filter((f) => f.ip).map((f) => [f.name || '', f.ip! + short(f.mask)])
+export const addrLines = (n: InkEl): [string, string][] => (n.ifs || []).flatMap((f) => [
+  ...(f.ip || f.dhcp ? [[f.name || '', f.ip ? f.ip + short(f.mask) + (f.dhcp ? ' (DHCP)' : '') : 'DHCP'] as [string, string]] : []),
+  ...(f.vr && f.vip ? [[VR_NAME[f.vr] || 'Secours', f.vip] as [string, string]] : []),
+])
+/** nom du port écrit sur le câble, et s'il est éteint */
+const portTag = (l: Link, end: 'a' | 'b') => { const s = portLabel(l, end); return (end === 'a' ? l.fa : l.fb)?.off ? (s + ' éteint').trim() : s }
 const wide = (n: InkEl) => isSwitch(n) || isRouter(n)
 const isRow = (n: InkEl) => wide(n) || addrLines(n).length > 1
 /** renseignements cochés « à montrer » en plus du nom et de l'adresse */
@@ -78,6 +84,9 @@ function extras(n: InkEl): string[] {
   if (pv.includes('role') && p.role) o.push(p.role)
   if (pv.includes('os') && p.os) o.push(p.os)
   if (pv.includes('note') && p.note) o.push(p.note)
+  if (pv.includes('dns')) { const d = [...new Set((n.ifs || []).flatMap((f) => dnsList(f.dns)))]; if (d.length) o.push('DNS ' + d.join(', ')) }
+  if (pv.includes('routes')) for (const r of n.routes || []) o.push(`${r.net} via ${r.via}`)
+  for (const s of n.ssid || []) o.push(`Wi-Fi ${s.name}${s.vlan ? ', VLAN ' + s.vlan : ''}`)
   if (pv.includes('mac')) for (const f of n.ifs || []) if (f.mac) o.push('MAC ' + f.mac)
   return o.map((s) => (s.length > 34 ? s.slice(0, 33) + '…' : s))
 }
@@ -143,7 +152,7 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
     }
   } else for (const l of g.links) if (l.c.ns && !hidden(l.c) && B.has(l.a.id!) && B.has(l.b.id!)) raw.push(edge(l))
   function edge(l: Link): Omit<Edge, 'P' | 'sa' | 'sb'> {
-    return { l, id: l.c.id || '', el: l.c, a: B.get(l.a.id!)!, b: B.get(l.b.id!)!, pa: look.port ? portLabel(l, 'a') : '', pb: look.port ? portLabel(l, 'b') : '' }
+    return { l, id: l.c.id || '', el: l.c, a: B.get(l.a.id!)!, b: B.get(l.b.id!)!, pa: look.port ? portTag(l, 'a') : '', pb: look.port ? portTag(l, 'b') : '' }
   }
   const E = routes(raw, boxes, g)
   // le titre d'une zone se met du côté où aucun câble n'entre
@@ -327,7 +336,7 @@ function tags(E: Edge[], boxes: [string, NodeBox][], Z: ZoneBox[], look: Look, l
     if (best) T.push(best)
   }
   for (const e of E) {
-    const s = layer === 'vlan' && e.l.trunk ? (g.allowed(e.l) ? 'VLAN ' + g.allowed(e.l).split(/[\s,;]+/).join(', ') : 'tous les VLAN') : String(e.el?.lm || '')
+    const s = layer === 'vlan' && e.l.trunk ? (g.allowed(e.l) ? 'VLAN ' + g.allowed(e.l).split(/[\s,;]+/).join(', ') : 'tous les VLAN') + ([e.l.fa, e.l.fb].map((f) => vlanNum(f?.native)).filter((v) => v && v !== '1').slice(0, 1).map((v) => `, natif ${v}`).join('')) : String(e.el?.lm || '')
     if (!s) continue
     // au milieu du plus long tronçon
     let i = e.side === 'b' ? e.P.length - 1 : 1
@@ -350,6 +359,7 @@ const dist = (P: Pt[], i: number) => Math.hypot(P[i][0] - P[i - 1][0], P[i][1] -
 export function cableStyle(g: Graph, e: Edge, look: Look, zones: InkEl[]): { c: string; w: number; d?: number[]; dbl?: boolean; zone?: InkEl } {
   if (!e.el) return { c: e.zc || '#475069', w: 2.6 }
   const cb = e.el.cb || (e.l.trunk ? 'trunk' : 'eth'), s = CABLE_LOOK[cb] || CABLE_LOOK.eth
+  if (g.dead(e.l)) return { c: '#9aa1bb', w: s.w, d: [3, 6] }
   if (look.byV && cb === 'eth' && !e.l.trunk) {
     const hz = [e.l.a, e.l.b].filter((n) => !isSwitch(n) && !isRouter(n)).map((n) => g.zone(n)).find(Boolean)
     const v = [e.l.fa, e.l.fb].map((f) => (f && !f.trunk ? vlanNum(f.vlan) : '')).find(Boolean)

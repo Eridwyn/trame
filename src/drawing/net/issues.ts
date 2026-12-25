@@ -174,7 +174,8 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
 }
 /** met le câble et ses deux ports en trunk */
 export function setTrunk(l: Link, allowed: string) {
-  l.c.cb = 'trunk'
+  // une fibre ou un agrégat LACP reste ce qu'il est, avec plusieurs VLAN dessus
+  if (!l.c.cb || l.c.cb === 'eth') l.c.cb = 'trunk'
   for (const [n, f] of [[l.a, l.fa], [l.b, l.fb]] as const) if (f && (isSwitch(n) || f.trunk) && !f.ip) { f.trunk = f.trunk && l.trunk && allowed === 'tous' ? f.trunk : allowed; delete f.vlan }
 }
 const nid = (p: string) => p + Math.random().toString(36).slice(2, 9)
