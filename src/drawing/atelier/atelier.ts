@@ -217,7 +217,7 @@ export class Atelier {
     const t = this.$('#inkTools'); b.classList.toggle('more', t.scrollWidth > t.clientWidth + 2) }
   /** au téléphone, choisir un outil ramène à la feuille : c'est là qu'il sert */
   private toSheet() { if (innerWidth <= 900) this.E.bar.parentElement!.scrollTo({ top: 0, behavior: 'smooth' }) }
-  setMode(m: Mode) { this.E.setTool({ s: 'select', c: 'pen', v: 'chk' }[m]); this.toSheet() }
+  setMode(m: Mode) { this.E.setTool({ s: 'select', c: 'pen', v: 'chk' }[m], m); this.toSheet() }
   closeMenus() { for (const m of this.E.ov.querySelectorAll<HTMLElement>('.menu')) m.hidden = true }
   escape() {
     if ([...this.E.ov.querySelectorAll<HTMLElement>('.menu')].some((m) => !m.hidden)) { this.closeMenus(); return true }
@@ -353,7 +353,7 @@ export class Atelier {
   addItem(k: string, at?: [number, number]) {
     const { E } = this, u = E.U1(), D = this.doc
     this.settle()
-    if (E.mode !== 's' || this.toolId !== 'select') E.setTool('select')
+    if (E.mode !== 's' || this.toolId !== 'select') E.setTool('select', 's')
     const [w, h] = E.size, mid = E.toDoc(...this.client(w / 2, h / 2))
     if (k.startsWith('lib:')) { const p = at || mid; E.placeLib(k.slice(4), p[0], p[1]); this.changed(new Set(E.sel.map((e) => e.id!).filter(Boolean))); return }
     const neu = this.fresh, s = (neu ? ICON : 36 + 12 * (E.S.size.stamp || 3)) * u
@@ -440,7 +440,7 @@ export class Atelier {
       const i = this.doc.els.findIndex((e) => E.isNet(e))
       this.doc.els.splice(i < 0 ? this.doc.els.length : i, 0, z)
     }, { tidy: !empty })
-    E.setTool('select')
+    E.setTool('select', 's')
     E.sel = [z]
     this.edit()
   }

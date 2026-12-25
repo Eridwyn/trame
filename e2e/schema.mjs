@@ -127,6 +127,50 @@ try {
   ok(await w.locator('table.nettab').isVisible() && !(await w.locator('.spot').first().isVisible()), 'PDF : un tableau sous le schéma, pas de fiche flottante')
   await w.screenshot({ path: 'e2e/out-schema-pdf.png', fullPage: true })
 
+  // ---- passer d'un mode à l'autre, dans tous les sens, au clic et au clavier, quoi qu'on soit en train de faire
+  for (const [nom, vue] of [['PC', { width: 1400, height: 900 }], ['téléphone', { width: 390, height: 800 }]]) {
+    const c = await b.newContext({ viewport: vue, hasTouch: nom !== 'PC' }), m = await c.newPage()
+    suivre(m)
+    await m.goto(`http://localhost:${PORT}/legacy/dessin.html`)
+    await m.waitForFunction(() => window.Atelier && window.TrameInk)
+    await m.evaluate((x) => { TrameInk.open(x, [], 'light') }, src0)
+    await m.waitForSelector('#inkOv.open')
+    await m.waitForTimeout(400)
+    const OUTILS = { s: ['select', 'link', 'zone', 'text'], c: ['select', 'pen', 'hl', 'arrow', 'line', 'rect', 'ell', 'dia', 'text', 'eraser'], v: ['chk', 'way', 'cut'] }
+    const vers = async (x, clavier) => {
+      if (clavier) await m.keyboard.press(String('scv'.indexOf(x) + 1)); else await m.click(`#inkMode [data-m=${x}]`)
+      await m.waitForTimeout(60)
+      return m.evaluate((x) => Atelier.mode === x && document.querySelector('#inkMode [aria-pressed=true]').dataset.m === x && !!document.querySelector(`#inkTools [data-t=${{ s: 'zone', c: 'pen', v: 'cut' }[x]}]`), x)
+    }
+    const rates = []
+    let n = 0
+    for (const de of 'scv') for (const a of 'scv') if (a !== de) for (const t of OUTILS[de]) for (const cl of [false, true]) {
+      await vers(de)
+      await m.evaluate((t) => InkEngine.setTool(t), t)
+      n++
+      if (!await vers(a, cl)) rates.push(`${de}>${a} ${t}${cl ? ' clavier' : ''}`)
+    }
+    ok(!rates.length, `${nom} : ${n} passages d’un mode à l’autre, avec chaque outil ${rates.join(', ')}`)
+    // un équipement sélectionné, puis un trait ; un texte à moitié écrit
+    const gardes = []
+    for (const de of 'sc') for (const a of 'scv') if (a !== de) {
+      await vers(de)
+      await m.evaluate((de) => { const E = InkEngine; E.setTool('select'); E.sel = [E.doc.els.find((e) => e.t === (de === 's' ? 'stamp' : 'rect'))]; E.render() }, de)
+      if (!await vers(a)) gardes.push(`${de}>${a} sélection`)
+      await vers(de)
+      await m.evaluate(() => InkEngine.setTool('text'))
+      const r = await m.locator('#inkStage').boundingBox(), avant = await m.evaluate(() => InkEngine.doc.els.filter((e) => e.t === 'text').length)
+      await m.mouse.click(r.x + r.width / 2, r.y + r.height * .3)
+      await m.waitForTimeout(80)
+      await m.keyboard.type('essai')
+      if (!await vers(a)) gardes.push(`${de}>${a} texte en cours`)
+      if (await m.evaluate(() => InkEngine.doc.els.filter((e) => e.t === 'text' && e.s === 'essai').length) === 0) gardes.push(`${de}>${a} texte perdu`)
+      await m.evaluate((k) => { while (InkEngine.doc.els.filter((e) => e.t === 'text').length > k) InkEngine.doc.els.pop() }, avant)
+    }
+    ok(!gardes.length, `${nom} : pareil avec une sélection ou un texte en cours, rien n’est perdu ${gardes.join(', ')}`)
+    await c.close()
+  }
+
   // ---- ancien schéma (0.3.14)
   const vieux = readFileSync(new URL('./ancien-schema.txt', import.meta.url), 'utf8').trim()
   const o = await b.newPage({ viewport: { width: 1400, height: 900 } })

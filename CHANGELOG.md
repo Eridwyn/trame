@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.16
+
+### En bref
+
+- **Le bouton « Schéma » répond toujours** : depuis le mode Dessin, il fallait passer par « Vérifier » pour y revenir. C'est corrigé, au clic comme au clavier (touche 1).
+
 ## 0.3.15
 
 ### En bref
