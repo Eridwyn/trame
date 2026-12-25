@@ -353,6 +353,8 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string):
   }
   // ---- réglage des ports de chaque câble. Une ligne inchangée ne touche à rien
   const byId = new Map([...nodes.values()].map((n) => [n.id!, n])), bound = new Set<Iface>()
+  // un port qui a sa propre adresse est routé : son câble n'est pas un trunk
+  for (const { c, p, neu } of todo) if (neu && c.cb === 'trunk' && !p.a.tr && !p.b.tr && [[c.a1, c.i1], [c.a2, c.i2]].some(([n, i]) => byId.get(n!)?.ifs?.some((f) => f.id === i && (f.ip || f.dhcp)))) c.cb = 'eth'
   for (const { c, p, A, same } of todo) for (const side of [1, 2] as const) {
     const n = byId.get((side === 1 ? c.a1 : c.a2)!)!, f = n.ifs?.find((x) => x.id === (side === 1 ? c.i1 : c.i2)), [e, o] = n === A ? [p.a, p.b] : [p.b, p.a]
     if (f) {
