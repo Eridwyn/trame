@@ -18,6 +18,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 - L'adresse d'administration d'un switch (« vlan1 ») n'est plus signalée comme une erreur quand son VLAN n'est pas rempli : Trame le lit dans le nom de l'interface, et fait pareil pour les sous-interfaces d'un routeur (« Gi0/0.10 »).
 - Un trait ou une flèche dessinés près d'un équipement le suivent quand il bouge.
+- À partir de 30 équipements, Trame range les machines d'un même switch en colonnes, pour que le schéma reste lisible à l'écran et sur une page.
+- Au clavier, un switch au nom libre (« COEUR ») est reconnu à ses liaisons.
+- L'aide a suivi : les fiches des schémas sont refaites, et cinq sont nouvelles (écrire un réseau au clavier, simuler, dossier technique, fiche au survol, anciens schémas), avec leur film et leur guide.
 - Au téléphone, tous les menus de l'outil restent à l'écran.
 - La simulation se calcule à partir du schéma seul : elle ne connaît ni les pare-feu et ACL, ni les routes entre plusieurs routeurs, ni le NAT, le DHCP ou le Spanning Tree.
 - Une page web, un PDF ou un lien partagé ne contient plus les données modifiables du dessin. Pour envoyer un schéma modifiable, utilise le paquet .trame.

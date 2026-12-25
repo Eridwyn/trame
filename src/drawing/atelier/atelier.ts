@@ -3,7 +3,7 @@
  * ses seules options. Le moteur (feuille, stylet, annuler, enregistrement) reste dans legacy/dessin.html.
  */
 import { isConn, isHost, isRouter, isStamp, isSwitch, lookFull, type InkEl, type Layer, type Look } from '../net/types'
-import { Graph } from '../net/graph'
+import { Graph, portLabel } from '../net/graph'
 import { ICON, ZONE_COLORS, isBlankNet, settleZones, zoneLabel, zoneText } from '../net/look'
 import { applyPlaces, tidy } from '../net/tidy'
 import { connect, fixAll, issuesOf, type Issue } from '../net/issues'
@@ -392,7 +392,7 @@ export class Atelier {
       if (!c.ns) { c.w = 3 * E.U1(); if (c.cb) c.c = E.CABLES[c.cb]?.c || c.c; if (E.S.rt !== 'straight') c.rt = E.S.rt }
       E.sel = [c]
     })
-    const p = c && [[a, (c as InkEl).l1], [b, (c as InkEl).l2]].filter(([, l]) => l).map(([n, l]) => `${this.graph().name(n as InkEl)} ${l}`).join(', ')
+    const l = this.graph().links.find((x) => x.c === c), p = l && [[l.a, portLabel(l, 'a')], [l.b, portLabel(l, 'b')]].filter(([, s]) => s).map(([n, l]) => `${this.graph().name(n as InkEl)} ${l}`).join(', ')
     if (p) E.toast('Port choisi : ' + p)
     this.refresh()
   }

@@ -6,7 +6,7 @@
  * Coordonnées en unités du dessin divisées par `doc.u`.
  */
 import { isStamp, isSwitch, isRouter, lookFull, type InkDoc, type InkEl, type Layer, type Look } from './types'
-import { Graph, vlanNum, zoneAround, type Link } from './graph'
+import { Graph, portLabel, vlanNum, zoneAround, type Link } from './graph'
 import { maskBits, netOf } from './ip'
 
 export type Pt = [number, number]
@@ -20,7 +20,7 @@ export type Piece =
   | { k: 'text'; x: number; y: number; s: string; fs: number; fw?: number; fill?: string; fo?: number; a?: 'middle' | 'end' }
   | { k: 'icon'; x: number; y: number; s: number; el: InkEl; stroke: string }
 
-export interface Edge { l: Link; id: string; a: NodeBox; b: NodeBox; P: Pt[]; zc?: string; pa: string; pb: string; sa: Side; sb: Side; el?: InkEl }
+export interface Edge { /** câble d'une colonne : un seul départ du switch, puis l'arrivée par le côté de la machine ; le bout de la machine */ side?: 'a' | 'b'; l: Link; id: string; a: NodeBox; b: NodeBox; P: Pt[]; zc?: string; pa: string; pb: string; sa: Side; sb: Side; el?: InkEl }
 export interface Tag extends Box { s: string; e: Edge; mid?: boolean }
 export interface ZoneBox extends Box { z: InkEl; low: boolean; name: string; net: string }
 export interface Layout {
@@ -85,9 +85,13 @@ function extras(n: InkEl): string[] {
 export interface CardText { row: boolean; name: string; ad: [string, string][]; ex: string[] }
 const cardText = (g: Graph, n: InkEl, ip: boolean): CardText => ({ row: isRow(n), name: g.name(n), ad: ip ? addrLines(n) : [], ex: ip ? extras(n) : [] })
 
+/** place du couloir entre deux colonnes de machines */
+export const LANE = 120
+/** les machines d'une même zone branchées sur le même switch, rangées en colonnes */
+export const columnKey = (g: Graph, n: InkEl) => { const L = g.linksOf(n), o = L.length === 1 ? g.other(L[0], n) : undefined; return o && isSwitch(o) ? `${o.id}|${n.zn || ''}` : '' }
 /** taille de la carte, et place de l'icône dans la carte */
-export function cardSize(g: Graph, n: InkEl, look: { ip: boolean }, me: Measure) {
-  const t = cardText(g, n, look.ip), deg = g.linksOf(n).length
+export function cardSize(g: Graph, n: InkEl, look: { ip: boolean }, me: Measure, inCol: (n: InkEl) => boolean = (m) => !!m.sq) {
+  const t = cardText(g, n, look.ip), deg = !t.row ? 0 : new Set(g.linksOf(n).map((l, i) => { const o = g.other(l, n); return (inCol(o) && columnKey(g, o)) || i })).size
   if (t.row) {
     const multi = t.ad.length > 1 || (isRouter(n) && t.ad.length > 0 && !!t.ad[0][0])
     const lines = Math.max(multi ? t.ad.length : t.ad.length ? 1 : 0, 0) + t.ex.length
@@ -139,14 +143,14 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
     }
   } else for (const l of g.links) if (l.c.ns && !hidden(l.c) && B.has(l.a.id!) && B.has(l.b.id!)) raw.push(edge(l))
   function edge(l: Link): Omit<Edge, 'P' | 'sa' | 'sb'> {
-    return { l, id: l.c.id || '', el: l.c, a: B.get(l.a.id!)!, b: B.get(l.b.id!)!, pa: look.port ? l.c.l1 || l.fa?.name || '' : '', pb: look.port ? l.c.l2 || l.fb?.name || '' : '' }
+    return { l, id: l.c.id || '', el: l.c, a: B.get(l.a.id!)!, b: B.get(l.b.id!)!, pa: look.port ? portLabel(l, 'a') : '', pb: look.port ? portLabel(l, 'b') : '' }
   }
-  const E = routes(raw, boxes)
+  const E = routes(raw, boxes, g)
   // le titre d'une zone se met du côté où aucun câble n'entre
   const Z: ZoneBox[] = []
   if (layer !== 'cab') for (const z of zones) {
     const ids = new Set(NN.filter((n) => n.zn === z.id).map((n) => n.id!)), out = (e: Edge) => ids.has(e.l.a.id!) !== ids.has(e.l.b.id!)
-    const cnt = (s: Side) => E.filter((e) => out(e) && ((ids.has(e.l.a.id!) && e.sa === s) || (ids.has(e.l.b.id!) && e.sb === s))).length
+    const cnt = (s: Side) => E.filter((e) => out(e) && ((ids.has(e.l.a.id!) && (e.side ? 't' : e.sa) === s) || (ids.has(e.l.b.id!) && (e.side ? 't' : e.sb) === s))).length
     const low = l3 || (!kids(z).length && cnt('t') > cnt('b'))
     if (l3 && !ids.size && !zoneB.has(z.id!)) continue
     Z.push({ z, low, ...zbox(z, low), ...zt.get(z.id!)! })
@@ -173,18 +177,33 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
 const hull = (P: Pt[]): Box => { const X = P.map((p) => p[0]), Y = P.map((p) => p[1]), x = Math.min(...X), y = Math.min(...Y); return { x, y, w: Math.max(...X) - x, h: Math.max(...Y) - y } }
 
 /** trajets à angle droit : un point de départ par câble, des couloirs séparés, et on contourne les cartes */
-function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]): Edge[] {
+function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][], g: Graph): Edge[] {
   interface W extends Edge { ap: number; bp: number; ai: number; bi: number; na: number; nb: number }
   const E: W[] = [], by = new Map<string, { e: W; end: 'a' | 'b'; me: NodeBox; ot: NodeBox; s: Side }[]>()
   const put = (k: string, v: { e: W; end: 'a' | 'b'; me: NodeBox; ot: NodeBox; s: Side }) => { const L = by.get(k); if (L) L.push(v); else by.set(k, [v]) }
+  const cols = new Map<string, { w: W; sw: NodeBox; id: string; M: { e: W; b: NodeBox }[] }>()
   for (const r of raw) {
-    const { a, b } = r
+    const { a, b } = r, end = r.l.a.sq && isSwitch(r.l.b) ? 'a' : r.l.b.sq && isSwitch(r.l.a) ? 'b' : undefined
+    if (end) {
+      const [m, sw, h, id] = end === 'a' ? [a, b, r.l.a, r.l.b.id!] : [b, a, r.l.b, r.l.a.id!], k = columnKey(g, h)
+      if (k && m.y - sw.y - sw.h > 44) {
+        const e: W = { ...r, side: end, sa: 'b', sb: 'b', P: [], ap: 0, bp: 0, ai: 0, bi: 0, na: 0, nb: 0 }, c = cols.get(k) || { w: e, sw, id, M: [] }
+        c.M.push({ e, b: m }); cols.set(k, c); E.push(e)
+        continue
+      }
+    }
     let sa: Side, sb: Side
     if (b.y - a.y - a.h > 44) { sa = 'b'; sb = 't' } else if (a.y - b.y - b.h > 44) { sa = 't'; sb = 'b' } else if (b.cx > a.cx) { sa = 'r'; sb = 'l' } else { sa = 'l'; sb = 'r' }
     const e: W = { ...r, sa, sb, P: [], ap: 0, bp: 0, ai: 0, bi: 0, na: 0, nb: 0 }
     E.push(e)
     put(r.l.a.id + sa, { e, end: 'a', me: a, ot: b, s: sa })
     put(r.l.b.id + sb, { e, end: 'b', me: b, ot: a, s: sb })
+  }
+  // une colonne ne prend qu'un départ sur son switch
+  for (const c of cols.values()) {
+    const x = Math.min(...c.M.map((m) => m.b.x)), w = Math.max(...c.M.map((m) => m.b.x + m.b.w)) - x, y = Math.min(...c.M.map((m) => m.b.y))
+    c.w = { ...c.M[0].e }
+    put(c.id + 'b', { e: c.w, end: 'a', me: c.sw, ot: { x, y, w, h: 1, cx: x + w / 2, cy: y }, s: 'b' })
   }
   const vert = (s: Side) => s === 't' || s === 'b'
   for (const L of by.values()) {
@@ -206,7 +225,9 @@ function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]
   }
   const hit = (p: Pt, q: Pt, skip: (string | undefined)[]) => boxes.reduce((c, [id, b]) => c + (!skip.includes(id) && Math.max(p[0], q[0]) > b.x - 5 && Math.min(p[0], q[0]) < b.x + b.w + 5 && Math.max(p[1], q[1]) > b.y - 5 && Math.min(p[1], q[1]) < b.y + b.h + 5 ? 1 : 0), 0)
   const segs: [Pt, Pt][] = []
+  for (const c of cols.values()) column(c, boxes, hit, segs)
   for (const e of E) {
+    if (e.side) continue
     const v = vert(e.sa), k = v ? 1 : 0, w = v ? 1 : 0, o = 1 - w, skip = [e.l.a.id, e.l.b.id]
     const at = (m: Box, s: Side, t: number): Pt => (s === 'b' ? [t, m.y + m.h] : s === 't' ? [t, m.y] : s === 'r' ? [m.x + m.w, t] : [m.x, t])
     const p = at(e.a, e.sa, e.ap), q = at(e.b, e.sb, e.bp), d = Math.sign(q[k] - p[k]) || 1, gap = Math.abs(q[k] - p[k])
@@ -237,6 +258,37 @@ function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]
   }
   return E
 }
+/** les câbles d'une colonne : un tronc commun, puis chacun entre par le côté de sa machine */
+function column(c: { w: { ap: number; ai: number; na: number }; sw: NodeBox; id: string; M: { e: Edge; b: NodeBox }[] }, boxes: [string, NodeBox][], hit: (p: Pt, q: Pt, skip: (string | undefined)[]) => number, segs: [Pt, Pt][]) {
+  const p: Pt = [c.w.ap, c.sw.y + c.sw.h], top = Math.min(...c.M.map((m) => m.b.y)), down = new Map<number, number>()
+  const W = c.M.map(({ e, b }) => {
+    // la voisine d'en face, dans la même colonne double
+    let s = 1, gap = LANE, d = 31
+    for (const { b: o } of c.M) if (o !== b && o.y < b.y + b.h && b.y < o.y + o.h) for (const [t, w] of [[1, o.x - b.x - b.w], [-1, b.x - o.x - o.w]]) if (Math.abs(w - LANE) < d) { d = Math.abs(w - LANE); s = t; gap = w }
+    const x = Math.round((s > 0 ? b.x + b.w : b.x) + s * gap / 2)
+    down.set(x, Math.max(down.get(x) ?? -1e9, b.cy))
+    return { e, b, s, x }
+  })
+  const lane = (y: number, a: number, b: number) => segs.some((s) => Math.abs(s[0][1] - s[1][1]) < 1 && Math.abs(s[0][1] - y) < 9 && Math.max(Math.min(s[0][0], s[1][0]), Math.min(a, b)) < Math.min(Math.max(s[0][0], s[1][0]), Math.max(a, b)) + 6)
+  const X = [...down.keys()], off = Math.min(47 + (X[0] < p[0] ? c.w.ai : c.w.na - 1 - c.w.ai) * 13, (top - p[1]) * 0.62), skip = [c.id]
+  let best = { c: Infinity, R: [p] }
+  const test = (R: Pt[]) => {
+    const y = R[R.length - 1][1]
+    let n = 0
+    for (let i = 1; i < R.length; i++) n += hit(R[i - 1], R[i], skip) + (R[i][1] === R[i - 1][1] && lane(R[i][1], R[i][0], R[i - 1][0]) ? 0.4 : 0)
+    for (const [x, z] of down) n += hit([R[R.length - 1][0], y], [x, y], skip) + hit([x, y], [x, z], skip) + (lane(y, R[R.length - 1][0], x) ? 0.4 : 0)
+    if (n < best.c) best = { c: n, R }
+  }
+  for (const s of [0, 13, -13, 26, -26, 39, 52]) { const y = p[1] + off + s; if (best.c && y > p[1] + 18 && y < top - 20) test([p, [p[0], y]]) }
+  if (best.c >= 1) for (const x of boxes.flatMap(([, b]) => [b.x - 14, b.x + b.w + 14]).sort((a, b) => Math.abs(a - p[0]) + Math.abs(a - X[0]) - Math.abs(b - p[0]) - Math.abs(b - X[0])).slice(0, 24)) for (const y of [26, 39]) if (best.c) test([p, [p[0], p[1] + y], [x, p[1] + y], [x, top - y - 10]])
+  const y = best.R[best.R.length - 1][1]
+  for (const { e, b, s, x } of W) {
+    const P = [...best.R, [x, y], [x, b.cy], [s > 0 ? b.x + b.w : b.x, b.cy]].filter((q, i, L) => !i || q[0] !== L[i - 1][0] || q[1] !== L[i - 1][1]) as Pt[]
+    e.P = e.side === 'a' ? P.reverse() : P
+    if (e.side === 'a') e.sa = s > 0 ? 'r' : 'l'; else e.sb = s > 0 ? 'r' : 'l'
+    for (let i = 1; i < P.length; i++) segs.push([P[i - 1], P[i]])
+  }
+}
 /** cinq tronçons : on sort, on longe l'obstacle, on rentre */
 function around(p: Pt, q: Pt, v: boolean, best: { P: Pt[]; c: number }, cost: (P: Pt[]) => number, boxes: [string, NodeBox][]) {
   const k = v ? 1 : 0, d = Math.sign(q[k] - p[k]) || 1, m1 = p[k] + d * 24, m2 = q[k] - d * 24
@@ -258,7 +310,12 @@ function tags(E: Edge[], boxes: [string, NodeBox][], Z: ZoneBox[], look: Look, l
   const titles: Box[] = Z.map((q) => ({ x: q.x + 12, y: q.low ? q.y + q.h - 28 : q.y + 10, w: me(q.name + ' ' + q.net, 13, 700), h: 20 }))
   const cost = (c: Box, e: Edge) => T.filter((t) => ov(c, t)).length * 3 + boxes.filter(([, b]) => ov(c, b)).length * 3 + titles.filter((t) => ov(c, t)).length * 2 + S.filter((s) => s.e !== e && ov(c, s)).length
   const one = (n: InkEl) => (n.ifs || []).length < 2
-  if (look.port) for (const e of E) for (const [s, P] of [[e.pa, e.P], [e.pb, [...e.P].reverse()]] as [string, Pt[]][]) {
+  // en colonne : le port du switch s'écrit devant la machine
+  if (look.port) for (const e of E) if (e.side && (e.side === 'a' ? e.pb : e.pa)) {
+    const s = e.side === 'a' ? e.pb : e.pa, P = e.side === 'a' ? e.P : [...e.P].reverse(), w = me(s, 11.5, 500) + 10
+    T.push({ x: (P[0][0] + P[1][0]) / 2 - w / 2, y: P[0][1] - 8.5, w, h: 17, s, e })
+  }
+  if (look.port) for (const e of E) if (!e.side) for (const [s, P] of [[e.pa, e.P], [e.pb, [...e.P].reverse()]] as [string, Pt[]][]) {
     if (!s || /^(eth0?|e0|ens?\d+|nic)$/i.test(s) && one(s === e.pa && P === e.P ? e.l.a : e.l.b)) continue // une seule carte : son nom n'apprend rien
     const w = me(s, 11.5, 500) + 10, h = 17, [p, q] = P, L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L, s0 = uy ? 14 : w / 2 + 6
     let best: (Tag & { k: number }) | undefined
@@ -273,8 +330,8 @@ function tags(E: Edge[], boxes: [string, NodeBox][], Z: ZoneBox[], look: Look, l
     const s = layer === 'vlan' && e.l.trunk ? (g.allowed(e.l) ? 'VLAN ' + g.allowed(e.l).split(/[\s,;]+/).join(', ') : 'tous les VLAN') : String(e.el?.lm || '')
     if (!s) continue
     // au milieu du plus long tronçon
-    let i = 1
-    for (let j = 1; j < e.P.length; j++) if (dist(e.P, j) > dist(e.P, i)) i = j
+    let i = e.side === 'b' ? e.P.length - 1 : 1
+    if (!e.side) for (let j = 1; j < e.P.length; j++) if (dist(e.P, j) > dist(e.P, i)) i = j
     const [p, q] = [e.P[i - 1], e.P[i]], w = me(s, 11.5, 500) + 12
     let best: (Tag & { k: number }) | undefined
     for (const f of [0.5, 0.4, 0.6, 0.3, 0.7]) {

@@ -76,6 +76,8 @@ export interface InkEl {
   zn?: string
   /** épinglé : « Ranger » ne le déplace pas */
   pin?: 1
+  /** gros schéma : machine rangée en colonne, son câble arrive par le côté (posé par « Ranger ») */
+  sq?: 1
   /** verrouillé */
   lk?: 1
   [k: string]: unknown

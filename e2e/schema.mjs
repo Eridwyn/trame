@@ -88,6 +88,15 @@ try {
   await f.evaluate(() => { document.querySelector('.inkdlg')?.remove(); document.querySelector('#inkOv [data-a=done]').click() })
   await p.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached' })
 
+  // ---- l'aide éclaire le vrai bouton sous le schéma
+  for (const [id, bouton] of [['simuler', 'Simuler'], ['dossier-technique', 'Dossier'], ['ancien-schema', 'Modifier']]) {
+    await p.evaluate((x) => { location.hash = '#guide=' + x }, id)
+    const vu = await p.waitForFunction((x) => document.querySelector('.g-bul')?.textContent.includes(x), bouton, { timeout: 8000 }).then(() => true, () => false)
+    ok(vu, `aide « ${id} » : le guide montre « ${bouton} »`)
+    await p.keyboard.press('Escape')
+    await p.waitForSelector('.g-bul', { state: 'detached' })
+  }
+
   // ---- page web
   const page = async (coche) => {
     await p.evaluate(() => document.getElementById('shareBtn')?.click())

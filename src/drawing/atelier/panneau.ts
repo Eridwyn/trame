@@ -5,7 +5,7 @@ import { setTrunk, type Issue } from '../net/issues'
 import { newAddress } from '../net/fix'
 import { newIfaceId } from '../net/migrate'
 import { ipNum, maskBits } from '../net/ip'
-import { vlanNum } from '../net/graph'
+import { portLabel, vlanNum } from '../net/graph'
 import { Sim } from '../net/sim'
 import { press } from './moteur'
 import type { Atelier } from './atelier'
@@ -129,8 +129,8 @@ export class Panneau {
   private link(c: InkEl) {
     const { E, at } = this, e = E.esc, g = at.graph(), l = g.links.find((x) => x.c === c), a = g.byId.get(c.a1 || ''), b = g.byId.get(c.a2 || ''), nm = (n?: InkEl) => (n ? (isStamp(n) ? g.name(n) : String(n.lb || 'Forme').split('\n')[0]) : 'libre')
     let h = `<h2>Liaison</h2><p>${e(nm(a))} vers ${e(nm(b))}</p><div class="lab">Type</div><div class="grid2">${Object.entries(CABLE_LOOK).map(([k, s]) => `<button type="button" class="opt" data-cb="${k}" aria-pressed="${k === c.cb}"><i style="border-color:${c.ns ? s.c : E.CABLES[k]?.c || s.c};${s.d ? 'border-top-style:dashed' : ''}"></i>${s.n}</button>`).join('')}</div>`
-    if (a && isStamp(a)) h += this.f('pa', 'Port côté ' + e(nm(a)), c.l1 || '', { ph: isSwitch(a) ? 'Fa0/1' : 'eth0' })
-    if (b && isStamp(b)) h += this.f('pb', 'Port côté ' + e(nm(b)), c.l2 || '', { ph: isSwitch(b) ? 'Fa0/1' : 'eth0' })
+    if (a && isStamp(a)) h += this.f('pa', 'Port côté ' + e(nm(a)), l ? portLabel(l, 'a') : c.l1 || '', { ph: isSwitch(a) ? 'Fa0/1' : 'eth0' })
+    if (b && isStamp(b)) h += this.f('pb', 'Port côté ' + e(nm(b)), l ? portLabel(l, 'b') : c.l2 || '', { ph: isSwitch(b) ? 'Fa0/1' : 'eth0' })
     if (l?.trunk) h += this.f('allow', 'VLAN autorisés (vide : tous)', g.allowed(l), { ph: '10,20,30' })
     else if (l && [l.fa, l.fb].some((f, i) => f && isSwitch(i ? l.b : l.a))) { const f = isSwitch(l.a) && l.fa ? l.fa : l.fb!; h += this.f('acc', 'VLAN du port', vlanNum(f.vlan), { ph: '10' }) }
     h += this.f('lm', 'Texte sur le câble', c.lm || '', { ph: '10 Gb/s' })
@@ -230,7 +230,10 @@ export class Panneau {
     let h = '<h2>Et si je coupe ?</h2><p>Clique sur un équipement ou un câble pour le couper, puis reclique pour le remettre.</p>'
     if (S.off.size) {
       const { hit, total } = Sim.impact(g, S.off)
-      h += `<div class="lab">Coupé</div>${[...S.off].map((i) => `<button type="button" class="opt full sp" data-cut="${e(i)}">${e(nm(i))}<span>Remettre</span></button>`).join('')}<div class="verd ${hit.length ? 'bad' : 'ok'}" role="status">${hit.length ? `${hit.length} machine${hit.length > 1 ? 's' : ''} sur ${total} touchée${hit.length > 1 ? 's' : ''}` : 'Personne d\'autre n\'est touché'}</div>${hit.map((x) => `<div class="iss p"><strong>${e(g.name(x.n))}</strong><div>${x.all ? 'Ne joint plus personne' : 'Ne joint plus ' + e(x.lost.map((n) => g.name(n)).join(', '))}</div></div>`).join('')}`
+      // les machines isolées d'abord ; une longue liste de noms ne se lit pas
+      hit.sort((a, b) => +b.all - +a.all)
+      const names = (L: InkEl[]) => (L.length > 5 ? `${L.slice(0, 3).map((n) => g.name(n)).join(', ')} et ${L.length - 3} autres` : L.map((n) => g.name(n)).join(', '))
+      h += `<div class="lab">Coupé</div>${[...S.off].map((i) => `<button type="button" class="opt full sp" data-cut="${e(i)}">${e(nm(i))}<span>Remettre</span></button>`).join('')}<div class="verd ${hit.length ? 'bad' : 'ok'}" role="status">${hit.length ? `${hit.length} machine${hit.length > 1 ? 's' : ''} sur ${total} touchée${hit.length > 1 ? 's' : ''}` : 'Personne d\'autre n\'est touché'}</div>${hit.map((x) => `<div class="iss p"><strong>${e(g.name(x.n))}</strong><div>${x.all ? 'Ne joint plus personne' : 'Ne joint plus ' + e(names(x.lost))}</div></div>`).join('')}`
     } else { const l = g.links.find((x) => isSwitch(x.a) && isSwitch(x.b)) || g.links[0]; if (l) h += `<button type="button" class="opt full" data-cut="${e(l.c.id!)}">Essayer : couper ${isSwitch(l.a) && isSwitch(l.b) ? 'le câble entre les switchs' : 'le câble ' + e(g.name(l.a)) + ' vers ' + e(g.name(l.b))}</button>` }
     return h + `<p class="gap">${PLAIN}</p>`
   }

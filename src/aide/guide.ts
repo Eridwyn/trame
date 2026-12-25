@@ -105,7 +105,9 @@ function shield(el: HTMLElement) {
 }
 
 const escape = (e: KeyboardEvent) => {
-  if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.overlay,.ctxmenu,.pal.open')) return
+  // un schéma ou une image sélectionnés dans la note : l'éditeur prend la touche, elle ne sert à rien d'autre
+  const taken = e.defaultPrevented && !(e.target as Element).closest?.('.ProseMirror-hideselection')
+  if (e.key !== 'Escape' || taken || document.querySelector('.overlay,.ctxmenu,.pal.open')) return
   endGuide(true)
 }
 

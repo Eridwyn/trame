@@ -164,16 +164,52 @@ ip default-gateway 10.0.99.1`
 
 describe('rendu', () => {
   const over = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
-  it('rangé : aucune carte ne se chevauche, aucun câble ne traverse une carte', () => {
-    const { d } = make(LAN + '\nPC-03..09 > SW1 vlan 10\nSRV-02..04 > SW2 vlan 20'), L = layout(d, kind), B = [...L.B]
-    B.forEach(([, a], i) => B.slice(i + 1).forEach(([, b]) => expect(over(a, b)).toBe(false)))
-    let n = 0
+  /** cartes qui se chevauchent, bouts de câble qui traversent la carte d'un autre équipement */
+  const faults = (L: ReturnType<typeof layout>) => {
+    const B = [...L.B]
+    let cards = 0, cut = 0
+    B.forEach(([, a], i) => B.slice(i + 1).forEach(([, b]) => { if (over(a, b)) cards++ }))
     for (const e of L.E) for (let i = 1; i < e.P.length; i++) for (const [id, b] of B) {
       if (id === e.l.a.id || id === e.l.b.id) continue
       const [p, q] = [e.P[i - 1], e.P[i]]
-      if (over({ x: Math.min(p[0], q[0]), y: Math.min(p[1], q[1]), w: Math.abs(p[0] - q[0]), h: Math.abs(p[1] - q[1]) }, b)) n++
+      if (over({ x: Math.min(p[0], q[0]), y: Math.min(p[1], q[1]), w: Math.abs(p[0] - q[0]), h: Math.abs(p[1] - q[1]) }, b)) cut++
     }
-    expect(n).toBe(0)
+    return [cards, cut]
+  }
+  it('rangé : aucune carte ne se chevauche, aucun câble ne traverse une carte', () => {
+    const { d } = make(LAN + '\nPC-03..09 > SW1 vlan 10\nSRV-02..04 > SW2 vlan 20')
+    expect(faults(layout(d, kind))).toEqual([0, 0])
+  })
+  it('gros réseau : rangé en colonnes, lisible, sans chevauchement ni câble qui traverse une carte', () => {
+    const { d, r } = make(`vlan 10 Compta 192.168.10.0/24
+vlan 20 Atelier 192.168.20.0/24
+vlan 30 Serveurs 192.168.30.0/24
+R1 Gi0/1.10 192.168.10.254/24
+R1 Gi0/1.20 192.168.20.254/24
+R1 Gi0/1.30 192.168.30.254/24
+Internet > R1
+R1 Gi0/1 > COEUR trunk 10,20,30
+COEUR > ET1 trunk 10,20
+COEUR > ET2 trunk 10,20
+PC-C01..18 > ET1 vlan 10
+PC-A01..24 > ET2 vlan 20
+SRV-01..10 > COEUR vlan 30`)
+    expect(r.errors).toEqual([])
+    const L = layout(d, kind)
+    expect(d.els.some((e) => e.sq)).toBe(true)
+    expect(faults(L)).toEqual([0, 0])
+    const B = [...L.B.values()], w = Math.max(...B.map((b) => b.x + b.w)) - Math.min(...B.map((b) => b.x)), h = Math.max(...B.map((b) => b.y + b.h)) - Math.min(...B.map((b) => b.y))
+    expect(w / h).toBeLessThan(3)
+    expect(issuesOf(d, kind).map((i) => i.msg)).toEqual([])
+  })
+  it('une adresse tapée n’est écrite qu’une fois : sur la carte, pas au bout du câble', () => {
+    const { d } = make('SRV-AD 192.168.30.10/24 > SW-COEUR vlan 30')
+    d.els.find((e) => e.a1)!.l1 = '192.168.30.10' // ce que l'outil y range pour un Trame plus ancien
+    expect(svgOf(pieces(layout(d, kind)), () => '').split('192.168.30.10').length - 1).toBe(1)
+  })
+  it('un switch au nom libre est reconnu à ses liaisons', () => {
+    const { d } = make('R1 > COEUR trunk 10,20\nPC-01..04 > ETAGE\nETAGE > COEUR')
+    expect([node(d, 'COEUR').k, node(d, 'ETAGE').k, node(d, 'PC-01').k]).toEqual(['switch', 'switch', 'pc'])
   })
   it('les textes sont échappés dans l’image', () => {
     const { d } = make()

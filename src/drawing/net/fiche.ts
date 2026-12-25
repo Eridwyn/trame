@@ -1,6 +1,6 @@
 /** La fiche d'un équipement (au survol) : la même dans l'outil, dans la note, dans une page web, et en tableau au PDF. */
 import { isHost, isStamp, isSwitch, type InkDoc, type InkEl } from './types'
-import { Graph } from './graph'
+import { Graph, portLabel } from './graph'
 import { zoneText } from './look'
 import { maskBits } from './ip'
 
@@ -26,7 +26,7 @@ export function ficheOf(g: Graph, n: InkEl, k: Keep = KEEP_ALL): Fiche {
   }
   if (k.port) for (const l of g.linksOf(n)) {
     const f = g.portOf(l, n), v = l.trunk ? 'trunk' : f?.vlan ? 'VLAN ' + String(f.vlan).replace(/^\D+/, '') : ''
-    R.push([(l.a === n ? l.c.l1 : l.c.l2) || f?.name || 'Câble', `vers ${g.name(g.other(l, n))}${v ? `, ${v}` : ''}`, 'port'])
+    R.push([portLabel(l, l.a === n ? 'a' : 'b') || 'Câble', `vers ${g.name(g.other(l, n))}${v ? `, ${v}` : ''}`, 'port'])
   }
   return { id: n.id!, name: g.name(n), type: g.kindName(n.k), rows: R, ...(k.note && n.p?.note ? { note: n.p.note } : {}) }
 }
