@@ -12,7 +12,7 @@
  */
 import { isConn, isHost, isOutside, isRouter, isStamp, isSwitch, type Iface, type InkDoc, type InkEl, type Route, type Ssid } from './types'
 import { ipNum, maskBits, netOf } from './ip'
-import { Graph, vlanNum, type Link } from './graph'
+import { BEHIND, Graph, vlanNum, type Link } from './graph'
 import { cableFor, freeIp, freePort, gatewayOf } from './fix'
 import { ICON, ZONE_COLORS, zoneLabel, zoneText } from './look'
 import { newIfaceId } from './migrate'
@@ -105,14 +105,21 @@ export function toText(doc: InkDoc, kind: Kind): string {
     // réglage des ports : écrit une fois s'il est le même aux deux bouts
     const pa = l.trunk ? [fa?.trunk ? trunkText(fa.trunk) : acc(a, fa), nat(fa)] : [acc(a, fa), voc(a, fa)], pb = l.trunk ? [fb?.trunk ? trunkText(fb.trunk) : acc(b, fb), nat(fb)] : [acc(b, fb), voc(b, fb)]
     const sa = pa.filter(Boolean).join(' '), sb = pb.filter(Boolean).join(' '), diff = sa && sb && sa !== sb
+    // « VM1 > Proxmox vlan 20 » : la zone est celle de la machine ; celle de l'hyperviseur s'écrit alors des deux côtés, ou à part
+    const under = BEHIND.includes(b.k || '') && isGuest(a.k || ''), over = BEHIND.includes(a.k || '') && isGuest(b.k || '')
     let za = zoneTok(a), zb = zoneTok(b)
+    if (under && zb && !za) zb = ''
     if (za) zoned.add(a)
     if (zb) zoned.add(b)
-    if (za && za === zb) za = ''
+    if (za && za === zb && !under && !over) za = ''
     const set = sb || sa
     if (diff) { A.push(sa); B.push(sb) } else B.push(l.trunk && !/^(trunk|vlan)/.test(set) ? `trunk ${set}`.trim() : set)
     // la zone d'une machine et le VLAN de son port se disent d'un mot quand ils sont d'accord
-    if (za) { if (!set) (zb ? A : B).push(za); else if (!(set + ' ').startsWith(za + ' ')) A.push(za) }
+    const tel = (n: InkEl, z: string) => n.k === 'ipphone' && !!z && set.includes('voix ' + z.slice(5))
+    if (za && tel(a, za)) za = ''
+    if (zb && tel(b, zb)) zb = ''
+    if (za && over) A.push(za)
+    else if (za) { if (!set) (zb ? A : B).push(za); else if (!(set + ' ').startsWith(za + ' ')) A.push(za) }
     if (zb && zb !== set) B.push(zb)
     put(nm(a), pn(fa, a === l.a ? l.c.l1 : l.c.l2), card(a), ...A, '>', nm(b), pn(fb, b === l.b ? l.c.l2 : l.c.l1), card(b), ...B)
     said.add(a).add(b)
@@ -151,11 +158,24 @@ function pairs(items: Item[]): Map<Item, Pair> {
   }
   return o
 }
-const zoneSig = (e?: End, o?: End) => (e?.v ? 'v' + e.v : e?.z ? 'z' + key(e.z) : o?.v ? 'v' + o.v : o?.z ? 'z' + key(o.z) : '')
+const zoneOf1 = (e?: End) => (e?.v ? 'v' + e.v : e?.z ? 'z' + key(e.z) : '')
+type KindOf = (name: string) => string
+const isGuest = (k: string) => isHost({ t: 'stamp', k }) && !BEHIND.includes(k)
+/**
+ * Zone dite par une ligne pour le bout `e` : la sienne, sinon celle de l'autre bout.
+ * Une machine derrière un hyperviseur ou un téléphone : « VM1 > Proxmox vlan 20 » parle de la machine, pas de l'hyperviseur.
+ */
+function zoneSig(e: End, o: End | undefined, k: KindOf, right: boolean) {
+  if (o && BEHIND.includes(k(e.n)) && isGuest(k(o.n))) return right && !zoneOf1(o) ? '' : zoneOf1(e)
+  // un téléphone vit dans le VLAN voix de son port
+  const voice = e.voice || o?.voice
+  if (voice && k(e.n) === 'ipphone' && (!e.v || e.voice)) return 'v' + voice
+  return zoneOf1(e) || zoneOf1(o)
+}
 /** zone écrite pour chaque machine (la première fois) */
-function zoneSaid(items: Item[]) {
+function zoneSaid(items: Item[], k: KindOf) {
   const o = new Map<string, string>()
-  for (const it of items) if (it.k === 'eq') for (const [e, x] of [[it.a, it.b], [it.b, it.a]] as const) if (e) { const s = zoneSig(e, x); if (s && !o.has(key(e.n))) o.set(key(e.n), s) }
+  for (const it of items) if (it.k === 'eq') for (const [e, x, right] of [[it.a, it.b, false], [it.b, it.a, true]] as const) if (e) { const s = zoneSig(e, x, k, right); if (s && !o.has(key(e.n))) o.set(key(e.n), s) }
   return o
 }
 const ends = (items: Item[]) => items.flatMap((it) => (it.k === 'eq' ? [it.a, ...(it.b ? [it.b] : [])] : []))
@@ -190,12 +210,15 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string):
   const rid = (p: string) => p + Math.random().toString(36).slice(2, 9)
   const old = new Map<string, InkEl>([...labels(g0)].map(([n, s]) => [key(s), n])), safe = new Set(hurt.map(key))
   const moved = renamed(was, items, safe), back = (n: string) => moved.get(key(n)) || key(n)
-  const wasPair = new Map([...pairs(was).values()].map((p) => [p.id, p.sig])), wasZone = zoneSaid(was), nowZone = zoneSaid(items), P = pairs(items)
+  const wasPair = new Map([...pairs(was).values()].map((p) => [p.id, p.sig])), P = pairs(items)
   const zones = new Map<string, InkEl[]>(), nodes = new Map<string, InkEl>(), links: InkEl[] = [], auto = new Set<InkEl>(), setZone = new Map<InkEl, InkEl>(), keepZ = new Set<InkEl>()
   const at = { x: Math.max(60 * u, ...g0.nodes.map((n) => n.x! + 220 * u)), y: g0.nodes.length ? Math.min(...g0.nodes.map((n) => n.y!)) : 60 * u }
   const types = new Map<string, string>()
   for (const e of ends(items)) if (e.type) types.set(key(e.n), e.type)
   const hub = hubs([...P.values()].map((p) => [p.a.n, p.b.n, !!(p.a.tr || p.b.tr)]))
+  const wasType = new Set(ends(was).filter((e) => e.type).map((e) => key(e.n)))
+  const kindNow = (s: string) => types.get(key(s)) || (wasType.has(back(s)) ? '' : old.get(back(s))?.k) || guessKind(s) || (hub(s) ? 'switch' : 'pc'), kindWas = (s: string) => old.get(key(s))?.k || guessKind(s) || 'pc'
+  const wasZone = zoneSaid(was, kindWas), nowZone = zoneSaid(items, kindNow)
   /** ce qui vient d'être écrit sur chaque équipement et chaque carte */
   const told = new Map<InkEl | Iface, Set<string>>(), tell = (x: InkEl | Iface, k: string) => { const s = told.get(x) || new Set<string>(); s.add(k); told.set(x, s) }
   const ipsOf = new Map<string, Set<string>>()
@@ -294,9 +317,9 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string):
     if (e.voice) { f.voice = e.voice; tell(f, 'voice') }
     if (e.t === 'lacp') { f.lag = e.lag || '1'; tell(f, 'lag') }
   }
-  const place = (n: InkEl, e: End, o?: End) => {
+  const place = (n: InkEl, e: End, o?: End, right = false) => {
     if (isSwitch(n) || isRouter(n) || isOutside(n) || setZone.has(n)) return
-    const id = zoneSig(e, o)
+    const id = zoneSig(e, o, kindNow, right)
     if (!id) return
     const same = !fresh.has(n.id!) && wasZone.get(back(e.n)) === nowZone.get(key(e.n))
     if (same) { const z = g0.zone(n); if (z) keepZ.add(z); if (n.zn || !z) return setKept(n) }
@@ -326,7 +349,7 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string):
     const B = node(b.n)
     if (A === B) { apply(A, a, false); err(it.line, 'un équipement ne se relie pas à lui-même', `${a.n} > SW1`); continue }
     apply(A, a, true); apply(B, b, true)
-    place(A, a, b); place(B, b, a)
+    place(A, a, b); place(B, b, a, true)
     const known = g0.links.map((l) => l.c).filter((c) => !seen.has(c) && ((c.a1 === A.id && c.a2 === B.id) || (c.a1 === B.id && c.a2 === A.id)))
     const portOf = (c: InkEl, n: InkEl) => (n.ifs || []).find((f) => f.id === (c.a1 === n.id ? c.i1 : c.i2))?.name || ''
     const like = (c: InkEl) => +(!!a.p && low(portOf(c, A)) === low(a.p)) + +(!!b.p && low(portOf(c, B)) === low(b.p))

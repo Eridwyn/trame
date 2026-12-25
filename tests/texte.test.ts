@@ -165,7 +165,7 @@ describe('convention d’écriture', () => {
   it('réseaux au hasard : le texte produit se relit sans erreur et sans rien changer', () => {
     let s = 7
     const rnd = (n: number) => { s = (s * 48271) % 2147483647; return s % n }, pick = <T,>(L: T[]) => L[rnd(L.length)], may = <T extends object>(p: number, o: T) => (rnd(100) < p ? o : {})
-    for (let k = 0; k < 400; k++) {
+    for (let k = 0; k < 800; k++) {
       const d: InkDoc = { els: [], u: 1 }, Z = [1, 2, 3].slice(0, rnd(4)).map((i) => ({ t: 'rect', id: 'z' + i, ns: 1, x1: i * 1e5, y1: 0, x2: i * 1e5 + 10, y2: 10, lb: pick([`VLAN ${i * 10} Nom\n10.${i}.0.0/16`, 'Zone', `VLAN 10 — A 10.${i}.0.0/24`, 'Mon étage\n10.9.0.0/16', `VLAN ${i}`]) })) as InkEl[]
       d.els.push(...Z)
       const N = Array.from({ length: 1 + rnd(7) }, (_, i) => {
