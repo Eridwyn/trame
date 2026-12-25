@@ -19,7 +19,7 @@
   "author": "",
   "license": "AGPL-3.0-only",
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
+    "@anthropic-ai/sdk": "^1.22.0",
     "@mozilla/readability": "^0.6.0",
     "@noble/ciphers": "^2.5.0",
     "@scure/bip39": "^2.5.0",
@@ -48,13 +48,13 @@
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.1",
     "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^22.20.8",
     "fake-indexeddb": "^6.2.9",
     "happy-dom": "^21.0.4",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   },
