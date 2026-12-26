@@ -180,6 +180,36 @@ Carte Ethernet Ethernet :
     await u.c.close()
   })
 
+  await essai('agrégat au panneau', async () => {
+    const V = 'vlan 10 A 10.0.10.0/24\nvlan 20 B 10.0.20.0/24\n'
+    /** clique le premier câble entre deux équipements, et lit les réglages de tous leurs ports reliés */
+    const cable = async (u, a, b) => { const [x, y] = await u.p.evaluate(([a, b]) => { const E = InkEngine, D = E.doc.els, n = (i) => D.find((e) => e.id === i)?.p?.name, c = D.find((e) => e.a1 && [n(e.a1), n(e.a2)].sort().join() === [a, b].sort().join()), L = c._np?.length ? c._np : E.connSamples(c), m = L.length >> 1, r = E.stage.getBoundingClientRect(), s = E.toScr((L[m - 1][0] + L[m][0]) / 2, (L[m - 1][1] + L[m][1]) / 2); return [s[0] + r.left, s[1] + r.top] }, [a, b]); await u.p.mouse.click(x, y); await u.p.waitForSelector('#inkProp [data-cb]') }
+    const ports = (u, a, b) => u.p.evaluate(([a, b]) => { const D = InkEngine.doc.els, n = (i) => D.find((e) => e.id === i); return D.filter((e) => e.a1 && [n(e.a1)?.p?.name, n(e.a2)?.p?.name].sort().join() === [a, b].sort().join()).flatMap((e) => [[e.a1, e.i1], [e.a2, e.i2]].flatMap(([q, i]) => { const f = n(q), p = f.ifs?.find((x) => x.id === i); return /switch/.test(f.k) && p ? [(p.trunk ? 'T' + p.trunk : 'v' + (p.vlan || '')) + (p.native ? '/' + p.native : '')] : [] })) }, [a, b])
+    const champ = async (u, f, v) => { await u.p.fill(`#inkProp [data-f=${f}]`, v); await u.p.press(`#inkProp [data-f=${f}]`, 'Tab'); await u.pause(400) }
+    const tous = (L, n, v) => L.length === n && L.every((x) => x === v)
+    for (const [nom, net, a, b, n, autre] of [
+      ['deux switchs', V + 'SW1 Gi0/1..2 > SW2 Gi0/1..2 lacp vlan 10', 'SW1', 'SW2', 4],
+      ['un serveur', V + 'SRV-1 eth0..1 > SW1 Gi0/1..2 lacp 1 vlan 10', 'SRV-1', 'SW1', 2],
+      ['un Proxmox sur deux switchs', V + 'PVE1 type hyperviseur\nPVE1 eno1..2 > SW1 Gi0/1..2 lacp vlan 10\nPVE1 eno3..4 > SW2 Gi0/1..2 lacp vlan 20', 'PVE1', 'SW1', 2, 'SW2'],
+    ]) {
+      const u = await feuille(net), vu = []
+      await cable(u, a, b)
+      const pas = async (m, v) => { const L = await ports(u, a, b); if (!tous(L, n, v)) vu.push(`${m} : ${L}`) }
+      await champ(u, 'acc', '20'); await pas('VLAN', 'v20')
+      await u.p.check('#inkProp [data-c=trunk]'); await u.pause(400); await pas('trunk coché', 'Ttous')
+      await champ(u, 'allow', '10,20'); await pas('VLAN autorisés', 'T10,20')
+      await champ(u, 'nat', '10'); await pas('natif', 'T10,20/10')
+      await u.p.uncheck('#inkProp [data-c=trunk]'); await u.pause(400); await pas('trunk décoché', 'v')
+      await champ(u, 'acc', '10'); await pas('VLAN après', 'v10')
+      if (autre && !tous(await ports(u, a, autre), 2, 'v20')) vu.push(`l'autre agrégat a changé : ${await ports(u, a, autre)}`)
+      ok(!vu.length, `agrégat, ${nom} : VLAN, trunk, VLAN autorisés et natif valent pour tous ses câbles ${vu.join(' ; ')}`)
+      if (nom === 'deux switchs') {
+        await u.p.click('#inkProp [data-cb=trunk]'); await u.pause(400)
+        ok((await ports(u, a, b)).sort().join() === 'Ttous,Ttous,v10,v10', 'un câble qui quitte l’agrégat ne change que ses ports ' + await ports(u, a, b))
+      }
+      await u.c.close()
+    }
+  })
   await essai('téléphone', async () => {
     const u = await feuille(NET, { viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true })
     const s = await u.c.newCDPSession(u.p), t = (type, pts) => s.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }).then(() => u.pause(30))

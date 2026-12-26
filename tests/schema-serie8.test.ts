@@ -51,6 +51,14 @@ describe('un serveur et ses agrégats', () => {
     expect([...set(d, 'SW1', 'Gi0/5'), ...set(d, 'SW2', 'Gi0/5')]).toEqual(['T10,20', 'T10,20'])
     expect(hard(d)).toEqual([])
   })
+  it('deux câbles vers chaque switch : un seul agrégat si la machine n’a que « bond0 », deux si rien ne le dit', () => {
+    const n = (x: string) => { const g = new Graph(make(L(V2, x, 'SRV-9 eth0..1 > SW1 Gi0/5..6 lacp vlan 10', 'SRV-9 eth2..3 > SW2 Gi0/5..6 lacp vlan 10')), kind); return g.mates(g.links[0]).length }
+    expect([n('SRV-9 bond0 10.0.10.9/24'), n('SRV-9 type serveur')]).toEqual([4, 2])
+  })
+  it('un câble lu dans une autre copie du schéma donne le même agrégat', () => {
+    const d = make(L(V2, 'SW1 Gi0/1..2 > SW2 Gi0/1..2 lacp trunk 10')), l = new Graph(d, kind).links[0]
+    expect(new Graph(d, kind).mates(l)).toHaveLength(2)
+  })
   const two = (a: string, b: string) => L('vlan 99 Admin 10.0.99.0/24', V2, wan('R1'), 'R1 Gi0/1.10 10.0.10.254/24', 'R1 Gi0/1.20 10.0.20.254/24', 'R1 Gi0/1.99 10.0.99.254/24', 'R1 Gi0/1 > SW1 Gi0/1 trunk 10,20,99', HOSTS, 'PVE1 type hyperviseur', 'PVE1 bond0 10.0.99.10/24 gw 10.0.99.254', `PVE1 eno1..2 > SW1 Gi0/11..12 ${a} vlan 99`, `PVE1 eno3..4 > SW1 Gi0/13..14 ${b} trunk 10,20`)
   it('deux agrégats sans numéro vers le même switch : un conseil, et « Tout corriger » n’y touche pas', () => {
     const d = make(two('lacp', 'lacp')), t = JSON.stringify(d.els)

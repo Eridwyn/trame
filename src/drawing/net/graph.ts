@@ -66,7 +66,10 @@ export class Graph {
    * Les câbles du même agrégat, celui-ci compris : un réglage vaut pour tous.
    * Dans le doute, le plus petit groupe : régler un câble de trop peut couper des machines.
    */
-  mates(l: Link): Link[] {
+  mates(from: Link): Link[] {
+    // le câble a pu être pris dans une autre lecture du même schéma
+    const l = this.links.find((x) => x.c === from.c)
+    if (!l) return [from]
     const lag = (x: Link, n: InkEl) => this.portOf(x, n)?.lag || '', tied = (x: Link) => x.c.cb === 'lacp' || !!(x.fa?.lag && x.fb?.lag)
     if (!tied(l)) return [l]
     const pair = this.links.filter((x) => x === l || (tied(x) && [x.a, x.b].includes(l.a) && [x.a, x.b].includes(l.b) && lag(x, l.a) === lag(l, l.a) && lag(x, l.b) === lag(l, l.b)))
@@ -77,7 +80,7 @@ export class Graph {
     const all = this.links.filter((x) => x === l || (tied(x) && (x.a === h || x.b === h) && lag(x, h) === lag(l, h) && isSwitch(o) === isSwitch(this.other(x, h))))
     const ways = new Set(all.map((x) => this.other(x, h))), at = (x: Link) => this.portOf(x, this.other(x, h)), sets = all.map((x) => says(at(x)))
     const names = new Set((h.ifs || []).filter((f) => isAggregate(f.name)).map((f) => f.name!.toLowerCase().replace(/\.\d+$/, '')))
-    const one = ways.size === all.length ? all.every((x) => meets(at(l), at(x))) : new Set(sets).size === 1 && names.size < 2
+    const one = ways.size === all.length ? all.every((x) => meets(at(l), at(x))) : new Set(sets).size === 1 && names.size === 1
     return ways.size > 1 && one ? all : mine
   }
   /** deux agrégats dessinés entre les deux mêmes équipements, sans numéro : la configuration en ferait un seul */

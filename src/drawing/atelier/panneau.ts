@@ -302,14 +302,14 @@ export class Panneau {
       case 'ip': { let q = n.ifs?.[0]; if (!q) { if (!s) break; q = { id: newIfaceId() }; n.ifs = [q]; this.adopt(q.id) } setAddr(q, s); if (s) delete q.dhcp; break }
       case 'in': if (f) put(f, 'name'); break
       case 'mac': case 'desc': case 'vlan': case 'dns': case 'voice': case 'native': case 'vip': case 'vprio': case 'vgrp': if (f) put(f, k); break
-      case 'nat': { const l = at.graph().links.find((x) => x.c === n); for (const q of l ? at.graph().mates(l).flatMap((x) => [x.fa, x.fb]) : []) if (q?.trunk) { if (vlanNum(s)) q.native = vlanNum(s); else delete q.native } break }
+      case 'nat': { const g = at.graph(), l = g.links.find((x) => x.c === n); for (const q of l ? g.mates(l).flatMap((x) => [x.fa, x.fb]) : []) if (q?.trunk) { if (vlanNum(s)) q.native = vlanNum(s); else delete q.native } break }
       case 'voi': { const l = at.graph().links.find((x) => x.c === n); for (const [m, q] of l ? ([[l.a, l.fa], [l.b, l.fb]] as const) : []) if (q && isSwitch(m)) { if (vlanNum(s)) q.voice = vlanNum(s); else delete q.voice } break }
       case 'rnet': case 'rvia': { const L = [...(n.routes || [])], i = +t.dataset.i!, q = { ...(L[i] || { net: '', via: '' }) }, w = netParse(s); q[k === 'rnet' ? 'net' : 'via'] = k === 'rnet' && w && /[/\s]/.test(s) ? netText(w.net, w.bits) : s; L[i] = q; const M = L.filter((x) => x.net || x.via); if (M.length) n.routes = M; else delete n.routes; if (q.net && q.via) this.open.delete('route'); break }
       case 'sname': case 'svlan': { const L = [...(n.ssid || [])], i = +t.dataset.i!, q = { ...(L[i] || { name: '' }) }; if (k === 'sname') q.name = s; else if (vlanNum(s)) q.vlan = vlanNum(s); else delete q.vlan; L[i] = q; const M = L.filter((x) => x.name || x.vlan); if (M.length) n.ssid = M; else delete n.ssid; if (q.name) this.open.delete('ssid'); break }
       case 'iv': if (f) this.port1(n, f, s); break
       case 'pa': case 'pb': if (n.a1 || n.a2) this.port(n, k === 'pa' ? 1 : 2, s); break
-      case 'allow': { const l = at.graph().links.find((x) => x.c === n), w = vlanClean(s) || 'tous'; if (l) { for (const q of at.graph().mates(l).flatMap((x) => [x.fa, x.fb])) if (q?.trunk) q.trunk = w; if (![l.fa, l.fb].some((q) => q?.trunk)) setTrunk(at.graph(), l, w) } break }
-      case 'acc': { const l = at.graph().links.find((x) => x.c === n); for (const x of l ? at.graph().mates(l) : []) for (const [m, q] of [[x.a, x.fa], [x.b, x.fb]] as const) if (q && isSwitch(m) && (x === l || !q.trunk)) { if (vlanNum(s)) q.vlan = vlanNum(s); else delete q.vlan } break }
+      case 'allow': { const g = at.graph(), l = g.links.find((x) => x.c === n), w = vlanClean(s) || 'tous'; if (l) { for (const q of g.mates(l).flatMap((x) => [x.fa, x.fb])) if (q?.trunk) q.trunk = w; if (![l.fa, l.fb].some((q) => q?.trunk)) setTrunk(g, l, w) } break }
+      case 'acc': { const g = at.graph(), l = g.links.find((x) => x.c === n); for (const x of l ? g.mates(l) : []) for (const [m, q] of [[x.a, x.fa], [x.b, x.fb]] as const) if (q && isSwitch(m) && (x === l || !q.trunk)) { if (vlanNum(s)) q.vlan = vlanNum(s); else delete q.vlan } break }
       case 'lm': if (s) { n.lm = s; if (!n.ns && !n.lfs) n.lfs = 13 * E.U1() } else delete n.lm; break
       case 'zname': case 'znet': { const o = zoneText(n), g = this.el.querySelector<HTMLInputElement>('[data-f=znet]')?.value.trim() ?? o.net; at.setZone(n, this.el.querySelector<HTMLInputElement>('[data-f=zname]')?.value ?? o.name, g); break }
       case 'text': n.s = v as never; break
@@ -364,9 +364,9 @@ export class Panneau {
       this.last = ' '; this.refresh()
     } else if (n && (k === 'offa' || k === 'offb')) at.change(() => { const l = at.graph().links.find((x) => x.c === n), f = l && (k === 'offa' ? l.fa : l.fb); if (f) { if (t.checked) f.off = '1'; else delete f.off } }, { tidy: false })
     else if (n && k === 'trunk') at.change(() => {
-      const l = at.graph().links.find((x) => x.c === n)
-      if (l && t.checked) setTrunk(at.graph(), l, 'tous')
-      else if (l) { for (const f of at.graph().mates(l).flatMap((x) => [x.fa, x.fb])) if (f) { delete f.trunk; delete f.native } if (n.cb === 'trunk') n.cb = 'eth' }
+      const g = at.graph(), l = g.links.find((x) => x.c === n)
+      if (l && t.checked) setTrunk(g, l, 'tous')
+      else if (l) { for (const f of g.mates(l).flatMap((x) => [x.fa, x.fb])) if (f) { delete f.trunk; delete f.native } if (n.cb === 'trunk') n.cb = 'eth' }
     }, { tidy: false })
     else if (k === 'pin' && n) at.change(() => { if (t.checked) n.pin = 1; else delete n.pin }, { tidy: !t.checked })
     else if (k === 'pv' && n) at.change(() => { const s = new Set(n.pv || E.PDEF); if (t.checked) s.add(t.value); else s.delete(t.value); n.pv = [...s] })
@@ -428,7 +428,8 @@ export class Panneau {
     const { E, at } = this
     at.change(() => {
       const g = at.graph(), l = g.links.find((x) => x.c === c), was = l?.trunk || c.cb === 'trunk'
-      if (l && k === 'trunk') setTrunk(at.graph(), l, 'tous')
+      // le nouveau type d'abord : un câble qui quitte son agrégat ne règle plus les autres
+      if (l && k === 'trunk') { c.cb = k; setTrunk(at.graph(), l, 'tous') }
       // une fibre ou un agrégat peut rester un trunk ; un simple câble Ethernet, non
       else if (l && was && k === 'eth') for (const [f, o] of [[l.fa, l.b], [l.fb, l.a]] as const) if (f?.trunk) { delete f.trunk; delete f.native; const v = isHost(o) && g.zoneVlan(g.zone(o)); if (v) f.vlan = v }
       else if (l && was && !carriesData({ c: { t: 'line', cb: k } })) for (const x of [l.fa, l.fb]) if (x?.trunk) { delete x.trunk; delete x.native }
