@@ -260,13 +260,14 @@ Carte Ethernet Ethernet :
       return { dedans: P.every((b) => b.x > z.x && b.X < z.X && b.y > z.y && b.Y < z.Y), dehors: !O.some((b) => hit(b, z)), titre: t.y > z.Y - 5 && t.y < z.Y + 60 * E.U1() && t.x > z.x && t.X < z.X, libre: l.x >= 0 && l.y >= 0 && l.X <= D.W && l.Y <= D.H && ![...P, ...O].some((b) => hit(b, l)), ordre: at('NAT').x < at('SWA').x && at('SWA').X < P[1].x && P[1].X < at('SWB').x && at('SWB').x < at('truenas').x && P[0].Y < P[1].y && P[1].Y < P[2].y }
     })
     const bien = (v) => Object.values(v).every(Boolean)
+    const avant = await u.p.evaluate(() => InkEngine.snap())
     await u.p.evaluate(() => Atelier.toNewLook()); await u.pause(900)
     let v = await vu(); ok(bien(v), 'nouveau style : même disposition, cadre, titre et texte à leur place ' + JSON.stringify(v))
     ok(await u.p.evaluate(() => InkEngine.NL.T.some((t) => t.s === '10.10.30.1')), 'l’adresse est au bout de son câble')
     await u.p.evaluate(() => Atelier.doTidy()); await u.pause(900)
     v = await vu(); ok(bien(v), 'Ranger : un switch de chaque côté, le cadre suit ' + JSON.stringify(v))
     await u.p.click('#inkUndo'); await u.p.click('#inkUndo'); await u.pause(300)
-    ok(await u.p.evaluate(() => InkEngine.doc.els.every((e) => !e.ns) && InkEngine.doc.els.find((e) => e.id === 'cadre').x1 === 498 * InkEngine.U1()), 'Annuler rend l’ancien dessin')
+    ok(!/"ns":/.test(avant) && await u.p.evaluate(() => InkEngine.snap()) === avant, 'Annuler rend l’ancien dessin, à l’identique')
     await u.c.close()
   })
   await essai('secours entre deux routeurs : dire pourquoi il ne joue pas, et le réparer', async () => {
