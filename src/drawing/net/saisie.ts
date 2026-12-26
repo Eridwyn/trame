@@ -13,7 +13,7 @@
 import { isAggregate, isConn, isHost, isOutside, isRouter, isStamp, isSwitch, type Iface, type InkDoc, type InkEl, type Route, type Ssid } from './types'
 import { ipNum, maskBits, netOf } from './ip'
 import { BEHIND, Graph, vlanNum, type Link } from './graph'
-import { cableFor, freeIp, freePort, gatewayOf } from './fix'
+import { cableFor, freeIp, freePort, gatewayOf, ownOfPair } from './fix'
 import { ICON, ZONE_COLORS, zoneLabel, zoneText } from './look'
 import { newIfaceId } from './migrate'
 import { allVlans, macHex, vlanList, vlanText } from './extra'
@@ -623,7 +623,7 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string, 
     const g = new Graph(doc, kind), z = n.zn ? g.byId.get(n.zn) : undefined, dhcp = (n.ifs || []).some((f) => f.dhcp)
     if (auto.has(n) && !dhcp && !(n.ifs || []).some((f) => f.ip)) { const a = freeIp(g, z, n); if (a) { const f = iface(n, ''); f.ip = a.ip; f.mask = a.mask } }
     const net = g.zoneNet(z), gw = ipNum(n.p?.gw), inside = net && (n.ifs || []).some((f) => { const a = ipNum(f.ip); return a != null && netOf(a, net.bits) === netOf(net.net, net.bits) })
-    if (net && inside && !dhcp && !told.get(n)?.has('gw') && (gw == null || netOf(gw, net.bits) !== netOf(net.net, net.bits))) { const w = gatewayOf(g, z); if (w) n.p = { ...n.p, gw: w } }
+    if (net && inside && !dhcp && !told.get(n)?.has('gw') && (gw == null || netOf(gw, net.bits) !== netOf(net.net, net.bits))) { const w = gatewayOf(g, z); if (w && !ownOfPair(g, w)) n.p = { ...n.p, gw: w } }
   }
   errors.sort((a, b) => a.line - b.line)
   return { errors, fresh }

@@ -19,6 +19,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Un switch dont des câbles n'ont pas de port propose de les numéroter d'un clic.
 - « Ranger au fur et à mesure » se décoche quand un ancien schéma garde sa disposition. « Ranger » reste là pour la refaire.
 - Le lien suivi se choisit dans les réglages de l'interface, ou s'écrit au clavier (« hsrp 192.168.10.254 prio 110 suivi Gi0/0 »). Il est dans la configuration Cisco, en HSRP comme en VRRP, et se relit quand tu la colles. « Vérifier » signale une priorité qui ne baisse pas assez.
+- Une adresse partagée, une passerelle ou un DNS écrit avec son masque (« 192.168.100.254/24 ») est compris, aussi dans un schéma déjà enregistré. Avant, il était ignoré sans rien dire.
+- Trame ne propose plus l'adresse propre d'un routeur comme passerelle quand il en partage une avec un autre. Si un routeur porte lui-même l'adresse partagée, un bouton lui en donne une autre.
+- Une adresse partagée, une priorité, un groupe ou un VLAN qui ne se lit pas est signalé dans « Vérifier ».
 - L'aide montre l'outil schéma tel qu'il est, avec des films et des images refaits.
 
 ## 0.3.18

@@ -277,6 +277,11 @@ Carte Ethernet Ethernet :
     await u.p.click('[data-relais]'); await u.pause(400)
     ok(/Personne d'autre n'est touché/.test(await u.p.innerText('body')) && !(await u.p.locator('[data-relais]').count()), 'un clic suit le lien : R2 prend le relais')
     ok((await u.n('R1')).ifs.find((f) => f.vip).vtrk === 'Gi0/0', 'le suivi est écrit sur R1')
+    await u.p.evaluate(() => { Atelier.setMode('s'); const E = InkEngine; E.sel = [E.doc.els.find((e) => e.p?.name === 'R1')]; Atelier.refresh() }); await u.pause(300)
+    const i = (await u.n('R1')).ifs.find((f) => f.vip).id
+    await u.p.evaluate((i) => { if (!document.querySelector(`[data-f=vip][data-i="${i}"]`)) document.querySelector(`[data-more*="${i}"]`).click() }, i); await u.pause(300)
+    await u.p.fill(`[data-f=vip][data-i="${i}"]`, '192.168.10.254/24'); await u.p.press(`[data-f=vip][data-i="${i}"]`, 'Tab'); await u.pause(400)
+    ok((await u.n('R1')).ifs.find((f) => f.vip).vip === '192.168.10.254' && /Tout est bon/.test(await u.p.innerText('#inkChk')), 'adresse partagée tapée avec son masque : comprise')
     await u.c.close()
   })
   await essai('téléphone', async () => {

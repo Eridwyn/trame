@@ -4,7 +4,7 @@ import { CABLE_LOOK, ZONE_COLORS, zoneText } from '../net/look'
 import { setTrunk, type Issue } from '../net/issues'
 import { namePorts, newAddress, unnamed } from '../net/fix'
 import { newIfaceId } from '../net/migrate'
-import { ipNum, maskBits, netOf } from '../net/ip'
+import { bareIp, bareIps, ipNum, maskBits, netOf } from '../net/ip'
 import { carriesData, portLabel, vlanNum, type Graph } from '../net/graph'
 import { setTrack, trackable, unwatched, type Unwatched } from '../net/relais'
 import { Sim } from '../net/sim'
@@ -151,7 +151,7 @@ export class Panneau {
   private card(n: InkEl, x: Iface, one: boolean, g: Graph) {
     const e = this.E.esc, sw = isSwitch(n), port = sw && !x.ip && !x.dhcp && !isVirtual(x.name || ''), addr = x.ip ? x.ip + (maskBits(x.mask) == null ? '' : '/' + maskBits(x.mask)) : '', k = 'if-' + x.id, on = !one && this.open.has(k)
     const v = port ? [x.trunk ? 'trunk ' + (allVlans(x.trunk) ? '' : x.trunk) : vlanNum(x.vlan) ? 'VLAN ' + vlanNum(x.vlan) : '', x.trunk && x.native ? 'natif ' + x.native : '', !x.trunk && x.voice ? 'voix ' + x.voice : ''].filter(Boolean).join(' ') : addr
-    const ph = x.dhcp ? 'donnée par le DHCP' : port ? 'VLAN 10' : isHost(n) ? '192.168.10.11/24' : '192.168.10.254/24'
+    const ph = x.dhcp ? 'donnée par le DHCP' : port ? 'VLAN 10' : isHost(n) ? '192.168.10.11/24' : x.vr ? '192.168.10.252/24' : '192.168.10.254/24'
     return `<div class="ifr${one ? ' one' : ''}"><input class="in" id="pf-in${e(x.id)}" data-f="in" data-i="${e(x.id)}" value="${e(x.name || '')}" aria-label="Nom de l'interface" placeholder="${isHost(n) ? 'eth0' : 'Gi0/1'}" spellcheck="false"><input class="in" id="${one ? 'pf-ip' : 'pf-iv' + e(x.id)}" data-f="${one ? 'ip' : 'iv'}" data-i="${e(x.id)}" value="${e(v.replace(/ {2,}/g, ' ').trim())}" aria-label="${one ? 'Adresse IP' : port ? 'VLAN ou adresse' : 'Adresse'}" placeholder="${ph}" spellcheck="false">` +
       (one ? `<button type="button" class="mini" data-free="${e(x.id)}" title="Prochaine adresse libre du réseau">Libre</button></div>` : `<button type="button" class="mini" data-more="${e(k)}" aria-expanded="${on}" aria-label="Détails de l'interface" title="Détails">…</button></div>${on ? `<div class="ifx">${this.cardMore(n, x, false, g)}</div>` : ''}`)
   }
@@ -321,13 +321,16 @@ export class Panneau {
     if (t.dataset.i === '' && ['in', 'mac', 'desc', 'vlan', 'dns'].includes(k) && !n.ifs?.length) { if (!s) return; n.ifs = [{ id: newIfaceId() }]; this.adopt(n.ifs[0].id) }
     const f = (n.ifs || []).find((x) => x.id === t.dataset.i), put = (q: Iface, a: 'name' | 'mac' | 'desc' | 'vlan' | 'dns' | 'voice' | 'native' | 'vip' | 'vprio' | 'vgrp' | 'vdec') => { if (s) q[a] = s; else delete q[a] }
     switch (k) {
-      case 'name': case 'gw': case 'os': case 'role': case 'note': p(k); break
+      case 'gw': n.p = { ...(n.p || {}), gw: bareIp(s) }; if (!s) delete n.p.gw; break
+      case 'name': case 'os': case 'role': case 'note': p(k); break
       case 'ip': { let q = n.ifs?.[0]; if (!q) { if (!s) break; q = { id: newIfaceId() }; n.ifs = [q]; this.adopt(q.id) } setAddr(q, s); if (s) delete q.dhcp; break }
       case 'in': if (f) put(f, 'name'); break
-      case 'mac': case 'desc': case 'vlan': case 'dns': case 'voice': case 'native': case 'vip': case 'vprio': case 'vgrp': case 'vdec': if (f) put(f, k); break
+      case 'mac': case 'desc': case 'vlan': case 'voice': case 'native': case 'vprio': case 'vgrp': case 'vdec': if (f) put(f, k); break
+      // seule l'adresse compte ici : un masque tapé en trop ne la rend pas illisible
+      case 'dns': case 'vip': if (f) { put(f, k); if (s) f[k] = k === 'vip' ? bareIp(s) : bareIps(s) } break
       case 'nat': { const g = at.graph(), l = g.links.find((x) => x.c === n); for (const q of l ? g.mates(l).flatMap((x) => [x.fa, x.fb]) : []) if (q?.trunk) { if (vlanNum(s)) q.native = vlanNum(s); else delete q.native } break }
       case 'voi': { const l = at.graph().links.find((x) => x.c === n); for (const [m, q] of l ? ([[l.a, l.fa], [l.b, l.fb]] as const) : []) if (q && isSwitch(m)) { if (vlanNum(s)) q.voice = vlanNum(s); else delete q.voice } break }
-      case 'rnet': case 'rvia': { const L = [...(n.routes || [])], i = +t.dataset.i!, q = { ...(L[i] || { net: '', via: '' }) }, w = netParse(s); q[k === 'rnet' ? 'net' : 'via'] = k === 'rnet' && w && /[/\s]/.test(s) ? netText(w.net, w.bits) : s; L[i] = q; const M = L.filter((x) => x.net || x.via); if (M.length) n.routes = M; else delete n.routes; if (q.net && q.via) this.open.delete('route'); break }
+      case 'rnet': case 'rvia': { const L = [...(n.routes || [])], i = +t.dataset.i!, q = { ...(L[i] || { net: '', via: '' }) }, w = netParse(s); q[k === 'rnet' ? 'net' : 'via'] = k === 'rnet' && w && /[/\s]/.test(s) ? netText(w.net, w.bits) : k === 'rvia' ? bareIp(s) : s; L[i] = q; const M = L.filter((x) => x.net || x.via); if (M.length) n.routes = M; else delete n.routes; if (q.net && q.via) this.open.delete('route'); break }
       case 'sname': case 'svlan': { const L = [...(n.ssid || [])], i = +t.dataset.i!, q = { ...(L[i] || { name: '' }) }; if (k === 'sname') q.name = s; else if (vlanNum(s)) q.vlan = vlanNum(s); else delete q.vlan; L[i] = q; const M = L.filter((x) => x.name || x.vlan); if (M.length) n.ssid = M; else delete n.ssid; if (q.name) this.open.delete('ssid'); break }
       case 'iv': if (f) this.port1(n, f, s); break
       case 'pa': case 'pb': if (n.a1 || n.a2) this.port(n, k === 'pa' ? 1 : 2, s); break

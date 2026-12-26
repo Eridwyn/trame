@@ -5,8 +5,10 @@ import { Graph } from '../src/drawing/net/graph'
 import { Sim } from '../src/drawing/net/sim'
 import { genConfig } from '../src/drawing/net/config'
 import { readConf, diffConf } from '../src/drawing/net/conf'
-import { issuesOf } from '../src/drawing/net/issues'
+import { fixAll, issuesOf } from '../src/drawing/net/issues'
 import { linkDown, setTrack, trackable, unwatched } from '../src/drawing/net/relais'
+import { migrateDoc } from '../src/drawing/net/migrate'
+import { bareIp, bareIps } from '../src/drawing/net/ip'
 import { NETS } from '../src/drawing/net/exemples'
 import type { InkDoc, InkEl } from '../src/drawing/net/types'
 
@@ -108,5 +110,70 @@ describe('le suivi s’écrit et se relit', () => {
     expect(f(' standby 1 track Gi0/0')).toMatchObject({ vtrk: 'Gi0/0', vdec: '10' })
     expect(f(' standby 1 track 5 shutdown', 'track 5 interface Gi0/0 line-protocol\n')).toMatchObject({ vtrk: 'Gi0/0', vdec: '255' })
     expect(f(' standby 1 track 7 decrement 20', 'track 7 ip sla 1 reachability\n').vtrk).toBeUndefined()
+  })
+})
+
+describe('adresse partagée et adresse propre', () => {
+  const bad = (d: InkDoc) => issuesOf(d, kind).filter((i) => !i.tip)
+  /** le réseau d'Eridwyn : un troisième VLAN partagé, et une imprimante dedans */
+  const HP = EX + '\nvlan 100 Imprimantes 192.168.100.0/24\nR1 Gi0/1.100 192.168.100.252/24 hsrp 192.168.100.254 prio 110 suivi Gi0/0\nR2 Gi0/1.100 192.168.100.253/24 hsrp 192.168.100.254\nHP-01 192.168.100.10/24 gw 192.168.100.254 > SW1 Fa0/4 vlan 100'
+  const hp = () => { const d = read(HP.replaceAll('trunk 10,30', 'trunk 10,30,100')); return d }
+  it('un masque écrit en trop est compris, au clavier comme dans un schéma déjà enregistré', () => {
+    expect(vip(read(EX.replaceAll('hsrp 192.168.10.254', 'hsrp 192.168.10.254/24')), 'R1')[0].vip).toBe('192.168.10.254')
+    const d = hp(), n = (d as { nv?: number })
+    for (const r of ['R1', 'R2']) node(d, r).ifs!.find((f) => f.name === 'Gi0/1.100')!.vip = '192.168.100.254/24'
+    node(d, 'HP-01').p!.gw = '192.168.100.254 /24'
+    node(d, 'HP-01').ifs![0].dns = '192.168.30.11/24, 9.9.9.9'
+    n.nv = 99
+    migrateDoc(d)
+    expect(vip(d, 'R1').map((f) => f.vip)).toContain('192.168.100.254')
+    expect(node(d, 'HP-01').p!.gw).toBe('192.168.100.254')
+    expect(node(d, 'HP-01').ifs![0].dns).toBe('192.168.30.11, 9.9.9.9')
+    expect(bad(d)).toEqual([])
+  })
+  it('ce qui n’est pas une adresse suivie d’un masque reste tel qu’il a été écrit', () => {
+    for (const s of ['192.168.10.254', '192.168.10', '192.168.10.300/24', '192.168.10.254/99', 'box']) expect(bareIp(s)).toBe(s)
+    expect(bareIp('10.0.0.1 255.255.255.0')).toBe('10.0.0.1')
+    expect(bareIps('10.0.0.1;10.0.0.2 1.1.1')).toBe('10.0.0.1;10.0.0.2 1.1.1')
+  })
+  it('adresse partagée illisible : signalée, et jamais l’adresse propre d’un routeur comme passerelle', () => {
+    const d = hp()
+    for (const r of ['R1', 'R2']) node(d, r).ifs!.find((f) => f.name === 'Gi0/1.100')!.vip = '192.168.100.2544'
+    const L = bad(d)
+    expect(L.filter((i) => i.msg.includes('adresse partagée HSRP invalide « 192.168.100.2544 »'))).toHaveLength(2)
+    expect(L.map((i) => i.fix?.t || '').join()).not.toMatch(/Mettre la passerelle/)
+    fixAll(d, kind)
+    expect(node(d, 'HP-01').p!.gw).toBe('192.168.100.254')
+  })
+  it('R1 porte l’adresse partagée en propre : dit une fois, et corrigé sans toucher à la partagée', () => {
+    const d = read(EX), f = vip(d, 'R1')[0]
+    f.ip = '192.168.10.254'
+    const L = bad(d)
+    expect(L.map((i) => i.msg)).toEqual(['R1 : Gi0/1.10 : 192.168.10.254 est à la fois l\'adresse de R1 et l\'adresse partagée'])
+    expect(L[0].fix!.t).toBe('Donner 192.168.10.252 à R1')
+    L[0].fix!.run()
+    expect(f).toMatchObject({ ip: '192.168.10.252', vip: '192.168.10.254' })
+    expect(bad(d)).toEqual([])
+    expect(node(d, 'PC-01').p!.gw).toBe('192.168.10.254')
+  })
+  it('une machine porte l’adresse partagée : c’est elle qui en change', () => {
+    const d = read(EX); node(d, 'PC-03').ifs![0].ip = '192.168.10.254'
+    expect(bad(d).find((i) => i.msg.includes('déjà celle de PC-03'))!.fix!.t).toMatch(/^Donner .* à PC-03$/)
+  })
+  it('voisin : en VRRP, un routeur peut porter lui-même l’adresse partagée', () => {
+    const d = read(EX.replaceAll('hsrp', 'vrrp')); vip(d, 'R1')[0].ip = '192.168.10.254'
+    expect(bad(d)).toEqual([])
+  })
+  it('priorité, groupe et VLAN illisibles : signalés ; « VLAN 10 » se lit', () => {
+    const d = read(EX), f = vip(d, 'R1')[0], g = node(d, 'PC-01').ifs![0]
+    f.vprio = 'haute'; f.vgrp = 'x'; g.vlan = '10,20'
+    expect(bad(d).map((i) => i.msg).filter((m) => /pas compris/.test(m))).toHaveLength(3)
+    const e = read(EX); node(e, 'PC-01').ifs![0].vlan = 'VLAN 10'
+    expect(bad(e)).toEqual([])
+  })
+  it('HSRP choisi sans adresse : un simple conseil', () => {
+    const d = read(EX.replace(/R[12] Gi0\/1\.30.*\n/g, (x) => x.replace(/ hsrp.*/, '')))
+    node(d, 'R1').ifs!.find((f) => f.name === 'Gi0/1.30')!.vr = 'hsrp'
+    expect(issuesOf(d, kind).find((i) => /sans adresse partagée/.test(i.msg))?.tip).toBe(true)
   })
 })

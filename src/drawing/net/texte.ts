@@ -9,7 +9,7 @@
  *
  * Ici on ne fait que comprendre les lignes ; saisie.ts les applique au schéma.
  */
-import { ipNum, maskBits } from './ip'
+import { bareIp, ipNum, maskBits } from './ip'
 import { macHex, netParse, netText } from './extra'
 
 export interface TextError { line: number; msg: string; /** la bonne écriture, en exemple */ ex?: string }
@@ -57,11 +57,11 @@ export const CABLE_WORD: Record<string, string> = { fiber: 'fibre', vpn: 'vpn', 
 
 /** options à valeur : où elle va, ce qui manque quand elle manque, un exemple, et ce qui est accepté */
 interface Opt { f: keyof End; what: string; ex: string; ok: (v: string) => string | null; bad?: string }
-const vlanOk = (v: string) => (/^\d+$/.test(v) && +v >= 1 && +v <= 4094 ? String(+v) : null), addr = (v: string) => (ipNum(v) == null ? null : v), VL = 'un VLAN va de 1 à 4094'
+const vlanOk = (v: string) => (/^\d+$/.test(v) && +v >= 1 && +v <= 4094 ? String(+v) : null), addr = (v: string) => (ipNum(bareIp(v)) == null ? null : bareIp(v)), VL = 'un VLAN va de 1 à 4094'
 const IPB = 'une adresse a quatre nombres de 0 à 255'
 const OPT: Record<string, Opt> = {
   gw: { f: 'gw', what: 'l\'adresse de la passerelle', ex: 'gw 192.168.10.254', ok: addr, bad: IPB },
-  dns: { f: 'dns', what: 'l\'adresse du serveur DNS', ex: 'dns 192.168.10.1,9.9.9.9', ok: (v) => { const L = v.split(/[,;]/); return L.every((x) => ipNum(x) != null) ? L.join(',') : null }, bad: IPB + ', et plusieurs DNS se séparent par une virgule, sans espace' },
+  dns: { f: 'dns', what: 'l\'adresse du serveur DNS', ex: 'dns 192.168.10.1,9.9.9.9', ok: (v) => { const L = v.split(/[,;]/).map(bareIp); return L.every((x) => ipNum(x) != null) ? L.join(',') : null }, bad: IPB + ', et plusieurs DNS se séparent par une virgule, sans espace' },
   vlan: { f: 'v', what: 'le numéro du VLAN', ex: 'vlan 10', ok: vlanOk, bad: VL },
   voix: { f: 'voice', what: 'le numéro du VLAN voix', ex: 'vlan 10 voix 20', ok: vlanOk, bad: VL },
   natif: { f: 'native', what: 'le numéro du VLAN natif', ex: 'trunk 10,20 natif 99', ok: vlanOk, bad: VL },

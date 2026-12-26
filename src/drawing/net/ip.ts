@@ -6,6 +6,10 @@ export function ipNum(s: unknown): number | null {
   if (o.some((x) => x > 255)) return null
   return ((o[0] << 24) | (o[1] << 16) | (o[2] << 8) | o[3]) >>> 0
 }
+/** « 192.168.10.254/24 » là où seule l'adresse compte (passerelle, DNS, adresse partagée) → 192.168.10.254 ; le reste est rendu tel quel */
+export const bareIp = (s: string) => { const m = /^\s*((?:\d{1,3}\.){3}\d{1,3})\s*(?:\/\s*|\s)(\S+)\s*$/.exec(s); return m && ipNum(m[1]) != null && maskBits(m[2]) != null ? m[1] : s }
+/** pareil pour une liste ; ses séparateurs restent */
+export const bareIps = (s: string) => s.replace(/((?:\d{1,3}\.){3}\d{1,3})\/\d{1,2}(?![\d.])/g, (x) => bareIp(x))
 export const ipStr = (n: number) => [24, 16, 8, 0].map((b) => (n >>> b) & 255).join('.')
 export const maskOfBits = (b: number) => (b <= 0 ? 0 : (0xffffffff << (32 - b)) >>> 0)
 /** « /24 », « 24 » ou « 255.255.255.0 » → 24 */
