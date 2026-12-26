@@ -1,5 +1,5 @@
 /** Corrections proposées : chacune dit ce qu'elle va écrire, puis le fait sur le schéma. */
-import { isRouter, isSwitch, isVirtual, type Iface, type InkEl } from './types'
+import { isHost, isRouter, isSwitch, isVirtual, type Iface, type InkEl } from './types'
 import { ipNum, ipStr, bcOf, netOf, maskBits } from './ip'
 import type { Graph, Link } from './graph'
 import { newIfaceId } from './migrate'
@@ -57,12 +57,14 @@ export function followDns(g: Graph, was: string | undefined, now: string | undef
   if (a == null || !now || N.some((n) => (n.ifs || []).some((f) => ipNum(f.ip) === a || ipNum(f.vip) === a))) return
   for (const f of N.flatMap((n) => n.ifs || [])) if (f.dns) f.dns = f.dns.split(/([\s,;]+)/).map((x) => (ipNum(x) === a ? now : x)).join('')
 }
+/** serveur DNS du schéma : son type, son rôle ou son nom le dit */
+export const isDns = (g: Graph, n: InkEl) => isHost(n) && (['dns', 'dc'].includes(n.k || '') || /\b(dns|ad|dc)\b/i.test(`${n.p?.role || ''} ${g.name(n)}`))
 export function fixAddress(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
   const a = freeIp(g, g.zone(n), n, f), t = f || n.ifs?.[0]
   return a && !isRouter(n) ? { t: `Donner ${a.ip}${a.mask} à ${g.name(n)}`, run: () => {
-    // une adresse d'un autre réseau du schéma : la machine était mal rangée, ce n'est pas un serveur qui a déménagé
-    const was = t?.ip, x = ipNum(was), other = g.zones.some((q) => { const w = q !== g.zone(n) && g.members(q).some((m) => !g.apart(m, n)) && g.zoneNet(q); return w && x != null && netOf(x, w.bits) === netOf(w.net, w.bits) })
-    if (newAddress(g, n, g.zone(n), f) && !other) followDns(g, was, a.ip, n)
+    // une adresse d'un autre réseau : un serveur DNS a déménagé, une autre machine était seulement mal rangée
+    const was = t?.ip, x = ipNum(was), w = g.zoneNet(g.zone(n)), here = !w || (x != null && netOf(x, w.bits) === netOf(w.net, w.bits))
+    if (newAddress(g, n, g.zone(n), f) && (here || isDns(g, n))) followDns(g, was, a.ip, n)
   } } : undefined
 }
 export function fixGateway(g: Graph, n: InkEl): Fix | undefined {
@@ -83,7 +85,7 @@ export function fixMask(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
 }
 const addVlan = (s: string, v: string) => vlanText([...new Set([...vlanList(s), +v])].sort((a, b) => a - b))
 export function fixTrunk(g: Graph, l: Link, v: string): Fix {
-  return { t: `Autoriser le VLAN ${v} sur ce trunk`, run: () => { for (const f of [l.fa, l.fb]) if (f?.trunk && !allVlans(f.trunk)) f.trunk = addVlan(f.trunk, v) } }
+  return { t: `Autoriser le VLAN ${v} sur ce trunk`, run: () => { for (const f of g.mates(l).flatMap((x) => [x.fa, x.fb])) if (f?.trunk && !allVlans(f.trunk)) f.trunk = addVlan(f.trunk, v) } }
 }
 
 /** l'adresse d'une borne part sans étiquette : le VLAN natif du port est celui de son réseau */
@@ -110,9 +112,9 @@ export function renumber(g: Graph, at: InkEl, from: string, to: string): Fix {
 }
 
 /** le même VLAN natif aux deux bouts */
-export function fixNative(l: Link): Fix {
+export function fixNative(g: Graph, l: Link): Fix {
   const v = [l.fa, l.fb].map(nativeOf).find((x) => x !== '1')!
-  return { t: `Mettre le natif ${v} des deux côtés`, run: () => { l.fa!.native = v; l.fb!.native = v } }
+  return { t: `Mettre le natif ${v} des deux côtés`, run: () => { for (const f of g.mates(l).flatMap((x) => [x.fa, x.fb])) if (f && (f.trunk || f === l.fa || f === l.fb)) f.native = v } }
 }
 /** un switch simple qui sert de passerelle doit savoir router */
 export const toL3 = (name: string, n: InkEl): Fix => ({ t: `Faire de ${name} un switch de niveau 3`, run: () => { n.k = 'l3switch' } })
@@ -129,7 +131,9 @@ export function freePort(n: InkEl, up: boolean): string {
 export function meantFor(g: Graph, n: InkEl, o: InkEl): Iface | undefined {
   if (!isRouter(n) && !isSwitch(n)) return undefined
   const L = n.ifs || [], idle = (f?: Iface) => (f?.id && f.name && !isVirtual(f.name) && !/\.\d+$/.test(f.name) && !g.links.some((l) => l.fa === f || l.fb === f) ? f : undefined)
-  const O = g.addrs(o), near = L.find((f) => { const a = ipNum(f.ip), b = maskBits(f.mask); return idle(f) && a != null && b != null && b < 32 && O.some((x) => x.ip !== a && netOf(x.ip, b) === netOf(a, b)) })
+  // le réseau le plus petit d'abord : une liaison en /30 ; deux routeurs ne se relient pas par le réseau de leurs machines
+  const O = g.addrs(o), lan = (a: number, b: number) => isRouter(n) && isRouter(o) && !isSwitch(n) && !isSwitch(o) && g.nodes.some((m) => isHost(m) && g.addrs(m).some((x) => netOf(x.ip, b) === netOf(a, b)))
+  const near = L.filter((f) => { const a = ipNum(f.ip), b = maskBits(f.mask); return idle(f) && a != null && b != null && b < 32 && O.some((x) => x.ip !== a && netOf(x.ip, b) === netOf(a, b)) && !lan(a, b) }).sort((p, q) => maskBits(q.mask)! - maskBits(p.mask)!)[0]
   if (near) return near
   const name = g.name(o).trim().toLowerCase(), says = (f: Iface) => { const d = (f.desc || '').toLowerCase(), i = name ? d.indexOf(name) : -1; return i >= 0 && !/[\p{L}\d]/u.test(d[i - 1] || '') && !/[\p{L}\d]/u.test(d[i + name.length] || '') }
   return L.find((f) => idle(f) && says(f))

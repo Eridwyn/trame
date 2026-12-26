@@ -4,7 +4,7 @@
  * Calculé à partir du schéma seul. Pas pris en compte : pare-feu et ACL, NAT, Spanning Tree, routage dynamique.
  * Ce qui n'est pas précisé sur un câble ou un port est supposé passer.
  */
-import { isHost, isLoop, isOutside, isRouter, isSwitch, isVirtual, type Iface, type InkEl } from './types'
+import { isAggregate, isHost, isLoop, isOutside, isRouter, isSwitch, isVirtual, type Iface, type InkEl } from './types'
 import { ipNum, ipStr, netOf } from './ip'
 import { isPrivate } from './check'
 import { BEHIND, Graph, carriesData, type Link } from './graph'
@@ -36,8 +36,15 @@ export class Sim {
   /** ce câble arrive-t-il sur l'interface qui porte cette adresse ? (sous-interface et interface de VLAN comprises) */
   private uses(n: InkEl, l: Link, f?: Iface): boolean {
     const p = this.g.portOf(l, n)
+    if (f && !p) return !this.g.uncabled(n).includes(f)
     if (!f || !p || p === f || isSvi(f) || (p.name && f.name?.toLowerCase().startsWith(p.name.toLowerCase() + '.'))) return true
     if (n.k === 'modem' || BEHIND.includes(n.k || '')) return ipNum(p.ip) == null
+    // sous-interface d'un agrégat (« Po1.10 », « bond0.30 ») : par chacun de ses câbles
+    const base = /^(.+)\.\d+$/.exec(f.name || '')?.[1]
+    if (base && isAggregate(base)) {
+      const P = this.g.linksOf(n).map((x) => this.g.portOf(x, n)), no = /\d+$/.exec(base)?.[0], agg = P.some((x) => no && x?.lag === no)
+      return ipNum(p.ip) == null && !P.some((x) => x?.name?.toLowerCase() === base.toLowerCase()) && (!agg || p.lag === no)
+    }
     return ipNum(p.ip) == null && !/\.\d+$/.test(f.name || '') && !this.g.linksOf(n).some((x) => x !== l && this.g.portOf(x, n) === f)
   }
 
@@ -128,7 +135,7 @@ export class Sim {
         return no(l.c, `Le câble arrive sur ${p?.name || 'un port'} de ${this.nm(end)}, mais ${f?.ip ? `l'adresse ${f.ip} est sur ${f.name || 'une autre interface'}` : 'ce réseau est sur une autre interface'}.`)
       }
       const l = q.bad!, two = `${this.nm(l.a)} et ${this.nm(l.b)}`
-      if (g.nativeOdd(l, v)) return no(l.c, `Le VLAN natif n'est pas le même aux deux bouts du trunk entre ${two} : le VLAN ${v} n'arrive pas au bon endroit.`, fixNative(l))
+      if (g.nativeOdd(l, v)) return no(l.c, `Le VLAN natif n'est pas le même aux deux bouts du trunk entre ${two} : le VLAN ${v} n'arrive pas au bon endroit.`, fixNative(g, l))
       return no(l.c, l.trunk ? `Le VLAN ${v} n'est pas autorisé sur le trunk entre ${two}.` : `Le port entre ${two} n'est pas dans le VLAN ${v}.`, l.trunk ? fixTrunk(g, l, v) : undefined)
     }
     const leg = (x: InkEl, y: InkEl, v: string, fa?: Iface, fb?: Iface): Trace | null => {

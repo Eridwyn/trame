@@ -9,8 +9,13 @@ import type { Atelier } from './atelier'
 /** empreinte courte du texte produit : tant qu'elle ne bouge pas, le texte écrit par la personne reste le sien */
 const print = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + s.length }
 const SHOWN = 4
-/** les deux équipements d'un câble, par leur nom */
-const ends2 = (els: InkEl[], c: InkEl) => { const N = [c.a1, c.a2].map((id) => (els.find((e) => e.id === id)?.p?.name || '').toLowerCase()); return N.every(Boolean) ? N.sort().join('|') : '' }
+/** les deux équipements d'un câble, par leur nom ; avec leurs ports s'ils sont reliés plusieurs fois */
+const ends2 = (els: InkEl[], c: InkEl) => {
+  const name = (id?: string) => (els.find((e) => e.id === id)?.p?.name || '').toLowerCase(), N = [c.a1, c.a2].map(name), both = [...N].sort().join('|')
+  if (!N.every(Boolean)) return ''
+  const twin = els.some((e) => e !== c && isConn(e) && [name(e.a1), name(e.a2)].sort().join('|') === both)
+  return twin ? N.map((n, i) => `${n} ${String((i ? c.l2 : c.l1) || '').toLowerCase()}`).sort().join('|') : both
+}
 
 export class Clavier {
   private t: ReturnType<typeof setTimeout> | undefined
@@ -64,6 +69,8 @@ export class Clavier {
       const have = new Set(this.at.doc.els.map((e) => e.id))
       for (const n of (JSON.parse(this.base) as { els: InkEl[] }).els) if (isStamp(n) && n.id && !have.has(n.id) && n.p?.name) this.gone.set(n.p.name.toLowerCase(), n)
       const was = (JSON.parse(this.base) as { els: InkEl[] }).els
+      // un texte retiré exprès ne revient pas
+      for (const c of this.at.doc.els) if (isConn(c) && !c.lm) this.notes.delete(ends2(this.at.doc.els, c))
       for (const c of was) if (isConn(c) && c.lm && !have.has(c.id)) { const k = ends2(was, c); if (k) this.notes.set(k, String(c.lm)) }
     }
     this.base = null
@@ -101,7 +108,7 @@ export class Clavier {
   private net(text: string) {
     this.flush()
     const now = this.ta.value.trim(), same = NETS.some((n) => n.t.trim() === now)
-    if (now && !same) { this.at.E.toast('Ton texte décrit déjà un réseau, et celui-ci en changerait les adresses. Pour l\'essayer, commence un nouveau schéma.'); return }
+    if (now && !same && parse(now).items.length + parse(now).errors.length) { this.at.E.toast('Ton texte décrit déjà un réseau, et celui-ci en changerait les adresses. Pour l\'essayer, commence un nouveau schéma.'); return }
     if (same) { if (innerWidth > 900) this.write(0, this.ta.value.length, ''); else this.ta.value = ''; clearTimeout(this.t) }
     this.add(text)
   }

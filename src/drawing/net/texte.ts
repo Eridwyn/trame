@@ -315,17 +315,30 @@ export function withNotes(old: string, s: string): string {
 /** un exemple posé à côté d'un texte : un équipement du même nom qui y a une autre adresse ou une autre passerelle prend un nom libre, au lieu d'être changé */
 export function beside(text: string, sample: string): { text: string; renamed: [string, string][] } {
   const ends = (s: string) => parse(s).items.flatMap((it) => (it.k === 'eq' ? [it.a, ...(it.b ? [it.b] : [])] : []))
-  const facts = (e: End) => [e.ip && [`${fold(e.n)} ${fold(portName(e.p || ''))}`, e.ip.split('/')[0]], e.gw && [`${fold(e.n)} gw`, e.gw]].filter((x): x is [string, string] => !!x)
-  const E = ends(text), S = ends(sample), have = new Map(E.flatMap(facts)), used = new Set([...E, ...S].map((e) => fold(e.n))), renamed: [string, string][] = []
-  for (const n of new Set(S.filter((e) => facts(e).some(([k, v]) => have.has(k) && have.get(k) !== v)).map((e) => e.n))) {
-    const m = /^(.*?)(\d*)$/.exec(n)!, at = new RegExp(`(^|[\\s>])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'gm')
-    if (!at.test(sample)) continue
+  const card = (e: End) => e.ip?.split('/')[0] || (e.dhcp ? 'dhcp' : ''), E = ends(text), S = ends(sample), used = new Set([...E, ...S].map((e) => fold(e.n))), renamed: [string, string][] = []
+  // le même nom, avec une autre adresse sur cette carte (ou sur n'importe laquelle, si l'exemple n'en nomme pas) ou une autre passerelle
+  const clash = (e: End) => {
+    const X = E.filter((x) => fold(x.n) === fold(e.n)), on = X.filter((x) => card(x) && (!e.p || fold(portName(e.p)) === fold(portName(x.p || ''))))
+    return (!!card(e) && on.length > 0 && !on.some((x) => card(x) === card(e))) || X.some((x) => !!e.gw && !!x.gw && e.gw !== x.gw)
+  }
+  // « PC-10..15 » : toute la plage prend d'autres numéros
+  const runs = [...new Set(sample.match(/(?<=^|[\s>])[^\s>".]*\d+\.\.\d+(?=\s|$)/gm) || [])].flatMap((w) => { const m = /^(.*?)(\d+)\.\.(\d+)$/.exec(w)!; return m[1] && !PORT.test(m[1] + m[2]) ? [{ w, pre: m[1], a: +m[2], b: +m[3], pad: m[2].length }] : [] })
+  const swap = (from: string, to: string) => { const at = new RegExp(`(^|[\\s>])${from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'gm'), out = sample.replace(at, `$1${to}`), ok = out !== sample; sample = out; if (ok) renamed.push([from, to]); return ok }
+  for (const n of new Set(S.filter(clash).map((e) => e.n))) {
+    const r = runs.find((q) => fold(n).startsWith(fold(q.pre)) && /^\d+$/.test(n.slice(q.pre.length)) && +n.slice(q.pre.length) >= q.a && +n.slice(q.pre.length) <= q.b)
+    if (r) {
+      if (renamed.some(([w]) => w === r.w)) continue
+      const num = (i: number) => String(i).padStart(r.pad, '0')
+      let i = r.b + 1
+      while (Array.from({ length: r.b - r.a + 1 }, (_x, k) => fold(r.pre + num(i + k))).some((x) => used.has(x))) i++
+      for (let k = 0; k <= r.b - r.a; k++) used.add(fold(r.pre + num(i + k)))
+      swap(r.w, `${r.pre}${num(i)}..${num(i + r.b - r.a)}`)
+      continue
+    }
+    const m = /^(.*?)(\d*)$/.exec(n)!, name = () => m[1] + (m[2] ? '' : '-') + String(i).padStart(m[2].length, '0')
     let i = +(m[2] || 1) + 1
-    const name = () => m[1] + (m[2] ? '' : '-') + String(i).padStart(m[2].length, '0')
     while (used.has(fold(name()))) i++
-    const to = name()
-    used.add(fold(to)); renamed.push([n, to])
-    sample = sample.replace(at, `$1${to}`)
+    if (swap(n, name())) used.add(fold(name()))
   }
   return { text: sample, renamed }
 }

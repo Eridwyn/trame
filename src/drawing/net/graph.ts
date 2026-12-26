@@ -5,7 +5,7 @@
  * Principe : ce qui n'est pas écrit n'est pas une erreur. Un câble sans précision laisse tout passer ;
  * seule une contradiction écrite (port dans un autre VLAN, trunk qui ne liste pas le VLAN) bloque.
  */
-import { isConn, isOutside, isStamp, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
+import { isAggregate, isConn, isHost, isOutside, isRouter, isStamp, isSwitch, isVirtual, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, maskBits, netOf } from './ip'
 import { isPrivate, zoneInfo, trunkCarries, logicalVlan, type Zone } from './check'
 import { nativeOf } from './extra'
@@ -51,6 +51,31 @@ export class Graph {
   /** interface de n sur ce câble */
   portOf = (l: Link, n: InkEl) => (l.a === n ? l.fa : l.fb)
 
+  /** les câbles du même agrégat, celui-ci compris : un réglage vaut pour tous */
+  mates(l: Link): Link[] {
+    const lag = (x: Link, n: InkEl) => this.portOf(x, n)?.lag || '', tied = (x: Link) => x.c.cb === 'lacp' || !!(x.fa?.lag && x.fb?.lag)
+    if (!tied(l)) return [l]
+    // une machine reliée à deux switchs n'a qu'un agrégat ; un switch peut en avoir un vers chaque voisin
+    const h = [l.a, l.b].find(isHost), o = h && this.other(l, h)
+    return this.links.filter((x) => x === l || (tied(x) && (h ? (x.a === h || x.b === h) && lag(x, h) === lag(l, h) && isSwitch(o) === isSwitch(this.other(x, h)) : [x.a, x.b].includes(l.a) && [x.a, x.b].includes(l.b) && lag(x, l.a) === lag(l, l.a) && lag(x, l.b) === lag(l, l.b))))
+  }
+  private readonly bare = new Map<InkEl, Iface[]>()
+  /** ports d'un routeur qui ont chacun leur réseau, mais pas de câble : un câble sans port précisé n'en sert qu'un */
+  uncabled(n: InkEl): Iface[] {
+    const had = this.bare.get(n)
+    if (had) return had
+    const L = this.linksOf(n).filter((l) => carriesData(l) && !isOutside(this.other(l, n))), free = L.filter((l) => !this.portOf(l, n)), o: Iface[] = []
+    if (isRouter(n) && !isSwitch(n) && n.k !== 'modem' && free.length) {
+      const used = (f: Iface) => { const a = ipNum(f.ip); return a != null && this.zones.some((z) => { const w = this.zoneNet(z); return w && netOf(a, w.bits) === netOf(w.net, w.bits) && this.members(z).some((m) => isHost(m) && !this.apart(m, n)) }) }
+      const F = (n.ifs || []).filter((f) => f.name && !f.off && !vlanNum(f.vlan) && !/\.\d+$|^(tun|wg|ppp|di)/i.test(f.name) && !isVirtual(f.name) && !isAggregate(f.name) && !this.linksOf(n).some((l) => this.portOf(l, n) === f) && used(f))
+      // le câble vaut d'abord pour l'adresse du VLAN de son port
+      const V = free.map((l) => vlanNum(this.portOf(l, this.other(l, n))?.vlan)).filter(Boolean)
+      o.push(...[...F].sort((p, q) => +V.includes(this.addrVlan(q.ip)) - +V.includes(this.addrVlan(p.ip))).slice(free.length))
+    }
+    this.bare.set(n, o)
+    return o
+  }
+
   name(n?: InkEl): string {
     if (!n) return '?'
     const lb = String(n.lb || '').split('\n')[0].replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g, '').replace(/[\s\-–—:|,(]+$/, '').trim()
@@ -93,6 +118,8 @@ export class Graph {
   vlan(n: InkEl, f?: Iface): string {
     // au bout d'un trunk, une carte qui a une adresse est dans le VLAN de ce réseau, pas dans celui d'une autre carte ni de la zone
     // une adresse écrite sur un pont ou un agrégat sort par le câble qui mène à son VLAN
+    // « vmbr0.50 », « eth0.10 » : la carte dit elle-même son VLAN, quelle que soit la zone où l'on a rangé la machine
+    if (f?.name && /\.\d+$/.test(f.name) && isHost(n)) { const own = logicalVlan(f); if (own) return own }
     const L = this.linksOf(n).filter(carriesData), mine = f?.ip ? L.filter((l) => this.portOf(l, n) === f) : [], v = f?.ip && !vlanNum(f.vlan) && !isSwitch(n) ? this.addrVlan(f.ip) : ''
     const tag = v && (mine.length ? mine.some((l) => l.trunk) : L.length > 1 && L.some((l) => { const o = this.other(l, n); return l.trunk || (isSwitch(o) && vlanNum(this.portOf(l, o)?.vlan) === v) }))
     return tag ? v : this.portVlan(n, f) || (f ? [f] : n.ifs || []).map((x) => (x.trunk ? '' : vlanNum(x.vlan))).find(Boolean) || this.zoneVlan(this.zone(n))

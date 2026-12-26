@@ -159,5 +159,7 @@ export const isHost = (e?: InkEl) => !!e && isStamp(e) && !L2.includes(e.k || ''
 export const shownIn = (doc: InkDoc) => { const H = (doc as { lh?: string[] }).lh; return (e: InkEl) => !H?.length || !H.includes(String((e as { ly?: string }).ly || 'base')) }
 /** boucle locale (« lo0 », « Loopback1 »), pas une carte appelée LOM1 */
 export const isLoop = (name = '') => /^lo(opback)?\s*[\d./]*$/i.test(name.trim())
+/** agrégat ou pont (« Po1 », « bond0 », « br0 ») : sans prise à lui, il passe par les câbles de ses cartes */
+export const isAggregate = (name = '') => /^(po|port-?channel|bond|team|lag|ae|trk|br|bridge|vmbr)\s*\d*(\.\d+)?$/i.test(name.trim())
 /** interface sans prise : celle d'un VLAN, ou une boucle locale */
 export const isVirtual = (name = '') => /^vlan/i.test(name) || isLoop(name)

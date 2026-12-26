@@ -7,7 +7,7 @@ import { Graph, portLabel, vlanNum } from '../net/graph'
 import { ICON, ZONE_COLORS, isBlankNet, settleZones, zoneLabel, zoneText } from '../net/look'
 import { applyPlaces, tidy } from '../net/tidy'
 import { connect, fixAll, issuesOf, type Issue } from '../net/issues'
-import { gatewayOf, newAddress, portFor } from '../net/fix'
+import { followDns, gatewayOf, isDns, newAddress, portFor } from '../net/fix'
 import { stampLabel, endLabel } from '../net/label'
 import { ipNum, netOf } from '../net/ip'
 import { restyle } from '../net/style'
@@ -514,7 +514,10 @@ export class Atelier {
     if (!w) return false
     if (a && netOf(a.ip, w.bits) === netOf(w.net, w.bits)) { const q = ipNum(n.p?.gw), r = gatewayOf(g, z); if (r && (q == null || netOf(q, w.bits) !== netOf(w.net, w.bits))) n.p = { ...n.p, gw: r }; return false }
     if (n.ifs?.[0]?.dhcp) return false
-    return newAddress(g, n, z)
+    const was = n.ifs?.[0]?.ip, ok = newAddress(g, n, z)
+    // un serveur DNS qui change de réseau : ses clients le suivent
+    if (ok && isDns(g, n)) followDns(g, was, n.ifs![0].ip, n)
+    return ok
   }
   setZone(z: InkEl, name: string, net: string) {
     const was = this.graph().zoneVlan(z)

@@ -51,6 +51,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Un exemple ajouté à ton texte ne change plus un équipement du même nom : il en prend un autre, et Trame te le dit.
 - Trame signale un câble simple là où il faut un trunk, et fait le nécessaire d'un clic. Une route de retour oubliée se voit aussi quand le VLAN est tout en DHCP.
 - « Relier » choisit le port prévu pour l'autre équipement, d'après son adresse ou sa description. La vue « Adresses IP » montre le lien entre un routeur et un switch de niveau 3.
+- Un réglage de VLAN sur un agrégat (LACP) vaut pour tous ses câbles, et Trame signale deux câbles d'un même agrégat réglés différemment.
+- Changer le numéro d'un VLAN sans machine dessinée (invités, administration) se corrige aussi d'un clic sur le routeur, les trunks et le Wi-Fi.
+- Trame signale un port de routeur qui a une adresse mais pas de câble, et un routeur de secours qui ne reçoit pas un VLAN.
+- « A joint B ? » comprend les adresses posées sur un agrégat (« Po1.10 », « bond0.30 ») et la carte étiquetée d'un serveur rangé dans une autre zone.
+- Un serveur DNS qui change de VLAN garde ses clients : leur réglage suit.
 - Une configuration générée reste un point de départ : relis-la avant de l'envoyer. Le routage dynamique, le NAT, les ACL et le Spanning Tree ne sont ni écrits ni simulés.
 
 ## 0.3.16
