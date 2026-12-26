@@ -49,6 +49,7 @@ const WHY: Record<string, string> = {
   'mask-diff': 'L\'un des deux se trompera sur la taille du réseau.',
 }
 
+const title1 = (z: InkEl) => String(z.lb || 'Zone').split('\n')[0]
 type Add = (at: InkEl, msg: string, why: string, fix?: Fix, tip?: boolean) => void
 // une route oubliée coupe un site entier : seulement si le schéma se sert de routes écrites, et si rien d'autre n'est faux
 function missingRoutes(g: Graph, sim: Sim, add: Add) {
@@ -306,7 +307,6 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
     }
     return undefined
   }
-  function title1(z: InkEl) { return String(z.lb || 'Zone').split('\n')[0] }
 }
 /** met le câble et ses deux ports en trunk */
 export function setTrunk(l: Link, allowed: string) {
