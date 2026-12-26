@@ -12,6 +12,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Une image ou un dessin n'est plus remplacé par ce que tu tapes ou colles** : quand il est sélectionné, le texte se met dessous. Pour l'effacer, sélectionne-le, puis Suppr ou Retour arrière.
 - **Plusieurs photos ajoutées d'un coup restent toutes dans la note**, choisies avec 🖼, glissées ou collées l'une après l'autre. Avant, seule la dernière restait.
 - **Un Retour arrière au début du texte sous un dessin** le sélectionne au lieu de l'effacer d'un coup.
+- **Pareil pour un tableau, une liste ou un bloc dépliant** : une touche d'effacement de trop juste à côté le sélectionne, avec un cadre bien visible, et la lettre suivante ne le remplace plus.
+- **Ctrl+A dans la légende d'une image choisit la légende**, et plus toute la note.
+- **Sur téléphone, « effacer » juste sous un schéma ou une image** le sélectionne d'abord, au lieu de le supprimer d'un coup.
 - **Après le bouton « Modifier » d'un schéma, tu écris sous ce schéma**, et plus en haut de la note.
 
 ## 0.3.16

@@ -1,6 +1,7 @@
-// Une image ou un dessin n'est jamais remplacé par ce qu'on tape, colle ou glisse : node e2e/ecrire-sous-image.mjs
+// Une image, un dessin ou un tableau n'est jamais remplacé par ce qu'on tape, colle ou glisse : node e2e/ecrire-sous-image.mjs
 // (après une fabrication e2e). Au vrai clavier et au vrai presse-papiers : une commande de l'éditeur ne verrait rien.
 /* global Atelier, InkEngine */ // outil de dessin, lu dans son cadre par f.evaluate
+import { devices } from '@playwright/test'
 import { preview } from 'vite'
 import { ouvrirCoffre } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
@@ -143,6 +144,49 @@ const CAS = {
     await key('Delete')
     await attendu('Avant | suite | Après', 'une deuxième fois : il est effacé')
   },
+  // un bloc entier : tableau, liste, bloc dépliant
+  async 'une touche de trop à côté d’un tableau, d’une liste, d’un bloc dépliant'() {
+    const visible = () => page.evaluate(() => { const e = document.querySelector('.ProseMirror-selectednode'); return !!e && parseFloat(getComputedStyle(e).outlineWidth) >= 2 && getComputedStyle(e).outlineStyle === 'solid' })
+    const cas = {
+      table: { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [P('case'), DESSIN] }, { type: 'tableCell', content: [P('b')] }] }] },
+      bulletList: { type: 'bulletList', content: [{ type: 'listItem', content: [P('puce'), DESSIN] }] },
+      foldBlock: { type: 'foldBlock', attrs: { open: false }, content: [P('Photos de la baie'), DESSIN, DESSIN] },
+    }
+    await ouvrir(P('Avant'), cas.table, P('Après')); await page.locator('.ProseMirror > p').last().click(); await key('Home'); await key('Backspace')
+    ok(await visible(), 'Retour arrière sous un tableau : le tableau sélectionné se voit')
+    await page.keyboard.type('suite')
+    await attendu('Avant | table | suite | Après', 'et écrire ensuite ne le remplace pas')
+    for (const [nom, bloc] of Object.entries(cas)) {
+      await ouvrir(P('Avant'), bloc, P('Après')); await ligne(0); await key('Delete')
+      ok(await visible(), `Suppr au-dessus (${nom}) : le bloc sélectionné se voit`)
+      await page.keyboard.type('suite')
+      await attendu(`Avant | ${nom} | suite | Après`, 'et écrire ensuite ne le remplace pas')
+      await ligne(0); await key('Delete'); await page.evaluate(() => navigator.clipboard.writeText('collé')); await key('Control+v'); await page.waitForTimeout(200)
+      await attendu(`Avant | ${nom} | collé | suite | Après`, 'coller non plus')
+      await ligne(0); await key('Delete'); await key('Delete')
+      await attendu('Avant | collé | suite | Après', 'deux fois Suppr : il est bien effacé')
+    }
+  },
+  async 'Ctrl+A dans une légende'() {
+    const legende = () => page.evaluate(() => window.trame.store.get(window.trame.current.id).doc.content[1]?.attrs?.caption)
+    for (const [touches, veut] of [[['Neuve'], 'Neuve'], [[], null]]) {
+      await ouvrir(P('Avant'), { ...DESSIN, attrs: { ...DESSIN.attrs, caption: 'Ancienne' } }, P('Après')); await page.waitForTimeout(400)
+      await page.locator('.tr-cap').click(); await key('Control+a')
+      if (touches[0]) await page.keyboard.type(touches[0]); else await key('Delete')
+      await key('Enter')
+      await attendu('Avant | drawing | Après', `Ctrl+A dans la légende puis ${touches[0] ? 'écrire' : 'Suppr'} : la note reste entière`)
+      ok(await legende() === veut, `et seule la légende change (${await legende()})`)
+    }
+  },
+  async 'bouton du schéma atteint avec Tab, puis on écrit'() {
+    for (const geste of ['suite', 'Backspace']) {
+      await ouvrir(P('Avant'), DESSIN, P('Après')); await choisir()
+      await page.evaluate(() => document.querySelector('.tr-drawing .tr-fold').focus())
+      ok(await page.evaluate(() => document.activeElement.className === 'tr-fold'), 'le bouton a le clavier')
+      if (geste === 'suite') await page.keyboard.type('suite'); else await key(geste)
+      await attendu(geste === 'suite' ? 'Avant | drawing | suite | Après' : 'Avant | drawing | Après', `${geste === 'suite' ? 'écrire' : 'Retour arrière'} depuis un bouton du dessin : il reste`)
+    }
+  },
   async 'flèche haut puis une lettre'() {
     await ouvrir(DESSIN, P('Après')); await page.locator('.ProseMirror p').last().click(); await key('ArrowUp'); await page.keyboard.type('x')
     const a = await note()
@@ -169,6 +213,35 @@ const CAS = {
     }
   },
 }
+/** la même note au téléphone : la touche « effacer » y est sans nom, et c'est le navigateur qui efface */
+async function telephone() {
+  const ctx = await browser.newContext({ ...devices['Pixel 7'] }), p = await ctx.newPage(), s = await ctx.newCDPSession(p)
+  p.on('pageerror', (e) => errors.push(e.message))
+  await p.goto(`http://localhost:${PORT}/`); await ouvrirCoffre(p)
+  const efface = async (n) => {
+    for (let i = 0; i < n; i++) {
+      await s.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Unidentified', windowsVirtualKeyCode: 229, commands: ['deleteBackward'] })
+      await s.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Unidentified', windowsVirtualKeyCode: 229 }); await p.waitForTimeout(120)
+    }
+  }
+  const TABLE = { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [P('case')] }] }] }
+  const essai = async (content, fois, veut, quoi, touche = 'Home') => {
+    await p.evaluate((d) => { const n = window.trame.store.create('Général', 'Essai', d); window.trame.open(n.id); if (!window.trame.editing && document.querySelector('#editBtn')?.offsetParent) document.querySelector('#editBtn').click() }, { type: 'doc', content })
+    await p.waitForTimeout(500)
+    await p.locator('.ProseMirror > p').last().tap(); await p.keyboard.press(touche); await p.waitForTimeout(100)
+    await efface(fois); await p.waitForTimeout(200)
+    const a = await p.evaluate(() => window.trame.editor.getJSON().content.map((n) => (n.type === 'paragraph' ? (n.content || []).map((c) => c.text).join('') || '(vide)' : n.type)).join(' | '))
+    ok(a === veut, `téléphone, ${quoi} (${a})`)
+  }
+  await essai([P('Avant'), DESSIN, P('Après')], 1, 'Avant | drawing | Après', '« effacer » sous un schéma : il est sélectionné, pas effacé')
+  await essai([P('Avant'), DESSIN, P('Après')], 2, 'Avant | Après', 'une deuxième fois : il est effacé')
+  await essai([P('Avant'), DESSIN, P()], 1, 'Avant | drawing | (vide)', 'ligne vide sous un schéma : il reste')
+  await essai([P('Avant'), DESSIN, P('ab')], 3, 'Avant | drawing | (vide)', 'texte effacé lettre à lettre : le schéma reste', 'End')
+  await essai([P('Avant'), TABLE, P('Après')], 1, 'Avant | table | Après', '« effacer » sous un tableau : il reste')
+  await essai([P('Avant'), P('Après')], 1, 'AvantAprès', 'entre deux textes : ils se rejoignent, comme avant')
+  await essai([P('Avant'), P('Après')], 2, 'Avant | Apr', 'au milieu d’un mot : deux lettres', 'End')
+  await ctx.close()
+}
 const tout = process.argv.includes('--tout')
 let rate = 0
 try {
@@ -177,6 +250,7 @@ try {
   for (const [nom, essai] of Object.entries(CAS)) {
     try { await essai() } catch (e) { if (!tout) throw e; rate++; console.log('✗', nom, ':', String(e.message).split('\n')[0]) }
   }
+  try { await telephone() } catch (e) { if (!tout) throw e; rate++; console.log('✗ téléphone :', String(e.message).split('\n')[0]) }
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
   if (rate) process.exitCode = 1
 } catch (e) { console.error(e); console.error(errors); await page.screenshot({ path: 'e2e/out-ecrire-sous-image-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }
