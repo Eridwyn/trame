@@ -97,15 +97,20 @@ describe('écrit au clavier', () => {
 describe('grands réseaux', () => {
   const big = (n: number) => ['vlan 10 A 192.168.10.0/24', 'vlan 20 B 192.168.20.0/24', 'Internet > R1 Gi0/0', 'R1 Gi0/1.10 192.168.10.254/24', 'R1 Gi0/1.20 192.168.20.254/24', 'R1 Gi0/1 > SW0 trunk 10,20',
     ...Array.from({ length: Math.ceil(n / 20) }, (_, i) => [`SW0 > SW${i + 1} trunk 10,20`, `PC-${100 * (i + 1)}..${100 * (i + 1) + 9} 192.168.10.${10 * i + 1}..${10 * i + 10}/24 gw 192.168.10.254 > SW${i + 1} vlan 10`, `PC-${100 * (i + 1) + 10}..${100 * (i + 1) + 19} 192.168.20.${10 * i + 1}..${10 * i + 10}/24 gw 192.168.20.254 > SW${i + 1} vlan 20`]).flat()].join('\n')
-  const slow = (g: Graph, off: Set<string>) => {
-    const T = Sim.targets(g).filter((n) => !['router', 'switch'].includes(n.k!)), on = new Sim(g), cut = new Sim(g, off)
-    return T.filter((a) => a.k !== 'globe' && !off.has(a.id!)).map((a) => [a.id, T.filter((b) => b !== a && on.run(a.id!, b.id!)?.ok && !cut.run(a.id!, b.id!)?.ok).map((b) => b.id)] as const).filter((x) => x[1].length)
+  // référence : chaque paire essayée une à une (le réseau intact n'est calculé qu'une fois)
+  const pairs = (g: Graph) => {
+    const T = Sim.targets(g).filter((n) => !['router', 'switch'].includes(n.k!)), on = new Sim(g)
+    const reach = T.filter((a) => a.k !== 'globe').map((a) => [a, T.filter((b) => b !== a && on.run(a.id!, b.id!)?.ok)] as const)
+    return (off: Set<string>) => {
+      const cut = new Sim(g, off)
+      return reach.filter(([a]) => !off.has(a.id!)).map(([a, to]) => [a.id, to.filter((b) => !cut.run(a.id!, b.id!)?.ok).map((b) => b.id)] as const).filter((x) => x[1].length)
+    }
   }
   it('la coupure par familles donne le même résultat que paire par paire', () => {
     const { d } = make(big(40).replace('gw 192.168.20.254 > SW2', 'gw 192.168.20.253 > SW2') + '\nPC-X 192.168.10.200/24 > SW1 vlan 10\nPC-Y 192.168.10.1/24 gw 192.168.10.254 > SW2 vlan 10'), g = new Graph(d, kind)
-    const pick = [...g.links.filter((_l, i) => i % 7 === 0).map((l) => l.c.id!), ...['SW1', 'SW0', 'R1', 'PC-100', 'PC-X'].map((n) => node(d, n).id!)]
-    for (const id of pick) expect(Sim.impact(g, new Set([id])).hit.map((h) => [h.n.id, h.lost.map((b) => b.id)])).toEqual(slow(g, new Set([id])))
-  })
+    const pick = [...g.links.filter((_l, i) => i % 7 === 0).map((l) => l.c.id!), ...['SW1', 'SW0', 'R1', 'PC-100', 'PC-X'].map((n) => node(d, n).id!)], slow = pairs(g)
+    for (const id of pick) expect(Sim.impact(g, new Set([id])).hit.map((h) => [h.n.id, h.lost.map((b) => b.id)])).toEqual(slow(new Set([id])))
+  }, 20000)
   it('200 postes : une coupure sous la seconde, et tout se corrige', () => {
     const { d } = make(big(200)), g = new Graph(d, kind)
     let t = performance.now()
