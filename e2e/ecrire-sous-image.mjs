@@ -187,6 +187,38 @@ const CAS = {
       await attendu(geste === 'suite' ? 'Avant | drawing | suite | Après' : 'Avant | drawing | Après', `${geste === 'suite' ? 'écrire' : 'Retour arrière'} depuis un bouton du dessin : il reste`)
     }
   },
+  async 'légende en cours, on change de note au clavier ou à la souris'() {
+    const cdp = await context.newCDPSession(page)
+    const legendes = () => page.evaluate(async () => { const t = window.trame; t.commitEditor(); await t.store.flush(); await t.store.load(); return window.essaiNotes.map((id) => t.store.get(id).doc.content[1].attrs.caption).join(' | ') })
+    const partir = {
+      'Alt+←': () => key('Alt+ArrowLeft'),
+      'bouton « précédent » de la souris': async () => { for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, x: 700, y: 500, button: 'back', clickCount: 1 }) },
+    }
+    for (const [nom, geste] of Object.entries(partir)) {
+      for (const ajout of [' suite', '']) {
+        await page.evaluate((notes) => {
+          window.essaiNotes = notes.map(([t, d]) => window.trame.store.create('Général', t, d).id)
+          for (const id of window.essaiNotes) window.trame.open(id)
+        }, ['Baie', 'Bureau'].map((t) => [t, { type: 'doc', content: [P(t), { ...DESSIN, attrs: { ...DESSIN.attrs, caption: 'Légende ' + t } }, P('Fin')] }]))
+        await page.waitForTimeout(300); await page.locator('.tr-cap').click(); await key('End'); if (ajout) await page.keyboard.type(ajout)
+        await geste(); await page.waitForFunction(() => document.querySelector('#title').value === 'Baie')
+        ok(await page.locator('.tr-cap').textContent() === 'Légende Baie', `${nom} : la note d’avant montre sa légende`)
+        await page.locator('.ProseMirror p').first().click(); await page.waitForTimeout(300)
+        const a = await legendes()
+        ok(a === `Légende Baie | Légende Bureau${ajout}`, `${nom}, ${ajout ? 'légende en cours de frappe' : 'curseur dans la légende'} : chaque note garde la sienne (${a})`)
+      }
+    }
+  },
+  async 'légende en cours, enregistrée sans en sortir'() {
+    await ouvrir(P('Avant'), DESSIN, P('Après')); await choisir()
+    await page.locator('.tr-cap').click(); await page.keyboard.type('Baie')
+    const lue = () => page.evaluate(() => window.trame.store.get(window.trame.current.id).doc.content[1].attrs.caption)
+    await key('Control+s'); ok(await lue() === 'Baie', 'Ctrl+S dans une légende : elle est enregistrée')
+    await page.keyboard.type(' A'); for (let i = 0; i < 6; i++) await key('Backspace')
+    await key('Control+s'); await page.keyboard.type('Local'); await key('Enter')
+    await page.waitForTimeout(400) // la note est relue 200 ms après une modif
+    ok(await lue() === 'Local', `et le curseur y reste, même vidée (${await lue()})`)
+  },
   async 'flèche haut puis une lettre'() {
     await ouvrir(DESSIN, P('Après')); await page.locator('.ProseMirror p').last().click(); await key('ArrowUp'); await page.keyboard.type('x')
     const a = await note()

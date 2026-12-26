@@ -10,6 +10,7 @@ import { Toc } from './toc'
 import { watchTables, refitAfter } from './tablefit'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { hasDrawing, leaveDrawing } from '../editor/place-drawing'
+import { commitCaption } from '../editor/views'
 import { buildToolbar, askComment } from './toolbar'
 import { wireComments, closeComment } from './comment-pop'
 import { newNoteFolder } from './newfolder'
@@ -421,7 +422,7 @@ export class App {
           await this.refreshAfterSync(ids)
           // la note ouverte est redessinée même si on y tapait (sinon l'éditeur réécrirait l'ancien bloc)
           const cur = this.current
-          if (cur && ids.includes(cur.id)) { const sc = $('#scroll'), top = sc.scrollTop; this.showDoc(this.store.get(cur.id)!.doc); sc.scrollTop = top }
+          if (cur && ids.includes(cur.id)) { const sc = $('#scroll'), top = sc.scrollTop; this.showDoc(this.store.get(cur.id)!.doc, true); sc.scrollTop = top }
         },
       }, id, body) : null
       ctx.generateCommand = isOn('commandes') ? (code, prefs, save) => void openGenerate(code, prefs, save) : null
@@ -716,8 +717,8 @@ export class App {
 
   /** Modifiable ? Sur téléphone, seulement après ✏️ (pas de clavier qui surgit à la lecture). */
   /** Affiche le document ; s'il vient d'une version plus récente de Trame, la note passe en lecture seule. */
-  private showDoc(doc: Note['doc']) {
-    this.newer = !loadDoc(this.editor, doc)
+  private showDoc(doc: Note['doc'], stay = false) {
+    this.newer = !loadDoc(this.editor, doc, stay)
     this.shownDoc = this.editor.state.doc
     if (this.newer) this.banner('Cette note vient d’une version plus récente de Trame : mets Trame à jour pour la modifier.', 'warn', 'newerNote')
     else document.getElementById('newerNote')?.remove()
@@ -988,7 +989,7 @@ export class App {
       // la lecture reste où elle en était (la note change sous les yeux, la page ne saute pas en haut)
       const sc = $('#scroll'), top = sc.scrollTop
       // texte inchangé (dossier, épingle, ou retour de ce qu'on vient d'enregistrer d'une fenêtre séparée) : le curseur reste
-      if (fresh.doc !== cur.doc && !sameJSON(fresh.doc, cur.doc)) { this.showDoc(fresh.doc); sc.scrollTop = top }
+      if (fresh.doc !== cur.doc && !sameJSON(fresh.doc, cur.doc)) { this.showDoc(fresh.doc, true); sc.scrollTop = top }
       this.applyEditable()
       this.renderTop()
     }
@@ -1098,6 +1099,7 @@ export class App {
 
   /** Copie le contenu de l'éditeur dans la note (mémoire) ; l'enregistrement suit automatiquement. */
   commitEditor() {
+    commitCaption()
     if (this.editTimer) { clearTimeout(this.editTimer); this.editTimer = null } else return
     if (!this.current || this.readOnly || this.newer) return
     // contenu identique à celui affiché (passage lecture / écriture, frappe annulée…) : la note n'est pas modifiée

@@ -339,7 +339,7 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .tr-media:not(.has-cap) .tr-resize{bottom:-6px}
 .tr-cap{font-size:13px;color:var(--muted);font-style:italic;padding:4px 2px 0;outline:none;min-height:1em}
 .tr-media[data-align="center"] .tr-cap{text-align:center}
-.tr-media:not(.has-cap):not(.sel) .tr-cap{display:none}
+.tr-media:not(.has-cap):not(.sel) .tr-cap:not(:focus){display:none}
 .tr-cap:empty::before{content:attr(data-placeholder);opacity:.6}
 .tr-video video{max-width:100%;border-radius:10px;display:block}
 .editor div.imgrow{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;align-items:start;margin:10px 0}

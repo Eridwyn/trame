@@ -1,6 +1,7 @@
 import { Editor, type JSONContent } from '@tiptap/core'
-import { EditorState, NodeSelection, Selection } from '@tiptap/pm/state'
-import type { Schema } from '@tiptap/pm/model'
+import { GapCursor } from '@tiptap/pm/gapcursor'
+import { EditorState, NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
+import type { Node as PMNode, Schema } from '@tiptap/pm/model'
 import { Placeholder } from '@tiptap/extensions'
 import { schemaExtensions } from './schema'
 import { NoteLinkSuggest } from './notelink-suggest'
@@ -75,15 +76,34 @@ export const onDocLoaded = new Set<(editor: Editor) => void>()
  * document VIDE. On affiche alors une copie lisible (blocs inconnus remplacés par un message), et c'est à
  * l'appelant de laisser la note en lecture seule : la copie ne doit jamais être enregistrée.
  */
-export function loadDoc(editor: Editor, doc: JSONContent): boolean {
+export function loadDoc(editor: Editor, doc: JSONContent, stay = false): boolean {
+  // une légende garde le curseur : le même cadre sert à l'image de l'autre note, qui prendrait cette légende
+  const cap = document.activeElement
+  if (cap instanceof HTMLElement && cap.classList.contains('tr-cap') && editor.view.dom.contains(cap)) cap.blur()
+  const before = editor.state
   const ok = canRead(editor.schema, doc)
   const shown = ok ? doc : readableCopy(editor.schema, doc)
   editor.chain().setMeta('trame-load', true).setMeta('addToHistory', false).setContent(shown, { emitUpdate: false }).run()
   // historique d'annulation neuf pour chaque note : Ctrl+Z ne doit jamais ramener le contenu d'une autre note
   const { state } = editor.view
-  editor.view.updateState(EditorState.create({ doc: state.doc, plugins: state.plugins, selection: Selection.atStart(state.doc) }))
+  editor.view.updateState(EditorState.create({ doc: state.doc, plugins: state.plugins, selection: stay ? sameSpot(before, state.doc) : Selection.atStart(state.doc) }))
   for (const f of onDocLoaded) f(editor)
   return ok
+}
+
+/**
+ * La même note, rechargée après une synchro : le curseur reste où on écrivait. Jamais sur un bloc qu'on n'a pas choisi :
+ * hors de l'écran, la touche d'effacement suivante le supprimerait.
+ */
+function sameSpot({ doc: old, selection }: EditorState, doc: PMNode): Selection {
+  const start = old.content.findDiffStart(doc.content), end = old.content.findDiffEnd(doc.content)
+  let pos = selection.from
+  if (start != null && end && pos > start) pos = pos >= end.a ? pos + end.b - end.a : start
+  pos = Math.max(0, Math.min(pos, doc.content.size))
+  if (selection instanceof NodeSelection && doc.nodeAt(pos)?.eq(selection.node)) return NodeSelection.create(doc, pos)
+  const $pos = doc.resolve(pos)
+  if ($pos.parent.isTextblock) return TextSelection.create(doc, pos)
+  return Selection.findFrom($pos, 1, true) ?? Selection.findFrom($pos, -1, true) ?? new GapCursor(doc.resolve(doc.content.size))
 }
 
 /** Ce document est-il lisible tel quel par ce schéma (aucun bloc, aucune mise en forme inconnus) ? */
