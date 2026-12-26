@@ -114,7 +114,7 @@ function tagOf(g: Graph, e: InkEl, f: Iface, by?: Link): string {
   if ((!ipMask(f) && !f.dhcp) || /\.\d+$/.test(f.name || '')) return ''
   const l = by || g.linksOf(e).find((x) => g.portOf(x, e) === f || (!g.portOf(x, e) && e.ifs?.length === 1))
   if (!l?.trunk) return ''
-  const v = vlanNum(f.vlan) || g.addrVlan(f.ip) || g.vlan(e, f)
+  const v = vlanNum(f.vlan) || g.addrVlan(f.ip) || g.vlan(e, f) || g.netVlan(e, f)
   return v === nativeOf(g.portOf(l, g.other(l, e))) ? '' : v
 }
 

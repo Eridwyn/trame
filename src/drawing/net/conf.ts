@@ -232,6 +232,11 @@ export function diffConf(doc: InkDoc, kind: KindName, c0: Conf): ConfDiff {
     if (!p || a !== b || ga !== gb) say(f.name!, !p ? 'absente' : [a, ga && 'LACP ' + ga].filter(Boolean).join(', ') || 'sans réglage', [b, gb && 'LACP ' + gb].filter(Boolean).join(', ') || 'sans réglage')
   }
   for (const f of c.host ? [] : c.ifs) { const p = M.get(f); if (newDesc(f, p, w)) lines.push(`${f.name}, description : ${p!.desc ? `« ${p!.desc} »` : 'aucune'} sur le schéma, « ${f.desc} » dans la configuration`) }
+  // port sans VLAN dans la configuration : il est dans le VLAN 1, alors que ce qui y est branché en attend un autre
+  if (!c.host && isSwitch(node)) for (const l of g.linksOf(node)) {
+    const p = g.portOf(l, node), q = c.ifs.find((f) => key(f.name) === key(p?.name)), v = p?.name && !l.trunk && !vlanNum(p.vlan) && c.seen.has(key(p.name)) && !(q && (facts(q, null) || q.lag)) ? g.quietVlan(l, node) : ''
+    if (+v > 1) kept.push(`${p!.name} : sans VLAN dans la configuration, donc dans le VLAN 1, alors que ${g.name(g.other(l, node))} est dans le VLAN ${v} sur le schéma`)
+  }
   const told = (f: Iface) => [facts(f, w), lag(f, w) && 'LACP ' + lag(f, w)].filter(Boolean).join(', ')
   for (const f of emptied(node, c, w)) say(f.name!, told(f), 'sans réglage')
   // un port câblé peut simplement porter un autre nom dans la configuration : on le dit, on n'y touche pas

@@ -172,8 +172,11 @@ function side(T: Tok[], cable = false): End {
   if (!h.q && !/^[\p{L}_]/u.test(h.s)) throw new Bad(`« ${h.s} » n'est pas un nom d'équipement : il commence par une lettre, ou va entre guillemets`, 'PC-01 192.168.10.11/24 > SW1')
   const o: End = { n: h.s }
   const set = (f: keyof End, v: string, what: string) => { if (o[f] != null && o[f] !== v) throw new Bad(`${what} est écrit deux fois du même côté`); o[f] = v }
+  // « os Debian 13 » : le mot qui précède est le début d'un texte écrit sans guillemets
+  let open = ''
   while (w.length) {
-    const t = w.shift()!, x = t.s, k = fold(x)
+    const t = w.shift()!, x = t.s, k = fold(x), text = open
+    open = ''
     if (t.q) throw new Bad(`que veut dire « ${x} » ? Il faut un mot devant`, `role "${x}"`)
     if (AD.test(x)) {
       const [a, b] = x.split('/')
@@ -190,6 +193,7 @@ function side(T: Tok[], cable = false): End {
       }
       if (k === 'hsrp' || k === 'vrrp') set('vr', k, 'La passerelle de secours')
       set(q.f, q.f === 'p' ? portName(r) : r, `« ${x} »`)
+      if (!v.q && ['os', 'role', 'zone'].includes(k)) open = `${k} "${v.s} `
     } else if (k in OPT) throw new Bad(`il manque ${OPT[k].what} après « ${x} »`, OPT[k].ex)
     else if (k === 'dhcp') o.dhcp = '1'
     else if (k === 'off') o.off = '1'
@@ -212,7 +216,7 @@ function side(T: Tok[], cable = false): End {
       if (ty && !n) throw new Bad(`« ${x} » est un type d'équipement : il faut « type » devant`, `${o.n} type ${ty[0]}`)
       if (/^\d+(\.\d+){1,4}(\/\d*)?$/.test(x)) throw new Bad(`« ${x} » n'est pas une adresse valide : ${IPB}`, '192.168.10.11/24')
       if (n) throw new Bad(`je ne connais pas « ${x} ». Tu voulais écrire « ${n} » ?`, OPT[n]?.ex)
-      throw new Bad(`je ne comprends pas « ${x} ». Un texte avec des espaces va entre guillemets`, `role "${x}…"`)
+      throw new Bad(`je ne comprends pas « ${x} ». Un texte avec des espaces va entre guillemets`, text ? `${text}${x}"` : `role "${x}…"`)
     }
   }
   if ((o.vprio || o.vgrp) && !o.vip) throw new Bad(`« ${o.vprio ? 'prio' : 'groupe'} » va avec une passerelle de secours`, 'hsrp 192.168.10.254 prio 110')

@@ -6,6 +6,7 @@ import { layout } from '../src/drawing/net/look'
 import { Graph } from '../src/drawing/net/graph'
 import { Sim } from '../src/drawing/net/sim'
 import { defaultTarget, genConfig } from '../src/drawing/net/config'
+import { applyConf, diffConf, readConf } from '../src/drawing/net/conf'
 import { connect, fixAll, issuesOf } from '../src/drawing/net/issues'
 import type { InkDoc, InkEl } from '../src/drawing/net/types'
 
@@ -185,4 +186,57 @@ describe('dixième relecture', () => {
     const d = make(L('zone Maison 192.168.1.0/24', 'Internet > BOX', 'BOX 192.168.1.254/24 > AP1', 'PC-1..2 dhcp > SW1 zone Maison'))
     expect(msgs(d).some((m) => /n'arrive pas à/.test(m))).toBe(true)
   })
+})
+
+describe('« Tout est bon » dit à tort', () => {
+  const PCS = (v: string) => `PC-1..2 192.168.10.11..12/24 gw 192.168.10.254 > SW1 Fa0/1..2${v}`
+  const SUB = L('R1 Gi0/1 > SW1 Gi0/24 trunk', 'R1 Gi0/1.10 192.168.10.254/24')
+  const inVlan = (d: InkDoc, n: string, p: string, v: string) => new RegExp(`interface ${p}\\n(?: .*\\n)* switchport access vlan ${v}\\n`).test(conf(d, n))
+
+  it('« vlan » oublié sur les postes : leur port prend le VLAN de la passerelle, avec ou sans ligne « vlan »', () => {
+    for (const t of [L('vlan 10 Compta', SUB, PCS('')), L(SUB, PCS('')), L('SW1 type switch-l3', 'SW1 vlan10 192.168.10.254/24', PCS(''))]) {
+      const d = make(t)
+      expect(inVlan(d, 'SW1', 'Fa0/1', '10'), conf(d, 'SW1')).toBe(true)
+      expect(run(d, 'PC-1', 'PC-2').ok).toBe(true)
+    }
+  })
+  it('voisin : passerelle sans VLAN, ou réseau servi dans deux VLAN, rien n’est deviné', () => {
+    expect(conf(make(L('R1 Gi0/1 192.168.10.254/24 > SW1 Gi0/24', PCS(''))), 'SW1')).not.toContain('access vlan')
+    expect(conf(make(L(SUB, 'R1 Gi0/1.20 192.168.10.253/24', PCS(''))), 'SW1')).not.toContain('access vlan')
+  })
+  it('numéro changé sur la seule ligne « vlan » : les machines restées dans l’ancien sont signalées', () => {
+    const d = make(L('vlan 20 Bureau 192.168.10.0/24', 'BOX 192.168.10.254/24 > SW1', PCS(' vlan 10')))
+    const i = fix(d, /Bureau : des machines sont encore dans le VLAN 10/)
+    expect(i.fix!.ask).toBe(true)
+    expect(port(d, 'SW1', 'Fa0/1')?.vlan).toBe('20')
+    expect(all(d)).toEqual([])
+    expect(run(d, 'PC-1', 'BOX').ok).toBe(true)
+    expect(all(make(toText(d, kind)))).toEqual([])
+  })
+  it('voisin : le bon numéro, ou un autre réseau aux mêmes adresses, rien à signaler', () => {
+    const none = (t: string) => expect(msgs(make(t)).filter((m) => /encore dans le VLAN/.test(m))).toEqual([])
+    none(L('vlan 10 Bureau 192.168.10.0/24', 'BOX 192.168.10.254/24 > SW1 vlan 10', PCS(' vlan 10')))
+    none(L('vlan 20 Bureau 192.168.10.0/24', 'vlan 10 Agence 192.168.10.0/24', PCS(' vlan 10')))
+  })
+  const PASTE = (a: string) => `hostname SW1\n!\nvlan 10\n name Compta\n!\ninterface GigabitEthernet0/1\n switchport mode access\n${a}!\nend\n`
+  it('configuration collée : un port resté dans le VLAN 1 est signalé, et le schéma ne change pas', () => {
+    const d = make(L('vlan 10 Compta 192.168.10.0/24', 'BOX 192.168.10.254/24 > SW1 Gi0/1')), c = readConf(PASTE(''))!
+    expect(inVlan(d, 'SW1', 'Gi0/1', '10')).toBe(true)
+    expect(diffConf(d, kind, c).kept.join()).toMatch(/0\/1 : sans VLAN dans la configuration, donc dans le VLAN 1, alors que BOX est dans le VLAN 10/)
+    applyConf(d, kind, c)
+    expect(port(d, 'SW1', 'Gi0/1')?.vlan).toBeUndefined()
+  })
+  it('voisin : le VLAN est dans la configuration, ou le réseau n’a pas de VLAN', () => {
+    const d = make(L('vlan 10 Compta 192.168.10.0/24', 'BOX 192.168.10.254/24 > SW1 Gi0/1'))
+    expect(diffConf(d, kind, readConf(PASTE(' switchport access vlan 10\n'))!).kept).toEqual([])
+    expect(diffConf(d, kind, readConf(conf(d, 'SW1'))!).kept).toEqual([])
+    expect(diffConf(make(L('zone LAN 192.168.10.0/24', 'BOX 192.168.10.254/24 > SW1 Gi0/1')), kind, readConf(PASTE(''))!).kept).toEqual([])
+  })
+})
+
+it('« os Debian 13 » sans guillemets : la bonne écriture reprend le texte entier', () => {
+  const say = (t: string) => { const e = fromText({ els: [], u: 1 }, kind, t, '').errors; expect(e.length).toBe(1); return JSON.stringify(e).replace(/\\"/g, '"') }
+  expect(say('SRV-1 os Debian 13')).toContain('os "Debian 13"')
+  expect(say('SRV-1 192.168.1.2/24 truc13')).toContain('role "truc13…"')
+  expect(fromText({ els: [], u: 1 }, kind, 'SRV-1 os Debian role web', '').errors).toEqual([])
 })

@@ -135,11 +135,11 @@ export class Graph {
     const a = ipNum(ip), z = a == null ? undefined : this.zones.find((x) => { const n = this.zoneNet(x); return !!n && !!this.zoneVlan(x) && netOf(a, n.bits) === netOf(n.net, n.bits) })
     return this.zoneVlan(z)
   }
-  /** VLAN d'une adresse : celui de sa zone, sinon celui des ports où sont branchées les machines du même réseau */
-  private netVlan(n: InkEl, f: Iface): string {
+  /** VLAN d'une adresse : celui de sa zone, sinon celui des ports où sont branchées les machines du même réseau, ou de l'interface de routeur qui y répond */
+  netVlan(n: InkEl, f: Iface): string {
     const own = vlanNum(f.vlan) || this.addrVlan(f.ip), a = ipNum(f.ip), b = maskBits(f.mask) ?? 24
     if (own || a == null) return own
-    const V = new Set(this.nodes.filter((m) => m !== n && isHost(m) && this.addrs(m).some((x) => netOf(x.ip, b) === netOf(a, b)) && !this.apart(m, n)).map((m) => this.portVlan(m)).filter(Boolean))
+    const V = new Set(this.nodes.filter((m) => m !== n && !this.apart(m, n)).flatMap((m) => this.addrs(m).filter((x) => netOf(x.ip, b) === netOf(a, b)).map((x) => (isHost(m) ? this.portVlan(m) : this.ifVlan(x.f)))).filter(Boolean))
     return V.size === 1 ? [...V][0] : ''
   }
   /** VLAN que sert une borne ou un hyperviseur : ses réseaux Wi-Fi ou ses machines, et sa propre adresse. « » : un réseau Wi-Fi sans VLAN, donc sans étiquette */

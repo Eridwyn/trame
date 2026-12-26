@@ -27,6 +27,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - En partageant, le tableau d'adressage de la note perd les mêmes détails que le schéma, et un équipement d'un calque masqué n'est plus cité nulle part.
 - « Coller une configuration » annonce tout ce qui change, y compris une description ou une interface disparue, et dit ce que Trame n'a pas repris. Deux équipements dans le même texte ne sont plus mélangés.
 - Coller une configuration retrouve un port écrit autrement (« s0/0/0 » et « Serial0/0/0 ») ou sans nom sur le schéma, ne retire plus rien quand le texte n'est qu'un extrait, et dit quand un nom de VLAN n'est pas le même.
+- Trame ne dit plus « Tout est bon » quand des postes restent dans l'ancien VLAN après un changement de numéro. Le VLAN oublié sur un port se déduit de celui de la passerelle, et une configuration collée dit quel port est resté dans le VLAN 1.
 - Un serveur Proxmox ou Linux au bout d'un trunk est configuré avec le bon VLAN, et Trame signale une borne dont l'adresse n'est pas dans le VLAN natif de son port.
 - Au clavier, déplacer un poste sur un autre port vide l'ancien, et renommer un équipement garde ses réglages et ses remarques.
 - Le tableau d'adressage reste sous son schéma quand tu en ajoutes un second, tu écris la suite dessous, et il tient dans la largeur de la page au PDF.

@@ -267,6 +267,22 @@ function adminCut(g: Graph, sim: Sim, cut: Map<string, unknown>, add: Add) {
     if (n.k === 'ap') for (const s of n.ssid || []) { const v = vlanNum(s.vlan); if (v && g.linksOf(n).filter(carriesData).every((l) => g.carries(l, v))) look(n, v, undefined, `Ce trunk ne le laisse pas passer : le Wi-Fi « ${s.name} » n'a plus de passerelle.`) }
   }
 }
+/** numéro changé sur la seule ligne « vlan » : les ports des machines sont restés dans l'ancien, qui n'a plus de réseau */
+function strays(g: Graph, add: Add) {
+  for (const z of g.zones) {
+    const net = g.zoneNet(z), v = g.zoneVlan(z), same = (q: InkEl) => { const w = g.zoneNet(q); return !!net && !!w && (netOf(w.net, net.bits) === netOf(net.net, net.bits) || netOf(net.net, w.bits) === w.net) }
+    // un autre réseau dessiné sur les mêmes adresses : on ne sait pas duquel il s'agit
+    if (!net || !v || g.zones.some((q) => q !== z && (same(q) || g.zoneVlan(q) === v))) continue
+    const L = g.links.flatMap((l) => ([[l.a, l.fa, l.b], [l.b, l.fb, l.a]] as const).flatMap(([s, f, h]) => {
+      const p = vlanNum(f?.vlan), H = h.ifs?.filter((x) => ipNum(x.ip) != null) || []
+      return isSwitch(s) && isHost(h) && h.k !== 'vm' && f && !l.trunk && p && p !== v && !g.zones.some((q) => g.zoneVlan(q) === p && !!g.zoneNet(q)) && H.length === 1 && netOf(ipNum(H[0].ip)!, net.bits) === netOf(net.net, net.bits) ? [{ h, f, p }] : []
+    }))
+    for (const old of new Set(L.map((x) => x.p))) {
+      const M = L.filter((x) => x.p === old), who = M.slice(0, 4).map((x) => g.name(x.h)).join(', ') + (M.length > 4 ? ` et ${M.length - 4} autres` : '')
+      add(z, `${title1(z)} : ${M.length > 1 ? 'des machines sont encore' : 'une machine est encore'} dans le VLAN ${old}`, `${who} : ${M.length > 1 ? 'leurs adresses sont' : 'son adresse est'} de ce réseau, mais ${M.length > 1 ? 'leurs ports sont' : 'son port est'} dans le VLAN ${old}.`, { ...renumber(g, M[0].h, old, v), ask: true })
+    }
+  }
+}
 /** routeur ou switch de niveau 3 derrière une box ou un routeur relié à Internet, sans sortie écrite */
 function noExit(g: Graph, r: InkEl, add: Add) {
   if (!isRouter(r) || r.k === 'modem' || isOutside(r) || (r.ifs || []).some((f) => f.dhcp)) return
@@ -416,6 +432,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
   }
   adminCut(g, sim, cut, add)
   for (const r of g.nodes) noExit(g, r, add)
+  strays(g, add)
   lostTag(g, cut, add)
   uneven(g, add)
   for (const r of g.nodes) noCable(g, r, add)
