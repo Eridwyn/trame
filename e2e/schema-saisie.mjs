@@ -210,6 +210,17 @@ Carte Ethernet Ethernet :
       await u.c.close()
     }
   })
+  await essai('numéro de VLAN changé sur la seule ligne du réseau', async () => {
+    const t = (v) => `vlan ${v} Bureau 192.168.10.0/24\nBOX 192.168.10.254/24 > SW1\nPC-01..03 192.168.10.11..13/24 gw 192.168.10.254 > SW1 vlan 10`
+    const u = await feuille(t(10)), zones = () => u.p.evaluate(() => InkEngine.doc.els.filter((e) => e.t === 'rect').map((e) => String(e.lb).replace(/\n/g, ' ')).sort().join(' | '))
+    await u.texte(t(20)); await u.icones(); await u.pause(700)
+    ok(await zones() === 'VLAN 10 | VLAN 20 Bureau 192.168.10.0/24', 'le réseau suit sa ligne, une seule zone le porte : ' + await zones())
+    ok(await u.p.evaluate(() => { const D = InkEngine.doc; return D.els.every((e) => e.t !== 'rect' || Math.max(e.x1, e.x2) <= D.W) }), 'la zone neuve tient sur la feuille')
+    await u.p.click('#inkMode [data-m=v]'); await u.pause(400)
+    await u.p.locator('#inkProp button', { hasText: 'Passer tout le VLAN 10 en 20' }).first().click(); await u.pause(700)
+    ok(await zones() === 'VLAN 20 Bureau 192.168.10.0/24', 'le bouton range les postes dans la nouvelle zone : ' + await zones())
+    await u.c.close()
+  })
   await essai('port de trunk mis dans un seul VLAN, dans la fiche du switch', async () => {
     const u = await feuille('vlan 10 A 10.0.10.0/24\nvlan 20 B 10.0.20.0/24\nR1 Gi0/1.10 10.0.10.254/24\nR1 Gi0/1.20 10.0.20.254/24\nR1 Gi0/1 > SW1 Gi0/1 trunk 10,20\nPC-1 10.0.10.11/24 gw 10.0.10.254 > SW1 vlan 10\nSRV-1 10.0.20.11/24 gw 10.0.20.254 > SW1 vlan 20')
     await u.clic('SW1'); await u.pause(400)

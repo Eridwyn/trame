@@ -107,6 +107,16 @@ export function renumber(g: Graph, at: InkEl, from: string, to: string): Fix {
         }
         for (const s of n.ssid || []) if (is(s.vlan)) s.vlan = to
       }
+      // l'ancienne zone, sans réseau, ne fait plus qu'une avec la nouvelle
+      const now = g.zones.filter((z) => g.zoneVlan(z) === to && g.zoneNet(z))
+      if (now.length === 1) for (const z of g.zones) {
+        const M = g.members(z)
+        if (z === now[0] || g.zoneVlan(z) !== from || g.zoneNet(z) || !z.ns || !M.length || M.some((n) => n.zn !== z.id || (n !== at && g.apart(n, at)))) continue
+        const empty = now[0].ns && !g.members(now[0]).length
+        if (empty) z.lb = now[0].lb; else for (const n of M) n.zn = now[0].id
+        g.doc.els.splice(g.doc.els.indexOf(empty ? now[0] : z), 1)
+        if (empty) break
+      }
     },
   }
 }

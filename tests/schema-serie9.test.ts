@@ -213,6 +213,26 @@ describe('« Tout est bon » dit à tort', () => {
     expect(run(d, 'PC-1', 'BOX').ok).toBe(true)
     expect(all(make(toText(d, kind)))).toEqual([])
   })
+  it('la même retouche sur un schéma déjà dessiné : même signalement, et le bouton range tout dans la nouvelle zone', () => {
+    const t = (v: string) => L(`vlan ${v} Bureau 192.168.10.0/24`, 'Internet > BOX', 'BOX 192.168.10.254/24 > SW1', PCS(' vlan 10')), zones = (d: InkDoc) => new Graph(d, kind).zones.map((z) => String(z.lb).replace(/\n/g, ' '))
+    for (const d of [make(t('10'), t('20')), make(t('20'))]) {
+      expect(zones(d).length).toBe(2)
+      fix(d, /Bureau : des machines sont encore dans le VLAN 10/)
+      expect(zones(d).length).toBe(1)
+      expect(toText(d, kind)).not.toContain('vlan 10')
+      expect(new Graph(d, kind).members(new Graph(d, kind).zones[0]).length).toBe(2)
+      expect(all(d)).toEqual([])
+    }
+    // aller-retour : la ligne remise comme avant rend le schéma d'avant
+    const d = make(t('10'), t('20'), t('10'))
+    expect(zones(d)).toEqual(zones(make(t('10'))))
+    expect(all(d)).toEqual([])
+  })
+  it('voisin : un deuxième bâtiment aux mêmes adresses, ou une ligne effacée, laisse la première zone comme elle est', () => {
+    const a = L('vlan 10 Bureau 192.168.10.0/24', PCS(' vlan 10')), z = (d: InkDoc) => new Graph(d, kind).zones.map((q) => String(q.lb)).filter((x) => /VLAN 10/.test(x)).join()
+    expect(z(make(a, L(a, 'vlan 20 Agence 192.168.10.0/24')))).toContain('192.168.10.0/24')
+    expect(z(make(a, PCS(' vlan 10')))).toContain('192.168.10.0/24')
+  })
   it('voisin : le bon numéro, ou un autre réseau aux mêmes adresses, rien à signaler', () => {
     const none = (t: string) => expect(msgs(make(t)).filter((m) => /encore dans le VLAN/.test(m))).toEqual([])
     none(L('vlan 10 Bureau 192.168.10.0/24', 'BOX 192.168.10.254/24 > SW1 vlan 10', PCS(' vlan 10')))

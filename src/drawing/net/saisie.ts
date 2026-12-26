@@ -337,6 +337,11 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string, 
       addZone(id, z)
     })
   }
+  // « vlan 10 Bureau … » retouché en « vlan 20 Bureau … » : le réseau suit la ligne, l'ancienne zone ne garde que son numéro pour les machines qui y sont encore
+  if (!errors.length) for (const w of was) {
+    if (w.k !== 'zone' || !w.v || !w.net || zones.has('v' + w.v)) continue
+    if (zl.some((it) => it.v && it.net === w.net && !was.some((q) => q.k === 'zone' && q.v === it.v && q.net === it.net))) for (const z of g0.zones) if (zk(z) === 'v' + w.v && zoneText(z).net === w.net) z.lb = 'VLAN ' + w.v
+  }
   const zone = (id: string, name: string, n: InkEl): InkEl => {
     const own = n.zn ? g0.byId.get(n.zn) : undefined
     if (own && own.t === 'rect' && zk(own) === id) { keepZ.add(own); return own }

@@ -336,7 +336,9 @@ export class Atelier {
     for (const n of hold) delete n.pin
     const shoved = applyPlaces(D, E.kname, P, E.meas)
     const to = N.map((n) => [n.x!, n.y!])
-    if (!shoved && to.every((p, i) => Math.abs(p[0] - from[i][0]) < 1 && Math.abs(p[1] - from[i][1]) < 1)) { N.forEach((n, i) => { [n.x, n.y] = from[i] }); if (all) E.fit(); return }
+    // rien n'a bougé, mais une zone neuve peut dépasser de la feuille
+    const over = D.els.some((z) => z.t === 'rect' && z.ns && Math.max(z.x1!, z.x2!) > D.W!)
+    if (!shoved && to.every((p, i) => Math.abs(p[0] - from[i][0]) < 1 && Math.abs(p[1] - from[i][1]) < 1)) { N.forEach((n, i) => { [n.x, n.y] = from[i] }); if (over) { E.growToFit(); E.touch() } if (all) E.fit(); if (over) E.render(); return }
     const put = (k: number) => { N.forEach((n, i) => { n.x = from[i][0] + (to[i][0] - from[i][0]) * k; n.y = from[i][1] + (to[i][1] - from[i][1]) * k; E.inval(n) }); ride.ride() }
     const end = () => { this.anim = null; put(1); E.growToFit(); E.touch(); if (all) E.fit(); E.render() }
     if (now || matchMedia('(prefers-reduced-motion:reduce)').matches || N.length > 150) { end(); return }
