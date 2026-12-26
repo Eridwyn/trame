@@ -34,7 +34,7 @@ export class Clavier {
     const ta = this.ta
     ta.addEventListener('input', () => { clearTimeout(this.t); this.t = setTimeout(() => this.typed(), 250); this.suggest() })
     ta.addEventListener('blur', () => { this.flush(); this.showErr(true) })
-    for (const k of ['keyup', 'click', 'focus']) ta.addEventListener(k, () => this.suggest())
+    for (const k of ['keyup', 'click', 'focus']) ta.addEventListener(k, () => { if (this.at.doc) this.suggest() })
     el.addEventListener('pointerdown', (e) => { if ((e.target as HTMLElement).closest('.sug button')) e.preventDefault() }) // le champ garde la main
     el.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button')

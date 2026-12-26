@@ -6,7 +6,7 @@
  * Il doit pouvoir se coller tel quel : une remarque a toujours sa propre ligne (IOS prend un « ! » en fin de commande
  * pour la suite de la commande). Recollée dans Trame (conf.ts), la config Cisco redonne le même équipement.
  */
-import { isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
+import { isHost, isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, maskBits, maskOfBits, netOf } from './ip'
 import { logicalVlan } from './check'
 import { Graph, vlanNum } from './graph'
@@ -89,6 +89,8 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
   function cisco() {
     const L: string[] = [], sw = isSwitch(e), rt = isRouter(e), l3 = e.k === 'l3switch', names = vlanNames(g)
     const used = new Set(ifs.map((f) => portKey(f.name)))
+    // un port sans VLAN écrit prend celui de la zone de la machine branchée dessus, comme le dit déjà le texte
+    const access = (f: Iface) => { const l = g.linksOf(e).find((x) => g.portOf(x, e) === f), o = l && g.other(l, e); return vlanNum(f.vlan) || (o && isHost(o) ? g.zoneVlan(g.zone(o)) : '') }
     const nameOf = (f: Iface) => {
       if (f.name) return clean(f.name)
       if (e.k === 'ap' && f.ip) return 'BVI1'
@@ -104,7 +106,7 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
       const V = new Set<number>(), add = (v: string) => { if (+v > 1 && +v < 4095) V.add(+v) }
       for (const f of ifs) {
         const t = trunkOf(f, w)
-        if (isSvi(f)) add(logicalVlan(f)); else if (t) { vlanList(t).forEach((v) => add(String(v))); add(vlanNum(f.native)) } else if (!f.ip) { add(vlanNum(f.vlan)); add(vlanNum(f.voice)) }
+        if (isSvi(f)) add(logicalVlan(f)); else if (t) { vlanList(t).forEach((v) => add(String(v))); add(vlanNum(f.native)) } else if (!f.ip) { add(access(f)); add(vlanNum(f.voice)) }
       }
       const all = [...V].sort((a, b) => a - b), one = all.length <= 50 ? all : all.filter((v) => names.has(String(v)))
       for (const v of one) { L.push('vlan ' + v); if (names.has(String(v))) L.push(' name ' + names.get(String(v))) }
@@ -123,7 +125,7 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
         if (+vlanNum(f.native) > 1) o.push(' switchport trunk native vlan ' + vlanNum(f.native))
       } else {
         o.push(' switchport mode access')
-        if (vlanNum(f.vlan)) o.push(' switchport access vlan ' + vlanNum(f.vlan))
+        if (access(f)) o.push(' switchport access vlan ' + access(f))
         if (vlanNum(f.voice)) o.push(' switchport voice vlan ' + vlanNum(f.voice))
       }
       return o

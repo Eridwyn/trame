@@ -1696,12 +1696,13 @@ window.addEventListener('keydown',e=>{
   if(e.target===ta)return;
   {const a=UI(),t=e.target;if((e.ctrlKey||e.metaKey)&&/^[kf]$/i.test(e.key)&&a){e.preventDefault();e.stopPropagation();a.search();return}
     if(t.closest&&t.closest('.inkcfg'))return;
-    if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')&&!((e.ctrlKey||e.metaKey)&&e.key==='Enter')){if(a&&a.field(e))e.preventDefault();e.stopPropagation();return}
+    if(/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName||'')&&!((e.ctrlKey||e.metaKey)&&(e.key==='Enter'||(/^[zy]$/i.test(e.key)&&/^(select-one|checkbox|radio)$/.test(t.type))))){if(a&&a.field(e))e.preventDefault();e.stopPropagation();return}
     if((e.key==='Enter'||e.key===' ')&&t.closest&&t.closest('button,summary')){e.stopPropagation();return}}
   e.stopPropagation();
   const k=e.key,ctrl=e.ctrlKey||e.metaKey;let h=true;
   // lettre réellement tapée (AZERTY : la touche Z a le code « KeyW ») ; repli sur le code physique si la touche ne donne pas de lettre
   const L=k&&k.length===1&&/[a-z]/i.test(k)?k.toLowerCase():(/^Key[A-Z]$/.test(e.code)?e.code.slice(3).toLowerCase():''),is=c=>L===c,N=/^\d$/.test(k)?k:/^Digit\d$/.test(e.code)&&!e.altKey&&!ctrl?e.code[5]:''; // chiffres du haut : « & é " » sur un clavier français
+  if(ctrl&&(is('z')||is('y'))&&UI()?.finish)UI().finish(); // un rangement en cours se finit avant d'annuler
   if(ctrl&&(k==='Enter'||is('s')))done();
   else if(ctrl&&is('z')&&!e.shiftKey)undo();
   else if(ctrl&&(is('y')||(is('z')&&e.shiftKey)))redo();

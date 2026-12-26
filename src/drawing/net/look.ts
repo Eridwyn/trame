@@ -183,6 +183,8 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
   }
   return { g, look, B, E, T, Z, legend, legendY, bounds: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } }
 }
+/** couloirs voisins essayés quand celui d'un câble est déjà pris, du plus proche au plus loin */
+const SHIFTS = Array.from({ length: 24 }, (_, i) => (i % 2 ? -1 : 1) * 11 * (1 + (i >> 1)))
 const hull = (P: Pt[]): Box => { const X = P.map((p) => p[0]), Y = P.map((p) => p[1]), x = Math.min(...X), y = Math.min(...Y); return { x, y, w: Math.max(...X) - x, h: Math.max(...Y) - y } }
 
 /** trajets à angle droit : un point de départ par câble, des couloirs séparés, et on contourne les cartes */
@@ -254,7 +256,7 @@ function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]
     if (best!.c) best = around(p, q, v, best!, cost, boxes) // une carte barre la route : on passe à côté
     const taken = (P: Pt[]) => segs.some((s) => Math.abs(s[0][w] - s[1][w]) < 1 && Math.abs(s[0][w] - P[1][w]) < 9
       && Math.max(Math.min(s[0][o], s[1][o]), Math.min(P[1][o], P[2][o])) < Math.min(Math.max(s[0][o], s[1][o]), Math.max(P[1][o], P[2][o])) + 6)
-    if (best!.P.length === 4 && taken(best!.P)) for (const s of [11, -11, 22, -22, 33, -33, 44, -44]) {
+    if (best!.P.length === 4 && taken(best!.P)) for (const s of SHIFTS) {
       const P = best!.P.map((r) => [...r] as Pt)
       P[1][w] += s; P[2][w] += s
       const t = P[1][w]

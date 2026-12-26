@@ -28,7 +28,7 @@ const portText = (s: string, bare = true) => { const w = s.trim(); return !w ? '
 const trunkText = (t?: string) => (allVlans(t) ? 'trunk' : 'trunk ' + (vlanText(vlanList(t)).replace(/-/g, '..') || t!.replace(/\s+/g, ',')))
 /** le nom d'un VLAN s'écrit tel quel, sauf s'il contient un signe de l'écriture */
 const labelText = (s: string) => (/[#>→"«»]/.test(s) ? quote(s) : s)
-const vlanName = (z: InkEl) => zoneText(z).name.replace(/vlan\s*\d+\s*[—–-]?\s*/i, '')
+const vlanName = (z: InkEl) => zoneText(z).name.replace(/vlan\s*\d+\s*[—–-]?\s*/i, '').replace(/\(\s*\)/g, '').replace(/\s*[—–-]\s*$/, '').trim()
 
 const plain = (s: string) => s.replace(/"/g, '\'')
 /** le nom de chaque équipement dans le texte : deux équipements du même nom (ou sans nom) restent distincts */

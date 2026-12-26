@@ -33,12 +33,16 @@ export class Panneau {
   private wait: HTMLInputElement | null = null
 
   constructor(private at: Atelier, private el: HTMLElement) {
-    el.addEventListener('pointerdown', () => { this.down = true; addEventListener('pointerup', () => setTimeout(() => { this.down = false; if (this.stale) { this.stale = false; this.draw() } else this.refresh() }, 0), { once: true }) })
+    el.addEventListener('pointerdown', () => { this.down = true })
+    // au doigt, faire défiler le panneau se finit par « pointercancel », sans « pointerup »
+    for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { if (this.down) setTimeout(() => { this.down = false; if (this.stale) { this.stale = false; this.draw() } else this.refresh() }, 0) })
     el.addEventListener('focusin', (e) => { if (this.live(e.target)) { this.at.settle(); this.before ??= this.at.E.snap() } })
     el.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; if (!this.live(t)) return; if (LATE.includes(t.dataset.f!)) { this.wait = t; return } this.type(t); this.at.E.render() })
     el.addEventListener('change', (e) => this.changed(e.target as HTMLInputElement))
     el.addEventListener('focusout', (e) => { if (this.live(e.target)) setTimeout(() => { if (!this.live(document.activeElement)) { this.flush(); this.refresh() } }, 0) })
     el.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) { this.down = false; this.click(b) } })
+    // noté dès le clic : « toggle » arrive après, et le panneau a pu être redessiné entre-temps
+    el.addEventListener('click', (e) => { const d = (e.target as HTMLElement).closest('summary')?.parentElement as HTMLDetailsElement | undefined; if (d?.dataset.k) { if (d.open) this.open.delete(d.dataset.k); else this.open.add(d.dataset.k) } })
     el.addEventListener('toggle', (e) => { const d = e.target as HTMLDetailsElement; if (d.dataset.k) { if (d.open) this.open.add(d.dataset.k); else this.open.delete(d.dataset.k) } }, true)
   }
   private get E() { return this.at.E }
@@ -63,7 +67,8 @@ export class Panneau {
   refresh(force = false) {
     if (!this.E.isOpen || this.hold) return
     const a = document.activeElement as HTMLInputElement | null
-    if (this.last && !force && (this.down || (this.live(a) && this.before != null))) return
+    if (this.last && this.down) { if (force) this.stale = true; return }
+    if (this.last && !force && this.live(a) && this.before != null) return
     const h = this.html()
     if (h === this.last) return
     const own = a && a !== this.el && this.el.contains(a), id = own ? a.id : '', like = (x: HTMLElement) => x.tagName + JSON.stringify(x.dataset), sig = own && !id ? like(a) : '', nth = sig ? [...this.el.querySelectorAll<HTMLElement>(a!.tagName)].filter((x) => like(x) === sig).indexOf(a!) : 0, at = id && 'selectionStart' in a! ? [a!.selectionStart, a!.selectionEnd] : null, y = this.last ? this.el.scrollTop : 0
@@ -418,10 +423,10 @@ export class Panneau {
   private cable(c: InkEl, k: string) {
     const { E, at } = this
     at.change(() => {
-      const l = at.graph().links.find((x) => x.c === c), was = l?.trunk || c.cb === 'trunk'
+      const g = at.graph(), l = g.links.find((x) => x.c === c), was = l?.trunk || c.cb === 'trunk'
       if (l && k === 'trunk') setTrunk(l, 'tous')
       // une fibre ou un agrégat peut rester un trunk ; un simple câble Ethernet, non
-      else if (l && was && k === 'eth') for (const f of [l.fa, l.fb]) if (f?.trunk) { delete f.trunk; delete f.native }
+      else if (l && was && k === 'eth') for (const [f, o] of [[l.fa, l.b], [l.fb, l.a]] as const) if (f?.trunk) { delete f.trunk; delete f.native; const v = isHost(o) && g.zoneVlan(g.zone(o)); if (v) f.vlan = v }
       else if (l && was && !carriesData({ c: { t: 'line', cb: k } })) for (const x of [l.fa, l.fb]) if (x?.trunk) { delete x.trunk; delete x.native }
       c.cb = k
       if (!c.ns) c.c = E.CABLES[k]?.c || c.c
