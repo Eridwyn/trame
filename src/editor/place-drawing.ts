@@ -39,8 +39,10 @@ export function insertNewDrawing(editor: Editor, src: string, plan: string | nul
   if (at) insertPlanAfter(editor, at.pos, plan)
 }
 
-/** Image, dessin, vidéo, contenu importé : un bloc qu'une frappe ne doit pas remplacer. */
+/** Image, dessin, vidéo, contenu importé : Retour arrière ou Suppr à côté le sélectionne au lieu de l'effacer. */
 export const keptMedia = (n: PMNode) => (n.type.isBlock && n.type.isAtom && n.type.name !== 'horizontalRule') || n.type.name === 'imageRow'
+/** Un bloc qu'une frappe ne doit pas remplacer quand il est sélectionné : ceux-là, et ceux qui en contiennent d'autres (tableau, liste, bloc dépliant…). */
+export const keptBlock = (n: PMNode) => n.type.isBlock && !n.type.isTextblock && n.type.name !== 'horizontalRule'
 
 /** Première place sous le bloc sélectionné où ce type de bloc est permis (image d'une rangée : sous la rangée). */
 export function roomAfter(selection: Selection, type: NodeType): ResolvedPos {
@@ -58,7 +60,7 @@ export function roomAfter(selection: Selection, type: NodeType): ResolvedPos {
  */
 export function leaveDrawing(editor: Editor, add: boolean, own = false): boolean {
   const { state } = editor, { selection, doc } = state
-  if (!(selection instanceof NodeSelection) || !keptMedia(selection.node)) return false
+  if (!(selection instanceof NodeSelection) || !keptBlock(selection.node)) return false
   const $at = roomAfter(selection, state.schema.nodes.paragraph), at = $at.pos, next = $at.nodeAfter, tr = state.tr
   if (next?.type.name === 'paragraph' && !(own && next.content.size)) tr.setSelection(TextSelection.create(doc, at + 1))
   else if (add) tr.insert(at, state.schema.nodes.paragraph.create()).setSelection(TextSelection.create(tr.doc, at + 1))

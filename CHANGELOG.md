@@ -46,6 +46,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Les très grands schémas ne sont plus rognés, et les câbles de deux switchs se posent rarement sur la même ligne.
 - Les touches 1, 2, 3 et 0 marchent sans Maj sur un clavier français.
 - Un Retour arrière au début du texte sous un dessin le sélectionne au lieu de l'effacer d'un coup.
+- Pareil pour un tableau, une liste ou un bloc dépliant : une touche d'effacement de trop juste à côté le sélectionne, avec un cadre bien visible, et la lettre suivante ne le remplace plus.
+- Ctrl+A dans la légende d'une image choisit la légende, et plus toute la note.
+- Sur téléphone, « effacer » juste sous un schéma ou une image le sélectionne d'abord, au lieu de le supprimer d'un coup.
 - Après le bouton « Modifier » d'un schéma, tu écris sous ce schéma, et plus en haut de la note.
 - Au clavier, « dhcp » écrit sur un routeur n'efface plus l'adresse de son réseau local, et une ligne recopiée puis corrigée ne vide plus celle d'origine.
 - Un exemple ajouté à ton texte ne change plus un équipement du même nom : il en prend un autre, et Trame te le dit.

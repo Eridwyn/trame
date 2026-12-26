@@ -107,7 +107,22 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       const t = cap.textContent?.trim() || null
       if (t !== node.attrs.caption) setAttrs(p, { caption: t })
     })
-    cap.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); cap.blur() } })
+    cap.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); cap.blur() }
+      // Ctrl+A choisit la légende, pas toute la note (que la lettre suivante remplacerait)
+      if (e.key.toLowerCase() === 'a' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        e.preventDefault(); e.stopPropagation()
+        getSelection()?.selectAllChildren(cap)
+      }
+    })
+
+    // un bouton du bloc a le clavier (touche Tab) et on se met à écrire : l'éditeur reprend la main, sinon le navigateur
+    // écrirait lui-même à la place du bloc sélectionné
+    dom.addEventListener('keydown', (e) => {
+      if (!(e.target instanceof HTMLButtonElement) || ['Tab', 'Enter', ' ', 'Escape', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return
+      p.editor.view.focus()
+      if (e.key === 'Backspace' || e.key === 'Delete') e.preventDefault()
+    })
 
     handle.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation()
