@@ -16,6 +16,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Ctrl+A dans la légende d'une image choisit la légende**, et plus toute la note.
 - **Sur téléphone, « effacer » juste sous un schéma ou une image** le sélectionne d'abord, au lieu de le supprimer d'un coup.
 - **Changer de note pendant que tu écris une légende** (Alt+←, bouton « précédent » de la souris) ne copie plus cette légende sur une image de l'autre note, et ce que tu as tapé est gardé.
+- **Entrée dans la légende d'une image** place le curseur sous l'image. Avant, ce que tu tapais ensuite n'allait nulle part.
 - **Quand une synchro met à jour la note ouverte, ton curseur reste où tu écrivais**, dans le texte comme dans une légende. Avant, si la note commençait par un schéma, il se retrouvait sélectionné hors de l'écran et un Retour arrière l'effaçait.
 - **Après le bouton « Modifier » d'un schéma, tu écris sous ce schéma**, et plus en haut de la note.
 
