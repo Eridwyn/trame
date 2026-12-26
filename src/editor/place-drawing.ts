@@ -4,7 +4,7 @@
  * n'est jamais abandonné sans rien dire.
  */
 import type { Editor } from '@tiptap/core'
-import type { Node as PMNode } from '@tiptap/pm/model'
+import type { Node as PMNode, NodeType, ResolvedPos } from '@tiptap/pm/model'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { storedForm } from '../store/externalize'
@@ -28,35 +28,39 @@ export const hasDrawing = (doc: PMNode, src: string) => drawingsIn(doc).some((f)
 
 /** Nouveau dessin à l'endroit du curseur, puis son tableau d'adressage dessous. */
 export function insertNewDrawing(editor: Editor, src: string, plan: string | null) {
-  const { selection } = editor.state
-  // un bloc sélectionné (image, autre dessin) n'est pas remplacé : une note rechargée par la synchro sélectionne toute
-  // seule son premier bloc
-  if (selection instanceof NodeSelection) editor.chain().insertContentAt(selection.to, { type: 'drawing', attrs: { src } }).focus().run()
-  else editor.chain().focus().insertDrawing(src).run()
+  // un bloc sélectionné (image, autre dessin) n'est pas remplacé (voir keep-media.ts) : une note rechargée par la
+  // synchro sélectionne toute seule son premier bloc
+  editor.chain().focus().insertDrawing(src).run()
   if (!plan) return
   // le dessin qui vient d'être inséré est sélectionné : insérer le tableau « au curseur » le remplacerait
   const at = nearest(drawingsIn(editor.state.doc).filter((f) => f.src === src), editor.state.selection.from)
   if (at) insertPlanAfter(editor, at.pos, plan)
 }
 
-/**
- * Outil refermé : le dessin ne reste pas sélectionné, sinon la prochaine lettre tapée le remplacerait. Le curseur va
- * dessous. `add` : une ligne vide est ajoutée s'il n'y en a pas pour écrire (jamais quand on a fermé sans rien changer).
- */
-export function leaveDrawing(editor: Editor, add: boolean) {
-  const { state } = editor, { selection, doc } = state
-  if (!(selection instanceof NodeSelection) || (selection.node.type.name !== 'drawing' && selection.node.type.name !== 'image')) return
-  // image d'une rangée : on écrit sous la rangée
+/** Image, dessin, vidéo, contenu importé : un bloc qu'une frappe ne doit pas remplacer. */
+export const keptMedia = (n: PMNode) => (n.type.isBlock && n.type.isAtom && n.type.name !== 'horizontalRule') || n.type.name === 'imageRow'
+
+/** Première place sous le bloc sélectionné où ce type de bloc est permis (image d'une rangée : sous la rangée). */
+export function roomAfter(selection: Selection, type: NodeType): ResolvedPos {
   let $at = selection.$to
-  while ($at.depth && !$at.parent.canReplaceWith($at.index(), $at.index(), state.schema.nodes.paragraph)) $at = doc.resolve($at.after())
-  const at = $at.pos, tr = state.tr
-  if ($at.nodeAfter?.type.name === 'paragraph') tr.setSelection(TextSelection.create(doc, at + 1))
+  while ($at.depth && !$at.parent.canReplaceWith($at.index(), $at.index(), type)) $at = $at.doc.resolve($at.after())
+  return $at
+}
+
+/**
+ * Le bloc ne reste pas sélectionné, sinon la prochaine lettre tapée le remplacerait : le curseur va dessous.
+ * `add` : une ligne vide est ajoutée s'il n'y en a pas pour écrire (jamais quand on a fermé l'outil sans rien changer).
+ * `own` : toujours sur sa propre ligne, pas au début du texte qui suit. Rend faux si aucun bloc n'était sélectionné.
+ */
+export function leaveDrawing(editor: Editor, add: boolean, own = false): boolean {
+  const { state } = editor, { selection, doc } = state
+  if (!(selection instanceof NodeSelection) || !keptMedia(selection.node)) return false
+  const $at = roomAfter(selection, state.schema.nodes.paragraph), at = $at.pos, next = $at.nodeAfter, tr = state.tr
+  if (next?.type.name === 'paragraph' && !(own && next.content.size)) tr.setSelection(TextSelection.create(doc, at + 1))
   else if (add) tr.insert(at, state.schema.nodes.paragraph.create()).setSelection(TextSelection.create(tr.doc, at + 1))
-  else {
-    const gap = $at.nodeAfter?.isTextblock ? null : new GapCursor($at)
-    tr.setSelection(gap ?? Selection.near($at, 1))
-  }
+  else tr.setSelection(next?.isTextblock ? Selection.near($at, 1) : new GapCursor($at))
   editor.view.dispatch(tr)
+  return true
 }
 
 /** Retient le dessin (ou la photo) qu'on ouvre ; la fonction rendue met le résultat à sa place. */
@@ -102,6 +106,8 @@ export function drawingPlacer(editor: Editor, livePos: () => number | undefined,
       ctx.toast('Ce dessin a été retiré ou remplacé dans la note entre-temps : ta version est ajoutée à la fin')
     } else if (node.type.name === 'drawing') editor.view.dispatch(state.tr.setNodeMarkup(at, undefined, made.attrs))
     else editor.view.dispatch(state.tr.replaceWith(at, at + node.nodeSize, made))
+    // ouvert par « Modifier », ou note rechargée entre-temps : le curseur est peut-être ailleurs, on revient à ce dessin
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)))
     if (plan) insertPlanAfter(editor, at, plan)
   }
 }

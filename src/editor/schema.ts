@@ -19,6 +19,7 @@ import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table
 import { CodeBlock } from '@tiptap/extension-code-block'
 import { codeColors, codeBlockView } from './code'
 import { FoldAttrs, FoldBlock } from './fold'
+import { InsertBelowMedia, KeepMedia } from './keep-media'
 import { Sommaire } from './sommaire'
 import { ctx } from './context'
 import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView, ytUrl } from './views'
@@ -411,6 +412,8 @@ export const Comment = Mark.create({
 
 export function schemaExtensions(): AnyExtension[] {
   return [
+    KeepMedia,
+    InsertBelowMedia,
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4] },
       codeBlock: false,

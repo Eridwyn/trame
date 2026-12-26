@@ -134,7 +134,12 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
     }
     const livePos = () => (typeof p.getPos === 'function' ? p.getPos() : undefined)
     if (kind === 'drawing') {
-      const edit = (view?: DrawView) => ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node), view)
+      const edit = (view?: DrawView) => {
+        // « Modifier », « Simuler », « Dossier » : comme un double-clic, on écrira ensuite sous ce dessin
+        const pos = livePos()
+        if (pos != null) p.editor.commands.setNodeSelection(pos)
+        ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node), view)
+      }
       img.addEventListener('dblclick', () => !elsewhere() && edit())
       tools = netTools(dom, img, edit, elsewhere)
       tools.set(shownSrc)

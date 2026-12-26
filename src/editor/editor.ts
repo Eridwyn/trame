@@ -1,5 +1,5 @@
 import { Editor, type JSONContent } from '@tiptap/core'
-import { EditorState, Selection } from '@tiptap/pm/state'
+import { EditorState, NodeSelection, Selection } from '@tiptap/pm/state'
 import type { Schema } from '@tiptap/pm/model'
 import { Placeholder } from '@tiptap/extensions'
 import { schemaExtensions } from './schema'
@@ -121,7 +121,7 @@ export { insertFiles }
 
 /** PDF : pages en images annotables, texte, ou pièce jointe (outil de l'ancien carnet), puis insertion dans la note. */
 export async function importPdf(editor: Editor, file: File) {
-  const at = editor.state.selection.from
+  const { selection } = editor.state, at = selection instanceof NodeSelection ? selection.to : selection.from // sous l'image sélectionnée
   const html = await importPdfLegacy(file)
   if (!html) return
   const map = new Map<string, Asset>()
