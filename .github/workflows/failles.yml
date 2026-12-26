@@ -3,6 +3,8 @@ name: Failles
 # fabrication compris (tests.yml, lui, ne regarde que ce qui est livré). Une faille peut être publiée sans que le
 # code bouge : d'où le passage chaque lundi, en plus des PR. À part de tests.yml, pour qu'une faille publiée
 # entre-temps ne retienne pas un correctif urgent.
+# Et secrets oubliés (clé, jeton, mot de passe) avec gitleaks, dans tout l'historique : un secret retiré par un
+# commit suivant y reste lisible, le dépôt est public.
 on:
   pull_request:
   schedule:
@@ -51,3 +53,26 @@ jobs:
             npm audit --package-lock-only --audit-level=moderate --prefix "$d" || code=1
           done
           exit $code
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITLEAKS: 8.30.1
+      # gitleaks_8.30.1_linux_x64.tar.gz, à changer avec la version (fichier checksums.txt de la version)
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: gitleaks, version figée et empreinte vérifiée
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS}/gitleaks_${GITLEAKS}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  gitleaks.tar.gz" | sha256sum -c -
+          tar xzf gitleaks.tar.gz gitleaks
+      # -m : les commits de fusion aussi. PR : son historique seul ; lundi : toutes les branches et versions.
+      # --redact : les journaux sont publics, la valeur trouvée n'y est jamais écrite (fichier et commit, si).
+      # Trouvé ? Révoquer d'abord la clé, la retirer du code ne suffit pas.
+      - name: Secrets dans l'historique
+        env:
+          PORTEE: ${{ github.event_name == 'pull_request' && 'HEAD' || '--all' }}
+        run: '"$RUNNER_TEMP/gitleaks" git . --log-opts="-m $PORTEE" --redact=100 --max-decode-depth 2 --no-banner --verbose'
