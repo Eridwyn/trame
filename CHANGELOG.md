@@ -8,6 +8,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 - **Un schéma neuf ne disparaît plus quand tu ajoutes son tableau d'adressage** : le tableau prenait la place du schéma dans la note. Il vient maintenant dessous.
 - **« Terminer » garde toujours ton dessin**, même si la note a changé sur un autre appareil pendant que tu dessinais. Il reprend sa place ; s'il a été retiré entre-temps, il est ajouté à la fin de la note et Trame te le dit. Pareil pour une photo annotée.
+- **Écrire juste après avoir refermé un dessin ne l'efface plus** : il restait sélectionné, et la première lettre tapée le remplaçait. Le curseur va maintenant dessous. Vaut pour un schéma, un dessin et une photo annotée, avec « Terminer » comme avec « Annuler ».
 
 ## 0.3.16
 

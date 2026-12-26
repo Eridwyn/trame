@@ -302,6 +302,44 @@ try {
     const b = await blocs()
     ok(b.join() === 'drawing,table', `schéma neuf et tableau d’adressage (${nom}) : le schéma, puis le tableau (${b.join()})`)
   }
+
+  // 12. écrire juste après avoir refermé l'outil : le dessin, resté sélectionné, était remplacé par le texte
+  const suite = () => page.evaluate(async () => {
+    const t = window.trame; t.commitEditor(); await t.store.flush(); await t.store.load()
+    return t.store.get(t.current.id).doc.content.map((n) => (n.type === 'paragraph' ? (n.content || []).map((c) => c.text).join('') : n.type)).filter(Boolean).join(' | ')
+  })
+  const noteNeuve = async () => { await page.click('#newNote'); await page.waitForSelector('.ProseMirror[contenteditable="true"]'); await page.click('.ProseMirror'); await page.keyboard.type('Avant'); await page.keyboard.press('Enter') }
+  const ouvert = async () => { await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 }); const q = page.frames().find((fr) => /legacy\/dessin\.html/.test(fr.url())); await q.waitForSelector('#inkOv.open'); await page.waitForTimeout(400); return q }
+  for (const reseau of [true, false]) {
+    const quoi = reseau ? 'schéma' : 'dessin simple'
+    await noteNeuve()
+    await page.keyboard.press('Alt+d')
+    const f12 = await ouvert()
+    await f12.click(`#inkMode [data-m=${reseau ? 's' : 'c'}]`)
+    if (reseau) { await f12.click('[data-e=m]'); await page.waitForTimeout(600) } else await tracer(400, 300)
+    await terminer()
+    await page.keyboard.type('suite')
+    ok(await suite() === 'Avant | drawing | suite', `${quoi} neuf, puis on écrit : le texte vient dessous (${await suite()})`)
+    await page.locator('.tr-drawing img').first().dblclick()
+    await tracer(620, 430)
+    await terminer()
+    await page.keyboard.type('X')
+    ok(await suite() === 'Avant | drawing | Xsuite', `${quoi} rouvert et modifié, puis on écrit : toujours là (${await suite()})`)
+    await page.locator('.tr-drawing img').first().dblclick()
+    await ouvert()
+    await ink().locator('#inkOv [data-a="cancel"]').first().click()
+    await page.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached' })
+    await page.waitForTimeout(200)
+    await page.keyboard.type('Y')
+    ok(await suite() === 'Avant | drawing | YXsuite', `${quoi} refermé par « Annuler », puis on écrit : toujours là (${await suite()})`)
+  }
+  await noteNeuve()
+  await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 200; c.getContext('2d').fillRect(20, 20, 90, 90); window.trame.editor.commands.insertContent({ type: 'image', attrs: { src: c.toDataURL('image/png') } }) })
+  await page.locator('.tr-image img').first().dblclick()
+  await tracer(620, 430)
+  await terminer()
+  await page.keyboard.type('suite')
+  ok(await suite() === 'Avant | drawing | suite', `photo annotée, puis on écrit : toujours là (${await suite()})`)
   ok(!csp.length, 'aucune violation de CSP ' + csp.join(' | '))
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) { console.error(e); console.error(errors, csp); await page.screenshot({ path: 'e2e/out-dessin-appli-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }

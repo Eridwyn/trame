@@ -5,7 +5,8 @@
  */
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { NodeSelection } from '@tiptap/pm/state'
+import { GapCursor } from '@tiptap/pm/gapcursor'
+import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { storedForm } from '../store/externalize'
 import { ctx } from './context'
 import { insertPlanAfter } from './plan'
@@ -36,6 +37,26 @@ export function insertNewDrawing(editor: Editor, src: string, plan: string | nul
   // le dessin qui vient d'être inséré est sélectionné : insérer le tableau « au curseur » le remplacerait
   const at = nearest(drawingsIn(editor.state.doc).filter((f) => f.src === src), editor.state.selection.from)
   if (at) insertPlanAfter(editor, at.pos, plan)
+}
+
+/**
+ * Outil refermé : le dessin ne reste pas sélectionné, sinon la prochaine lettre tapée le remplacerait. Le curseur va
+ * dessous. `add` : une ligne vide est ajoutée s'il n'y en a pas pour écrire (jamais quand on a fermé sans rien changer).
+ */
+export function leaveDrawing(editor: Editor, add: boolean) {
+  const { state } = editor, { selection, doc } = state
+  if (!(selection instanceof NodeSelection) || (selection.node.type.name !== 'drawing' && selection.node.type.name !== 'image')) return
+  // image d'une rangée : on écrit sous la rangée
+  let $at = selection.$to
+  while ($at.depth && !$at.parent.canReplaceWith($at.index(), $at.index(), state.schema.nodes.paragraph)) $at = doc.resolve($at.after())
+  const at = $at.pos, tr = state.tr
+  if ($at.nodeAfter?.type.name === 'paragraph') tr.setSelection(TextSelection.create(doc, at + 1))
+  else if (add) tr.insert(at, state.schema.nodes.paragraph.create()).setSelection(TextSelection.create(tr.doc, at + 1))
+  else {
+    const gap = $at.nodeAfter?.isTextblock ? null : new GapCursor($at)
+    tr.setSelection(gap ?? Selection.near($at, 1))
+  }
+  editor.view.dispatch(tr)
 }
 
 /** Retient le dessin (ou la photo) qu'on ouvre ; la fonction rendue met le résultat à sa place. */
