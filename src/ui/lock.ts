@@ -12,7 +12,7 @@ import { joinExisting, forgetSyncPlace, type Where } from './sync'
 import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux, inTray, saveTextAs } from '../platform/desktop'
 import { openDesktopDownload, REPO } from './desktop-download'
-import { bioAvailable, enroll, prfSecret, BioError } from '../crypto/bio'
+import { bioAvailable, bioSecret, enroll, BioError } from '../crypto/bio'
 import { passphrase, bits } from '../crypto/passphrase'
 
 const AUTOLOCK_KEY = 'trame-autolock'
@@ -295,7 +295,7 @@ async function unlockFlow(v: Vault) {
           try {
             const rec = await v.bioInfo()
             if (!rec) { mode = 'pw'; return void render() }
-            const secret = await prfSecret(rec.cred, rec.salt)
+            const secret = await bioSecret(rec)
             const opened = await v.unlockBio(secret)
             secret.fill(0)
             if (opened) return done()
@@ -305,7 +305,7 @@ async function unlockFlow(v: Vault) {
             // une indication discrète et le bouton « Réessayer »
             const soft = e instanceof BioError && e.cancelled
             m.classList.toggle('soft', soft)
-            m.textContent = soft ? 'Annulé, ou passkey introuvable sur cet appareil : réessaie, ou utilise le mot de passe.' : bioErr(e)
+            m.textContent = soft ? 'Annulé, ou passkey introuvable sur cet appareil : réessaie, ou utilise le mot de passe.' : bioErr(e) + ' Utilise le mot de passe.'
           }
           pendingBio = false
           busy(bioBtn, false, '🔐 Réessayer')
@@ -773,6 +773,17 @@ async function reauth(v: Vault, title: string, intro: string | Node, ok: string,
   }
 }
 
+/** Relecture d'une passkey tout juste créée : annulée ou sans réponse, on propose de réessayer (sans en recréer une). */
+async function retryBio<T>(f: () => Promise<T>): Promise<T> {
+  for (;;) {
+    try { return await f() } catch (e) {
+      if (!(e instanceof BioError && e.cancelled)) throw e
+      const again = await dialog({ title: 'Encore une étape', body: 'La passkey est créée, mais Trame n’a pas pu la relire pour vérifier qu’elle ouvre ton coffre. Si ton gestionnaire (Bitwarden, Google…) est verrouillé, déverrouille-le, puis réessaie.', ok: 'Réessayer', cancel: 'Abandonner' })
+      if (!again) throw e
+    }
+  }
+}
+
 /** Enregistre une passkey pour ce coffre, sur cet appareil seulement (comme le PIN). */
 async function bioDialog(v: Vault) {
   if (v.isReadOnly()) { toast('Lecture seule : ferme l’autre onglet de Trame pour régler l’empreinte.'); return }
@@ -781,19 +792,19 @@ async function bioDialog(v: Vault) {
     h('option', { value: 'platform', textContent: 'Cet appareil seulement (empreinte, visage, Windows Hello)' }))
   const body = h('div', {},
     h('p', { textContent: 'Ouvre Trame avec ton empreinte, Windows Hello ou une passkey (Bitwarden…), sans taper ton mot de passe. Valable seulement sur cet appareil ; le mot de passe et la clé de secours marchent toujours.' }),
-    h('p', { class: 'muted small', textContent: 'Il faut une passkey qui sait fournir une clé de déverrouillage (extension « PRF ») : Android récent, Windows 11 à jour avec Chrome ou Edge récents, Bitwarden récent. Sinon Trame te le dira, sans rien changer au coffre.' }),
+    h('p', { class: 'muted small', textContent: 'Ton empreinte peut être demandée deux ou trois fois : Trame crée la passkey, puis vérifie qu’elle rouvre bien ton coffre. Si ton gestionnaire ne convient pas, Trame te le dit et rien ne change.' }),
     h('label', { class: 'lock-field' }, h('span', { textContent: 'Passkey' }), kind))
   if (!(await reauth(v, 'Empreinte, Windows Hello ou passkey', body, 'Créer la passkey'))) return
   let saved = false
   try {
     const label = `Trame · ${new Date().toLocaleDateString('fr-FR')}`
-    const r = await enroll(v.header!.id, label, kind.value as 'any' | 'platform')
-    await v.setBio(r.cred, r.salt, r.secret, label)
+    const r = await enroll(label, kind.value as 'any' | 'platform', retryBio)
+    await v.setBio(r.cred, r.salt, r.secret, label, { how: r.how, transports: r.transports })
     saved = true
     r.secret.fill(0)
     // vérification immédiate : la passkey doit rouvrir le coffre, sinon on n'enregistre rien
     if (!r.checked) {
-      const again = await prfSecret(r.cred, r.salt)
+      const again = await retryBio(() => bioSecret(r))
       const same = await v.checkBio(again)
       again.fill(0)
       if (!same) throw new BioError('La passkey ne redonne pas la même clé : déverrouillage non activé.')
@@ -801,7 +812,10 @@ async function bioDialog(v: Vault) {
     toast('Empreinte / passkey activée ✅ Au prochain verrouillage, Trame te la demandera.')
   } catch (e) {
     if (saved) await v.removeBio() // jamais de fiche non vérifiée (l'écran de verrouillage la proposerait pour rien)
-    await dialog({ title: 'Empreinte non activée', body: bioErr(e), ok: 'OK', cancel: false })
+    const pin = await v.hasPin()
+    const body = h('div', {}, h('p', { textContent: bioErr(e) }), h('p', { class: 'muted small', textContent: 'Rien n’a changé dans ton coffre. Si une passkey « Trame » vient d’être créée dans ton gestionnaire, tu peux la supprimer.' + (pin ? '' : ' En attendant, un PIN permet aussi de rouvrir Trame vite.') }))
+    if (pin) await dialog({ title: 'Empreinte non activée', body, ok: 'OK', cancel: false })
+    else if (await dialog({ title: 'Empreinte non activée', body, ok: 'Choisir un PIN…', cancel: 'Fermer' })) await pinDialog(v)
   }
 }
 

@@ -83,6 +83,39 @@ try {
     return new Promise((r) => { const q = d.transaction('meta').objectStore('meta').get('bio'); q.onsuccess = () => r(q.result === undefined) })
   })
   ok(gone, 'empreinte retirée')
+
+  // gestionnaire sans PRF (Bitwarden sur Android) : le secret est dans la passkey, plus une clé de ce navigateur
+  await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId })
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: false, automaticPresenceSimulation: true },
+  })
+  // première relecture sans réponse, comme un gestionnaire verrouillé ; on note aussi ce qui est demandé
+  await page.evaluate(() => {
+    const c = navigator.credentials, get = c.get.bind(c), create = c.create.bind(c)
+    window.__lu = []; window.__cree = 0
+    c.create = (o) => { window.__cree++; return create(o) }
+    c.get = (o) => { window.__lu.push(o.publicKey.allowCredentials[0].transports ?? null); return window.__lu.length === 1 ? Promise.reject(new DOMException('x', 'NotReadableError')) : get(o) }
+  })
+  await reglage(page, '#vaultBtn')
+  await page.click('.dlg .sx-row:has-text("Empreinte") button:has-text("Activer")')
+  await page.fill('.dlg input[type=password]', MDP)
+  await page.click('.dlg .dlg-btns .btn.primary')
+  await page.click('.dlg:has-text("Encore une étape") button:has-text("Réessayer")', { timeout: 30000 })
+  const res2 = await page.waitForSelector('#toast:has-text("passkey activée"), .dlg:has-text("Empreinte non activée")', { timeout: 30000 })
+  ok((await res2.textContent()).includes('activée ✅'), 'sans PRF : activée quand même')
+  const vu = await page.evaluate(async () => {
+    const d = await new Promise((r) => { const q = indexedDB.open('trame'); q.onsuccess = () => r(q.result) })
+    const m = await new Promise((r) => { const q = d.transaction('meta').objectStore('meta').get('bio'); q.onsuccess = () => r(q.result) })
+    return { how: m.how, ext: m.dev.extractable, lu: window.__lu, cree: window.__cree }
+  })
+  ok(vu.how === 'handle' && vu.ext === false, 'sans PRF : clé du navigateur non exportable en plus')
+  ok(vu.cree === 1 && vu.lu.every((t) => t && t.includes('internal')), 'une seule passkey créée, relue en disant où elle se trouve')
+  await page.evaluate(() => window.trame.run('verrouiller'))
+  await page.waitForSelector('#lockScreen button:has-text("Déverrouiller")', { timeout: 30000 })
+  await page.waitForTimeout(1500)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('#homeBtn', { timeout: 30000 })
+  ok(true, 'sans PRF : rouvert par la passkey sans mot de passe')
   ok(errors.length === 0, 'aucune erreur JS : ' + errors.join(' | '))
 } catch (e) {
   await page.screenshot({ path: 'e2e/out-empreinte-erreur.png' })

@@ -2490,7 +2490,7 @@ export const TOPICS: Topic[] = [
     id: 'pin', theme: 'proteger',
     title: 'Ouvrir Trame plus vite',
     summary: 'Un PIN ou ton empreinte, au lieu du mot de passe.',
-    words: 'pin code empreinte windows hello déverrouiller rapide verrouillage mot de passe passkey visage',
+    words: 'pin code empreinte windows hello déverrouiller rapide verrouillage mot de passe passkey clé d’accès bitwarden visage',
     pc: {
       where: '{⚙ Réglages et outils}, puis {🛡 Coffre et sécurité}',
       steps: [
@@ -2526,6 +2526,7 @@ export const TOPICS: Topic[] = [
     trouble: [
       ['Le PIN n’est plus accepté', 'Après 5 erreurs, il est effacé par sécurité. Ouvre avec ton mot de passe, puis réactive-le.'],
       ['L’empreinte n’est pas proposée', 'Vérifie d’abord qu’elle marche dans les réglages de ton appareil ou dans Windows Hello.'],
+      ['L’empreinte ne s’active pas', 'Déverrouille ton gestionnaire de clés (Bitwarden, Google…), puis réessaie. S’il ne convient pas, Trame te le dit : prends un PIN.'],
       ['Trame est en lecture seule', 'Elle est ouverte dans un autre onglet. Ferme-le pour changer ces réglages.'],
     ],
     see: ['autre-appareil', 'sauvegarder'],

@@ -12,6 +12,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **« A joint B ? » suit les routes entre plusieurs routeurs**, comprend le DHCP, les passerelles de secours (HSRP, VRRP), le VLAN natif et les ports éteints.
 - **La configuration Cisco est plus complète** : noms des VLAN, liens réunis (LACP), routage d'un switch de niveau 3, VLAN voix et natif, HSRP et VRRP, routes, réseaux Wi-Fi.
 - **Colle un « ipconfig /all »** : le PC apparaît avec ses cartes, ou se met à jour s'il existe déjà.
+- **L'empreinte marche avec Bitwarden sur Android** (« Coffre et sécurité »).
 - **Un schéma neuf ne disparaît plus quand tu ajoutes son tableau d'adressage** : le tableau prenait la place du schéma dans la note. Il vient maintenant dessous.
 - **« Terminer » garde toujours ton dessin**, même si la note a changé sur un autre appareil pendant que tu dessinais. Il reprend sa place, même s'il y a deux schémas identiques ; si sa place n'est plus sûre, il est ajouté à la fin de la note, rien n'est remplacé et Trame te le dit. Pareil pour une photo annotée.
 - **Écrire juste après avoir refermé un dessin ne l'efface plus** : il restait sélectionné, et la première lettre tapée le remplaçait. Le curseur va maintenant dessous. Vaut pour un schéma, un dessin et une photo annotée, avec « Terminer » comme avec « Annuler ».
@@ -21,6 +22,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### Détails
 
+- Empreinte : l'activation ne s'arrête plus sur un écran qui demande une clé NFC ou USB. Si le gestionnaire de clés ne répond pas pendant l'activation, Trame propose de réessayer sans créer une deuxième clé. S'il ne convient pas, elle le dit et propose un PIN. Une empreinte ou un Windows Hello déjà activé continue de marcher.
 - « Télécharger en PNG », « en SVG » et « Exporter pour draw.io » ne donnaient aucun fichier : c'est réparé.
 - Couper puis coller un équipement garde son nom, son adresse et ses câbles.
 - Glisser un poste dans un VLAN met aussi le port du switch dans ce VLAN, avec la bonne passerelle.
