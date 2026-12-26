@@ -6,7 +6,7 @@
  * Il doit pouvoir se coller tel quel : une remarque a toujours sa propre ligne (IOS prend un « ! » en fin de commande
  * pour la suite de la commande). Recollée dans Trame (conf.ts), la config Cisco redonne le même équipement.
  */
-import { isHost, isLoop, isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
+import { isLoop, isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, maskBits, maskOfBits, netOf } from './ip'
 import { logicalVlan } from './check'
 import { Graph, vlanNum, type Link } from './graph'
@@ -40,7 +40,7 @@ export function wired(g: Graph, e: InkEl): Wired {
     const f = g.portOf(l, e) || (e.ifs?.length === 1 ? e.ifs[0] : undefined), p = g.other(l, e), q = g.portOf(l, p)
     if (!f) continue
     to.set(f, [...(to.get(f) || []), g.name(p) + (q?.name ? ' ' + q.name : '')])
-    if (l.trunk && isSwitch(e) && !f.trunk && !vlanNum(f.vlan) && !f.ip && !f.dhcp) o.trunk.add(f)
+    if ((l.trunk || g.quietTrunk(l)) && isSwitch(e) && !f.trunk && !vlanNum(f.vlan) && !f.ip && !f.dhcp) o.trunk.add(f)
     if (l.c.cb !== 'lacp') continue
     if (f.lag) { num.set(p, vlanNum(f.lag)); continue }
     if (!peers.includes(p)) peers.push(p)
@@ -98,10 +98,16 @@ function radio(e: InkEl): string[] {
 
 /** « Port-channel1 » → 1 */
 const poNum = (f: Iface) => /^po(\d+)$/.exec(portKey(f.name))?.[1]
-/** un port sans VLAN écrit prend celui de la zone de la machine branchée dessus, comme le dit déjà le texte */
+/** un port sans VLAN écrit prend celui de ce qui y est branché : la simulation, elle, laisse passer */
 function accessOf(g: Graph, e: InkEl, f: Iface): string {
-  const l = g.linksOf(e).find((x) => g.portOf(x, e) === f), o = l && g.other(l, e)
-  return vlanNum(f.vlan) || (o && isHost(o) ? g.zoneVlan(g.zone(o)) : '')
+  const l = g.linksOf(e).find((x) => g.portOf(x, e) === f)
+  return vlanNum(f.vlan) || (l ? g.quietVlan(l, e) : '')
+}
+/** VLAN natif réglé du seul côté du switch : le routeur doit l'envoyer sans étiquette, lui aussi */
+function farNative(g: Graph, e: InkEl, base: string): string {
+  const po = /^po(\d+)$/.exec(portKey(base))?.[1], L = g.linksOf(e).filter((l) => { const p = g.portOf(l, e); return p ? portKey(p.name) === portKey(base) || (!!po && vlanNum(p.lag) === po) : g.linksOf(e).filter((x) => isSwitch(g.other(x, e))).length === 1 })
+  const V = new Set(L.map((l) => { const q = g.portOf(l, g.other(l, e)); return q?.trunk ? vlanNum(q.native) : '' }))
+  return V.size === 1 ? [...V][0] : ''
 }
 /** adresse sur une carte au bout d'un trunk : hors du VLAN natif, elle part avec l'étiquette de son VLAN */
 function tagOf(g: Graph, e: InkEl, f: Iface, by?: Link): string {
@@ -197,7 +203,7 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
       L.push('interface ' + name)
       if (about(f)) L.push(' description ' + about(f))
       if (f.mac) L.push(' ! adresse MAC notée sur le schéma : ' + clean(f.mac))
-      if (sub) { const v = logicalVlan(f), p = ifs.find((x) => portKey(x.name) === portKey(sub[1])); if (v) L.push(` encapsulation dot1Q ${v}${vlanNum(p?.native) === v ? ' native' : ''}`) }
+      if (sub) { const v = logicalVlan(f), p = ifs.find((x) => portKey(x.name) === portKey(sub[1])); if (v) L.push(` encapsulation dot1Q ${v}${(vlanNum(p?.native) || farNative(g, e, sub[1])) === v ? ' native' : ''}`) }
       if (G) {
         L.push(...port(f), ...(l3 && (f.ip || f.dhcp) ? [' no switchport'] : []), ` channel-group ${G} mode active`)
         if (!groups.has(G) || (f.ip && !groups.get(G)!.ip)) groups.set(G, f)

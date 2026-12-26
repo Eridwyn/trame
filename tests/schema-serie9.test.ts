@@ -1,0 +1,158 @@
+// Défauts trouvés à la neuvième relecture de la 0.3.17 : chacun a son essai, avec celui du cas juste voisin. Les réseaux courants sont dans config-simulation.test.ts.
+import { describe, it, expect } from 'vitest'
+import { fromText, toText } from '../src/drawing/net/saisie'
+import { tidy, applyPlaces } from '../src/drawing/net/tidy'
+import { layout } from '../src/drawing/net/look'
+import { Graph } from '../src/drawing/net/graph'
+import { Sim } from '../src/drawing/net/sim'
+import { defaultTarget, genConfig } from '../src/drawing/net/config'
+import { connect, fixAll, issuesOf } from '../src/drawing/net/issues'
+import type { InkDoc, InkEl } from '../src/drawing/net/types'
+
+const kind = (k?: string) => k || '?'
+const L = (...x: string[]) => x.join('\n')
+const place = (d: InkDoc, fresh: Set<string>) => { applyPlaces(d, kind, tidy(d, kind, undefined, fresh)); for (const q of layout(d, kind).Z) Object.assign(q.z, { x1: q.x, y1: q.y, x2: q.x + q.w, y2: q.y + q.h }) }
+/** écrit les textes l'un après l'autre, avec un clic ailleurs entre chaque */
+const make = (...T: string[]) => {
+  const d: InkDoc = { els: [], u: 1 }
+  let was = ''
+  for (const t of T) { const r = fromText(d, kind, t, was); expect(r.errors).toEqual([]); was = t; place(d, r.fresh) }
+  return d
+}
+const node = (d: InkDoc, n: string): InkEl => d.els.find((e) => e.t === 'stamp' && e.p?.name === n)!
+const port = (d: InkDoc, n: string, p: string) => node(d, n).ifs?.find((f) => f.name === p)
+const cable = (d: InkDoc, a: string, b: string) => { const g = new Graph(d, kind); return g.links.find((l) => [g.name(l.a), g.name(l.b)].sort().join() === [a, b].sort().join())! }
+const run = (d: InkDoc, a: string, b: string) => new Sim(new Graph(d, kind), new Set<string>()).run(node(d, a).id!, node(d, b).id!)!
+const all = (d: InkDoc) => issuesOf(d, kind)
+const msgs = (d: InkDoc) => all(d).map((i) => i.msg)
+const fix = (d: InkDoc, re: RegExp) => { const i = all(d).find((x) => re.test(x.msg)); expect(i?.fix, re.source).toBeTruthy(); i!.fix!.run(); return i! }
+const conf = (d: InkDoc, n: string) => genConfig(d, node(d, n), defaultTarget(node(d, n)))
+
+const V = L('vlan 10 Compta 192.168.10.0/24', 'vlan 20 Ventes 192.168.20.0/24')
+const R = L('Internet > R1 Gi0/0', 'R1 Gi0/1.10 192.168.10.254/24', 'R1 Gi0/1.20 192.168.20.254/24')
+const H = L('PC-1 192.168.10.11/24 gw 192.168.10.254 > SW1 Fa0/1 vlan 10', 'SRV-1 192.168.20.11/24 gw 192.168.20.254 > SW1 Fa0/2 vlan 20')
+const NET = L(V, R, 'R1 Gi0/1 > SW1 Gi0/1 trunk 10,20', H)
+
+describe('un port de trunk réglé dans un seul VLAN', () => {
+  it('dans un schéma où le câble est encore « trunk » : signalé, et la simulation le dit', () => {
+    const d = make(NET), p = port(d, 'SW1', 'Gi0/1')!
+    expect(all(d)).toEqual([])
+    delete p.trunk
+    p.vlan = '10'
+    expect(cable(d, 'R1', 'SW1').c.cb).toBe('trunk')
+    expect(run(d, 'SRV-1', 'PC-1').ok).toBe(false)
+    fix(d, /doit être un trunk/)
+    expect(all(d)).toEqual([])
+    expect(run(d, 'SRV-1', 'PC-1').ok).toBe(true)
+  })
+  it('entre deux switchs, aux deux bouts', () => {
+    const d = make(L(NET, 'SW1 Gi0/2 > SW2 Gi0/2', 'SRV-2 192.168.20.12/24 gw 192.168.20.254 > SW2 vlan 20'))
+    for (const s of ['SW1', 'SW2']) { const p = port(d, s, 'Gi0/2')!; delete p.trunk; p.vlan = '10' }
+    expect(msgs(d)).toEqual(['Lien simple entre SW1 et SW2'])
+  })
+  it('voisin : un câble dit « trunk » sans réglage de port en reste un', () => {
+    const d = make(NET), p = port(d, 'SW1', 'Gi0/1')!
+    delete p.trunk
+    expect(cable(d, 'R1', 'SW1').trunk).toBe(true)
+    expect(all(d)).toEqual([])
+  })
+})
+
+describe('VLAN natif réglé du seul côté du switch', () => {
+  it('le routeur l’envoie sans étiquette, lui aussi', () => {
+    const d = make(L(NET, 'vlan 99 Admin 192.168.99.0/24', 'R1 Gi0/1.99 192.168.99.254/24').replace('trunk 10,20', 'trunk 10,20,99'))
+    expect(conf(d, 'R1')).not.toContain('native')
+    port(d, 'SW1', 'Gi0/1')!.native = '99'
+    expect(conf(d, 'R1')).toContain('encapsulation dot1Q 99 native')
+    expect(conf(d, 'R1')).toMatch(/encapsulation dot1Q 10\n/)
+  })
+  it('voisin : le natif du trunk de R1 ne change rien à celui de R2', () => {
+    const d = make(L(NET, 'R2 Gi0/1 > SW1 Gi0/2 trunk 10,20', 'R2 Gi0/1.10 192.168.10.253/24'))
+    port(d, 'SW1', 'Gi0/1')!.native = '10'
+    expect(conf(d, 'R2')).not.toContain('native')
+  })
+})
+
+describe('un cœur de réseau dont le type est écrit après ses adresses', () => {
+  const A = L(V, 'COEUR vlan 10 192.168.10.254/24', 'COEUR vlan 20 192.168.20.254/24'), B = L('COEUR Gi1/0/1 > SW1 Gi0/1 trunk 10,20', H)
+  it('ses adresses vont sur les interfaces de VLAN, comme écrites d’un coup', () => {
+    const d = make(A, L(A, 'COEUR type l3', B))
+    expect(node(d, 'COEUR').ifs!.filter((f) => f.ip).map((f) => f.name)).toEqual(['vlan10', 'vlan20'])
+    expect(conf(d, 'COEUR')).toBe(conf(make(L(A, 'COEUR type l3', B)), 'COEUR'))
+    expect(all(d)).toEqual([])
+    expect(toText(d, kind)).toContain('COEUR vlan10 192.168.10.254/24')
+  })
+  it('voisin : un switch simple qui devient de niveau 3 garde ses ports et ses adresses', () => {
+    const T = L(V, 'SW1 vlan10 192.168.10.1/24', 'SW1 Fa0/3 vlan 20', H), d = make(T), was = JSON.stringify(node(d, 'SW1').ifs)
+    fromText(d, kind, L(T, 'SW1 type l3'), T)
+    expect(node(d, 'SW1').k).toBe('l3switch')
+    expect(JSON.stringify(node(d, 'SW1').ifs)).toBe(was)
+  })
+})
+
+describe('ce qui manque est dit par « Vérifier », pas seulement par « A joint B ? »', () => {
+  const BOX = L(V, 'Internet > BOX', 'BOX 192.168.1.1/24 > R1 Gi0/0', 'R1 Gi0/0 192.168.1.2/24', R.split('\n').slice(1).join('\n'), 'R1 Gi0/1 > SW1 Gi0/1 trunk 10,20', H)
+  it('un routeur derrière une box, sans passerelle ou avec la sienne', () => {
+    for (const gw of ['', '192.168.1.2', '192.168.10.254']) {
+      const d = make(gw ? L(BOX, `R1 gw ${gw}`) : BOX), i = fix(d, gw ? /R1 a sa propre adresse pour passerelle/ : /R1 n'a pas de passerelle/)
+      expect(!!i.tip).toBe(!gw)
+      expect(node(d, 'R1').p!.gw).toBe('192.168.1.1')
+      expect(msgs(d)).toEqual([])
+    }
+  })
+  it('voisins : passerelle écrite, routes écrites, adresse automatique, ou sortie directe', () => {
+    for (const t of [L(BOX, 'R1 gw 192.168.1.1'), L(BOX, 'R1 route 10.0.0.0/8 via 192.168.1.1'), BOX.replace('R1 Gi0/0 192.168.1.2/24', 'R1 Gi0/0 dhcp'), NET]) expect(msgs(make(t)).filter((m) => /passerelle/.test(m))).toEqual([])
+  })
+  const ADMIN = (t: string) => L(V, 'vlan 99 Admin 192.168.99.0/24', R, 'R1 Gi0/1.99 192.168.99.254/24', 'R1 Gi0/1 > SW1 Gi0/1 trunk 10,20,99', H, `SW1 Gi0/2 > SW2 Gi0/2 trunk ${t}`, 'SW2 vlan99 192.168.99.2/24 gw 192.168.99.254')
+  it('le VLAN d’administration oublié sur un trunk', () => {
+    const d = make(ADMIN('10,20'))
+    fix(d, /Le VLAN 99 s'arrête entre SW1 et SW2/)
+    expect(port(d, 'SW2', 'Gi0/2')!.trunk).toBe('10,20,99')
+    expect(all(d)).toEqual([])
+    expect(all(make(ADMIN('10,20,99')))).toEqual([])
+    expect(all(make(ADMIN('')))).toEqual([])
+  })
+  const WIFI = (t: string) => L(V, 'vlan 30 Invites 192.168.30.0/24', R, 'R1 Gi0/1.30 192.168.30.254/24', `R1 Gi0/1 > SW1 Gi0/1 trunk ${t}`, H, 'AP1 > SW1 Gi0/2 trunk 10,30', 'AP1 ssid Bureau vlan 10', 'AP1 ssid Invites vlan 30')
+  it('le VLAN du Wi-Fi des invités oublié entre le routeur et le switch, sans portable dessiné', () => {
+    const d = make(WIFI('10,20'))
+    fix(d, /Le VLAN 30 s'arrête entre R1 et SW1/)
+    expect(all(d)).toEqual([])
+    expect(all(make(WIFI('10,20,30')))).toEqual([])
+  })
+  it('un câble oublié dans un réseau sans VLAN', () => {
+    const T = (x: string) => L('zone Bureau 192.168.1.0/24', 'Internet > BOX', 'BOX 192.168.1.254/24' + x, 'PC-1..2 192.168.1.11..12/24 gw 192.168.1.254 > SW1 zone Bureau')
+    expect(msgs(make(T(' > SW2'))).some((m) => /n'arrive pas à/.test(m))).toBe(true)
+    expect(all(make(T(' > SW1')))).toEqual([])
+    // deux sites reliés par Internet, avec les mêmes adresses
+    expect(msgs(make(L(T(' > SW1'), 'Internet > R9', 'R9 eth0 192.168.1.1/24 > SW9', 'PC-9 192.168.1.90/24 gw 192.168.1.1 > SW9'))).filter((m) => /n'arrive pas à/.test(m))).toEqual([])
+  })
+})
+
+describe('« Relier » après des configurations collées', () => {
+  const T = L(V, 'SW1 type switch', 'SW2 type switch', 'R1 type routeur', 'R1 Gi0/1.10 192.168.10.254/24', 'R1 Gi0/1.20 192.168.20.254/24', 'SW1 Gi0/1 trunk 10,20 lacp', 'SW1 Gi0/2 trunk 10,20 lacp', 'SW1 Gi0/24 trunk 10,20', 'SW2 Gi0/1 trunk 10,20 lacp', 'SW2 Gi0/2 trunk 10,20 lacp')
+  const link = (d: InkDoc, a: string, b: string) => { const c = connect(d, kind, node(d, a).id!, node(d, b).id!)!; return [a, b].map((n) => node(d, n).ifs!.find((f) => f.id === (c.a1 === node(d, n).id ? c.i1 : c.i2))?.name) }
+  it('le routeur ne prend pas un port de l’agrégat, quel que soit l’ordre', () => {
+    const d = make(T)
+    expect(link(d, 'SW1', 'R1')[0]).toBe('Gi0/24')
+    expect([link(d, 'SW1', 'SW2'), link(d, 'SW1', 'SW2')]).toEqual([['Gi0/1', 'Gi0/1'], ['Gi0/2', 'Gi0/2']])
+    const e = make(T)
+    link(e, 'SW1', 'SW2'); link(e, 'SW1', 'SW2')
+    expect(link(e, 'SW1', 'R1')[0]).toBe('Gi0/24')
+  })
+})
+
+describe('un VLAN neuf, encore vide', () => {
+  it('le conseil ne propose plus de renuméroter un VLAN qui sert', () => {
+    const d = make(L(NET, 'vlan 30 Invites 192.168.30.0/24', 'R1 Gi0/1.99 192.168.99.254/24')), was = JSON.stringify(d)
+    expect(all(d).filter((i) => /VLAN 30/.test(i.msg)).every((i) => i.tip && !i.fix)).toBe(true)
+    fixAll(d, kind)
+    expect(JSON.stringify(d)).toBe(was)
+    // une liaison en /30 n'a pas besoin de zone
+    expect(all(make(L(NET, 'vlan 30 Invites 192.168.30.0/24', 'R1 Gi0/1.100 10.0.0.1/30')))).toEqual([])
+  })
+})
+
+it('OpenWrt à une seule prise : le pont « br-lan » sort par eth0, à côté d’eth0.2', () => {
+  const d = make(L('zone LAN 192.168.1.0/24', 'R1 type routeur', 'R1 port br-lan 192.168.1.1/24', 'R1 eth0.2 10.0.0.2/24', 'R1 eth0 > SW1', 'PC-1 192.168.1.11/24 gw 192.168.1.1 > SW1 zone LAN'))
+  expect(run(d, 'PC-1', 'R1').ok).toBe(true)
+})

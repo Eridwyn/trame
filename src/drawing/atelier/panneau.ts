@@ -326,6 +326,9 @@ export class Panneau {
         const had = !!f.ip
         for (const k of ['ip', 'mask'] as const) delete f[k]
         if (m) { f.vlan = m[1]; delete f.trunk; delete f.native; if (m[2]) f.voice = m[2]; else delete f.voice } else if (tr) { f.trunk = vlanClean(tr[1]).replace(/[\s;,]+/g, ',') || 'tous'; delete f.vlan; delete f.voice; if (tr[2]) f.native = tr[2]; else delete f.native } else if (!had) for (const k of ['vlan', 'trunk', 'voice', 'native'] as const) delete f[k]
+        // le port ne laisse plus passer qu'un VLAN : son câble n'est plus un trunk
+        const l = m && this.at.graph().links.find((x) => this.at.graph().portOf(x, n)?.id === f.id)
+        if (l && l.c.cb === 'trunk' && !l.trunk) { l.c.cb = 'eth'; if (!l.c.ns) l.c.c = this.E.CABLES.eth?.c || l.c.c }
         return
       }
       if (ipNum(s.split(/[/\s]/)[0]) == null) { this.E.toast('Écris « VLAN 10 », « trunk 10,20 », ou une adresse entière comme 192.168.10.2/24.'); return }

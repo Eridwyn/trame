@@ -187,11 +187,9 @@ describe('débutant et VLAN', () => {
       const d = make(W)
       expect(all(d)).toEqual([])
       for (const i of order) { const [a, b] = [['VLAN 30', 'VLAN 130'], ['192.168.30.0', '192.168.130.0']][i]; relabel(d, a, b) }
-      const i = fix(d, /aucun équipement ne se sert du VLAN 130/)
-      expect(i.fix!.ask).toBe(true)
-      expect(port(d, 'R1', 'Gi0/1.130')!.ip).toBe('192.168.130.254')
-      expect([...set(d, 'SW1', 'Gi0/1', 'Gi0/2'), node(d, 'AP1').ssid![0].vlan]).toEqual(['T10,130', 'T10,130', '130'])
-      expect(all(d)).toEqual([])
+      // rien ne distingue ce cas d'une zone neuve encore vide : le conseil n'a pas de bouton
+      const i = all(d).filter((x) => /aucun équipement ne se sert du VLAN 130/.test(x.msg))
+      expect(i.map((x) => [x.tip, x.fix])).toEqual([[true, undefined]])
     }
     expect(msgs(make(W, W.replace('vlan 30 Wifi 192.168.30.0', 'vlan 130 Wifi 192.168.130.0'))).some((m) => /VLAN 130/.test(m))).toBe(true)
   })

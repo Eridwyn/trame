@@ -50,7 +50,9 @@ export class Graph {
       const a = this.byId.get(c.a1), b = this.byId.get(c.a2)
       if (!a || !b || a === b || !isStamp(a) || !isStamp(b)) continue
       const fa = this.iface(a, c.i1), fb = this.iface(b, c.i2)
-      const l: Link = { c, a, b, fa, fb, trunk: c.cb === 'trunk' || !!fa?.trunk || !!fb?.trunk }
+      // le type du câble ne suffit pas quand un port de switch dit lui-même « VLAN 10 » : la configuration suit le port
+      const access = [[a, fa], [b, fb]].some(([n, f]) => isSwitch(n as InkEl) && f && vlanNum((f as Iface).vlan))
+      const l: Link = { c, a, b, fa, fb, trunk: (c.cb === 'trunk' && !access) || !!fa?.trunk || !!fb?.trunk }
       this.links.push(l)
       for (const n of [a, b]) this.of.set(n, [...(this.of.get(n) || []), l])
     }
@@ -133,6 +135,34 @@ export class Graph {
     const a = ipNum(ip), z = a == null ? undefined : this.zones.find((x) => { const n = this.zoneNet(x); return !!n && !!this.zoneVlan(x) && netOf(a, n.bits) === netOf(n.net, n.bits) })
     return this.zoneVlan(z)
   }
+  /** VLAN d'une adresse : celui de sa zone, sinon celui des ports où sont branchées les machines du même réseau */
+  private netVlan(n: InkEl, f: Iface): string {
+    const own = vlanNum(f.vlan) || this.addrVlan(f.ip), a = ipNum(f.ip), b = maskBits(f.mask) ?? 24
+    if (own || a == null) return own
+    const V = new Set(this.nodes.filter((m) => m !== n && isHost(m) && this.addrs(m).some((x) => netOf(x.ip, b) === netOf(a, b)) && !this.apart(m, n)).map((m) => this.portVlan(m)).filter(Boolean))
+    return V.size === 1 ? [...V][0] : ''
+  }
+  /**
+   * VLAN d'un port de switch qui n'en dit pas, d'après ce qui est au bout de son câble. Vide : on ne sait pas, ou il y en a plusieurs.
+   * La configuration s'en sert : sans lui, le port resterait dans le VLAN 1 alors que la simulation laisse passer.
+   */
+  quietVlan(l: Link, n: InkEl): string {
+    const o = this.other(l, n), q = this.portOf(l, o), one = (V: string[]) => { const S = new Set(V.filter(Boolean)); return S.size === 1 ? [...S][0] : '' }
+    if (!carriesData(l)) return ''
+    if (isSwitch(o)) return q?.ip || q?.trunk ? '' : vlanNum(q?.vlan)
+    const L = this.linksOf(o).filter(carriesData), F = (o.ifs || []).filter((f) => ipNum(f.ip) != null && !/\.\d+$/.test(f.name || ''))
+    // la carte de ce câble ; à défaut, celles qui n'ont pas de câble à elles (une adresse sur « bond0 » ou « vmbr0 » sort par les cartes)
+    const mine = q?.ip ? [q] : F.filter((f) => !L.some((x) => this.portOf(x, o) === f)), said = one(mine.map((f) => this.netVlan(o, f)))
+    if (isHost(o)) return (L.length > 1 && q?.ip && said) || this.zoneVlan(this.zone(o)) || said || (BEHIND.includes(o.k || '') ? one(L.filter((x) => x !== l).map((x) => this.zoneVlan(this.zone(this.other(x, o))))) : '')
+    if (o.k === 'ap') return one((o.ssid || []).map((s) => vlanNum(s.vlan))) || said || one(L.filter((x) => x !== l).map((x) => this.zoneVlan(this.zone(this.other(x, o)))))
+    return isRouter(o) && !(o.ifs || []).some((f) => q?.name && f.name?.startsWith(q.name + '.')) ? said : ''
+  }
+  /** câble entre deux switchs dont rien ne dit le réglage, dans un schéma à VLAN : il les laisse tous passer, comme dans la simulation */
+  quietTrunk(l: Link): boolean {
+    return isSwitch(l.a) && isSwitch(l.b) && carriesData(l) && ![l.fa, l.fb].some((f) => f?.ip || f?.dhcp || vlanNum(f?.vlan)) && this.hasVlans()
+  }
+  private vlans?: boolean
+  private hasVlans = () => (this.vlans ??= this.zones.some((z) => !!this.zoneVlan(z)) || this.nodes.some((n) => (n.ifs || []).some((f) => !!vlanNum(f.vlan) || !!f.trunk || /^vlan\s*\d/i.test(f.name || ''))))
   members = (z: InkEl) => this.nodes.filter((n) => this.zone(n) === z)
 
   /** VLAN dit par le port de switch où arrive cette machine, directement ou derrière un téléphone ou un hyperviseur */

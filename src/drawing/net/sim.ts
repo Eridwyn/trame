@@ -46,8 +46,8 @@ export class Sim {
       const P = this.g.linksOf(n).map((x) => this.g.portOf(x, n))
       return ipNum(p.ip) == null && !P.some((x) => x?.name?.toLowerCase() === base.toLowerCase()) && this.g.inLag(n, l, base)
     }
-    // « Gi0/1 » porte des sous-interfaces : l'adresse de « Gi0/0 » n'y passe pas
-    if (isRouter(n) && p.name && f.name && !isAggregate(f.name) && n.ifs!.some((x) => x.name?.toLowerCase().startsWith(p.name!.toLowerCase() + '.'))) return false
+    // « Gi0/1 » porte des sous-interfaces : l'adresse de « Gi0/0 » n'y passe pas (un pont « br-lan », si)
+    if (isRouter(n) && p.name && f.name && !isAggregate(f.name) && !/^br-/i.test(f.name) && n.ifs!.some((x) => x.name?.toLowerCase().startsWith(p.name!.toLowerCase() + '.'))) return false
     return ipNum(p.ip) == null && !/\.\d+$/.test(f.name || '') && !this.g.linksOf(n).some((x) => x !== l && this.g.portOf(x, n) === f)
   }
 

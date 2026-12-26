@@ -143,7 +143,11 @@ export function portFor(g: Graph, n: InkEl, o: InkEl, trunk: boolean): Iface | u
   const own = meantFor(g, n, o)
   if (own || !isSwitch(n)) return own
   // un port déjà réglé pour ça et sans câble passe d'abord (configuration collée)
-  const zv = g.zoneVlan(g.zone(o)), idle = (n.ifs || []).find((f) => f.id && !isVirtual(f.name || '') && !g.links.some((l) => l.fa === f || l.fb === f) && (trunk ? f.trunk : !f.trunk && !!zv && String(f.vlan || '').replace(/\D/g, '') === zv))
+  const zv = g.zoneVlan(g.zone(o)), idles = (n.ifs || []).filter((f) => f.id && !isVirtual(f.name || '') && !g.links.some((l) => l.fa === f || l.fb === f) && (trunk ? f.trunk : !f.trunk && !!zv && String(f.vlan || '').replace(/\D/g, '') === zv))
+  // les ports d'un agrégat ne vont que vers un voisin qui en a un aussi, et tous vers le même
+  const bundle = (m: InkEl, f: Iface, to: InkEl) => g.links.every((l) => { const q = l.a === m ? l.fa : l.b === m ? l.fb : undefined; return q?.lag !== f.lag || q === f || g.other(l, m) === to })
+  const lags = (o.ifs || []).some((f) => f.lag && !g.links.some((l) => l.fa === f || l.fb === f) && bundle(o, f, n)), rank = (f: Iface) => (!f.lag ? 1 : lags && bundle(n, f, o) ? 0 : 2)
+  const idle = [...idles].sort((p, q) => rank(p) - rank(q)).find((f) => rank(f) < 2 || isHost(o))
   if (idle) return idle
   const up = isSwitch(o) || isRouter(o), f: Iface = { id: newIfaceId(), name: freePort(n, up) }
   if (trunk) f.trunk = 'tous'
