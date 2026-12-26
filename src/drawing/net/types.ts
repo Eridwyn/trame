@@ -155,3 +155,5 @@ export const isOutside = (e?: InkEl) => ['globe', 'cloud', 'isp'].includes(e?.k 
 /** machine : ni switch, ni routeur, ni borne, ni Internet, ni simple personne ou document */
 const NOT_HOST = ['ap', 'rj45', 'globe', 'cloud', 'user', 'users', 'admin', 'support', 'lock', 'shield', 'key', 'rack', 'ups', 'building', 'doc', 'gear', 'backup']
 export const isHost = (e?: InkEl) => !!e && isStamp(e) && !L2.includes(e.k || '') && !ROUTERS.includes(e.k || '') && !NOT_HOST.includes(e.k || '')
+/** ce qui n'est pas sur un calque masqué (un calque masqué ne sort de l'outil sous aucune forme) */
+export const shownIn = (doc: InkDoc) => { const H = (doc as { lh?: string[] }).lh; return (e: InkEl) => !H?.length || !H.includes(String((e as { ly?: string }).ly || 'base')) }

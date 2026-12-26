@@ -14,17 +14,19 @@ export function pasteConf(at: Atelier) {
   let c: Conf | null = null
   ta.oninput = () => {
     c = readConf(ta.value)
-    ok.disabled = !c?.name || (!!c.host && !c.ifs.length)
+    ok.disabled = !c?.name || !!c.several || (!!c.host && !c.ifs.length)
     if (!c) { r.textContent = ta.value.trim() ? 'Il manque le nom (hostname) ou les interfaces.' : ''; return }
+    if (c.several) { r.textContent = `Ce texte contient ${c.several.length} équipements (${c.several.join(', ')}) : colle-les un par un.`; return }
     if (!c.name) { r.textContent = 'Il manque le nom du PC : lance « ipconfig /all », et copie tout depuis le début.'; return }
     if (c.host && !c.ifs.length) { r.textContent = 'Aucune carte réseau branchée dans ce texte.'; return }
     const skip = c.skipped?.length ? `<br><small>Laissé de côté (débranché ou virtuel) : ${c.skipped.map(esc).join(', ')}.</small>` : ''
+    const note = (t: string, L: string[]) => (L.length ? `<br><small>${t} : ${L.map(esc).join(', ')}.</small>` : ''), more = skip + note('Vu, mais pas repris sur le schéma', c.unread)
     const d = diffConf(at.doc, E.kname, c)
     ok.textContent = d.node ? 'Mettre à jour' : 'Ajouter au schéma'
-    if (d.node) { ok.disabled = !d.lines.length; r.innerHTML = `<b>${esc(c.name)} est déjà sur le schéma.</b> ${d.lines.length ? d.lines.map(esc).join('<br>') : 'Rien ne diffère.'}${skip}`; return }
+    if (d.node) { ok.disabled = !d.lines.length; r.innerHTML = `<b>${esc(c.name)} est déjà sur le schéma.</b> ${d.lines.length ? d.lines.map(esc).join('<br>') : (d.kept.length ? 'Rien à mettre à jour.' : 'Rien ne diffère.')}${d.kept.length ? `<br><small>${d.kept.map(esc).join('<br>')}</small>` : ''}${more}`; return }
     const ip = c.ifs.filter((f) => f.ip).length, tr = c.ifs.filter((f) => f.trunk).length, ac = c.ifs.filter((f) => !f.ip && !f.trunk && f.vlan).length, s = (n: number, a: string, b: string) => (n ? `, ${n} ${n > 1 ? b : a}` : '')
-    if (c.host) { r.innerHTML = `<b>${esc(c.name)}</b>, ${esc(E.kname(c.kind))} : ${c.ifs.map((f) => `${esc(f.name || '')} ${esc(f.ip || '')}${esc(f.mask || '')}${f.dhcp ? ' (DHCP)' : ''}`).join(', ')}.${skip}`; return }
-    r.innerHTML = `<b>${esc(c.name)}</b>, ${esc(E.kname(c.kind).toLowerCase())}${s(ip, 'interface avec adresse', 'interfaces avec adresse')}${s(tr, 'trunk', 'trunks')}${s(ac, 'port d\'accès', 'ports d\'accès')}.`
+    if (c.host) { r.innerHTML = `<b>${esc(c.name)}</b>, ${esc(E.kname(c.kind))} : ${c.ifs.map((f) => `${esc(f.name || '')} ${esc(f.ip || '')}${esc(f.mask || '')}${f.dhcp ? ' (DHCP)' : ''}`).join(', ')}.${more}`; return }
+    r.innerHTML = `<b>${esc(c.name)}</b>, ${esc(E.kname(c.kind).toLowerCase())}${s(ip, 'interface avec adresse', 'interfaces avec adresse')}${s(tr, 'trunk', 'trunks')}${s(ac, 'port d\'accès', 'ports d\'accès')}.${more}`
   }
   w.onclick = (e) => { if (e.target === w || (e.target as HTMLElement).closest('[data-no]')) w.remove() }
   w.querySelector('form')!.onsubmit = (e) => {

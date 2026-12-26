@@ -4,11 +4,13 @@ import { ipNum, ipStr, maskBits, netOf } from './ip'
 
 const digits = (v?: string) => String(v || '').replace(/\D/g, '')
 export const allVlans = (t?: string) => !t || /tous|all/i.test(t)
+/** liste de VLAN telle qu'on l'écrit partout dans Trame (« 10..20 », « 10 à 20 », « 10 - 20 ») → « 10-20 » */
+export const vlanClean = (t?: string) => String(t || '').trim().replace(/(\d)\s*(?:\.{2,}|…|-|–|à|jusqu'à)\s*(?=\d)/gi, '$1-')
 /** « 10,20-22 » → 10, 20, 21, 22 (« tous » : rien) */
 export function vlanList(t?: string): number[] {
   if (allVlans(t)) return []
   const o = new Set<number>()
-  for (const x of String(t).split(/[\s,;]+/)) {
+  for (const x of vlanClean(t).split(/[\s,;]+/)) {
     const m = /^(\d+)(?:-(\d+))?$/.exec(x)
     if (m) for (let i = +m[1]; i <= Math.min(4094, +(m[2] || m[1])); i++) o.add(i)
   }

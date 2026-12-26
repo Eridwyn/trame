@@ -5,10 +5,10 @@
  * `tip` : un simple conseil (schéma pas fini), compté à part pour ne jamais crier au loup.
  */
 import { isHost, isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
-import { ipNum, ipStr, bcOf, netOf } from './ip'
+import { ipNum, ipStr, bcOf, maskBits, netOf } from './ip'
 import { checkDoc, type Finding } from './check'
 import { Graph, carriesData, vlanNum, type Link } from './graph'
-import { cableFor, fixAddress, fixGateway, fixMask, fixTrunk, freePort, gatewayOf, portFor, sameNetGateway, type Fix } from './fix'
+import { cableFor, fixAddress, fixGateway, fixMask, fixNative, fixTrunk, freePort, gatewayOf, portFor, sameNetGateway, type Fix } from './fix'
 import { VR_NAME, groupOf, nativeOf, vipsOf } from './extra'
 import { newIfaceId } from './migrate'
 import { Sim } from './sim'
@@ -40,6 +40,8 @@ const WHY: Record<string, string> = {
   'route-out': 'Le routeur suivant doit être joignable directement.',
   'route-self': 'Cette route ne sert à rien.',
   'route-absent': 'Soit l\'adresse est fausse, soit ce routeur manque sur le schéma.',
+  'ip-name': 'Elle n\'est donc sur aucune carte : la machine n\'a pas d\'adresse.',
+  'trunk-bad': 'Des numéros séparés par des virgules, et « .. » pour une plage : 10,20,30..35.',
   'if-lost': 'Choisis l\'interface du câble dans ses réglages.',
   'trunk-one': 'Les deux bouts d\'un câble doivent être réglés pareil.',
   'vlan-diff': 'Les deux bouts d\'un câble doivent être réglés pareil.',
@@ -97,21 +99,38 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
   }
 
   // chaque VLAN arrive-t-il jusqu'à son routeur ?
-  const sim = new Sim(g), cut = new Map<string, { l: Link; v: string; H: InkEl[] }>()
+  const sim = new Sim(g), cut = new Map<string, { l: Link; v: string; H: InkEl[]; among?: true }>()
   for (const z of g.zones) {
     const net = g.zoneNet(z), v = g.zoneVlan(z), H = g.members(z).filter(isHost)
+    const stop = (q: ReturnType<Sim['l2']>, n: InkEl, among?: true) => {
+      if (!q?.bad || g.nativeOdd(q.bad, v)) return
+      const k = (q.bad.c.id || g.links.indexOf(q.bad)) + '/' + v, c = cut.get(k) || { l: q.bad, v, H: [], among }
+      if (!c.H.includes(n)) c.H.push(n)
+      cut.set(k, c)
+    }
+    // deux machines du même VLAN doivent se joindre, qu'il y ait un routeur ou non
+    if (v && H.length > 1) for (const n of H.slice(1)) { const q = sim.l2(H[0], n, v); if (q?.bad?.trunk) stop(q, n, true) }
     if (!net || !H.length) continue
     const w = gatewayOf(g, z), R = g.nodes.find((r) => isRouter(r) && (r.ifs || []).some((f) => w && (ipNum(f.ip) === ipNum(w) || (f.vr && ipNum(f.vip) === ipNum(w)))))
     if (!R) {
       if (g.nodes.some(isRouter)) add(z, `${title1(z)} n'a pas de passerelle`, 'Aucun routeur du schéma n\'a d\'adresse dans ce réseau : ses machines restent entre elles.', newGateway(g, z, H, nm), true)
       continue
     }
-    if (v) for (const n of H) { const q = sim.l2(n, R, v); if (q?.bad) { const k = (q.bad.c.id || g.links.indexOf(q.bad)) + '/' + v, c = cut.get(k) || { l: q.bad, v, H: [] }; c.H.push(n); cut.set(k, c) } }
+    // de la carte qui est dans ce réseau à l'interface qui porte la passerelle : jamais par la prise d'un autre réseau
+    const on = (n: InkEl) => g.addrs(n).find((a) => netOf(a.ip, net.bits) === netOf(net.net, net.bits))?.f, gate = R.ifs!.find((f) => ipNum(f.ip) === ipNum(w) || (f.vr && ipNum(f.vip) === ipNum(w)))
+    const lone = new Set<InkEl>()
+    if (v) for (const n of H) {
+      const q = sim.l2(n, R, v, on(n), gate), c = q?.bad && cut.get((q.bad.c.id || g.links.indexOf(q.bad)) + '/' + v)
+      if (c?.among) { delete c.among; c.H = [] }
+      stop(q, n)
+      if (g.linksOf(n).length && (!q || q.port) && g.nodes.some(isSwitch)) lone.add(n)
+    }
+    if (gate && lone.size && !g.linksOf(R).some((l) => g.dead(l)) && !g.apart(R, [...lone][0])) add(R, `${nm(R)} : le ${title1(z)} n'arrive pas à ${gate.name || 'son interface'}`, `Aucun câble ne mène de ${nm([...lone][0])}${lone.size > 1 ? ' et ses voisins' : ''} à l'interface qui porte ${w}.`, undefined, true)
   }
   const allCut = [...cut.values()], told = new Set<Link>()
-  for (const { l, v, H } of allCut) {
+  for (const { l, v, H, among } of allCut) {
     const who = H.slice(0, 4).map(nm).join(', ') + (H.length > 4 ? ` et ${H.length - 4} autres` : ''), many = H.length > 1
-    if (l.trunk) add(l.c, `Le VLAN ${v} s'arrête entre ${nm(l.a)} et ${nm(l.b)}`, `Ce trunk ne le laisse pas passer : ${who} ne ${many ? 'joignent' : 'joint'} plus ${many ? 'leur' : 'sa'} passerelle.`, fixTrunk(g, l, v))
+    if (l.trunk) add(l.c, `Le VLAN ${v} s'arrête entre ${nm(l.a)} et ${nm(l.b)}`, among ? 'Ce trunk ne le laisse pas passer : ses machines de chaque côté ne se joignent pas.' : `Ce trunk ne le laisse pas passer : ${who} ne ${many ? 'joignent' : 'joint'} plus ${many ? 'leur' : 'sa'} passerelle.`, fixTrunk(g, l, v))
     else {
       const sw = [[l.a, l.fa], [l.b, l.fb]].find(([n, f]) => isSwitch(n as InkEl) && f && vlanNum((f as { vlan?: string }).vlan) !== v)
       const f = sw?.[1] as { name?: string; vlan?: string } | undefined
@@ -127,8 +146,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
     if (!carriesData(l)) continue
     // VLAN natif : le même aux deux bouts d'un trunk
     if (l.trunk && isSwitch(l.a) && isSwitch(l.b) && l.fa && l.fb && nativeOf(l.fa) !== nativeOf(l.fb)) {
-      const v = [l.fa, l.fb].map(nativeOf).find((x) => x !== '1')!
-      add(l.c, `VLAN natif différent entre ${nm(l.a)} et ${nm(l.b)}`, `${nm(l.a)} envoie le VLAN ${nativeOf(l.fa)} sans étiquette, ${nm(l.b)} le range dans le ${nativeOf(l.fb)} : deux réseaux se mélangent.`, { t: `Mettre le natif ${v} des deux côtés`, run: () => { l.fa!.native = v; l.fb!.native = v } })
+      add(l.c, `VLAN natif différent entre ${nm(l.a)} et ${nm(l.b)}`, `${nm(l.a)} envoie le VLAN ${nativeOf(l.fa)} sans étiquette, ${nm(l.b)} le range dans le ${nativeOf(l.fb)} : deux réseaux se mélangent.`, fixNative(l))
     }
     // réseaux Wi-Fi : leurs VLAN doivent arriver jusqu'à la borne
     const ap = [l.a, l.b].find((n) => n.k === 'ap'), S = ap && g.other(l, ap), W = [...new Set((ap?.ssid || []).map((s) => vlanNum(s.vlan)).filter(Boolean))]
@@ -164,6 +182,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
       case 'ip-dup': case 'ip-net': case 'ip-bc': case 'ip-zone': return isHost(n) ? fixAddress(g, n, f.f) : undefined
       case 'mask-bad': case 'mask-zone': case 'mask-diff': return fixMask(g, n, f.f) || (f.e2 && fixMask(g, f.e2, f.f2))
       case 'gw-bad': case 'gw-self': case 'gw-out': case 'gw-absent': return fixGateway(g, n)
+      case 'ip-name': { const [a, m] = f.f!.name!.trim().split('/'); return { t: 'La mettre dans l\'adresse', run: () => { f.f!.ip = a; if (m && maskBits(m) != null) f.f!.mask = '/' + maskBits(m); delete f.f!.name } } }
       case 'vlan-zone': return f.z?.vlan && f.f ? { t: `Mettre le VLAN ${f.z.vlan}`, run: () => { f.f!.vlan = f.z!.vlan } } : undefined
       case 'name-dup': return { t: 'Renommer le second', run: () => { const all = new Set(g.nodes.map((m) => nm(m).toLowerCase())), b = nm(n); let i = 2; while (all.has((b + '-' + i).toLowerCase())) i++; n.p = { ...n.p, name: b + '-' + i } } }
       case 'vip-diff': return f.f2?.vip && ipNum(f.f2.vip) != null ? { t: `Mettre ${VR_NAME[f.f2.vr!]} ${f.f2.vip} groupe ${groupOf(f.f2)}`, run: () => { f.f!.vr = f.f2!.vr; f.f!.vip = f.f2!.vip; f.f!.vgrp = groupOf(f.f2!) } } : undefined

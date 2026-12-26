@@ -6,7 +6,7 @@ import { newAddress } from '../net/fix'
 import { newIfaceId } from '../net/migrate'
 import { ipNum, maskBits } from '../net/ip'
 import { carriesData, portLabel, vlanNum, type Graph } from '../net/graph'
-import { allVlans, groupOf, netParse, netText } from '../net/extra'
+import { allVlans, groupOf, netParse, netText, vlanClean } from '../net/extra'
 import { press } from './moteur'
 import type { Atelier } from './atelier'
 
@@ -308,7 +308,7 @@ export class Panneau {
       case 'sname': case 'svlan': { const L = [...(n.ssid || [])], i = +t.dataset.i!, q = { ...(L[i] || { name: '' }) }; if (k === 'sname') q.name = s; else if (vlanNum(s)) q.vlan = vlanNum(s); else delete q.vlan; L[i] = q; const M = L.filter((x) => x.name || x.vlan); if (M.length) n.ssid = M; else delete n.ssid; if (q.name) this.open.delete('ssid'); break }
       case 'iv': if (f) this.port1(n, f, s); break
       case 'pa': case 'pb': if (n.a1 || n.a2) this.port(n, k === 'pa' ? 1 : 2, s); break
-      case 'allow': { const l = at.graph().links.find((x) => x.c === n); if (l) { for (const q of [l.fa, l.fb]) if (q?.trunk) q.trunk = s || 'tous'; if (![l.fa, l.fb].some((q) => q?.trunk)) setTrunk(l, s || 'tous') } break }
+      case 'allow': { const l = at.graph().links.find((x) => x.c === n), w = vlanClean(s) || 'tous'; if (l) { for (const q of [l.fa, l.fb]) if (q?.trunk) q.trunk = w; if (![l.fa, l.fb].some((q) => q?.trunk)) setTrunk(l, w) } break }
       case 'acc': { const l = at.graph().links.find((x) => x.c === n); if (l) for (const [m, q] of [[l.a, l.fa], [l.b, l.fb]] as const) if (q && isSwitch(m)) { if (vlanNum(s)) q.vlan = vlanNum(s); else delete q.vlan } break }
       case 'lm': if (s) { n.lm = s; if (!n.ns && !n.lfs) n.lfs = 13 * E.U1() } else delete n.lm; break
       case 'zname': case 'znet': { const o = zoneText(n), g = this.el.querySelector<HTMLInputElement>('[data-f=znet]')?.value.trim() ?? o.net; at.setZone(n, this.el.querySelector<HTMLInputElement>('[data-f=zname]')?.value ?? o.name, g); break }
@@ -321,11 +321,11 @@ export class Panneau {
   /** « VLAN 10 voix 20 », « trunk 10,20 natif 99 », ou une adresse, dans le champ d'une interface */
   private port1(n: InkEl, f: Iface, s: string) {
     if (isSwitch(n)) {
-      const m = /^(?:vlan\s*)?(\d{1,4})(?:\s+voix\s*(\d{1,4}))?$/i.exec(s), tr = /^trunk\s*([\d\s,;.-]*?|tous)(?:\s*natif\s*(\d{1,4}))?$/i.exec(s)
+      const m = /^(?:vlan\s*)?(\d{1,4})(?:\s+voix\s*(\d{1,4}))?$/i.exec(s), tr = /^trunk\s*([\d\s,;.…à–-]*?|tous)(?:\s*natif\s*(\d{1,4}))?$/i.exec(s)
       if (m || tr || !s) {
         const had = !!f.ip
         for (const k of ['ip', 'mask'] as const) delete f[k]
-        if (m) { f.vlan = m[1]; delete f.trunk; delete f.native; if (m[2]) f.voice = m[2]; else delete f.voice } else if (tr) { f.trunk = tr[1].trim().replace(/\.\./g, '-').replace(/[\s;]+/g, ',') || 'tous'; delete f.vlan; delete f.voice; if (tr[2]) f.native = tr[2]; else delete f.native } else if (!had) for (const k of ['vlan', 'trunk', 'voice', 'native'] as const) delete f[k]
+        if (m) { f.vlan = m[1]; delete f.trunk; delete f.native; if (m[2]) f.voice = m[2]; else delete f.voice } else if (tr) { f.trunk = vlanClean(tr[1]).replace(/[\s;,]+/g, ',') || 'tous'; delete f.vlan; delete f.voice; if (tr[2]) f.native = tr[2]; else delete f.native } else if (!had) for (const k of ['vlan', 'trunk', 'voice', 'native'] as const) delete f[k]
         return
       }
       if (ipNum(s.split(/[/\s]/)[0]) == null) { this.E.toast('Écris « VLAN 10 », « trunk 10,20 », ou une adresse entière comme 192.168.10.2/24.'); return }

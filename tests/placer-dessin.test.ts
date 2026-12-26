@@ -7,7 +7,7 @@ import { Editor, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../src/editor/schema'
 import { loadDoc } from '../src/editor/editor'
 import { ctx } from '../src/editor/context'
-import { insertNewDrawing } from '../src/editor/place-drawing'
+import { insertNewDrawing, twinOf } from '../src/editor/place-drawing'
 import { storedForm } from '../src/store/externalize'
 
 const svg = (t: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg"><text>${t}</text></svg>`)
@@ -132,6 +132,42 @@ describe('note changée par la synchro pendant que le dessin est ouvert', () => 
     loadDoc(editor, note(para('intro'), drawing('vB')))
     await finish('vA')
     expect(shape()).toEqual(['intro', 'dessin:vA'])
+  })
+  it('deux schémas identiques : seul celui qui était ouvert est remplacé ; dans le doute, ajout à la fin', async () => {
+    const D = drawing, P = para, two = [P('avant'), D('v1'), P('après'), D('v1')]
+    const run = async (before: JSONContent[], i: number, after: JSONContent[]) => { make(note(...before)); const f = open(i); loadDoc(editor, note(...after)); await f('MOI'); const s = shape(); editor.destroy(); return s }
+    // rien de changé, ou un texte ajouté ou retiré avant
+    expect(await run(two, 1, two)).toEqual(['avant', 'dessin:v1', 'après', 'dessin:MOI'])
+    expect(await run(two, 1, [P('ajout un peu plus long'), ...two])).toEqual(['ajout un peu plus long', 'avant', 'dessin:v1', 'après', 'dessin:MOI'])
+    expect(await run(two, 0, [P('a'), P('b'), ...two])).toEqual(['a', 'b', 'avant', 'dessin:MOI', 'après', 'dessin:v1'])
+    // le nôtre modifié ailleurs : le dernier qui termine gagne ; l'autre modifié ailleurs : il reste
+    expect(await run(two, 1, [P('avant'), D('v1'), P('après'), D('vB')])).toEqual(['avant', 'dessin:v1', 'après', 'dessin:MOI'])
+    expect(await run(two, 1, [P('avant'), D('vB'), P('après'), D('v1')])).toEqual(['avant', 'dessin:vB', 'après', 'dessin:MOI'])
+    expect(said).toEqual([])
+    // le nôtre supprimé ailleurs : l'autre n'est pas écrasé
+    expect(await run(two, 1, [P('avant'), D('v1'), P('après')])).toEqual(['avant', 'dessin:v1', 'après', 'dessin:MOI'])
+    expect(said.join()).toMatch(/ajoutée à la fin/)
+  })
+  it('un schéma neuf arrivé d’ailleurs n’est jamais écrasé', async () => {
+    const D = drawing, P = para
+    make(note(P('i'), D('v1'), P('f'))); let f = open()
+    loadDoc(editor, note(P('i'), D('neuf'), D('vB'), P('f'))); await f('MOI')
+    expect(shape()).toEqual(['i', 'dessin:neuf', 'dessin:vB', 'f', 'dessin:MOI'])
+    editor.destroy()
+    make(note(D('a'), D('b'))); f = open()
+    loadDoc(editor, note(D('bB'))); await f('MOI')
+    expect(shape()).toEqual(['dessin:bB', 'dessin:MOI'])
+    editor.destroy()
+    // le nôtre supprimé, un autre ajouté plus loin
+    make(note(P('i'), D('v1'), P('f'), P('g'))); f = open()
+    loadDoc(editor, note(P('i'), P('f'), P('g'), D('neuf'))); await f('MOI')
+    expect(shape()).toEqual(['i', 'f', 'g', 'dessin:neuf', 'dessin:MOI'])
+  })
+  it('copie de secours : reprise à son rang parmi les identiques, sinon nulle part', () => {
+    expect(twinOf(['a'], {})).toBe('a')
+    expect(twinOf(['a', 'b'], { nth: 1, of: 2 })).toBe('b')
+    expect(twinOf(['a', 'b'], {})).toBeUndefined()
+    expect(twinOf(['a'], { nth: 1, of: 2 })).toBeUndefined()
   })
   it('photo annotée, relue avec son image sortie du texte : elle devient le dessin, sans doublon', async () => {
     const photo = 'data:image/png;base64,' + btoa('\x89PNG' + 'x'.repeat(4000))

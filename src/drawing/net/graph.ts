@@ -8,6 +8,7 @@
 import { isConn, isOutside, isStamp, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, maskBits, netOf } from './ip'
 import { zoneInfo, trunkCarries, logicalVlan, type Zone } from './check'
+import { nativeOf } from './extra'
 
 export const vlanNum = (v?: string) => String(v || '').replace(/\D/g, '')
 
@@ -105,10 +106,16 @@ export class Graph {
   /** VLAN autorisés sur un trunk, tels qu'écrits (vide : tous) */
   allowed = (l: Link) => [l.fa?.trunk, l.fb?.trunk].find((t) => t && !/tous|all/i.test(t)) || ''
 
+  /** VLAN natif différent aux deux bouts d'un trunk entre switchs : ce VLAN part sans étiquette d'un côté, et arrive dans un autre */
+  nativeOdd(l: Link, v?: string): boolean {
+    if (!l.trunk || !isSwitch(l.a) || !isSwitch(l.b) || !l.fa || !l.fb) return false
+    const a = nativeOf(l.fa), b = nativeOf(l.fb)
+    return a !== b && (!v || v === a || v === b)
+  }
   /** ce câble laisse-t-il passer ce VLAN ? */
   carries(l: Link, v: string): boolean {
     if (!v) return true
-    if (l.trunk) return [l.fa, l.fb].every((f) => !f?.trunk || trunkCarries(f, v) || vlanNum(f.native) === v)
+    if (l.trunk) return !this.nativeOdd(l, v) && [l.fa, l.fb].every((f) => !f?.trunk || trunkCarries(f, v) || vlanNum(f.native) === v)
     for (const [n, f] of [[l.a, l.fa], [l.b, l.fb]] as const) if (isSwitch(n) && f && vlanNum(f.vlan) && vlanNum(f.vlan) !== v && vlanNum(f.voice) !== v) return false
     return true
   }

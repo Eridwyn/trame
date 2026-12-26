@@ -5,7 +5,7 @@
  * icône). L'écran (canvas) et l'image enregistrée (SVG) dessinent les mêmes pièces : ils ne peuvent pas diverger.
  * Coordonnées en unités du dessin divisées par `doc.u`.
  */
-import { isStamp, isSwitch, isRouter, lookFull, type InkDoc, type InkEl, type Layer, type Look } from './types'
+import { isStamp, isSwitch, isRouter, lookFull, shownIn, type InkDoc, type InkEl, type Layer, type Look } from './types'
 import { Graph, portLabel, vlanNum, zoneAround, type Link } from './graph'
 import { maskBits, netOf } from './ip'
 import { VR_NAME, dnsList } from './extra'
@@ -114,6 +114,9 @@ export function cardSize(g: Graph, n: InkEl, look: { ip: boolean }, me: Measure,
 /** taille de l'icône d'un équipement au nouveau style */
 export const ICON = 40
 
+/** place qu'il faut au nom et au réseau d'une zone pour tenir côte à côte */
+export const zoneMinW = (t: { name: string; net: string }, me: Measure) => me(t.name, 13, 700) + (t.net ? me(t.net, 13, 500) + 12 : 0) + 34
+
 export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer = 'all', me: Measure = roughMeasure, hidden: (e: InkEl) => boolean = () => false): Layout {
   const g = new Graph(doc, kind), u = doc.u || 1, look = { ...lookFull(doc), ...LAYERS[layer], layer }
   const l3 = layer === 'ip'
@@ -129,10 +132,10 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
   const kids = (z: InkEl) => zones.filter((q) => q !== z && q.zn === z.id)
   const zt = new Map(zones.map((z) => [z.id!, zoneText(z)]))
   const zbox = (z: InkEl, low: boolean, deep = 0): Box => {
-    const t = zt.get(z.id!)!, minW = me(t.name, 13, 700) + (t.net ? me(t.net, 13, 500) + 12 : 0) + 34
+    const minW = zoneMinW(zt.get(z.id!)!, me)
     const M: Box[] = NN.filter((n) => n.zn === z.id).map((n) => B.get(n.id!)!)
     if (deep < 4) for (const k of kids(z)) M.push(zbox(k, false, deep + 1))
-    if (!M.length) return { x: Math.min(z.x1!, z.x2!) / u, y: Math.min(z.y1!, z.y2!) / u, w: Math.abs(z.x2! - z.x1!) / u, h: Math.abs(z.y2! - z.y1!) / u }
+    if (!M.length) return { x: Math.min(z.x1!, z.x2!) / u, y: Math.min(z.y1!, z.y2!) / u, w: Math.max(Math.abs(z.x2! - z.x1!) / u, Math.ceil(minW)), h: Math.abs(z.y2! - z.y1!) / u }
     const x = Math.min(...M.map((b) => b.x)) - 16, y = Math.min(...M.map((b) => b.y)) - (low ? 18 : 42)
     return { x, y, w: Math.max(Math.max(...M.map((b) => b.x + b.w)) + 16 - x, minW), h: Math.max(...M.map((b) => b.y + b.h)) + (low ? 42 : 18) - y }
   }
@@ -473,9 +476,11 @@ export function svgOf(G: Group[], icon: (el: InkEl) => string, u = 1): string {
 
 /** fixe les zones et leur contenu : à l'ouverture, et quand un ancien dessin passe au nouveau style */
 export function settleZones(doc: InkDoc, all = false) {
-  const g = new Graph(doc), Z = g.zones.filter((z) => z.ns), ids = new Set(Z.map((z) => z.id))
+  const g = new Graph(doc), show = shownIn(doc), Z = g.zones.filter((z) => z.ns), ids = new Set(Z.map((z) => z.id))
   const inside = (n: InkEl, z?: InkEl) => { if (!z) return false; const x = n.x! + n.s! / 2, y = n.y! + n.s! / 2; return x > Math.min(z.x1!, z.x2!) && x < Math.max(z.x1!, z.x2!) && y > Math.min(z.y1!, z.y2!) && y < Math.max(z.y1!, z.y2!) }
   for (const n of g.nodes) {
+    // masqué : la zone est serrée autour de ce qui se voit, sans lui ; il y est toujours
+    if (!all && n.zn && ids.has(n.zn) && !show(n)) continue
     // rangé dans une zone qui ne l'entoure plus (déplacé par un Trame plus ancien) : on croit ce qu'on voit
     if (!all && n.zn && ids.has(n.zn) && inside(n, g.byId.get(n.zn))) continue
     const z = Z.filter((q) => inside(n, q)).sort((p, q) => Math.abs((p.x2! - p.x1!) * (p.y2! - p.y1!)) - Math.abs((q.x2! - q.x1!) * (q.y2! - q.y1!)))[0]

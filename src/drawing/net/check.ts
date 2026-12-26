@@ -8,10 +8,10 @@
  * Par liaison : les équipements qui se « voient » (câble direct, ou à travers des switchs dans le même VLAN)
  * doivent être dans le même sous-réseau ; VLAN différents ou trunk d'un côté / accès de l'autre.
  */
-import { isConn, isHost, isStamp, L2, ROUTERS, type Iface, type InkDoc, type InkEl } from './types'
+import { isConn, isHost, isOutside, isStamp, isSwitch, L2, ROUTERS, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, maskBits, netOf, bcOf, cidr } from './ip'
 import { BEHIND, Graph, carriesData } from './graph'
-import { VR_NAME, dnsList, groupOf, netParse, routesOf, vipsOf } from './extra'
+import { VR_NAME, allVlans, dnsList, groupOf, netParse, routesOf, vipsOf, vlanClean } from './extra'
 
 export interface Zone { el: InkEl; label: string; net?: number; bits?: number; vlan?: string }
 
@@ -61,7 +61,7 @@ export function endIface(eq: InkEl | undefined, iid: string | undefined): Iface 
 export function trunkCarries(f: Iface, v: string) {
   const t = String(f.trunk || '').trim().toLowerCase()
   if (!t || /tous|all/.test(t)) return true
-  return t.split(/[\s,;]+/).some((x) => {
+  return vlanClean(t).split(/[\s,;]+/).some((x) => {
     const r = /^(\d+)-(\d+)$/.exec(x)
     return r ? +v >= +r[1] && +v <= +r[2] : x === v
   })
@@ -109,8 +109,16 @@ function checkRouter(e: InkEl, SS: InkEl[], g0: Graph, allIps: Set<number>, nm: 
   for (const r of routesOf(e)) if (F.some((f) => maskBits(f.mask) === r.bits && netOf(ipNum(f.ip)!, r.bits) === r.net)) add(e, `La route vers ${r.r.net} est inutile : il y est déjà branché`, 'route-self')
 }
 
+/** cette passerelle est-elle du côté d'Internet ou de l'opérateur ? Son équipement n'est alors jamais sur le schéma. */
+function toOperator(g: Graph, e: InkEl, gw: number) {
+  const L = g.linksOf(e), out = L.filter((l) => isOutside(g.other(l, e)))
+  return out.length > 0 && (e.ifs || []).some((f) => {
+    const a = ipNum(f.ip), b = maskBits(f.mask) ?? 24
+    return a != null && netOf(a, b) === netOf(gw, b) && (out.some((l) => g.portOf(l, e) === f) || (out.some((l) => !g.portOf(l, e)?.ip) && !L.some((l) => g.portOf(l, e) === f)))
+  })
+}
 /** passerelle par défaut */
-function checkGateway(e: InkEl, rt: boolean, routed: boolean, allIps: Set<number>, bitsOf: (e: InkEl, f: Iface) => number | null, add: Add) {
+function checkGateway(e: InkEl, rt: boolean, g0: Graph, routed: boolean, allIps: Set<number>, bitsOf: (e: InkEl, f: Iface) => number | null, add: Add) {
   const gwS = e.p?.gw, ifs = e.ifs || []
   if (!gwS) return
   const gw = ipNum(gwS)
@@ -119,7 +127,7 @@ function checkGateway(e: InkEl, rt: boolean, routed: boolean, allIps: Set<number
     const auto = ifs.some((f) => f.dhcp && ipNum(f.ip) == null), nets = ifs.map((f) => { const ip = ipNum(f.ip), b = bitsOf(e, f); return ip != null && b != null ? { ip, b } : null }).filter((x): x is { ip: number; b: number } => !!x)
     if (ifs.some((f) => ipNum(f.ip) === gw) && !rt) add(e, `La passerelle ${gwS} est l'adresse de l'équipement lui-même`, 'gw-self')
     else if (nets.length && !auto && !nets.some((x) => netOf(gw, x.b) === netOf(x.ip, x.b))) add(e, `Passerelle ${gwS} hors des réseaux de l'équipement (${nets.map((x) => cidr(x.ip, x.b)).join(', ')})`, 'gw-out')
-    else if (!allIps.has(gw) && routed) add(e, `Aucun équipement du schéma n'a l'adresse de la passerelle ${gwS}`, 'gw-absent')
+    else if (!allIps.has(gw) && routed && !(rt && toOperator(g0, e, gw))) add(e, `Aucun équipement du schéma n'a l'adresse de la passerelle ${gwS}`, 'gw-absent')
   }
 }
 
@@ -132,8 +140,8 @@ function checkCable(c: InkEl, byId: Map<string, InkEl>, nm: (e: InkEl) => string
   if (c.i1 && !fa) addL(c, `Interface rattachée introuvable côté ${nm(A)}`, 'if-lost')
   if (c.i2 && !fb) addL(c, `Interface rattachée introuvable côté ${nm(B)}`, 'if-lost')
   if (fa && fb && L2.includes(A.k || '') && L2.includes(B.k || '')) {
-    if (!!fa.trunk !== !!fb.trunk) addL(c, `${ifn(A, fa)} est en ${fa.trunk ? 'trunk' : 'accès'} mais ${ifn(B, fb)} en ${fb.trunk ? 'trunk' : 'accès'}`, 'trunk-one', { f: fa, f2: fb })
-    else if (!fa.trunk && vlanNum(fa.vlan) && vlanNum(fb.vlan) && vlanNum(fa.vlan) !== vlanNum(fb.vlan)) addL(c, `VLAN ${vlanNum(fa.vlan)} d'un côté, VLAN ${vlanNum(fb.vlan)} de l'autre`, 'vlan-diff', { f: fa, f2: fb })
+    // une borne parle sans étiquette pour elle-même, et étiquette ses réseaux Wi-Fi : son port n'a rien à régler
+    if (!!fa.trunk !== !!fb.trunk) { if (isSwitch(fa.trunk ? B : A)) addL(c, `${ifn(A, fa)} est en ${fa.trunk ? 'trunk' : 'accès'} mais ${ifn(B, fb)} en ${fb.trunk ? 'trunk' : 'accès'}`, 'trunk-one', { f: fa, f2: fb }) } else if (!fa.trunk && vlanNum(fa.vlan) && vlanNum(fb.vlan) && vlanNum(fa.vlan) !== vlanNum(fb.vlan)) addL(c, `VLAN ${vlanNum(fa.vlan)} d'un côté, VLAN ${vlanNum(fb.vlan)} de l'autre`, 'vlan-diff', { f: fa, f2: fb })
   }
 }
 
@@ -186,6 +194,10 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
     const ifs = e.ifs || [], rt = isRt(e), zs = zones(e)
     const names = new Map<string, number>()
     for (const f of ifs) if (f.name) names.set(f.name.toLowerCase(), (names.get(f.name.toLowerCase()) || 0) + 1)
+    for (const f of ifs) {
+      if (!f.ip && ipNum(String(f.name || '').trim().split('/')[0]) != null) add(e, `L'adresse ${f.name!.trim()} est écrite à la place du nom de la carte réseau`, 'ip-name', { f })
+      if (f.trunk && !allVlans(f.trunk) && vlanClean(f.trunk).split(/[\s,;]+/).filter(Boolean).some((x) => !/^\d+(-\d+)?$/.test(x))) add(e, `${f.name ? f.name + ' : ' : ''}liste de VLAN pas comprise « ${f.trunk} »`, 'trunk-bad', { f })
+    }
     for (const [n, c] of names) if (c > 1) add(e, `Deux interfaces s'appellent « ${ifs.find((f) => f.name?.toLowerCase() === n)!.name} »`, 'if-name')
     // une machine à plusieurs cartes est dans la zone par l'une d'elles : les autres vont où elles veulent
     const zn = zs.find((q) => q.bits != null), inZone = (f: Iface) => { const a = ipNum(f.ip); return !zn || (a != null && netOf(a, zn.bits!) === zn.net) }
@@ -209,7 +221,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
         if (zv && fv && zv !== fv) add(e, `${w}VLAN ${fv} alors que la zone est en VLAN ${zv}`, 'vlan-zone', { f, z: zs.find((q) => q.vlan) })
       }
     }
-    checkGateway(e, rt, SS.some(isRt), allIps, bitsOf, add)
+    checkGateway(e, rt, g0, SS.some(isRt), allIps, bitsOf, add)
   }
 
   for (const e of SS) if (isRt(e)) checkRouter(e, SS, g0, allIps, nm, add)
@@ -236,7 +248,9 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
       const oa = air(O, c)
       if (oa && ((tag && oa !== tag) || (!tag && first !== c))) return
       const g = portOf(O, c, other)
-      if (g && ipNum(g.ip) != null) { hits.push({ e: O, f: g, via: first }); return }
+      // l'adresse d'une borne sur un trunk est dans le VLAN natif du port ; ses clients, eux, passent à travers
+      const up = O.k === 'ap' ? portOf(byId.get((side === 1 ? c.a1 : c.a2)!)!, c, side) : undefined
+      if (g && ipNum(g.ip) != null && up?.trunk) { if (tag && vlanNum(up.native) === tag) hits.push({ e: O, f: g, via: first }) } else if (g && ipNum(g.ip) != null) { hits.push({ e: O, f: g, via: first }); return }
       if (!g && !L2.includes(O.k || '')) {
         const withIp = (O.ifs || []).filter((x) => ipNum(x.ip) != null)
         if (withIp.length === 1) hits.push({ e: O, f: withIp[0], via: first })
@@ -252,7 +266,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
       if (g && !g.trunk && vlanNum(g.vlan)) { if (t && t !== vlanNum(g.vlan) && t !== vlanNum(g.voice)) return; t = e.k === 'ipphone' && vlanNum(g.voice) ? vlanNum(g.voice) : t && t === vlanNum(g.voice) ? t : vlanNum(g.vlan) }
       if (g && g.trunk && t && !trunkCarries(g, t)) return
       // une machine sur un trunk, sans VLAN écrit : on ne sait pas dans lequel elle parle
-      if (g?.trunk && !t && first === c && isHost(e)) { t = vlanNum(g.native); if (!t) return }
+      if (g?.trunk && !t && first === c && (isHost(e) || e.k === 'ap')) { t = vlanNum(g.native); if (!t) return }
       const key = O.id + '|' + (t || '')
       if (seen.has(key)) return
       seen.add(key)

@@ -5,7 +5,7 @@
  */
 import { isOutside, isRouter, isSwitch, lookFull, type InkDoc, type InkEl } from './types'
 import { Graph } from './graph'
-import { LANE, cardSize, columnKey, roughMeasure, zoneText, type Measure } from './look'
+import { LANE, cardSize, columnKey, roughMeasure, zoneMinW, zoneText, type Measure } from './look'
 
 export type Places = Map<string, [number, number]>
 const avg = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length
@@ -196,7 +196,7 @@ function empties(doc: InkDoc, g: Graph, look: ReturnType<typeof lookFull>, me: M
   const full: B[] = [...cards.values(), ...[...new Set([...cards.keys()].map((n) => n.zn).filter(Boolean))].map((id) => wrap([...cards].filter(([n]) => n.zn === id).map((q) => q[1]), 16 * u))]
   let moved = false
   for (const z of E) {
-    const b: B = { x: Math.min(z.x1!, z.x2!), y: Math.min(z.y1!, z.y2!), X: Math.max(z.x1!, z.x2!), Y: Math.max(z.y1!, z.y2!) }
+    const b: B = { x: Math.min(z.x1!, z.x2!), y: Math.min(z.y1!, z.y2!), X: Math.max(z.x1!, z.x2!, Math.min(z.x1!, z.x2!) + zoneMinW(zoneText(z), me) * u), Y: Math.max(z.y1!, z.y2!) }
     if (full.some((q) => b.x < q.X && q.x < b.X && b.y < q.Y && q.y < b.Y)) {
       const a = wrap(full, 0), w = b.X - b.x, h = b.Y - b.y
       b.x = Math.round(a.X + 40 * u); b.y = Math.round(Math.max(a.y, a.Y - h)); b.X = b.x + w; b.Y = b.y + h

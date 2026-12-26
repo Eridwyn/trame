@@ -6,6 +6,9 @@
 import type { JSONContent } from '@tiptap/core'
 import type { Note } from '../model'
 import { KEEP, type Col, type Keep } from '../drawing/net/fiche'
+import { migrateDoc } from '../drawing/net/migrate'
+import { planRows, type PlanRow } from '../drawing/net/plan'
+import type { InkDoc } from '../drawing/net/types'
 import { figureOf, type Figure } from '../drawing/bridge'
 
 export type NetNodes = Figure['nodes']
@@ -34,27 +37,75 @@ export function drawingsOf(doc: JSONContent): JSONContent[] {
 /** ces notes contiennent un schéma réseau : le choix de ce qui part a un sens */
 export const hasNet = (notes: Note[]) => notes.some((n) => drawingsOf(n.doc).some((d) => isNetSrc(d.attrs?.src)))
 
-/** colonnes du tableau d'adressage, selon ce qui est coché (libellés de net/plan.ts) */
-const PLAN: Record<string, keyof Keep> = { 'Adresse IP': 'ip', Masque: 'ip', DNS: 'ip', 'Adresse de secours': 'ip', 'Adresse MAC': 'ip', Passerelle: 'ip', Routes: 'ip', Interface: 'port', 'Relié à': 'port', 'Interface distante': 'port', Liaison: 'port', 'Infos liaison': 'port', 'Système / modèle': 'role', 'Rôle / services': 'role', Remarque: 'note' }
+/** colonnes du tableau d'adressage, selon ce qui est coché (libellés de net/plan.ts, même un peu retouchés) ; '' : part toujours */
+const PLAN: [RegExp, keyof Keep | ''][] = [
+  [/^(equipements?|noms?|type|vlan|zones?)$/, ''],
+  [/^((adresses?|ip|v?ip|masque|dns|passerelle|gw|mac|routes?)( (ip|mac|de secours|reseau|par defaut))*)$/, 'ip'],
+  [/^(interfaces?( distantes?)?|ports?( distants?)?|cartes?|relie a|branche( sur)?|cables?|liaisons?|infos? liaison|wi ?fi|ssid)$/, 'port'],
+  [/^(systeme( modele)?|modele|os|roles?( services?)?|services?)$/, 'role'],
+  [/^(remarques?|notes?|commentaires?)$/, 'note'],
+]
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+const colOf = (h: string) => PLAN.find(([re]) => re.test(fold(h)))?.[1]
 const textOf = (n: JSONContent): string => n.text ?? (n.content || []).map(textOf).join('')
-const noIp = (n: JSONContent): JSONContent => (n.text != null ? { ...n, text: n.text.replace(/\s*\(?\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b\)?/g, '') || ' ' } : n.content ? { ...n, content: n.content.map(noIp) } : n)
+const mapText = (n: JSONContent, f: (s: string) => string): JSONContent => (n.text != null ? { ...n, text: f(n.text) || ' ' } : n.content ? { ...n, content: n.content.map((c) => mapText(c, f)) } : n)
+const noIp = (n: JSONContent) => mapText(n, (s) => s.replace(/\s*\(?\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b\)?/g, ''))
+/** réglages d'un port écrits dans la colonne VLAN : il ne reste que le numéro du VLAN */
+const noPort = (n: JSONContent) => mapText(n, (s) => (/^\s*\d+\s*(,|$)/.exec(s) ? s.replace(/,.*$/s, '') : ''))
+const tight = (s: string) => fold(s).replace(/ /g, '')
+
+/** les données d'un dessin, sans ouvrir l'outil */
+function dataOf(src: string): InkDoc | null {
+  const m = /<metadata\b[^>]*id=['"]inkdata['"][^>]*>([\s\S]*?)<\/metadata>/.exec(bodyOf(src) || '')
+  if (!m) return null
+  try {
+    const d = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&')) as InkDoc & { lh?: unknown }
+    delete d.lh
+    migrateDoc(d)
+    return d
+  } catch { return null }
+}
+/** ce que les schémas partagés contiennent de décoché : reconnu dans un tableau dont l'en-tête a été retiré ou renommé */
+export function hiddenValues(docs: InkDoc[], keep: Keep): Set<string> {
+  const out = new Set<string>(), COL: [keyof Keep, (keyof PlanRow)[]][] = [['ip', ['ip', 'dns', 'vip', 'mac', 'gw', 'routes']], ['port', ['itf', 'pitf', 'cable', 'info', 'ssid']], ['role', ['os', 'role']], ['note', ['note']]]
+  for (const d of docs) for (const r of planRows(d, (k) => k || '')) {
+    for (const [k, F] of COL) if (!keep[k]) for (const f of F) { const v = tight(String(r[f])); if (v) out.add(v) }
+    if (!keep.port && /\D/.test(r.vlan)) out.add(tight(r.vlan))
+  }
+  return out
+}
 /** le tableau d'adressage ajouté sous le schéma perd les mêmes détails que lui */
-export function reducePlan(t: JSONContent, keep: Keep): JSONContent {
-  const rows = t.content || [], head = (rows[0]?.content || []).map((c) => textOf(c).trim()), out = new Set(head.flatMap((h, i) => (PLAN[h] && !keep[PLAN[h]] ? [i] : []))), zone = keep.ip ? -1 : head.indexOf('Zone')
-  if (!out.size && zone < 0) return t
+export function reducePlan(t: JSONContent, keep: Keep, secret: Set<string> = new Set()): JSONContent {
+  if (keep.ip && keep.port && keep.role && keep.note) return t
+  const rows = t.content || [], names = (r?: JSONContent) => (r?.content || []).flatMap((c) => [textOf(c).trim(), ...Array<string>((Number(c.attrs?.colspan) || 1) - 1).fill('')])
+  // l'en-tête n'est plus forcément la première ligne (titre ajouté au-dessus), ou n'est plus là du tout
+  const hr = rows.slice(0, 3).findIndex((r) => names(r).filter((h) => colOf(h) != null).length > 1), head = hr < 0 ? [] : names(rows[hr])
+  const col = head.map(colOf), out = new Set(col.flatMap((k, i) => (k && !keep[k] ? [i] : [])))
+  const hold = holds(t) // un dessin rangé dans une cellule reste : la colonne est vidée, pas retirée
+  const clean = (c: JSONContent, at: number): JSONContent => {
+    const h = fold(head[at] || '')
+    if (out.has(at) && hold) return mapText(c, () => '')
+    if (col[at] == null && secret.has(tight(textOf(c)))) return mapText(c, () => '')
+    if (!keep.port && h === 'vlan') c = noPort(c)
+    return !keep.ip && (col[at] == null || col[at] === 'port' || h === 'zone') ? noIp(c) : c
+  }
   const busy: number[] = [] // lignes encore couvertes, par colonne, par une cellule fusionnée
-  return { ...t, content: rows.map((r) => {
-    let col = 0
+  return { ...t, content: rows.map((r, y) => {
+    let x = 0
     const cells = (r.content || []).flatMap((c) => {
-      while (busy[col] > 0) busy[col++]--
-      const at = col, w = Number(c.attrs?.colspan) || 1
-      for (let i = 0; i < w; i++) busy[col++] = (Number(c.attrs?.rowspan) || 1) - 1
-      return out.has(at) ? [] : [at === zone ? noIp(c) : c]
+      while (busy[x] > 0) busy[x++]--
+      const at = x, w = Number(c.attrs?.colspan) || 1
+      for (let i = 0; i < w; i++) busy[x++] = (Number(c.attrs?.rowspan) || 1) - 1
+      const left = hold ? w : Array.from({ length: w }, (_, i) => at + i).filter((i) => !out.has(i)).length
+      if (!left) return []
+      const q = y === hr ? c : clean(c, at)
+      return [left === w ? q : { ...q, attrs: { ...q.attrs, colspan: left, colwidth: null } }]
     })
-    while (col < head.length) { if (busy[col] > 0) busy[col]--; col++ }
+    while (x < head.length) { if (busy[x] > 0) busy[x]--; x++ }
     return { ...r, content: cells }
   }) }
 }
+const holds = (n: JSONContent): boolean => n.type === 'drawing' || !!n.content?.some(holds)
 
 /** Copies des notes prêtes à partager : dessins sans leurs données, schémas avec les fiches choisies (attribut `net`). */
 export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[]> {
@@ -71,10 +122,14 @@ export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[
   }
   const walk = async (n: JSONContent): Promise<JSONContent> => {
     if (n.type === 'drawing' && isSvg(n.attrs?.src)) return { ...n, attrs: { ...n.attrs, ...(await one(n.attrs.src)) } }
-    if (n.type === 'table' && n.attrs?.cls === 'inkplan') return reducePlan(n, keep)
+    if (n.type === 'table' && n.attrs?.cls === 'inkplan') n = reducePlan(n, keep, secret) // ses cellules peuvent contenir un dessin
     return n.content ? { ...n, content: await Promise.all(n.content.map(walk)) } : n
   }
-  return Promise.all(notes.map(async (n) => (drawingsOf(n.doc).length ? { ...n, doc: await walk(n.doc) } : n)))
+  // le tableau peut être dans une autre note que son schéma
+  const nets = notes.flatMap((n) => drawingsOf(n.doc).map((d) => d.attrs?.src).filter(isNetSrc) as string[])
+  const secret = keep.ip && keep.port && keep.role && keep.note ? new Set<string>() : hiddenValues(nets.flatMap((s) => dataOf(s) ?? []), keep)
+  const table = (n: JSONContent): boolean => (n.type === 'table' && n.attrs?.cls === 'inkplan') || !!n.content?.some(table)
+  return Promise.all(notes.map(async (n) => (drawingsOf(n.doc).length || (nets.length && table(n.doc)) ? { ...n, doc: await walk(n.doc) } : n)))
 }
 
 const COLS: [Col, string][] = [['role', 'Rôle'], ['zone', 'Zone'], ['ip', 'Adresses'], ['port', 'Branché']]

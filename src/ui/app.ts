@@ -9,7 +9,7 @@ import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
 import { watchTables, refitAfter } from './tablefit'
 import { ctx, repaintNoteLinks } from '../editor/context'
-import { hasDrawing } from '../editor/place-drawing'
+import { hasDrawing, twinOf, type Placer } from '../editor/place-drawing'
 import { buildToolbar, askComment } from './toolbar'
 import { wireComments, closeComment } from './comment-pop'
 import { newNoteFolder } from './newfolder'
@@ -459,7 +459,7 @@ export class App {
         const st = this.store.state
         return !!into && !this.store.readOnly && !!this.store.get(into) && !(st.kind === 'error' && st.ids.includes(into))
       }
-      void openDrawing(src, safe, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), start?.id ?? null, persist, view)
+      void openDrawing(src, safe, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), start?.id ?? null, persist, view, (done as Placer).twin)
     }
   }
 
@@ -1054,7 +1054,7 @@ export class App {
    */
   async restoreDrafts(list: Draft[]) {
     if (!this.roomToWrite()) return
-    let back = 0, failed = 0
+    let back = 0, failed = 0, apart = 0
     for (const d of [...list].reverse()) {
       let n = d.note ? this.store.get(d.note) : undefined
       if (!n || n.trashed) n = this.store.create(this.current?.folder ?? 'Général', 'Dessin récupéré')
@@ -1074,7 +1074,9 @@ export class App {
       }
       if (!found.some((f) => f.same)) {
         const { state } = this.editor
-        const at = found.find((f) => f.orig)
+        // deux dessins identiques dans la note : celui qui était ouvert, ou aucun si on n'en est pas sûr
+        const at = twinOf(found.filter((f) => f.orig), d)
+        if (!at && orig) apart++
         // audit 0.3.8 v6 (cible M6) : la photo annotée garde sa légende, sa largeur et son alignement (comme au « Terminer »)
         const keep = at ? { caption: at.attrs.caption, width: at.attrs.width, align: at.attrs.align, alt: at.attrs.alt } : {}
         const node = state.schema.nodes.drawing.create({ ...keep, src: d.src })
@@ -1090,7 +1092,7 @@ export class App {
       }
     }
     if (failed) toast(`${failed > 1 ? `${failed} dessins` : 'Un dessin'} : copie de secours pas oubliée (${this.store.state.kind === 'error' ? this.store.state.message : 'stockage'}) ; elle sera reproposée`)
-    if (back) toast(back > 1 ? `${back} dessins remis dans leurs notes ✅` : 'Dessin remis dans la note ✅ — double-clic dessus pour le continuer')
+    if (back) toast(back > 1 ? `${back} dessins remis dans leurs notes ✅` : 'Dessin remis ' + (apart ? 'à la fin de la note (sa place d’origine n’est pas sûre, rien n’est remplacé) ✅' : 'dans la note ✅ : double-clic dessus pour le continuer'))
   }
 
   /** Copie le contenu de l'éditeur dans la note (mémoire) ; l'enregistrement suit automatiquement. */

@@ -13,7 +13,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **La configuration Cisco est plus complète** : noms des VLAN, liens réunis (LACP), routage d'un switch de niveau 3, VLAN voix et natif, HSRP et VRRP, routes, réseaux Wi-Fi.
 - **Colle un « ipconfig /all »** : le PC apparaît avec ses cartes, ou se met à jour s'il existe déjà.
 - **Un schéma neuf ne disparaît plus quand tu ajoutes son tableau d'adressage** : le tableau prenait la place du schéma dans la note. Il vient maintenant dessous.
-- **« Terminer » garde toujours ton dessin**, même si la note a changé sur un autre appareil pendant que tu dessinais. Il reprend sa place ; s'il a été retiré entre-temps, il est ajouté à la fin de la note et Trame te le dit. Pareil pour une photo annotée.
+- **« Terminer » garde toujours ton dessin**, même si la note a changé sur un autre appareil pendant que tu dessinais. Il reprend sa place, même s'il y a deux schémas identiques ; si sa place n'est plus sûre, il est ajouté à la fin de la note, rien n'est remplacé et Trame te le dit. Pareil pour une photo annotée.
 - **Rien de ce que tu tapes ne se perd** : une remarque ou une ligne en cours de frappe est gardée au verrouillage, à la fermeture et dans la copie de secours, et « Annuler » ne retire plus que ce que tu viens d'écrire.
 
 ### Détails
@@ -25,6 +25,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Le dossier technique ne coupe plus ses tableaux : ce qui ne tient pas passe à la page suivante. Il montre aussi les points à regarder, les DNS, les adresses MAC, les routes, les réseaux Wi-Fi et le réglage de chaque port.
 - Les anciens schémas sont mieux relus : une adresse écrite avec son masque ou « DHCP » est comprise, et leurs câbles et zones comptent dans les contrôles. Leur aspect ne change pas.
 - En partageant, le tableau d'adressage de la note perd les mêmes détails que le schéma, et un équipement d'un calque masqué n'est plus cité nulle part.
+- « Coller une configuration » annonce tout ce qui change, y compris une description ou une interface disparue, et dit ce que Trame n'a pas repris. Deux équipements dans le même texte ne sont plus mélangés.
+- Un VLAN sans machine a toujours la place d'écrire son nom et son réseau.
 - Quand le même schéma est modifié sur deux appareils, la version remplacée se retrouve dans les versions de la note.
 - L'IA sur toute la note rend les schémas rangés dans un bloc dépliant.
 - Au téléphone, poser un second doigt pendant un geste ne perd plus rien.

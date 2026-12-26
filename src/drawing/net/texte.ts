@@ -74,6 +74,9 @@ const OPT: Record<string, Opt> = {
   prio: { f: 'vprio', what: 'la priorité', ex: 'prio 110', ok: (v) => (/^\d+$/.test(v) && +v <= 255 ? String(+v) : null), bad: 'une priorité va de 0 à 255' },
   groupe: { f: 'vgrp', what: 'le numéro du groupe', ex: 'groupe 10', ok: (v) => (/^\d+$/.test(v) && +v <= 4095 ? String(+v) : null), bad: 'un groupe est un nombre' },
 }
+/** entre guillemets, une adresse mal écrite dans le panneau est gardée telle quelle : c'est « Vérifier » qui la signale */
+const RAW: (keyof End)[] = ['gw', 'dns', 'mac', 'vip']
+export const rawWord = (f: 'gw' | 'dns' | 'mac' | 'hsrp', s: string) => (OPT[f].ok(s) == null ? quote(s) : s)
 const WORDS = [...Object.keys(OPT), ...Object.keys(CABLES), 'dhcp', 'trunk', 'off', 'route', 'via', 'ssid']
 
 // ------------------------------------------------------------------ mots d'une ligne
@@ -123,8 +126,18 @@ function expand(sd: Tok[][]): Tok[][][] {
   const R: { s: number; i: number; txt: string; at: (k: number) => string; n: number; k: 'nom' | 'adresse' | 'port' }[] = []
   const lone: { s: number; txt: string; k: 'adresse' | 'port' | 'mac' }[] = []
   sd.forEach((T, s) => T.forEach((t, i) => {
-    if (t.q) return
     const p = i && !T[i - 1].q ? fold(T[i - 1].s) : '', val = i > 1 && (p in OPT || p === 'trunk')
+    // « port 1/0/1..3 » : la plage vaut pour tout nom de port qui finit par un nombre
+    if (val && p === 'port') {
+      const m = t.q ? null : /^(|.*\D)(\d+)\.\.(\d+)$/.exec(t.s)
+      if (!m) { lone.push({ s, txt: t.s, k: 'port' }); return }
+      const [, pre, x, y] = m
+      if (+y < +x) throw new Bad(`la plage « ${t.s} » va à l'envers`, 'port 1/0/1..3')
+      if (+y - +x >= MAX) throw new Bad(`la plage « ${t.s} » est trop longue (${MAX} au plus par ligne)`)
+      R.push({ s, i, txt: t.s, at: (n) => pre + (+x + n), n: +y - +x + 1, k: 'port' })
+      return
+    }
+    if (t.q) return
     if (val) { if (p === 'mac') lone.push({ s, txt: t.s, k: 'mac' }); return }
     if (!t.s.includes('..')) { if (i && AD.test(t.s)) lone.push({ s, txt: t.s, k: 'adresse' }); else if (i && PORT.test(t.s)) lone.push({ s, txt: t.s, k: 'port' }); return }
     let m: RegExpExecArray | null, a: number, b: number, at: (k: number) => string, k: 'nom' | 'adresse' | 'port'
@@ -168,7 +181,7 @@ function side(T: Tok[], cable = false): End {
       o.ip = x
     } else if (/^\/\d{1,2}$/.test(x) && o.ip && !o.ip.includes('/') && maskBits(x) != null) o.ip += x
     else if (k in OPT && w[0]) {
-      const q = OPT[k], v = w.shift()!, r = v.s ? q.ok(v.s) : null
+      const q = OPT[k], v = w.shift()!, r = v.s ? q.ok(v.s) ?? (v.q && RAW.includes(q.f) ? v.s : null) : null
       if (r == null) {
         if (!v.q && (fold(v.s) in OPT || fold(v.s) === 'dhcp')) throw new Bad(`il manque ${q.what} après « ${x} »`, q.ex)
         throw new Bad(`« ${v.s} » ne va pas après « ${x} »${q.bad ? ' : ' + q.bad : ''}`, k === 'type' ? 'type ' + TYPE_WORDS.slice(0, 10).map((z) => z[0]).join(', type ') : q.ex)
@@ -216,6 +229,10 @@ function line(i: number, raw: string): Item[] {
     if (k === 'vlan' && !vlanOk(id.s)) throw new Bad(`« ${id.s} » n'est pas un numéro de VLAN : ${VL}`, NET_EX)
     const w = T.slice(2), j = w.findIndex((q) => !q.q && /^\d+\.\d+\.\d+\.\d+/.test(q.s)), net = j >= 0 ? w.splice(j, 1)[0].s : ''
     if (net && (!net.includes('/') || !AD.test(net) || !netParse(net))) throw new Bad(`« ${net} » n'est pas un réseau${net.includes('/') ? '' : ' : il manque sa taille, comme /24'}`, NET_EX)
+    if (k === 'zone' && !id.q && AD.test(id.s)) throw new Bad('il manque le nom de la zone', 'zone Bureau 192.168.1.0/24')
+    // le nom d'un VLAN peut avoir des espaces, pas des réglages : la passerelle se dit sur les machines, ou sur le routeur
+    const x = w.findIndex((q, i) => !q.q && (AD.test(q.s) || (fold(q.s) in OPT && !!w[i + 1] && AD.test(w[i + 1].s)))), odd = w[x]
+    if (odd) throw new Bad(`« ${odd.s}${AD.test(odd.s) ? '' : ' ' + w[x + 1].s} » ne va pas sur une ligne « ${k} » : la passerelle et les DNS s'écrivent sur les machines`, 'PC-01 192.168.10.11/24 gw 192.168.10.254')
     return [k === 'vlan' ? { k: 'zone', line: i, v: vlanOk(id.s)!, label: w.map((q) => q.s).join(' '), net } : { k: 'zone', line: i, name: [id, ...w].map((q) => q.s).join(' '), net }]
   }
   if (k1 === 'route') {
@@ -227,8 +244,7 @@ function line(i: number, raw: string): Item[] {
     if (!T[3] || fold(T[3].s) !== 'via' || !via) throw new Bad('il manque « via » et l\'adresse du routeur suivant', ex)
     if (ipNum(via) == null) throw new Bad(`« ${via} » n'est pas une adresse : ${IPB}`, ex)
     if (T.length > 5) throw new Bad(`« ${T[5].s} » est de trop : une route par ligne`, ex)
-    side([T[0]])
-    return [{ k: 'route', line: i, n: T[0].s, net: netText(q.net, q.bits), via }]
+    return expand([[T[0]]]).map(([[h]]) => { side([h]); return { k: 'route', line: i, n: h.s, net: netText(q.net, q.bits), via } })
   }
   if (k1 === 'ssid') {
     const ex = `${T[0].s} ssid "Wifi Invités" vlan 30`
@@ -268,3 +284,29 @@ export const nameWord = (s: string) => (/^[\p{L}_][^\s"«»#>→]*$/u.test(s) &&
 export const valueWord = (s: string) => (/^[^\s"«»#>→]+$/.test(s) && !s.includes('->') && !(fold(s) in OPT) && fold(s) !== 'dhcp' && s !== '-' ? s : quote(s))
 /** l'adresse écrite pour un masque lisible */
 export const cidrText = (ip: string, mask?: string) => ip.trim() + (maskBits(mask) == null ? '' : '/' + maskBits(mask))
+
+/**
+ * Le texte `s` refait par Trame, avec les commentaires (et les lignes pas comprises) de l'ancien texte : chacun à côté
+ * de ce dont il parlait, ceux du début au début.
+ */
+export function withNotes(old: string, s: string): string {
+  const out = s ? s.split('\n') : [], up = new Map<number, string[]>(), tail = new Map<number, string[]>(), top: string[] = [], end: string[] = []
+  const bad = new Set(parse(old).errors.map((e) => e.line)), low = (x: string) => x.toLowerCase()
+  const about = (l: string) => parse(l).items.map((it) => (it.k === 'zone' ? { k: 'zone', n: it.v ? 'v' + it.v : 'z' + low(it.name || '') } : { k: it.k === 'eq' && it.b ? 'cable' : it.k, n: low(it.k === 'eq' ? it.a.n : it.n) }))
+  const mine = out.map(about), find = (l: string) => {
+    for (const same of [true, false]) for (const a of about(l)) { const i = mine.findIndex((L) => L.some((b) => b.n === a.n && (!same || b.k === a.k))); if (i >= 0) return i }
+    return -1
+  }
+  let wait: string[] = [], first = true
+  old.split('\n').forEach((l, i) => {
+    if (!l.trim()) return
+    if (/^\s*#/.test(l) || bad.has(i)) { wait.push(l); return }
+    const at = find(l), note = /^(?:"[^"]*"|«[^»]*»|[^"«#])*(#.*)$/.exec(l)?.[1]
+    if (wait.length) { if (first) top.push(...wait); else if (at < 0) end.push(...wait); else up.set(at, [...(up.get(at) || []), ...wait]) }
+    if (note) { if (at < 0) end.push(note); else tail.set(at, [...(tail.get(at) || []), note]) }
+    wait = []; first = false
+  })
+  if (first) top.push(...wait); else end.push(...wait)
+  const body = out.flatMap((l, i) => [...(up.get(i) || []), tail.has(i) ? `${l} ${tail.get(i)!.join(' ')}` : l])
+  return [...top, ...(top.length && body.length ? [''] : []), ...body, ...end].join('\n')
+}

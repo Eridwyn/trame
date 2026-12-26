@@ -3,6 +3,7 @@ import { isRouter, isSwitch, type Iface, type InkEl } from './types'
 import { ipNum, ipStr, bcOf, netOf, maskBits } from './ip'
 import type { Graph, Link } from './graph'
 import { newIfaceId } from './migrate'
+import { allVlans, nativeOf, vlanList, vlanText } from './extra'
 
 export interface Fix { t: string; run: () => void; /** ne touche que cette machine : peut se faire avec les autres du même genre */ lone?: true; /** remplace quelque chose d'écrit à la main : jamais dans « Tout corriger » */ ask?: true }
 
@@ -54,6 +55,8 @@ export function fixAddress(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
   return a && !isRouter(n) ? { t: `Donner ${a.ip}${a.mask} à ${g.name(n)}`, run: () => newAddress(g, n, g.zone(n), f) } : undefined
 }
 export function fixGateway(g: Graph, n: InkEl): Fix | undefined {
+  // la passerelle d'un routeur mène vers l'opérateur ou un autre site : le réseau où on l'a posé n'en dit rien
+  if (isRouter(n)) return undefined
   const w = gatewayOf(g, g.zone(n)) || sameNetGateway(g, n)
   return w && w !== n.p?.gw ? { t: `Mettre la passerelle ${w}`, lone: true, run: () => { n.p = { ...n.p, gw: w } } } : undefined
 }
@@ -67,12 +70,16 @@ export function fixMask(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
   if (!z || !i || a == null || maskBits(i.mask) === z.bits || netOf(a, z.bits) !== netOf(z.net, z.bits)) return undefined
   return { t: `Mettre le masque /${z.bits}`, lone: true, run: () => { i.mask = '/' + z.bits } }
 }
-const vlans = (s: string) => s.split(/[\s,;]+/).filter(Boolean)
-const addVlan = (s: string, v: string) => [...new Set([...vlans(s), v])].sort((a, b) => parseInt(a) - parseInt(b)).join(',')
+const addVlan = (s: string, v: string) => vlanText([...new Set([...vlanList(s), +v])].sort((a, b) => a - b))
 export function fixTrunk(g: Graph, l: Link, v: string): Fix {
-  return { t: `Autoriser le VLAN ${v} sur ce trunk`, run: () => { for (const f of [l.fa, l.fb]) if (f?.trunk && !/tous|all/i.test(f.trunk)) f.trunk = addVlan(f.trunk, v) } }
+  return { t: `Autoriser le VLAN ${v} sur ce trunk`, run: () => { for (const f of [l.fa, l.fb]) if (f?.trunk && !allVlans(f.trunk)) f.trunk = addVlan(f.trunk, v) } }
 }
 
+/** le même VLAN natif aux deux bouts */
+export function fixNative(l: Link): Fix {
+  const v = [l.fa, l.fb].map(nativeOf).find((x) => x !== '1')!
+  return { t: `Mettre le natif ${v} des deux côtés`, run: () => { l.fa!.native = v; l.fb!.native = v } }
+}
 /** port suivant libre d'un switch, dans le style de ceux qui existent déjà */
 export function freePort(n: InkEl, up: boolean): string {
   const used = new Set((n.ifs || []).map((f) => (f.name || '').toLowerCase())), same = (n.ifs || []).map((f) => f.name || '').filter((s) => /^(?!vlan|lo)[a-z-]+[\d/]*\d$/i.test(s))

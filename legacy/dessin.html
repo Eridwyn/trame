@@ -1238,8 +1238,8 @@ function fit(){const m=NL?28:40,top=mode==='c'?16:60;view.z=clamp(Math.min((SW-m
 function zoomAt(sx,sy,f){const z=clamp(view.z*f,.05,12),dx=(sx-view.ox)/view.z,dy=(sy-view.oy)/view.z;view.z=z;view.ox=sx-dx*z;view.oy=sy-dy*z;render(1)}
 
 /* ---------------- annuler / rétablir (propre au dessin) ---------------- */
-const snap=()=>JSON.stringify({W:doc.W,H:doc.H,ix:doc.ix,iy:doc.iy,bg:doc.bg,lk2:doc.lk2,els:doc.els},(k,v)=>k[0]==='_'?undefined:v);
-function restore(s){const o=JSON.parse(s);const ids=new Set(sel.map(e=>e.id).filter(Boolean));Object.assign(doc,{W:o.W,H:o.H,ix:o.ix,iy:o.iy,bg:o.bg,lk2:o.lk2,els:o.els});sel=o.els.filter(e=>e.id&&ids.has(e.id));ver++;render();updBar()}
+const snap=()=>JSON.stringify({W:doc.W,H:doc.H,ix:doc.ix,iy:doc.iy,bg:doc.bg,lk2:doc.lk2,tx:doc.tx,els:doc.els},(k,v)=>k[0]==='_'?undefined:v);
+function restore(s){const o=JSON.parse(s);const ids=new Set(sel.map(e=>e.id).filter(Boolean));Object.assign(doc,{W:o.W,H:o.H,ix:o.ix,iy:o.iy,bg:o.bg,lk2:o.lk2,els:o.els});if(o.tx)doc.tx=o.tx;else delete doc.tx;sel=o.els.filter(e=>e.id&&ids.has(e.id));ver++;render();updBar()}
 function pushU(before){U.push(before);if(U.length>150)U.shift();R.length=0;dirty=true;ver++;updBar()}
 function undo(){if(txt)commitText();if(!U.length)return;R.push(snap());restore(U.pop());dirty=true}
 function redo(){if(!R.length)return;U.push(snap());restore(R.pop());dirty=true}

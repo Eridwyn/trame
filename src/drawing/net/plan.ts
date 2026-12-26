@@ -1,7 +1,7 @@
 /**
  * Plan d'adressage tiré du schéma : une ligne par interface (et par câble branché dessus).
  */
-import { isConn, isHost, isStamp, type Iface, type InkDoc, type InkEl } from './types'
+import { isConn, isHost, isStamp, shownIn, type Iface, type InkDoc, type InkEl } from './types'
 import { endIface, zonesOf } from './check'
 import { Graph } from './graph'
 import { VR_NAME, allVlans } from './extra'
@@ -23,10 +23,12 @@ export const PLAN_COLS: [keyof PlanRow, string][] = [
 export const PLAN_EQ: (keyof PlanRow)[] = ['eq', 'type', 'gw', 'os', 'role', 'routes', 'ssid', 'note', 'zone']
 
 export function planRows(doc: InkDoc, kindName: (k?: string) => string, cableName: (cb?: string) => string = () => ''): PlanRow[] {
-  const g0 = new Graph(doc, kindName), SS = doc.els.filter(isStamp), CC = doc.els.filter(isConn)
+  const show = shownIn(doc), g0 = new Graph(doc, kindName), SS = doc.els.filter((e) => isStamp(e) && show(e))
   const byId = new Map(doc.els.filter((e) => e.id).map((e) => [e.id!, e]))
+  const hid = (id?: unknown) => { const e = byId.get(String(id || '')); return !!e && !show(e) }
+  const CC = doc.els.filter((c) => isConn(c) && show(c) && !hid(c.a1) && !hid(c.a2))
   const nm = (n?: InkEl) => !n ? '' : n.p?.name || (n.lb ? n.lb.split('\n')[0].replace(/\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b/g, '').replace(/\(\s*\)/g, '').replace(/[\s\-–—:|,(]+$/, '').trim() : '') || (isStamp(n) ? kindName(n.k) : '')
-  const zone = (n: InkEl) => zonesOf(doc, n).reverse().map((z) => z.label).join(' › ')
+  const zone = (n: InkEl) => zonesOf(doc, n).filter((z) => show(z.el)).reverse().map((z) => z.label).join(' › ')
   const rows: PlanRow[] = []
   for (const n of SS.slice().sort((a, b) => nm(a).localeCompare(nm(b), 'fr', { numeric: true }))) {
     const p = n.p || {}

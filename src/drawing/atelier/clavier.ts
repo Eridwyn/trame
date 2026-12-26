@@ -2,7 +2,7 @@
 import { fromText, toText } from '../net/saisie'
 import { CASES, NETS, RULES, WORDS } from '../net/exemples'
 import { propose, type Tip } from '../net/propose'
-import { parse, type TextError } from '../net/texte'
+import { parse, withNotes, type TextError } from '../net/texte'
 import { isStamp, type InkEl } from '../net/types'
 import type { Atelier } from './atelier'
 
@@ -20,6 +20,8 @@ export class Clavier {
   /** texte appliqué, à garder dès que le schéma ne bouge plus */
   private wrote: string | null = null
   private busy = false
+  /** textes appliqués avec une ligne pas comprise : ce qui en a été effacé depuis s'effacera quand tout sera compris */
+  private owed: string[] = []
   private gone = new Map<string, InkEl>()
   private tips: Tip[] = []
   private word = ''
@@ -52,6 +54,7 @@ export class Clavier {
   get typing() { return !!this.t }
   /** ce qui vient d'être tapé est appliqué tout de suite, et cette saisie est finie */
   flush() { if (this.t) { clearTimeout(this.t); this.t = undefined; this.typed() } if (this.base != null) {
+      if (this.errors.length) this.owed.push(this.was); else this.owed = []
       this.was = this.ta.value
       // ce que le texte vient d'effacer est gardé de côté : si la ligne revient (Ctrl+Z), sa fiche revient avec
       const have = new Set(this.at.doc.els.map((e) => e.id))
@@ -70,10 +73,9 @@ export class Clavier {
     const D = this.at.doc, s = toText(D, this.at.E.kname), x = D.tx
     if (!x) return s
     if (x.c === print(s)) return x.t
-    const bad = new Set(parse(x.t).errors.map((e) => e.line)), notes = x.t.split('\n').filter((l, i) => /^\s*#/.test(l) || bad.has(i)).join('\n')
-    return notes ? notes + '\n\n' + s : s
+    return withNotes(x.t, s)
   }
-  private fill() { this.ta.value = this.was = this.text(); this.errors = []; this.showErr(true); this.suggest() }
+  private fill() { this.owed = []; this.ta.value = this.was = this.text(); this.errors = []; this.showErr(true); this.suggest() }
   private pick(from: number, to: number) {
     const L = this.ta.value.split('\n'), a = L.slice(0, from).join('\n').length + (from ? 1 : 0), b = L.slice(0, to + 1).join('\n').length
     this.ta.focus()
@@ -141,7 +143,7 @@ export class Clavier {
     this.at.settle()
     if (first) this.base = E.snap(); else E.restore(this.base!)
     this.back()
-    const { errors, fresh } = fromText(this.at.doc, E.kname, this.ta.value, this.was)
+    const { errors, fresh } = fromText(this.at.doc, E.kname, this.ta.value, this.was, this.owed)
     this.errors = errors
     E.sel = []
     this.at.relabel()

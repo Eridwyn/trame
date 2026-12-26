@@ -1,6 +1,7 @@
 /** Dossier technique : le schéma, l'adressage, le câblage et les configurations, prêts à enregistrer en PDF. */
-import { isHost, isRouter, isStamp, isSwitch } from '../net/types'
-import { portLabel } from '../net/graph'
+import { isConn, isHost, isRouter, isStamp, isSwitch, shownIn, type InkDoc } from '../net/types'
+import { Graph, portLabel } from '../net/graph'
+import { issuesOf } from '../net/issues'
 import { CABLE_LOOK, layout, pieces, svgOf, zoneText } from '../net/look'
 import { gatewayOf } from '../net/fix'
 import { VR_NAME, allVlans, netText, routesOf, vlanText, vlanList } from '../net/extra'
@@ -16,6 +17,13 @@ const CSS = `.a4{background:#fff;color:#1d2033;width:210mm;height:296.5mm;paddin
 .a4 table{width:100%;border-collapse:collapse;font-size:9pt}.a4 th,.a4 td{text-align:left;padding:1.3mm 1.6mm;border-bottom:.2mm solid #dfe2ee;overflow-wrap:anywhere;vertical-align:top}.a4 th{color:#5d6283;font-weight:600}
 .a4 .fix{table-layout:fixed}.a4 th{white-space:nowrap}.a4 .fig{flex:0 1 auto;min-height:0;display:flex;justify-content:center;margin:0 0 2mm}.a4 .fig svg{max-width:100%;height:auto;max-height:120mm}
 .a4 pre{font:8.5pt/1.5 ui-monospace,Consolas,monospace;background:#f3f4fa;padding:4mm;margin:0;white-space:pre-wrap}.a4 footer{margin-top:auto;padding-top:4mm;color:#5d6283;font-size:8.5pt;display:flex;justify-content:space-between}`
+
+/** le schéma sans ses calques masqués, ni les câbles qui y mènent ; `all` : rien n'est masqué */
+export function visible(doc: InkDoc): { D: InkDoc; all: boolean } {
+  const show = shownIn(doc), out = new Set(doc.els.filter((e) => !show(e)).map((e) => e.id))
+  if (!out.size) return { D: doc, all: true }
+  return { D: { ...doc, els: doc.els.filter((e) => show(e) && !(isConn(e) && (out.has(e.a1) || out.has(e.a2)))) }, all: false }
+}
 
 export class Dossier {
   private w: HTMLElement | null = null
@@ -40,7 +48,9 @@ export class Dossier {
   close() { const w = this.w; this.w = null; w?.remove(); return !!w }
 
   private html(): string {
-    const { at } = this, { E } = at, esc = E.esc, g = at.graph(), D = at.doc, v = (s: string) => this.w!.querySelector<HTMLInputElement>(s)!.value.trim(), P: string[] = []
+    const { at } = this, { E } = at, esc = E.esc, sheet = this.on.has('sch') ? E.exportSVG().svg : '', v = (s: string) => this.w!.querySelector<HTMLInputElement>(s)!.value.trim(), P: string[] = []
+    // après l'image : elle refait les éléments du dessin. Un calque masqué n'est cité nulle part, comme dans l'image.
+    const { D, all } = visible(at.doc), g = new Graph(D, E.kname), issues = all ? at.issues : issuesOf(D, E.kname)
     const cells = (r: string[]) => `<tr>${r.map((x) => `<td>${esc(x)}</td>`).join('')}</tr>`
     const T = (h: string[], R: string[][], w?: number[]) => `<table${w ? ' class="fix"' : ''}>${w ? `<colgroup>${w.map((x) => `<col style="width:${x}%">`).join('')}</colgroup>` : ''}<tr>${h.map((x) => `<th>${x}</th>`).join('')}</tr>${R.map(cells).join('')}</table>`
     // une page est remplie d'après la hauteur réelle de ses lignes : rien ne dépasse, rien ne se perd
@@ -63,11 +73,11 @@ export class Dossier {
     const between = new Map<string, { a: string[] }>()
     for (const x of g.nodes) if (isRouter(x)) for (const a of g.addrs(x)) if (a.bits < 32 && !nets.some((z) => z.q && netOf(a.ip, z.q.bits) === netOf(z.q.net, z.q.bits))) { const k = netText(netOf(a.ip, a.bits), a.bits), o = between.get(k) || { a: [] }; o.a.push(g.name(x)); between.set(k, o) }
     if (this.on.has('sch')) {
-      const er = at.errors(), tips = at.issues.length - er
-      const s = `<h3>${esc(v('#doT'))}</h3><p class="sub">${esc([v('#doC'), v('#doA')].filter(Boolean).join(', '))}</p><div class="fig">${E.exportSVG().svg}</div><h4>En résumé</h4><p>${n(g.nodes.length, 'équipement', 'équipements')}, ${n(g.links.length, 'liaison', 'liaisons')}, ${n(g.zones.length, 'zone', 'zones')}. ${er ? n(er, 'point reste', 'points restent') + ' à vérifier' + (tips ? `, et ${n(tips, 'conseil', 'conseils')}` : '') + '.' : tips ? `Aucune erreur, ${n(tips, 'conseil', 'conseils')} à regarder.` : 'Vérifié par Trame, rien à signaler.'}</p>`
+      const tips = issues.filter((x) => x.tip).length, er = issues.length - tips
+      const s = `<h3>${esc(v('#doT'))}</h3><p class="sub">${esc([v('#doC'), v('#doA')].filter(Boolean).join(', '))}</p><div class="fig">${sheet}</div><h4>En résumé</h4><p>${n(g.nodes.length, 'équipement', 'équipements')}, ${n(g.links.length, 'liaison', 'liaisons')}, ${n(g.zones.length, 'zone', 'zones')}. ${er ? n(er, 'point reste', 'points restent') + ' à vérifier' + (tips ? `, et ${n(tips, 'conseil', 'conseils')}` : '') + '.' : tips ? `Aucune erreur, ${n(tips, 'conseil', 'conseils')} à regarder.` : 'Vérifié par Trame, rien à signaler.'}</p>`
       const L = [...nets.map((z) => [z.name, z.net, z.v, z.gw, String(z.k)]), ...[...between].map(([k, o]) => [o.a.length > 1 ? `Entre ${[...new Set(o.a)].join(' et ')}` : `Derrière ${o.a[0]}`, k, '', '', String(o.a.length)])]
       P.push(s)
-      if (er + tips) paged('Points à regarder', 'Ce que Trame a relevé en relisant le schéma', ['Point', 'Pourquoi'], [...at.issues].sort((a, b) => +!!a.tip - +!!b.tip).map((x) => [(x.tip ? 'Conseil : ' : '') + x.msg, x.why]))
+      if (er + tips) paged('Points à regarder', 'Ce que Trame a relevé en relisant le schéma', ['Point', 'Pourquoi'], [...issues].sort((a, b) => +!!a.tip - +!!b.tip).map((x) => [(x.tip ? 'Conseil : ' : '') + x.msg, x.why]))
       paged('Réseaux', 'Zones, et liaisons entre routeurs', ['Réseau', 'Adresse', 'VLAN', 'Passerelle', 'Équipements'], L)
       paged('Équipements', 'Ce que contient le schéma', ['Équipement', 'Type', 'Zone', 'Rôle', 'Système, modèle'], g.nodes.map((x) => { const z = g.zone(x); return [g.name(x), E.kname(x.k), z ? zoneText(z).name : '', x.p?.role || '', x.p?.os || ''] }))
       if (E.NL && g.zones.length > 1) { const L2 = layout(D, E.kname, 'ip', E.meas, (e) => !E.vis(e)), b = L2.bounds; P.push(`<h3>Vue logique</h3><p class="sub">Les réseaux et ce qui les relie, sans les switchs</p><div class="fig"><svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x - 12} ${b.y - 12} ${b.w + 24} ${b.h + 24}" width="${b.w + 24}" height="${b.h + 24}">${svgOf(pieces(L2), (e) => iconOf(at, e))}</svg></div>`) }

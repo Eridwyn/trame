@@ -39,7 +39,7 @@ describe('configuration générée', () => {
     expect(c.match(/^vlan \d+$/gm)).toEqual(['vlan 10', 'vlan 20', 'vlan 21', 'vlan 22', 'vlan 23', 'vlan 30', 'vlan 99'])
     expect(c).toContain('vlan 20\n name Voix-sur-IP\n')
     expect(c).toContain('vlan 30\n name Invites\n')
-    expect(c).toContain(' switchport trunk allowed vlan 10,20-23\n switchport trunk native vlan 99\n channel-group 1 mode active\n')
+    expect(c).toContain(' switchport trunk allowed vlan 10,20-23,99\n switchport trunk native vlan 99\n channel-group 1 mode active\n')
     expect(c.match(/^interface Port-channel1$/gm)).toHaveLength(1)
     expect(c).toContain(' switchport access vlan 10\n switchport voice vlan 20\n')
     expect(c.match(/^ shutdown$/gm)).toHaveLength(3)
