@@ -68,6 +68,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Mettre un port de trunk en « VLAN 10 » se voit tout de suite dans « Vérifier », et le VLAN natif réglé sur un câble vaut aussi pour le routeur.
 - Trame signale un routeur sans passerelle derrière une box, un trunk qui oublie le VLAN d'administration ou celui du Wi-Fi, et un câble oublié dans un réseau sans VLAN.
 - « type l3 » écrit après les adresses d'un switch les met bien sur ses interfaces de VLAN, et « Relier » ne prend plus un port d'agrégat pour un routeur.
+- Une borne à plusieurs Wi-Fi, ou un hyperviseur dont les machines sont dans plusieurs VLAN, demande un trunk : Trame le dit et le fait d'un clic.
+- Un FortiGate, un OPNsense ou un MikroTik écrits au clavier ne sont plus pris pour un switch, et la passerelle d'une agence se crée sur le routeur de l'agence.
+- Entrée dans la légende d'une image place le curseur sous l'image. Avant, ce que tu tapais ensuite n'allait nulle part.
 - Une configuration générée reste un point de départ : relis-la avant de l'envoyer. Le routage dynamique, le NAT, les ACL et le Spanning Tree ne sont ni écrits ni simulés.
 
 ## 0.3.16

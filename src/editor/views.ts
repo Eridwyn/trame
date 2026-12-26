@@ -8,7 +8,7 @@ import type { NodeViewRendererProps, NodeViewRenderer } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { ctx, linkPainters } from './context'
 import { netTools, type DrawView } from './net-view'
-import { drawingPlacer } from './place-drawing'
+import { drawingPlacer, leaveDrawing } from './place-drawing'
 
 type Props = NodeViewRendererProps
 
@@ -115,7 +115,16 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
     cap.addEventListener('focus', () => { typedCaption = writeCaption })
     cap.addEventListener('blur', () => { writeCaption(); if (typedCaption === writeCaption) typedCaption = null })
     cap.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); cap.blur() }
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault()
+        cap.blur()
+        // on continue d'écrire sous l'image, comme après « Terminer »
+        const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
+        if (pos == null || !p.editor.isEditable) return
+        p.editor.commands.setNodeSelection(pos)
+        leaveDrawing(p.editor, true)
+        p.editor.view.focus()
+      }
       // Ctrl+A choisit la légende, pas toute la note (que la lettre suivante remplacerait)
       if (e.key.toLowerCase() === 'a' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
         e.preventDefault(); e.stopPropagation()

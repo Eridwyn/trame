@@ -209,6 +209,22 @@ const CAS = {
       }
     }
   },
+  async 'Entrée dans une légende, puis on écrit'() {
+    const i = { type: 'image', attrs: { src: await png() } }
+    const cas = [
+      ['texte dessous', [P('Avant'), DESSIN, P('Après')], 'Avant | drawing | suite Après'],
+      ['titre dessous', [P('Avant'), DESSIN, TITRE], 'Avant | drawing | suite | Titre'],
+      ['rien dessous', [P('Avant'), DESSIN], 'Avant | drawing | suite'],
+      ['image d’une rangée', [P('Avant'), { type: 'imageRow', content: [i, i] }, P('Après')], 'Avant | rangée(image+image) | suite Après'],
+    ]
+    for (const [nom, contenu, veut] of cas) {
+      await ouvrir(...contenu); await page.waitForTimeout(400)
+      await page.locator('.tr-media > img').first().click(); await page.locator('.tr-cap').first().click(); await page.keyboard.type('Baie'); await key('Enter')
+      await page.keyboard.type(nom.includes('titre') || nom.includes('rien') ? 'suite' : 'suite ')
+      await attendu(veut, `Entrée dans une légende (${nom}) : on écrit sous l’image`)
+      ok(await page.evaluate(() => { const c = []; window.trame.editor.state.doc.descendants((n) => { if (n.attrs.caption) c.push(n.attrs.caption) }); return c.join() }) === 'Baie', 'et la légende est gardée')
+    }
+  },
   async 'légende en cours, enregistrée sans en sortir'() {
     await ouvrir(P('Avant'), DESSIN, P('Après')); await choisir()
     await page.locator('.tr-cap').click(); await page.keyboard.type('Baie')
