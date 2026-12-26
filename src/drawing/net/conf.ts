@@ -2,7 +2,7 @@
  * Lire ce qu'on colle : une configuration Cisco IOS (« show running-config ») ou un « ipconfig /all » de Windows.
  * L'équipement est ajouté, ou mis à jour s'il existe déjà ; ses câbles restent sur leurs ports.
  */
-import { isHost, isRouter, isSwitch, type Iface, type InkDoc, type InkEl, type Route, type Ssid } from './types'
+import { isHost, isLoop, isRouter, isSwitch, isVirtual, type Iface, type InkDoc, type InkEl, type Route, type Ssid } from './types'
 import { ipNum, ipStr, maskBits, netOf } from './ip'
 import { logicalVlan } from './check'
 import { Graph, vlanNum } from './graph'
@@ -154,14 +154,14 @@ export function readConf(text: string): Conf | null {
     // les sous-interfaces du Port-channel sont, sur le schéma, celles de son premier port
     for (const f of o.ifs) if (key(f.name).startsWith(key(p.name) + '.')) { f.name = M[0].name + f.name!.slice(f.name!.lastIndexOf('.')); o.seen.add(key(f.name)) }
   }
-  const routed = o.ifs.some((f) => (f.ip || f.dhcp) && !/^(vlan|lo)/i.test(f.name || ''))
+  const routed = o.ifs.some((f) => (f.ip || f.dhcp) && !isVirtual(f.name || ''))
   o.kind = o.ssid.length ? 'ap' : !sw ? 'router' : o.l3 || routed || (!o.full && o.ifs.filter((f) => f.ip && /^vlan/i.test(f.name || '')).length > 1) ? 'l3switch' : 'switch'
   // un port sans réglage, ou l'interface vide du VLAN 1, n'apprend rien
   const tells = (f: Iface) => !/^(dot11|null)/i.test(f.name!) && (f.ip || f.dhcp || f.trunk || f.native || f.lag || f.desc || o.bare.has(key(f.name)) || (!/^vlan/i.test(f.name!) && (f.vlan || f.voice || f.off)))
   o.ifs = o.ifs.filter(tells)
   o.alt = o.alt.some((f) => /^po\d+$/.test(key(f.name))) ? o.alt.filter(tells) : undefined
   // un switch qui a des adresses dans plusieurs réseaux, mais pas « ip routing » : il ne route pas
-  if (o.full && sw && !o.l3 && o.ifs.filter((f) => f.ip && !/^lo/i.test(f.name || '')).length > 1) unread('pas de « ip routing » dans ce texte, donc ce switch ne passe pas d’un VLAN à l’autre')
+  if (o.full && sw && !o.l3 && o.ifs.filter((f) => f.ip && !isLoop(f.name)).length > 1) unread('pas de « ip routing » dans ce texte, donc ce switch ne passe pas d’un VLAN à l’autre')
   return o
 }
 

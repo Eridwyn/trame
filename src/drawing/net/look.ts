@@ -142,7 +142,13 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
   // câbles à tracer
   const raw: Omit<Edge, 'P' | 'sa' | 'sb'>[] = []
   if (l3) {
-    for (const l of g.links) if (l.c.ns && !hidden(l.c) && B.has(l.a.id!) && B.has(l.b.id!) && !(isSwitch(l.a) || isSwitch(l.b))) raw.push(edge(l))
+    // un switch de niveau 3 relié à un routeur dans un réseau sans cadre : c'est leur câble qui montre le lien
+    const pair = new Set<string>(), nets = zones.flatMap((z) => g.zoneNet(z) || []), both = (l: Link) => {
+      const k = [l.a.id, l.b.id].sort().join('|'), A = g.addrs(l.a), ok = !pair.has(k) && isRouter(l.a) && isRouter(l.b) && g.addrs(l.b).some((b) => A.some((a) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)) && !nets.some((z) => netOf(z.net, z.bits) === netOf(b.ip, z.bits)))
+      if (ok) pair.add(k)
+      return ok
+    }
+    for (const l of g.links) if (l.c.ns && !hidden(l.c) && B.has(l.a.id!) && B.has(l.b.id!) && (!(isSwitch(l.a) || isSwitch(l.b)) || both(l))) raw.push(edge(l))
     for (const z of zones) {
       const net = g.zoneNet(z)
       if (!net) continue

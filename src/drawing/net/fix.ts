@@ -1,5 +1,5 @@
 /** Corrections proposées : chacune dit ce qu'elle va écrire, puis le fait sur le schéma. */
-import { isRouter, isSwitch, type Iface, type InkEl } from './types'
+import { isRouter, isSwitch, isVirtual, type Iface, type InkEl } from './types'
 import { ipNum, ipStr, bcOf, netOf, maskBits } from './ip'
 import type { Graph, Link } from './graph'
 import { newIfaceId } from './migrate'
@@ -51,14 +51,19 @@ export function newAddress(g: Graph, n: InkEl, z = g.zone(n), f?: Iface): boolea
   return true
 }
 /** une adresse change : ceux qui l'avaient pour serveur DNS suivent, sauf si un autre équipement la porte encore */
-export function followDns(g: Graph, was: string | undefined, now: string | undefined) {
+export function followDns(g: Graph, was: string | undefined, now: string | undefined, at?: InkEl) {
+  const N = at ? g.nodes.filter((n) => n === at || !g.apart(n, at)) : g.nodes
   const a = ipNum(was)
-  if (a == null || !now || g.nodes.some((n) => (n.ifs || []).some((f) => ipNum(f.ip) === a || ipNum(f.vip) === a))) return
-  for (const f of g.nodes.flatMap((n) => n.ifs || [])) if (f.dns) f.dns = f.dns.split(/([\s,;]+)/).map((x) => (ipNum(x) === a ? now : x)).join('')
+  if (a == null || !now || N.some((n) => (n.ifs || []).some((f) => ipNum(f.ip) === a || ipNum(f.vip) === a))) return
+  for (const f of N.flatMap((n) => n.ifs || [])) if (f.dns) f.dns = f.dns.split(/([\s,;]+)/).map((x) => (ipNum(x) === a ? now : x)).join('')
 }
 export function fixAddress(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
   const a = freeIp(g, g.zone(n), n, f), t = f || n.ifs?.[0]
-  return a && !isRouter(n) ? { t: `Donner ${a.ip}${a.mask} à ${g.name(n)}`, run: () => { const was = t?.ip; if (newAddress(g, n, g.zone(n), f)) followDns(g, was, a.ip) } } : undefined
+  return a && !isRouter(n) ? { t: `Donner ${a.ip}${a.mask} à ${g.name(n)}`, run: () => {
+    // une adresse d'un autre réseau du schéma : la machine était mal rangée, ce n'est pas un serveur qui a déménagé
+    const was = t?.ip, x = ipNum(was), other = g.zones.some((q) => { const w = q !== g.zone(n) && g.members(q).some((m) => !g.apart(m, n)) && g.zoneNet(q); return w && x != null && netOf(x, w.bits) === netOf(w.net, w.bits) })
+    if (newAddress(g, n, g.zone(n), f) && !other) followDns(g, was, a.ip, n)
+  } } : undefined
 }
 export function fixGateway(g: Graph, n: InkEl): Fix | undefined {
   // la passerelle d'un routeur mène vers l'opérateur ou un autre site : le réseau où on l'a posé n'en dit rien
@@ -120,11 +125,21 @@ export function freePort(n: InkEl, up: boolean): string {
   while (used.has((pre + i).toLowerCase())) i++
   return pre + i
 }
+/** le port libre de n fait pour aller vers o : son adresse est dans le même réseau, ou sa description le nomme (configurations collées) */
+export function meantFor(g: Graph, n: InkEl, o: InkEl): Iface | undefined {
+  if (!isRouter(n) && !isSwitch(n)) return undefined
+  const L = n.ifs || [], idle = (f?: Iface) => (f?.id && f.name && !isVirtual(f.name) && !/\.\d+$/.test(f.name) && !g.links.some((l) => l.fa === f || l.fb === f) ? f : undefined)
+  const O = g.addrs(o), near = L.find((f) => { const a = ipNum(f.ip), b = maskBits(f.mask); return idle(f) && a != null && b != null && b < 32 && O.some((x) => x.ip !== a && netOf(x.ip, b) === netOf(a, b)) })
+  if (near) return near
+  const name = g.name(o).trim().toLowerCase(), says = (f: Iface) => { const d = (f.desc || '').toLowerCase(), i = name ? d.indexOf(name) : -1; return i >= 0 && !/[\p{L}\d]/u.test(d[i - 1] || '') && !/[\p{L}\d]/u.test(d[i + name.length] || '') }
+  return L.find((f) => idle(f) && says(f))
+}
 /** interface de n pour un nouveau câble vers o : le port libre d'un switch, la carte d'une machine */
 export function portFor(g: Graph, n: InkEl, o: InkEl, trunk: boolean): Iface | undefined {
-  if (!isSwitch(n)) return undefined
+  const own = meantFor(g, n, o)
+  if (own || !isSwitch(n)) return own
   // un port déjà réglé pour ça et sans câble passe d'abord (configuration collée)
-  const zv = g.zoneVlan(g.zone(o)), idle = (n.ifs || []).find((f) => f.id && !/^(vlan|lo)/i.test(f.name || '') && !g.links.some((l) => l.fa === f || l.fb === f) && (trunk ? f.trunk : !f.trunk && !!zv && String(f.vlan || '').replace(/\D/g, '') === zv))
+  const zv = g.zoneVlan(g.zone(o)), idle = (n.ifs || []).find((f) => f.id && !isVirtual(f.name || '') && !g.links.some((l) => l.fa === f || l.fb === f) && (trunk ? f.trunk : !f.trunk && !!zv && String(f.vlan || '').replace(/\D/g, '') === zv))
   if (idle) return idle
   const up = isSwitch(o) || isRouter(o), f: Iface = { id: newIfaceId(), name: freePort(n, up) }
   if (trunk) f.trunk = 'tous'

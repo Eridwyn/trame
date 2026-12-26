@@ -4,7 +4,7 @@
  * Calculé à partir du schéma seul. Pas pris en compte : pare-feu et ACL, NAT, Spanning Tree, routage dynamique.
  * Ce qui n'est pas précisé sur un câble ou un port est supposé passer.
  */
-import { isHost, isOutside, isRouter, isSwitch, type Iface, type InkEl } from './types'
+import { isHost, isLoop, isOutside, isRouter, isSwitch, isVirtual, type Iface, type InkEl } from './types'
 import { ipNum, ipStr, netOf } from './ip'
 import { isPrivate } from './check'
 import { BEHIND, Graph, carriesData, type Link } from './graph'
@@ -18,7 +18,7 @@ export interface Trace { ok: boolean; hops: Hop[]; steps: Step[]; /** équipemen
 interface Addr { f: Iface; ip: number; bits: number; auto?: boolean }
 type Leg = { l: Link; from: InkEl; to: InkEl }
 
-const isSvi = (f?: Iface) => /^(vlan|lo|bvi)/i.test(f?.name || '')
+const isSvi = (f?: Iface) => (isVirtual(f?.name) || /^bvi/i.test(f?.name || ''))
 
 export class Sim {
   constructor(readonly g: Graph, readonly off: Set<string> = new Set()) {}
@@ -239,9 +239,12 @@ export class Sim {
    */
   nats(F: InkEl, X: InkEl) {
     if (F.k === 'l3switch') return false
-    const mine = this.addrs(F), auto = (F.ifs || []).some((f) => f.dhcp), up = ipNum(X.p?.gw)
+    const mine = this.addrs(F), other = this.addrs(X).filter((a) => a.bits < 32 && !isLoop(a.f.name))
+    // adresse publique de ce côté, privée de l'autre : les machines ne sortiraient pas sans NAT
+    if (mine.some((a) => isPrivate(a.ip)) && mine.some((a) => !isPrivate(a.ip) && other.some((b) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)))) return true
+    const auto = (F.ifs || []).some((f) => f.dhcp), up = ipNum(X.p?.gw)
     // réseau de X qui a ses propres machines, ou qui ne sert ni à F, ni à sortir
-    const own = this.addrs(X).filter((a) => isPrivate(a.ip) && (!mine.some((b) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)) || this.g.nodes.some((n) => isHost(n) && this.g.addrs(n).some((b) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)))) && !(up != null && netOf(a.ip, a.bits) === netOf(up, a.bits)) && !this.g.linksOf(X).some((l) => this.g.portOf(l, X) === a.f && isOutside(this.g.other(l, X))))
+    const own = other.filter((a) => isPrivate(a.ip) && (!mine.some((b) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)) || this.g.nodes.some((n) => isHost(n) && this.g.addrs(n).some((b) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)))) && !(up != null && netOf(a.ip, a.bits) === netOf(up, a.bits)) && !this.g.linksOf(X).some((l) => this.g.portOf(l, X) === a.f && isOutside(this.g.other(l, X))))
     return X.k === 'modem' || own.length <= (auto ? 1 : 0)
   }
   /** ce routeur a-t-il sa propre sortie vers Internet ? */

@@ -17,8 +17,6 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Écrire juste après avoir refermé un dessin ne l'efface plus** : il restait sélectionné, et la première lettre tapée le remplaçait. Le curseur va maintenant dessous. Vaut pour un schéma, un dessin et une photo annotée, avec « Terminer » comme avec « Annuler ».
 - **Une image ou un dessin n'est plus remplacé par ce que tu tapes ou colles** : quand il est sélectionné, le texte se met dessous. Pour l'effacer, sélectionne-le, puis Suppr ou Retour arrière.
 - **Plusieurs photos ajoutées d'un coup restent toutes dans la note**, choisies avec 🖼, glissées ou collées l'une après l'autre. Avant, seule la dernière restait.
-- **Un Retour arrière au début du texte sous un dessin** le sélectionne au lieu de l'effacer d'un coup.
-- **Après le bouton « Modifier » d'un schéma, tu écris sous ce schéma**, et plus en haut de la note.
 - **Rien de ce que tu tapes ne se perd** : une remarque ou une ligne en cours de frappe est gardée au verrouillage, à la fermeture et dans la copie de secours, et « Annuler » ne retire plus que ce que tu viens d'écrire.
 
 ### Détails
@@ -47,6 +45,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Au téléphone, poser un second doigt pendant un geste ne perd plus rien.
 - Les très grands schémas ne sont plus rognés, et les câbles de deux switchs se posent rarement sur la même ligne.
 - Les touches 1, 2, 3 et 0 marchent sans Maj sur un clavier français.
+- Un Retour arrière au début du texte sous un dessin le sélectionne au lieu de l'effacer d'un coup.
+- Après le bouton « Modifier » d'un schéma, tu écris sous ce schéma, et plus en haut de la note.
+- Au clavier, « dhcp » écrit sur un routeur n'efface plus l'adresse de son réseau local, et une ligne recopiée puis corrigée ne vide plus celle d'origine.
+- Un exemple ajouté à ton texte ne change plus un équipement du même nom : il en prend un autre, et Trame te le dit.
+- Trame signale un câble simple là où il faut un trunk, et fait le nécessaire d'un clic. Une route de retour oubliée se voit aussi quand le VLAN est tout en DHCP.
+- « Relier » choisit le port prévu pour l'autre équipement, d'après son adresse ou sa description. La vue « Adresses IP » montre le lien entre un routeur et un switch de niveau 3.
 - Une configuration générée reste un point de départ : relis-la avant de l'envoyer. Le routage dynamique, le NAT, les ACL et le Spanning Tree ne sont ni écrits ni simulés.
 
 ## 0.3.16

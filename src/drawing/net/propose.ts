@@ -49,7 +49,19 @@ export function propose(doc: InkDoc, kind: (k?: string) => string, line: string)
   if (!right && fold(T[1] || '') === 'ssid') return T.length === 3 ? out([{ w: 'vlan', d: 'son VLAN' }]) : none
   // la suite de la ligne
   const has = (w: string) => T.slice(1).some((x) => fold(x) === w), ip = T.slice(1).some((x, i) => /^\d+\.\d+\.\d+\.\d+/.test(x) && !['gw', 'dns', 'hsrp', 'vrrp'].includes(fold(T[i]))), port = T.slice(1).some((x) => PORT.test(x)) || has('port')
-  const free = me && (sw || rt) && !port && !has('vlan') && !has('trunk') ? [{ w: freePort(me, right && !!first && (sw || rt) && ['switch', 'l3switch', 'router', 'firewall'].includes(guessKind(first) || '')), d: 'prochain port libre' }].filter((x) => x.w) : []
+  const free = me && (sw || rt) && !port && !has('vlan') && !has('trunk') ? [{ w: nextPort(me), d: 'prochain port libre' }].filter((x) => x.w) : []
+  /** le port que cette ligne occupe déjà, sinon le premier libre ; pour une plage de machines, autant de ports qui se suivent */
+  function nextPort(n: InkEl): string {
+    const up = right && !!first && ['switch', 'l3switch', 'router', 'firewall'].includes(guessKind(first) || ''), r = /(\d+)\.\.\D*(\d+)/.exec(first || ''), many = r ? +r[2] - +r[1] + 1 : 1
+    const mine = (q: string) => g.linksOf(n).filter((l) => fold(g.name(g.other(l, n))) === fold(q)).map((l) => g.portOf(l, n)?.name).find(Boolean)
+    const p = (right && !r && first && mine(first.replace(/"/g, ''))) || freePort(n, up), m = /^(.*?)(\d+)$/.exec(p)
+    if (many < 2 || many > 48 || !m) return p
+    const pre = fold(first!.replace(/"/g, '').slice(0, r!.index).replace(/^"/, '')), own = new Set(g.linksOf(n).filter((l) => { const q = fold(g.name(g.other(l, n))), k = q.slice(pre.length); return q.startsWith(pre) && /^\d+$/.test(k) && +k >= +r![1] && +k <= +r![2] }).map((l) => g.portOf(l, n)))
+    const used = new Set((n.ifs || []).filter((f) => !own.has(f)).map((f) => (f.name || '').toLowerCase()))
+    let i = 1
+    while (i < 200 && Array.from({ length: many }, (_x, k) => m[1] + (i + k)).some((x) => used.has(x.toLowerCase()))) i++
+    return `${p.slice(0, m[1].length)}${i}..${i + many - 1}`
+  }
   const L: string[] = []
   if (right) L.push(...(sw || !sw && !rt ? ['vlan', 'trunk'] : ['trunk']), ...(has('vlan') || prev === 'vlan' ? ['voix'] : []), ...(has('trunk') ? ['natif'] : []), 'lacp', 'fibre', 'wifi', 'zone', 'off')
   else if (sw) L.push('gw', ...(has('trunk') ? ['natif'] : []), 'trunk', 'vlan', 'off', 'role', 'os', 'type')

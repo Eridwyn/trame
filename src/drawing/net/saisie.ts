@@ -368,23 +368,34 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string, 
   }
   const hub0 = hubs([...pairs(was).values()].map((p) => [p.a.n, p.b.n, !!(p.a.tr || p.b.tr)]))
   /** la carte dont parle la ligne : par son nom, par son adresse, sinon celle dont on n'a encore rien dit */
-  const iface = (n: InkEl, name: string, ip = ''): Iface => {
+  const iface = (n: InkEl, name: string, ip = '', dns = false): Iface => {
     const L = (n.ifs ??= []), mine = ipsOf.get(key(nameOf(n))) || new Set()
     let f = name ? L.find((x) => low(portName(x.name || '')) === low(portName(name))) : undefined
     if (!f && isHost(n) && L.length === 1 && (!name || !L[0].name) && !(ip && told.get(L[0])?.has('ip') && L[0].ip !== ip)) f = L[0]
     if (!f && !name && ip) f = L.find((x) => x.ip === ip) || L.find((x) => x.ip && !x.name && !told.get(x)?.has('ip') && !mine.has(x.ip)) || (isHost(n) ? L.find((x) => !told.get(x)?.has('ip') && !(x.ip && mine.has(x.ip))) : undefined)
-    if (!f && !name && !ip) f = L.find((x) => x.ip) || (isHost(n) ? L[0] : undefined)
+    // « R1 dhcp » : un routeur a plusieurs cartes, celle qui a déjà un nom ou une adresse n'est pas forcément la bonne
+    if (!f && !name && !ip) f = isRouter(n) && !isSwitch(n) && !dns ? L.find((x) => !x.name && !told.get(x)?.has('ip') && !mine.has(x.ip || '')) : L.find((x) => x.ip) || (isHost(n) ? L[0] : undefined)
     if (!f) { f = { id: newIfaceId() }; L.push(f) }
     if (name && !f.name) f.name = name
     return f
   }
   const nameOf = (n: InkEl) => [...nodes].find(([, x]) => x === n)?.[0] || ''
+  /** l'interface d'un switch pour cette adresse : celle du VLAN qui a ce réseau, sinon vlan1 */
+  const home = (ip: string) => { const a = ipNum(ip.split('/')[0]), V = new Set(items.flatMap((it) => { const [w, m] = it.k === 'zone' && it.v ? it.net.split('/') : [], b = ipNum(w); return it.k === 'zone' && a != null && b != null && netOf(a, +m!) === netOf(b, +m!) ? [it.v!] : [] })); return 'vlan' + (V.size === 1 ? [...V][0] : '1') }
   // ce qui est écrit comme avant ne touche à rien : on note seulement que c'est toujours dit
   const endSig = (e: End, cable: boolean, n: string) => JSON.stringify([n, cable, e.p, e.ip, NODE.map((k) => e[k]), CARD.map((k) => (k === 'off' && cable ? '' : e[k])), cable ? '' : [e.v, e.t, e.lag, e.tr, e.tv, e.voice, e.native]])
   const sigs = (L: Item[], nm: (s: string) => string) => new Set(L.flatMap((it) => (it.k === 'eq' ? [endSig(it.a, !!it.b, nm(it.a.n)), ...(it.b ? [endSig(it.b, true, nm(it.b.n))] : [])] : [])))
   const before = sigs(was, key), after = sigs(items, back)
+  // une ligne recopiée puis corrigée avait pris la place d'une autre : ce qu'elle disait n'y est plus, l'autre ligne vaut de nouveau
+  const aim = (e: End, k: string, n: string) => `${n}\n${k}\n${k === 'port' ? low(portName(e.p || (e.v && e.ip ? 'vlan' + e.v : ''))) : ''}`, left = new Set<string>()
+  for (const it of [...was, ...owed.flatMap((t) => parse(t).items)]) if (it.k === 'eq') for (const [e, o] of [[it.a, it.b], [it.b, it.a]]) if (e && !after.has(endSig(e, !!o, key(e.n)))) { for (const k of NODE) if (e[k]) left.add(aim(e, k, key(e.n))); if (e.p || (e.v && e.ip)) left.add(aim(e, 'port', key(e.n))) }
+  // deux câbles écrits sur le même port, dont un vient de partir : le port revient au réglage de celui qui reste
+  const cables = (L: Item[], nm: (s: string) => string) => L.flatMap((it) => (it.k === 'eq' && it.b ? [it.a, it.b].filter((e) => e.p).map((e) => aim(e, 'port', nm(e.n))) : []))
+  const count = (L: string[]) => { const m = new Map<string, number>(); for (const p of L) m.set(p, (m.get(p) || 0) + 1); return m }, kept1 = count(cables(items, back))
+  for (const [p, n] of count(cables(was, key))) if (n > 1 && n > (kept1.get(p) || 0)) left.add(p)
+  const again = (e: End, k: string) => left.has(aim(e, k, back(e.n))) && (k !== 'port' || !!e.p || !!(e.v && e.ip))
   const apply = (n: InkEl, e: End, cable: boolean) => {
-    if (!fresh.has(n.id!) && before.has(endSig(e, cable, back(e.n))) && (cable || !relined(back(e.n), e.p))) {
+    if (!again(e, 'port') && !NODE.some((k) => e[k] && again(e, k)) && !fresh.has(n.id!) && before.has(endSig(e, cable, back(e.n))) && (cable || !relined(back(e.n), e.p))) {
       for (const k of NODE) if (e[k]) tell(n, k)
       const ip = e.ip?.split('/')[0], f = (n.ifs || []).find((x) => (!e.p || low(portName(x.name || '')) === low(portName(e.p))) && (!ip || x.ip === ip) && CARD.every((k) => !e[k] || k === 'off' || k === 'dns' || k === 'mac' || x[k] === e[k]) && (e.p || ip || CARD.some((k) => e[k] && x[k])))
       if (f) { for (const k of CARD) if (e[k]) tell(f, k); if (ip) tell(f, 'ip'); if (!cable) for (const [k, v] of [['vlan', e.v], ['trunk', e.tr], ['native', e.native], ['voice', e.voice], ['lag', e.t]]) if (v) tell(f, k!); tell(f, 'port') }
@@ -395,8 +406,9 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string, 
     const port = !cable && !!e.p && (sw || rt)
     if (!e.ip && !some && !port && !(e.p && !cable)) return
     // « SW1 vlan 10 192.168.10.254/24 » : l'interface du VLAN 10
-    const svi = sw && !cable && !e.p && e.ip ? (e.v ? 'vlan' + e.v : (n.ifs || []).some((x) => x.ip) ? '' : 'vlan1') : sw && e.ip && !e.p && !(n.ifs || []).some((x) => x.ip) ? 'vlan1' : ''
-    const f = iface(n, e.p || svi, e.ip?.split('/')[0])
+    const others = ipsOf.get(key(e.n)), still = (n.ifs || []).some((x) => x.ip && others?.has(x.ip))
+    const svi = sw && !cable && !e.p && e.ip ? (e.v ? 'vlan' + e.v : still ? '' : home(e.ip)) : sw && e.ip && !e.p && !still ? home(e.ip) : ''
+    const f = iface(n, e.p || svi, e.ip?.split('/')[0], !!e.dns && !e.dhcp)
     tell(f, 'port')
     for (const k of CARD) if (e[k] && !(k === 'off' && cable)) { f[k] = e[k]; tell(f, k) }
     if (e.ip) { const [ip, m] = e.ip.split('/'); f.ip = ip; if (m && maskBits(f.mask) !== +m) f.mask = '/' + m; tell(f, 'ip') } else if (e.dhcp) { delete f.ip; delete f.mask }
@@ -496,7 +508,7 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string, 
       if (isSwitch(n) && own1) for (const [x, y] of [[setting(own1), setting(says)], ...(['voice', 'native'] as const).map((k) => [own1[k], e[k] ?? (e.tr || e.v ? undefined : o[k])].map((w) => (w ? `${k === 'voice' ? 'voix' : 'natif'} ${w}` : '')))]) if (x && y && x !== y) err(line, `le port ${e.p} de ${e.n} est réglé deux fois : « ${x.replace(/-/g, '..')} » sur sa ligne, « ${y.replace(/-/g, '..')} » ici`)
       // câble muet : il suit la ligne du port, de ce côté ou de l'autre
       const follow = same && !setting(says) && [e, o].some((x) => relined(back(x.n), x.p))
-      if (!same || follow) {
+      if (!same || follow || (again(e, 'port') && setting(says))) {
         // écrit une fois : pour les deux bouts ; écrit des deux côtés : chacun le sien
         const own = !!(e.tr || e.v), s = own ? e : o, native = e.native ?? (e.tr ? undefined : o.native) ?? own1?.native, voice = e.voice ?? (e.v ? undefined : o.voice) ?? own1?.voice, set = (k: 'native' | 'voice' | 'lag', v?: string) => { if (v) f[k] = v; else delete f[k] }
         const g = portAt(c, side === 1 ? 2 : 1), quiet = !s.tr && !s.v
@@ -528,13 +540,13 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string, 
         const n = nodeWas(e.n)
         if (!n || fresh.has(n.id!)) continue
         for (const k of NODE) if (e[k] && !told.get(n)?.has(k) && n.p) delete n.p[k]
-        const L = n.ifs || [], f = e.p ? L.find((x) => low(portName(x.name || '')) === low(portName(e.p!))) : e.ip ? L.find((x) => x.ip === e.ip!.split('/')[0]) || (isHost(n) ? L[0] : undefined) : isHost(n) ? L.find((x) => x.ip) || L[0] : undefined
+        const L = n.ifs || [], f = e.p ? L.find((x) => low(portName(x.name || '')) === low(portName(e.p!))) : e.ip ? L.find((x) => x.ip === e.ip!.split('/')[0]) || (isHost(n) ? L[0] : undefined) : isHost(n) ? L.find((x) => x.ip) || L[0] : L.find((x) => !x.name && !x.ip && CARD.some((k) => e[k] && x[k]))
         if (!f) continue
         const s = told.get(f) || new Set()
         for (const k of CARD) if (e[k] && !s.has(k)) delete f[k]
         if (e.ip && !s.has('ip') && f.ip === e.ip.split('/')[0]) { delete f.ip; delete f.mask; if (isHost(n) && n.zn && nowZone.has(nameOf(n))) auto.add(n) }
         // un port qui a toujours un câble suit ce câble, déjà réglé plus haut
-        if (!o || !bound.has(f)) bare(n, f, !!e.p || /^vlan\d/i.test(f.name || ''), (k) => (k === 'lag' ? e.t === 'lacp' || o?.t === 'lacp' : !!({ trunk: e.tr || o?.tr, vlan: (e.v || o?.v) && isSwitch(n) && !/^vlan\d/i.test(f.name || ''), native: e.native || o?.native, voice: e.voice || o?.voice } as Record<string, unknown>)[k]))
+        if (!o || !bound.has(f)) bare(n, f, !!e.p || (!f.name && !f.ip && !isHost(n)) || /^vlan\d/i.test(f.name || ''), (k) => (k === 'lag' ? e.t === 'lacp' || o?.t === 'lacp' : !!({ trunk: e.tr || o?.tr, vlan: (e.v || o?.v) && isSwitch(n) && !/^vlan\d/i.test(f.name || ''), native: e.native || o?.native, voice: e.voice || o?.voice } as Record<string, unknown>)[k]))
       }
     }
     // port donné tout seul à un câble (« PC-1 > SW1 vlan 10 ») : il part avec lui

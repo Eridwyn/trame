@@ -1,5 +1,5 @@
 /** Le panneau de droite : réglages de ce qui est sélectionné, ou de l'outil en cours. */
-import { isHost, isOutside, isRouter, isStamp, isSwitch, type Iface, type InkEl, type Look } from '../net/types'
+import { isHost, isOutside, isRouter, isStamp, isSwitch, isVirtual, type Iface, type InkEl, type Look } from '../net/types'
 import { CABLE_LOOK, ZONE_COLORS, zoneText } from '../net/look'
 import { setTrunk, type Issue } from '../net/issues'
 import { newAddress } from '../net/fix'
@@ -144,7 +144,7 @@ export class Panneau {
   }
   /** une carte réseau, ou un port : son nom, puis son adresse (ou son VLAN) */
   private card(n: InkEl, x: Iface, one: boolean, g: Graph) {
-    const e = this.E.esc, sw = isSwitch(n), port = sw && !x.ip && !x.dhcp && !/^(vlan|lo)/i.test(x.name || ''), addr = x.ip ? x.ip + (maskBits(x.mask) == null ? '' : '/' + maskBits(x.mask)) : '', k = 'if-' + x.id, on = !one && this.open.has(k)
+    const e = this.E.esc, sw = isSwitch(n), port = sw && !x.ip && !x.dhcp && !isVirtual(x.name || ''), addr = x.ip ? x.ip + (maskBits(x.mask) == null ? '' : '/' + maskBits(x.mask)) : '', k = 'if-' + x.id, on = !one && this.open.has(k)
     const v = port ? [x.trunk ? 'trunk ' + (allVlans(x.trunk) ? '' : x.trunk) : vlanNum(x.vlan) ? 'VLAN ' + vlanNum(x.vlan) : '', x.trunk && x.native ? 'natif ' + x.native : '', !x.trunk && x.voice ? 'voix ' + x.voice : ''].filter(Boolean).join(' ') : addr
     const ph = x.dhcp ? 'donnée par le DHCP' : port ? 'VLAN 10' : isHost(n) ? '192.168.10.11/24' : '192.168.10.254/24'
     return `<div class="ifr${one ? ' one' : ''}"><input class="in" id="pf-in${e(x.id)}" data-f="in" data-i="${e(x.id)}" value="${e(x.name || '')}" aria-label="Nom de l'interface" placeholder="${isHost(n) ? 'eth0' : 'Gi0/1'}" spellcheck="false"><input class="in" id="${one ? 'pf-ip' : 'pf-iv' + e(x.id)}" data-f="${one ? 'ip' : 'iv'}" data-i="${e(x.id)}" value="${e(v.replace(/ {2,}/g, ' ').trim())}" aria-label="${one ? 'Adresse IP' : port ? 'VLAN ou adresse' : 'Adresse'}" placeholder="${ph}" spellcheck="false">` +
@@ -152,7 +152,7 @@ export class Panneau {
   }
   /** le reste d'une carte : DHCP, DNS, VLAN, passerelle de secours, port éteint… */
   private cardMore(n: InkEl, x: Iface, one: boolean, g?: Graph): string {
-    const e = this.E.esc, id = x.id, host = isHost(n), rt = isRouter(n), sw = isSwitch(n), svi = /^(vlan|lo)/i.test(x.name || ''), l = g?.linksOf(n).find((q) => g.portOf(q, n) === x), port = sw && !x.ip && !x.dhcp && !svi
+    const e = this.E.esc, id = x.id, host = isHost(n), rt = isRouter(n), sw = isSwitch(n), svi = isVirtual(x.name || ''), l = g?.linksOf(n).find((q) => g.portOf(q, n) === x), port = sw && !x.ip && !x.dhcp && !svi
     const ck = (k: string, on: boolean, s: string) => `<label class="ck"><input type="checkbox" data-c="${k}" data-i="${e(id)}"${on ? ' checked' : ''}>${s}</label>`
     let h = l ? `<p>Branchée vers ${e(g!.name(g!.other(l, n)))}</p>` : ''
     if (!port) h += ck('dhcp', !!x.dhcp, 'Adresse donnée par le DHCP')

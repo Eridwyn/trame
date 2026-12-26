@@ -15,7 +15,7 @@ const SEC = [['sch', 'Schéma et réseaux'], ['adr', 'Adressage'], ['cab', 'Câb
 const CSS = `.a4{background:#fff;color:#1d2033;width:210mm;height:296.5mm;padding:15mm;box-sizing:border-box;display:flex;flex-direction:column;font:10pt/1.45 "Segoe UI",system-ui,sans-serif;overflow:hidden}
 .a4 h3{font-size:19pt;line-height:1.2;font-weight:600;margin:0 0 1mm}.a4 h4{font-size:12pt;margin:6mm 0 2mm}.a4 p{margin:0}.a4 .sub{color:#5d6283;margin:0 0 5mm}
 .a4 table{width:100%;border-collapse:collapse;font-size:9pt}.a4 th,.a4 td{text-align:left;padding:1.3mm 1.6mm;border-bottom:.2mm solid #dfe2ee;overflow-wrap:anywhere;vertical-align:top}.a4 th{color:#5d6283;font-weight:600}
-.a4 .fix{table-layout:fixed}.a4 th{white-space:nowrap}.a4 .fig{flex:0 1 auto;min-height:0;display:flex;justify-content:center;margin:0 0 2mm}.a4 .fig svg{max-width:100%;height:auto;max-height:120mm}
+.a4 .k{white-space:nowrap}.a4 .fix{table-layout:fixed}.a4 th{white-space:nowrap}.a4 .fig{flex:0 1 auto;min-height:0;display:flex;justify-content:center;margin:0 0 2mm}.a4 .fig svg{max-width:100%;height:auto;max-height:120mm}
 .a4 pre{font:8.5pt/1.5 ui-monospace,Consolas,monospace;background:#f3f4fa;padding:4mm;margin:0;white-space:pre-wrap}.a4 footer{margin-top:auto;padding-top:4mm;color:#5d6283;font-size:8.5pt;display:flex;justify-content:space-between}`
 
 /** le schéma sans ses calques masqués, ni les câbles qui y mènent ; `all` : rien n'est masqué */
@@ -51,7 +51,9 @@ export class Dossier {
     const { at } = this, { E } = at, esc = E.esc, sheet = this.on.has('sch') ? E.exportSVG().svg : '', v = (s: string) => this.w!.querySelector<HTMLInputElement>(s)!.value.trim(), P: string[] = []
     // après l'image : elle refait les éléments du dessin. Un calque masqué n'est cité nulle part, comme dans l'image.
     const { D, all } = visible(at.doc), g = new Graph(D, E.kname), issues = all ? at.issues : issuesOf(D, E.kname)
-    const cells = (r: string[]) => `<tr>${r.map((x) => `<td>${esc(x)}</td>`).join('')}</tr>`
+    // une adresse ne se coupe jamais en deux
+    const whole = (s: string) => s.replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?\b,?|\b(?:[\da-f]{2}[:-]){5}[\da-f]{2}\b/gi, '<span class="k">$&</span>')
+    const cells = (r: string[]) => `<tr>${r.map((x) => `<td>${whole(esc(x))}</td>`).join('')}</tr>`
     const T = (h: string[], R: string[][], w?: number[]) => `<table${w ? ' class="fix"' : ''}>${w ? `<colgroup>${w.map((x) => `<col style="width:${x}%">`).join('')}</colgroup>` : ''}<tr>${h.map((x) => `<th>${x}</th>`).join('')}</tr>${R.map(cells).join('')}</table>`
     // une page est remplie d'après la hauteur réelle de ses lignes : rien ne dépasse, rien ne se perd
     const bd = this.w!.querySelector('.pages')!, probe = (x: string) => { const d = document.createElement('div'); d.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;pointer-events:none'; d.innerHTML = `<style>${CSS}</style><section class="a4" style="height:auto;min-height:0;overflow:visible">${x}</section>`; bd.append(d); return d }

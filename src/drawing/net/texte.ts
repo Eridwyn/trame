@@ -312,3 +312,20 @@ export function withNotes(old: string, s: string): string {
   const body = out.flatMap((l, i) => [...(up.get(i) || []), tail.has(i) ? `${l} ${tail.get(i)!.join(' ')}` : l])
   return [...top, ...(top.length && body.length ? [''] : []), ...body, ...end].join('\n')
 }
+/** un exemple posé à côté d'un texte : un équipement du même nom qui y a une autre adresse ou une autre passerelle prend un nom libre, au lieu d'être changé */
+export function beside(text: string, sample: string): { text: string; renamed: [string, string][] } {
+  const ends = (s: string) => parse(s).items.flatMap((it) => (it.k === 'eq' ? [it.a, ...(it.b ? [it.b] : [])] : []))
+  const facts = (e: End) => [e.ip && [`${fold(e.n)} ${fold(portName(e.p || ''))}`, e.ip.split('/')[0]], e.gw && [`${fold(e.n)} gw`, e.gw]].filter((x): x is [string, string] => !!x)
+  const E = ends(text), S = ends(sample), have = new Map(E.flatMap(facts)), used = new Set([...E, ...S].map((e) => fold(e.n))), renamed: [string, string][] = []
+  for (const n of new Set(S.filter((e) => facts(e).some(([k, v]) => have.has(k) && have.get(k) !== v)).map((e) => e.n))) {
+    const m = /^(.*?)(\d*)$/.exec(n)!, at = new RegExp(`(^|[\\s>])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`, 'gm')
+    if (!at.test(sample)) continue
+    let i = +(m[2] || 1) + 1
+    const name = () => m[1] + (m[2] ? '' : '-') + String(i).padStart(m[2].length, '0')
+    while (used.has(fold(name()))) i++
+    const to = name()
+    used.add(fold(to)); renamed.push([n, to])
+    sample = sample.replace(at, `$1${to}`)
+  }
+  return { text: sample, renamed }
+}

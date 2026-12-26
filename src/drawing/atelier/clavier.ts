@@ -2,13 +2,15 @@
 import { fromText, toText } from '../net/saisie'
 import { CASES, NETS, RULES, WORDS } from '../net/exemples'
 import { propose, type Tip } from '../net/propose'
-import { parse, withNotes, type TextError } from '../net/texte'
-import { isStamp, type InkDoc, type InkEl } from '../net/types'
+import { beside, parse, withNotes, type TextError } from '../net/texte'
+import { isConn, isStamp, type InkDoc, type InkEl } from '../net/types'
 import type { Atelier } from './atelier'
 
 /** empreinte courte du texte produit : tant qu'elle ne bouge pas, le texte écrit par la personne reste le sien */
 const print = (s: string) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + s.length }
 const SHOWN = 4
+/** les deux équipements d'un câble, par leur nom */
+const ends2 = (els: InkEl[], c: InkEl) => { const N = [c.a1, c.a2].map((id) => (els.find((e) => e.id === id)?.p?.name || '').toLowerCase()); return N.every(Boolean) ? N.sort().join('|') : '' }
 
 export class Clavier {
   private t: ReturnType<typeof setTimeout> | undefined
@@ -23,6 +25,8 @@ export class Clavier {
   /** textes appliqués avec une ligne pas comprise : ce qui en a été effacé depuis s'effacera quand tout sera compris */
   private owed: string[] = []
   private gone = new Map<string, InkEl>()
+  /** textes écrits sur les câbles effacés, par paire d'équipements */
+  private notes = new Map<string, string>()
   private tips: Tip[] = []
   private word = ''
   private errors: TextError[] = []
@@ -44,13 +48,13 @@ export class Clavier {
       if (!b) return
       if (b.dataset.s) this.put(this.tips[+b.dataset.s].w)
       else if (b.dataset.l) this.pick(+b.dataset.l, +b.dataset.l)
-      else if (b.dataset.net) this.add(NETS.find((n) => n.id === b.dataset.net)!.t)
+      else if (b.dataset.net) this.net(NETS.find((n) => n.id === b.dataset.net)!.t)
       else if (b.dataset.x) { const [i, j] = b.dataset.x.split('.'); this.add(CASES[+i].list[+j].t) }
     })
   }
   private get ta() { return this.el.querySelector('textarea')! }
   open() { this.el.querySelector<HTMLDetailsElement>('.memo')!.open = innerWidth > 900; this.fill(); setTimeout(() => { if (innerWidth > 900) this.ta.focus() }, 0) }
-  close() { clearTimeout(this.t); this.t = undefined; this.base = this.wrote = null; this.gone.clear(); this.el.hidden = true }
+  close() { clearTimeout(this.t); this.t = undefined; this.base = this.wrote = null; this.gone.clear(); this.notes.clear(); this.el.hidden = true }
   get typing() { return !!this.t }
   /** ce qui vient d'être tapé est appliqué tout de suite, et cette saisie est finie */
   flush() { if (this.t) { clearTimeout(this.t); this.t = undefined; this.typed() } if (this.base != null) {
@@ -59,6 +63,8 @@ export class Clavier {
       // ce que le texte vient d'effacer est gardé de côté : si la ligne revient (Ctrl+Z), sa fiche revient avec
       const have = new Set(this.at.doc.els.map((e) => e.id))
       for (const n of (JSON.parse(this.base) as { els: InkEl[] }).els) if (isStamp(n) && n.id && !have.has(n.id) && n.p?.name) this.gone.set(n.p.name.toLowerCase(), n)
+      const was = (JSON.parse(this.base) as { els: InkEl[] }).els
+      for (const c of was) if (isConn(c) && c.lm && !have.has(c.id)) { const k = ends2(was, c); if (k) this.notes.set(k, String(c.lm)) }
     }
     this.base = null
   }
@@ -91,9 +97,19 @@ export class Clavier {
     this.ta.setSelectionRange(a, b)
     this.ta.scrollTop = Math.max(0, (from - 3) * parseFloat(getComputedStyle(this.ta).lineHeight))
   }
-  /** ajoute un exemple à la fin, et le montre */
-  private add(text: string) {
+  /** un réseau tout prêt remplit un texte vide, ou remplace un autre réseau tout prêt resté intact ; mêlé à un vrai réseau, il en changerait les adresses */
+  private net(text: string) {
     this.flush()
+    const now = this.ta.value.trim(), same = NETS.some((n) => n.t.trim() === now)
+    if (now && !same) { this.at.E.toast('Ton texte décrit déjà un réseau, et celui-ci en changerait les adresses. Pour l\'essayer, commence un nouveau schéma.'); return }
+    if (same) { if (innerWidth > 900) this.write(0, this.ta.value.length, ''); else this.ta.value = ''; clearTimeout(this.t) }
+    this.add(text)
+  }
+  /** ajoute un exemple à la fin, et le montre */
+  private add(sample: string) {
+    this.flush()
+    const { text, renamed } = beside(this.ta.value, sample)
+    if (renamed.length) this.at.E.toast(renamed.map(([a, b]) => `${a} existe déjà avec d'autres réglages : dans l'exemple, il s'appelle ${b}.`).join(' '))
     const v = this.ta.value.trimEnd(), L = v.split('\n'), have = new Set(L.map((l) => l.trim())), pair = (a: string, b: string) => [a, b].map((s) => s.toLowerCase()).sort().join('|')
     // deux équipements déjà reliés ne reçoivent pas un second câble par mégarde
     const linked = new Map(parse(v).items.flatMap((it) => (it.k === 'eq' && it.b ? [[pair(it.a.n, it.b.n), it.line] as const] : [])))
@@ -154,6 +170,10 @@ export class Clavier {
     this.back()
     const { errors, fresh } = fromText(this.at.doc, E.kname, this.ta.value, this.was, this.owed)
     this.errors = errors
+    if (this.notes.size) {
+      const had = new Set((JSON.parse(this.base!) as { els: InkEl[] }).els.map((e) => e.id)), els = this.at.doc.els
+      for (const c of els) if (isConn(c) && !had.has(c.id) && !c.lm) { const s = this.notes.get(ends2(els, c)); if (s) c.lm = s }
+    }
     E.sel = []
     this.at.relabel()
     if (first) E.pushU(this.base!); else E.touch()

@@ -6,7 +6,7 @@
  * Il doit pouvoir se coller tel quel : une remarque a toujours sa propre ligne (IOS prend un « ! » en fin de commande
  * pour la suite de la commande). Recollée dans Trame (conf.ts), la config Cisco redonne le même équipement.
  */
-import { isHost, isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
+import { isHost, isLoop, isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, maskBits, maskOfBits, netOf } from './ip'
 import { logicalVlan } from './check'
 import { Graph, vlanNum, type Link } from './graph'
@@ -28,7 +28,7 @@ const ascii = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 /** nom d'hôte sans accent ni espace */
 export const hostName = (s: string) => ascii(s).trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'equipement'
 const portKey = (s?: string) => portName(s || '').toLowerCase()
-const isSvi = (f: Iface) => /^vlan\s*\d/i.test(f.name || ''), isLo = (f: Iface) => /^lo/i.test(f.name || '')
+const isSvi = (f: Iface) => /^vlan\s*\d/i.test(f.name || ''), isLo = (f: Iface) => isLoop(f.name)
 
 /** ce que les câbles disent des interfaces d'un équipement */
 export interface Wired { /** « vers SW1 Gi0/1 » */ desc: Map<Iface, string>; /** groupe LACP */ lag: Map<Iface, string>; /** trunk dit par le câble seul */ trunk: Set<Iface> }
@@ -108,7 +108,7 @@ function tagOf(g: Graph, e: InkEl, f: Iface, by?: Link): string {
   if ((!ipMask(f) && !f.dhcp) || /\.\d+$/.test(f.name || '')) return ''
   const l = by || g.linksOf(e).find((x) => g.portOf(x, e) === f || (!g.portOf(x, e) && e.ifs?.length === 1))
   if (!l?.trunk) return ''
-  const v = vlanNum(f.vlan) || g.vlan(e, f) || g.addrVlan(f.ip)
+  const v = vlanNum(f.vlan) || g.addrVlan(f.ip) || g.vlan(e, f)
   return v === nativeOf(g.portOf(l, g.other(l, e))) ? '' : v
 }
 
@@ -235,6 +235,7 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
     L.push(`Rename-Computer -NewName "${host}"`)
     // une carte écrite à part de ses câbles (« Hyper-V (LAN) », équipe de cartes) sort par la première carte en trunk
     const wires = g.linksOf(e).filter((l) => l.trunk && !ipMask(g.portOf(l, e) || {} as Iface))
+    const virtual = ifs.filter((f) => ipMask(f) || f.dhcp).length > 1
     ifs.forEach((f, i) => {
       const a = ipMask(f), alias = clean(f.name || (i ? 'Ethernet ' + (i + 1) : 'Ethernet')).replace(/["`$]/g, ''), d = dnsList(f.dns).filter((x) => ipNum(x) != null), R = routeOn(f), on = ` -InterfaceAlias "${alias}"`
       if (!a && !f.dhcp && !d.length && !f.off && !R.length) return
@@ -242,9 +243,10 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
       if (!f.name) L.push('# nom de la carte à vérifier : Get-NetAdapter')
       if (f.mac) L.push('# adresse MAC notée sur le schéma : ' + clean(f.mac))
       // une adresse au bout d'un trunk part dans son VLAN, sinon la machine n'est pas joignable
+      const vnic = /^(?:vethernet|hyper-?v)\s*\((.+)\)$/i.exec(alias)?.[1] || ''
       const team = f.lag || w.lag.has(f), v = tagOf(g, e, f, g.linksOf(e).find((l) => g.portOf(l, e) === f) || (wires.length ? wires[0] : undefined))
       if (team) L.push('# côté switch, ce câble fait partie d\'un agrégat LACP : créer la même équipe ici (New-NetLbfoTeam, mode Lacp)')
-      if (v && e.k === 'vm') L.push(`# le port du switch est un trunk : l'adresse de l'hôte est dans le VLAN ${v}, sur le commutateur virtuel`, `Set-VMNetworkAdapterVlan -ManagementOS -Access -VlanId ${v}`)
+      if (v && e.k === 'vm') L.push(`# le port du switch est un trunk : l'adresse de l'hôte est dans le VLAN ${v}, sur le commutateur virtuel`, ...(virtual && !vnic ? ['# plusieurs cartes virtuelles : ajouter -VMNetworkAdapterName et le nom de celle-ci (Get-VMNetworkAdapter -ManagementOS)'] : []), `Set-VMNetworkAdapterVlan -ManagementOS${vnic ? ` -VMNetworkAdapterName "${vnic}"` : ''} -Access -VlanId ${v}`)
       else if (v) L.push(`# le port du switch est un trunk : cette adresse est dans le VLAN ${v}. Si la carte refuse, mettre le VLAN natif du port en ${v}`, `Set-NetAdapter -Name "${alias}" -VlanID ${v} -Confirm:$false`)
       if (f.dhcp) { L.push(`Set-NetIPInterface${on} -Dhcp Enabled`); if (!d.length) L.push(`Set-DnsClientServerAddress${on} -ResetServerAddresses`) } else if (a) {
         if (!a.sure) L.push('# masque à préciser')

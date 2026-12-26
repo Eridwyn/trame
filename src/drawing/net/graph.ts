@@ -91,7 +91,11 @@ export class Graph {
   }
   /** VLAN d'une machine (ou d'une de ses cartes) : celui de son port, celui de sa carte, sinon celui de sa zone (vide : on ne sait pas) */
   vlan(n: InkEl, f?: Iface): string {
-    return this.portVlan(n, f) || (f ? [f] : n.ifs || []).map((x) => (x.trunk ? '' : vlanNum(x.vlan))).find(Boolean) || this.zoneVlan(this.zone(n))
+    // au bout d'un trunk, une carte qui a une adresse est dans le VLAN de ce réseau, pas dans celui d'une autre carte ni de la zone
+    // une adresse écrite sur un pont ou un agrégat sort par le câble qui mène à son VLAN
+    const L = this.linksOf(n).filter(carriesData), mine = f?.ip ? L.filter((l) => this.portOf(l, n) === f) : [], v = f?.ip && !vlanNum(f.vlan) && !isSwitch(n) ? this.addrVlan(f.ip) : ''
+    const tag = v && (mine.length ? mine.some((l) => l.trunk) : L.length > 1 && L.some((l) => { const o = this.other(l, n); return l.trunk || (isSwitch(o) && vlanNum(this.portOf(l, o)?.vlan) === v) }))
+    return tag ? v : this.portVlan(n, f) || (f ? [f] : n.ifs || []).map((x) => (x.trunk ? '' : vlanNum(x.vlan))).find(Boolean) || this.zoneVlan(this.zone(n))
   }
   /** port éteint à un bout du câble */
   dead = (l: Link) => ([[l.a, l.fa], [l.b, l.fb]] as const).find(([, f]) => f?.off)

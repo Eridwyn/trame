@@ -2,7 +2,7 @@
  * Un schéma vu hors de l'outil (note, page web, PDF) : ce qui n'est pas gardé est retiré du dessin lui-même
  * avant de le redessiner, jamais caché par-dessus.
  */
-import { isConn, isStamp, isSwitch, shownIn, type InkDoc, type InkEl } from './types'
+import { isConn, isStamp, isSwitch, isVirtual, shownIn, type InkDoc, type InkEl } from './types'
 import { lookFull } from './types'
 import { endLabel, stampLabel } from './label'
 import type { Keep } from './fiche'
@@ -40,7 +40,7 @@ export function reduce(doc: InkDoc, k: Keep, pdef: string[]): boolean {
     if (!k.ip) delete n.routes
     if (!k.port) delete n.ssid
     // l'interface d'administration d'un switch ne sert plus à rien sans adresse
-    if (!k.ip && isSwitch(n)) n.ifs = (n.ifs || []).filter((f) => !/^(vlan|lo)/i.test(f.name || ''))
+    if (!k.ip && isSwitch(n)) n.ifs = (n.ifs || []).filter((f) => !isVirtual(f.name || ''))
     if (own) { const lb = stampLabel(n.p || {}, n.ifs || [], n.pv || pdef); if (lb) n.lb = lb; else delete n.lb } else if (!k.ip && n.lb) n.lb = noAddress(n.lb)
   }
   for (const e of doc.els) {

@@ -4,7 +4,7 @@
  * Une carte ne sert qu'une fois : ses cartes physiques sont d'abord réunies (agrégat LACP), puis chaque pont en reçoit une.
  * Une adresse posée sur un pont ou un agrégat au bout d'un trunk part avec l'étiquette de son VLAN, comme sur une carte.
  */
-import { isHost, type Iface, type InkEl } from './types'
+import { isHost, isLoop, type Iface, type InkEl } from './types'
 import { ipNum } from './ip'
 import type { Graph, Link } from './graph'
 import { vlanNum } from './graph'
@@ -37,17 +37,29 @@ export function linuxInterfaces({ g, e, w, pve, about, tag, address }: LinuxHost
   const cabled = ifs.filter((f) => linkOf(f)), loose = ifs.find((f) => !f.name && addressed(f) && !cabled.includes(f) && cabled.length > 0 && (pve || cabled.some((x) => w.lag.has(x))))
   const label = new Map(ifs.map((f, i) => [f, f === loose ? (pve ? 'vmbr0' : 'bond0') : raw(f) || (pve ? 'eno' + (i + 1) : 'eth' + i)]))
   const nameOf = (f: Iface) => label.get(f)!, subs = ifs.filter((f) => SUB.test(nameOf(f)))
-  const cards = ifs.filter((f) => !subs.includes(f) && !isBridge(nameOf(f)) && !isBond(nameOf(f)) && !/^lo/i.test(nameOf(f)))
+  const cards = ifs.filter((f) => !subs.includes(f) && !isBridge(nameOf(f)) && !isBond(nameOf(f)) && !isLoop(nameOf(f)))
 
   const { ups, bonds } = uplinks(cards, ifs.filter((f) => isBond(nameOf(f))))
   const bridges = bridgesOf()
 
+  /** ce câble mène-t-il à ce VLAN ? 2 : port d'accès de ce VLAN ; 1 : trunk qui le laisse passer */
+  function reach(l: Link | undefined, v: string): 0 | 1 | 2 {
+    if (!l) return 0
+    if (l.trunk) return g.carries(l, v) ? 1 : 0
+    return vlanNum(g.portOf(l, g.other(l, e))?.vlan) === v ? 2 : 0
+  }
   /** cartes réunies par groupe LACP, puis cartes seules */
   function uplinks(all: Iface[], named: Iface[]) {
     const groups = new Map<string, Iface[]>(), o: Up[] = []
     for (const f of all) { const G = w.lag.get(f); if (G) groups.set(G, [...(groups.get(G) || []), f]) }
     const free = [...named], used = new Set(named.map(nameOf)), next = () => { let i = 0; while (used.has('bond' + i)) i++; used.add('bond' + i); return 'bond' + i }
-    for (const list of groups.values()) { const bond = free.shift(); o.push({ name: bond ? nameOf(bond) : next(), cards: list, link: linkOf(list[0]), bond, lacp: true }) }
+    // « bond0 » va au groupe dont les câbles portent son VLAN ; à défaut, au premier qui n'a pas déjà son adresse
+    const G = [...groups.values()], mate = new Map<Iface[], Iface>(), vb = (b: Iface) => { const kid = subs.find((s) => nameOf(s).replace(SUB, '') === nameOf(b)); return SUB.exec(kid ? nameOf(kid) : '')?.[1] || vlanNum(b.vlan) || g.addrVlan(b.ip) }
+    for (const b of [...named].sort((p, q) => +!vb(p) - +!vb(q))) {
+      const v = vb(b), L = G.filter((x) => !mate.has(x) && !(addressed(b) && x.some(addressed))), list = (v && (L.find((x) => reach(linkOf(x[0]), v) === 2) || L.find((x) => reach(linkOf(x[0]), v)))) || L[0] || G.find((x) => !mate.has(x))
+      if (list) mate.set(list, b)
+    }
+    for (const list of G) { const bond = mate.get(list); if (bond) free.splice(free.indexOf(bond), 1); o.push({ name: bond ? nameOf(bond) : next(), cards: list, link: linkOf(list[0]), bond, lacp: true }) }
     const alone = all.filter((f) => !w.lag.has(f))
     // « bond0 » écrit sans agrégat sur les câbles : il réunit les cartes sans adresse
     const spare = alone.filter((f) => !addressed(f))
@@ -70,9 +82,9 @@ export function linuxInterfaces({ g, e, w, pve, about, tag, address }: LinuxHost
     const vlanOf = (b: Bridge) => { const kid = subs.find((s) => nameOf(s).replace(SUB, '') === b.name); return SUB.exec(kid ? nameOf(kid) : '')?.[1] || g.addrVlan(b.f?.ip) }
     // ceux dont on connaît le VLAN choisissent d'abord
     for (const b of [...o].sort((p, q) => +!vlanOf(p) - +!vlanOf(q))) if (!b.up && !(b.f && linkOf(b.f))) {
-      const v = vlanOf(b), port = (u: Up) => u.link && g.portOf(u.link, g.other(u.link, e))
+      const v = vlanOf(b)
       const free = ups.filter((u) => !busy(u))
-      b.up = (v && (free.find((u) => u.link && !u.link.trunk && vlanNum(port(u)?.vlan) === v) || free.find((u) => u.link?.trunk && g.carries(u.link, v)))) || free.find((u) => u.link) || free[0]
+      b.up = (v && (free.find((u) => reach(u.link, v) === 2) || free.find((u) => reach(u.link, v)))) || free.find((u) => u.link) || free[0]
       if (b.up) b.up.used = true
     }
     // une carte en trunk dans aucun pont : les machines virtuelles n'auraient pas leurs VLAN
@@ -94,6 +106,9 @@ export function linuxInterfaces({ g, e, w, pve, about, tag, address }: LinuxHost
     if (v) { L.push(''); if (!off) L.push(`auto ${name}.${v}`) }
     L.push(...A, ...(v ? (isBridge(name) ? [] : ['    vlan-raw-device ' + name]) : body))
   }
+  /** d'autres adresses notées sur les cartes d'un même agrégat : aucune ne se perd */
+  const more = (name: string, u: Up | undefined, but?: Iface) => { for (const x of u?.cards || []) if (x !== but && addressed(x)) { const t = tag(x, u!.link), n = t ? name + '.' + t : name; L.push('', '# ' + (about(x) || nameOf(x)), ...(t ? ['auto ' + n] : []), ...address(x, n), ...(t && !isBridge(name) ? ['    vlan-raw-device ' + name] : [])) } }
+  for (const f of ifs) if (isLoop(nameOf(f)) && !subs.includes(f) && addressed(f)) L.push('', '# ' + (about(f) || nameOf(f)), ...address(f, 'lo'))
   const under = (f: Iface) => bridges.find((b) => b.up?.cards.includes(f)) || bonds.find((u) => u.cards.includes(f))
   for (const f of cards) {
     head(f, nameOf(f))
@@ -104,12 +119,14 @@ export function linuxInterfaces({ g, e, w, pve, about, tag, address }: LinuxHost
     const f = u.bond || u.cards.find(addressed), inBridge = bridges.some((b) => b.up === u)
     head(u.bond, u.name)
     put(u.name, inBridge ? undefined : f, inBridge || !f ? '' : tag(f, u.link), ['    bond-slaves ' + (u.cards.map(nameOf).join(' ') || 'none'), '    bond-miimon 100', '    bond-mode ' + (u.lacp ? '802.3ad' : 'active-backup')])
+    if (!inBridge) more(u.name, u, f)
   }
   for (const b of bridges) {
     const l = b.up?.link || (b.f && linkOf(b.f)), kids = subs.some((s) => nameOf(s).replace(SUB, '') === b.name), v = b.f ? tag(b.f, l) : ''
     if (b.f && !cards.includes(b.f)) head(b.f, b.name); else L.push('')
     if (!b.up) L.push('# carte physique à compléter dans bridge-ports')
     put(b.name, b.f, v, ['    bridge-ports ' + (b.up?.name || 'none'), '    bridge-stp off', '    bridge-fd 0', ...(kids || v || l?.trunk || b.f?.trunk ? ['    bridge-vlan-aware yes', '    bridge-vids 2-4094'] : [])], !!b.f?.off)
+    more(b.name, b.up, b.f)
   }
   for (const s of subs) {
     const n = nameOf(s), base = n.replace(SUB, '')

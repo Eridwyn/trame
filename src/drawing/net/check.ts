@@ -8,7 +8,7 @@
  * Par liaison : les équipements qui se « voient » (câble direct, ou à travers des switchs dans le même VLAN)
  * doivent être dans le même sous-réseau ; VLAN différents ou trunk d'un côté / accès de l'autre.
  */
-import { isConn, isHost, isStamp, isSwitch, L2, ROUTERS, type Iface, type InkDoc, type InkEl } from './types'
+import { isConn, isHost, isLoop, isStamp, isSwitch, L2, ROUTERS, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, maskBits, netOf, bcOf, cidr } from './ip'
 import { BEHIND, Graph, carriesData } from './graph'
 import { VR_NAME, allVlans, dnsList, groupOf, nativeOf, netParse, routesOf, vipsOf, vlanClean } from './extra'
@@ -82,7 +82,7 @@ export interface Finding { at: InkEl; code: string; msg: string; f?: Iface; z?: 
 type Add = (e: InkEl, m: string, code?: string, x?: Partial<Finding>) => void
 /** un routeur a une interface par réseau ; passerelles de secours ; routes */
 function checkRouter(e: InkEl, SS: InkEl[], g0: Graph, allIps: Set<number>, nm: (e: InkEl) => string, add: Add) {
-  const F = (e.ifs || []).filter((f) => ipNum(f.ip) != null && !/^lo/i.test(f.name || ''))
+  const F = (e.ifs || []).filter((f) => ipNum(f.ip) != null && !isLoop(f.name))
   F.forEach((f, i) => {
     const a = ipNum(f.ip)!, b = maskBits(f.mask), q = b == null ? undefined : F.slice(0, i).find((x) => { const c = maskBits(x.mask); return c != null && ipNum(x.ip) !== a && netOf(ipNum(x.ip)!, Math.min(b, c)) === netOf(a, Math.min(b, c)) })
     if (q) add(e, `${q.name || q.ip} et ${f.name || f.ip} sont dans le même réseau (${cidr(a, b!)})`, 'net-twice', { f })
