@@ -189,6 +189,31 @@ try {
   await A.keyboard.press('Backspace'); await A.keyboard.type('X')
   r = await relue(A, tete)
   ok(r[0].startsWith('dessin') && r.at(-1) === 'FiX', `Retour arrière après la synchro : le schéma reste, on écrit là où on était (${r[0]} … ${r.at(-1)})`)
+  // ---- deux endroits changés sur PC 2 (la légende du schéma du haut et la dernière ligne), le curseur de PC 1 entre les deux
+  await envoyer(A, B)
+  await A.bringToFront(); await A.locator('.ProseMirror > p', { hasText: 'ligne 25' }).click(); await A.keyboard.press('End')
+  const modifB = (legende, bas) => B.evaluate(({ tete, legende, bas }) => {
+    const t = window.trame, d = structuredClone(t.store.get(tete).doc)
+    d.content.find((n) => n.type === 'drawing').attrs.caption = legende
+    d.content.push({ type: 'paragraph', content: [{ type: 'text', text: bas }] })
+    t.store.update(tete, { doc: d })
+  }, { tete, legende, bas })
+  await modifB('Baie', 'ajout en bas')
+  await B.waitForTimeout(800); await syncAndWait(B); await load(A, await dump(B)); await syncAndWait(A)
+  ok((await A.textContent('.ProseMirror')).includes('ajout en bas'), 'deux endroits changés ailleurs : ils arrivent')
+  await A.keyboard.press('Backspace'); await A.keyboard.press('Backspace'); await A.keyboard.type('X')
+  r = await relue(A, tete)
+  ok(r[0].startsWith('dessin') && r.includes('ligne X'), `le curseur est resté sur sa ligne, le schéma aussi (${r[0]})`)
+
+  // ---- curseur dans une légende pendant que la note est rechargée : on continue de l'écrire
+  await envoyer(A, B)
+  await A.bringToFront(); await A.locator('.tr-cap').first().click(); await A.keyboard.press('End')
+  await B.evaluate((x) => { const t = window.trame, d = structuredClone(t.store.get(x).doc); d.content.push({ type: 'paragraph', content: [{ type: 'text', text: 'encore' }] }); t.store.update(x, { doc: d }) }, tete)
+  await B.waitForTimeout(800); await syncAndWait(B); await load(A, await dump(B)); await syncAndWait(A)
+  ok((await A.textContent('.ProseMirror')).includes('encore'), 'curseur dans une légende : la modif de PC 2 arrive')
+  await A.keyboard.type(' nord'); await A.keyboard.press('Enter'); await A.waitForTimeout(400)
+  const legende = await A.evaluate((x) => window.trame.store.get(x).doc.content.find((n) => n.type === 'drawing').attrs.caption, tete)
+  ok(legende === 'Baie nord', `et la suite de la légende n'est pas perdue (${legende})`)
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) {
   console.error(e); console.error(errors); process.exitCode = 1

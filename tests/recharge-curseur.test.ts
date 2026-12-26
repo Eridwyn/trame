@@ -26,6 +26,26 @@ describe('curseur après une recharge de la note', () => {
     loadDoc(editor, note(...content), true)
     expect(where()).toBe(veut)
   })
+  const lignes = (n: number, change: Record<number, string> = {}) => Array.from({ length: n }, (_, i) => P(change[i] ?? 'note ' + i))
+  it.each([
+    ['schéma du haut modifié et ligne ajoutée en bas', [D('b'), ...lignes(20), P('ajout')], 'note 1§2'],
+    ['lignes changées au-dessus et au-dessous', [D(), ...lignes(20, { 2: 'note 2 ajout', 18: 'autre' })], 'note 1§2'],
+    ['et sa propre ligne changée aussi', [D('b'), ...lignes(20, { 2: 'x', 12: 'note 12 ajout', 18: 'y' })], 'note 1§2 ajout'],
+    ['lignes ajoutées avant, retirées après', [P('neuf'), D(), P('neuf'), ...lignes(15)], 'note 1§2'],
+  ])('deux endroits changés, %s : il reste au même mot', (_, content, veut) => {
+    make(D(), ...lignes(20))
+    let at = 0
+    editor.state.doc.descendants((n, pos) => { if (n.text === 'note 12') at = pos + 6 })
+    editor.commands.setTextSelection(at)
+    loadDoc(editor, note(...content), true)
+    expect(where()).toBe(veut)
+  })
+  it('dans une case de tableau, deux cases changées autour : il reste dans la sienne', () => {
+    const T = (...rows: string[][]): JSONContent => ({ type: 'table', content: rows.map((r) => ({ type: 'tableRow', content: r.map((c) => ({ type: 'tableCell', content: [P(c)] })) })) })
+    make(P('un'), T(['a', 'b'], ['centre', 'd'], ['e', 'f'])); after('cen')
+    loadDoc(editor, note(P('un'), T(['a', 'B2'], ['centre', 'd'], ['e', 'F2']), P('bas')), true)
+    expect(where()).toBe('cen§tre')
+  })
   it('sa ligne retirée ailleurs : le schéma du haut n’est pas sélectionné', () => {
     make(D(), P('un'), P('Fin')); after('Fi')
     loadDoc(editor, note(D(), P('un')), true)
