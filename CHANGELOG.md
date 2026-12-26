@@ -50,7 +50,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Ctrl+A dans la légende d'une image choisit la légende, et plus toute la note.
 - Sur téléphone, « effacer » juste sous un schéma ou une image le sélectionne d'abord, au lieu de le supprimer d'un coup.
 - Changer de note pendant que tu écris une légende (Alt+←, bouton « précédent » de la souris) ne copie plus cette légende sur une image de l'autre note, et ce que tu as tapé est gardé.
-- Quand une synchro met à jour la note ouverte, ton curseur reste où tu écrivais. Avant, un schéma en tête de note se retrouvait sélectionné hors de l'écran, et un Retour arrière l'effaçait.
+- Quand une synchro met à jour la note ouverte, ton curseur reste où tu écrivais, dans le texte comme dans une légende. Avant, un schéma en tête de note se retrouvait sélectionné hors de l'écran, et un Retour arrière l'effaçait.
 - Après le bouton « Modifier » d'un schéma, tu écris sous ce schéma, et plus en haut de la note.
 - Au clavier, « dhcp » écrit sur un routeur n'efface plus l'adresse de son réseau local, et une ligne recopiée puis corrigée ne vide plus celle d'origine.
 - Un exemple ajouté à ton texte ne change plus un équipement du même nom : il en prend un autre, et Trame te le dit.
@@ -64,6 +64,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Un serveur relié à deux switchs par deux agrégats les garde séparés : régler l'un ne touche plus l'autre. Deux agrégats sans numéro vers le même switch donnent un conseil.
 - « BOX », « Livebox » ou « Modem » écrits au clavier posent une box, et « BOX dhcp > Internet » ne lui fait plus perdre son adresse locale.
 - Trame signale aussi un trunk qui oublie le VLAN d'une carte étiquetée (« vmbr0.50 »), et un second switch de niveau 3 qui ne pourrait pas prendre le relais.
+- « fibre » ou « lacp » entre deux switchs garde le trunk, et le port d'une box, d'un routeur ou d'un NAS prend le VLAN de son réseau : la configuration fait ce que dit « A joint B ? ».
+- Mettre un port de trunk en « VLAN 10 » se voit tout de suite dans « Vérifier », et le VLAN natif réglé sur un câble vaut aussi pour le routeur.
+- Trame signale un routeur sans passerelle derrière une box, un trunk qui oublie le VLAN d'administration ou celui du Wi-Fi, et un câble oublié dans un réseau sans VLAN.
+- « type l3 » écrit après les adresses d'un switch les met bien sur ses interfaces de VLAN, et « Relier » ne prend plus un port d'agrégat pour un routeur.
 - Une configuration générée reste un point de départ : relis-la avant de l'envoyer. Le routage dynamique, le NAT, les ACL et le Spanning Tree ne sont ni écrits ni simulés.
 
 ## 0.3.16
