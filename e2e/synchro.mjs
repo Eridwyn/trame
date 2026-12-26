@@ -173,6 +173,22 @@ try {
   ok(await A.waitForSelector('#toast.on:has-text("ajoutée à la fin")', { timeout: 3000 }).then(() => true), 'schéma supprimé ailleurs : c’est dit')
   r = await relue(A, sid)
   ok(r.join() === 'Intro (ajout de B),dessin:3', `schéma supprimé ailleurs : « Terminer » le garde dans la note (${r.join()})`)
+  // ---- la note commence par un schéma, le curseur est tout en bas : après la synchro il y reste, et le schéma n'est pas
+  // sélectionné hors de l'écran (la touche d'effacement suivante le supprimait sur les deux appareils)
+  await A.evaluate(({ sid }) => {
+    const t = window.trame, d = t.store.get(sid).doc.content.find((n) => n.type === 'drawing'), P = (x) => ({ type: 'paragraph', content: [{ type: 'text', text: x }] })
+    t.open(t.store.create('Général', 'Schéma en tête', { type: 'doc', content: [d, ...Array.from({ length: 40 }, (_, i) => P('ligne ' + i)), P('Fin')] }).id)
+  }, { sid })
+  const tete = await A.evaluate(() => window.trame.current.id)
+  await envoyer(A, B)
+  await B.bringToFront(); await B.evaluate((x) => window.trame.open(x), tete); await B.waitForTimeout(300)
+  await B.locator('.ProseMirror > p').nth(3).click(); await B.keyboard.press('End'); await B.keyboard.type(' (B)'); await B.waitForTimeout(800); await syncAndWait(B)
+  await A.bringToFront(); await A.locator('.ProseMirror > p').last().click(); await A.keyboard.press('End')
+  await load(A, await dump(B)); await syncAndWait(A)
+  ok((await A.textContent('.ProseMirror')).includes('ligne 3 (B)'), 'note qui commence par un schéma, curseur en bas : la modif de PC 2 arrive')
+  await A.keyboard.press('Backspace'); await A.keyboard.type('X')
+  r = await relue(A, tete)
+  ok(r[0].startsWith('dessin') && r.at(-1) === 'FiX', `Retour arrière après la synchro : le schéma reste, on écrit là où on était (${r[0]} … ${r.at(-1)})`)
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) {
   console.error(e); console.error(errors); process.exitCode = 1

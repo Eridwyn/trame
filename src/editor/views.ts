@@ -12,6 +12,10 @@ import { drawingPlacer } from './place-drawing'
 
 type Props = NodeViewRendererProps
 
+let typedCaption: (() => void) | null = null
+/** Légende en cours de frappe : écrite dans la note tout de suite, sans attendre que le curseur en sorte. */
+export const commitCaption = () => typedCaption?.()
+
 function setAttrs(p: Props, attrs: Record<string, unknown>) {
   const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
   if (pos == null) return
@@ -103,10 +107,13 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
     fold.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setAttrs(p, { folded: true }) })
     bar.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setAttrs(p, { folded: false }) })
 
-    cap.addEventListener('blur', () => {
-      const t = cap.textContent?.trim() || null
-      if (t !== node.attrs.caption) setAttrs(p, { caption: t })
-    })
+    const writeCaption = () => {
+      const t = cap.textContent?.trim() || null, pos = typeof p.getPos === 'function' ? p.getPos() : undefined
+      // un seul attribut changé : l'image reste sélectionnée, et le curseur dans la légende
+      if (pos != null && t !== (node.attrs.caption || null)) p.editor.view.dispatch(p.editor.state.tr.setNodeAttribute(pos, 'caption', t))
+    }
+    cap.addEventListener('focus', () => { typedCaption = writeCaption })
+    cap.addEventListener('blur', () => { writeCaption(); if (typedCaption === writeCaption) typedCaption = null })
     cap.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); cap.blur() }
       // Ctrl+A choisit la légende, pas toute la note (que la lettre suivante remplacerait)
@@ -170,7 +177,7 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       deselectNode: () => dom.classList.remove('sel'),
       stopEvent: (e) => cap.contains(e.target as Node) || e.target === handle || e.target === fold || e.target === bar || !!(e.target as HTMLElement).closest?.('.tr-net'),
       ignoreMutation: () => true,
-      destroy: () => { forget(dom); tools?.destroy() },
+      destroy: () => { if (typedCaption === writeCaption) typedCaption = null; forget(dom); tools?.destroy() },
     }
   }
 }
