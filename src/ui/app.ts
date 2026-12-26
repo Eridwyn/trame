@@ -406,7 +406,8 @@ export class App {
     ctx.toast = toast
     ctx.ask = (title, value) => dialog({ title: 'Nouvelle variable', body: title, input: value, ok: 'Créer la variable' })
     ctx.openAI = () => openAI(this)
-    ctx.focusEditor = () => { if (this.current) this.editor.commands.focus(null, { scrollIntoView: false }) }
+    // tout de suite : la commande de l'éditeur attend l'image suivante, et les lettres tapées entre-temps se perdraient
+    ctx.focusEditor = () => { if (this.current) this.editor.view.focus() }
     ctx.readOnly = () => this.store.readOnly
     ctx.codeToCommand = null
     const syncCodeCmd = () => {

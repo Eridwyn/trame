@@ -333,6 +333,17 @@ try {
     await page.keyboard.type('Y')
     ok(await suite() === 'Avant | drawing | YXsuite', `${quoi} refermé par « Annuler », puis on écrit : toujours là (${await suite()})`)
   }
+  // appareil lent (l'image suivante se fait attendre) : les premières lettres tapées se perdaient
+  await noteNeuve()
+  await page.keyboard.press('Alt+d')
+  await (await ouvert()).click('#inkMode [data-m=c]')
+  await tracer(400, 300)
+  await page.evaluate(() => { const r = window.requestAnimationFrame.bind(window); window.__raf = window.requestAnimationFrame; window.requestAnimationFrame = (f) => setTimeout(() => r(f), 400) })
+  await terminer()
+  await page.keyboard.type('suite')
+  await page.waitForTimeout(600) // les images en retard passent avant la suite
+  await page.evaluate(() => { window.requestAnimationFrame = window.__raf })
+  ok(await suite() === 'Avant | drawing | suite', `appareil lent : ce qu’on tape dès la fermeture n’est pas perdu (${await suite()})`)
   await noteNeuve()
   await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 200; c.getContext('2d').fillRect(20, 20, 90, 90); window.trame.editor.commands.insertContent({ type: 'image', attrs: { src: c.toDataURL('image/png') } }) })
   await page.locator('.tr-image img').first().dblclick()
