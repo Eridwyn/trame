@@ -105,6 +105,74 @@ try {
   await B.click('.editor'); await B.keyboard.press('Control+End'); await B.keyboard.type(' fin'); await B.waitForTimeout(800)
   ok(await B.evaluate(() => window.trame.sync.closeSync()) === 'envoye', 'fermeture après une modif : la modif part')
   ok(await B.evaluate(() => window.trame.sync.closeSync()) === 'a-jour', 'puis plus rien à envoyer')
+
+  // ---- schéma ouvert sur PC 1 pendant que la même note change sur PC 2 : « Terminer » le jetait sans rien dire
+  const cadre = async () => {
+    await A.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
+    const f = A.frames().find((x) => /legacy\/dessin\.html/.test(x.url()))
+    await f.waitForSelector('#inkOv.open'); await A.waitForTimeout(400)
+    return f
+  }
+  const terminer = async (f) => { await f.click('#inkOv [data-a="done"]'); await A.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached' }); await A.waitForTimeout(400) }
+  const tracer = async (x, y) => { await A.keyboard.press('r'); await A.mouse.move(x, y); await A.mouse.down(); await A.mouse.move(x + 180, y + 120, { steps: 8 }); await A.mouse.up(); await A.waitForTimeout(300) }
+  /** la note relue de la base : ses textes, et le nombre de traits de chaque dessin */
+  const relue = (p, id) => p.evaluate(async (x) => {
+    const t = window.trame; t.commitEditor(); await t.store.flush(); await t.store.load()
+    return t.store.get(x).doc.content.filter((n) => n.type !== 'paragraph' || n.content).map((n) => {
+      if (n.type !== 'drawing') return n.type === 'paragraph' ? n.content.map((c) => c.text).join('') : n.type
+      const xml = new DOMParser().parseFromString(decodeURIComponent(n.attrs.src.slice(n.attrs.src.indexOf(',') + 1)), 'image/svg+xml')
+      return 'dessin:' + JSON.parse(xml.querySelector('metadata').textContent).els.length
+    })
+  }, id)
+  const envoyer = async (de, a) => { await de.waitForTimeout(800); await syncAndWait(de); await load(a, await dump(de)); await syncAndWait(a) }
+  await A.bringToFront()
+  await syncAndWait(A)
+  await A.click('#newNote'); await A.fill('#title', 'Schéma partagé'); await A.click('.ProseMirror'); await A.keyboard.type('Intro'); await A.keyboard.press('Enter')
+  await A.keyboard.press('Alt+d')
+  let f = await cadre()
+  await tracer(400, 300)
+  await terminer(f)
+  // une ligne vide sous le schéma, et une autre ajoutée avant lui : l'éditeur les confond au retour de la synchro et
+  // recrée le bloc du schéma, qui perdait sa place
+  await A.evaluate(() => { const e = window.trame.editor; e.commands.insertContentAt(e.state.doc.content.size, { type: 'paragraph' }) })
+  const sid = await A.evaluate(() => window.trame.current.id)
+  ok((await relue(A, sid)).join() === 'Intro,dessin:1', 'schéma dans la note sur PC 1')
+  await envoyer(A, B)
+  await B.bringToFront()
+  await B.evaluate((x) => window.trame.open(x), sid)
+  await B.waitForSelector('.ProseMirror .tr-drawing')
+
+  // un paragraphe ajouté avant
+  await A.bringToFront()
+  await A.evaluate((x) => window.trame.open(x), sid) // note relue, comme au quotidien
+  await A.waitForTimeout(300)
+  await A.locator('.tr-drawing img').first().dblclick()
+  f = await cadre()
+  await tracer(650, 420)
+  await B.bringToFront()
+  await B.click('.ProseMirror p >> nth=0'); await B.keyboard.press('End'); await B.keyboard.type(' (ajout de B)'); await B.keyboard.press('Enter')
+  await envoyer(B, A)
+  await A.bringToFront()
+  ok(await f.evaluate(() => window.TrameInk.pending()) && (await A.textContent('.ProseMirror')).includes('ajout de B'), 'la modif de PC 2 est arrivée sous le schéma encore ouvert')
+  await terminer(f)
+  let r = await relue(A, sid)
+  ok(r.join() === 'Intro (ajout de B),dessin:2', `paragraphe ajouté ailleurs : « Terminer » garde le schéma et l’ajout (${r.join()})`)
+
+  // le schéma supprimé
+  await envoyer(A, B)
+  await A.bringToFront()
+  await A.locator('.tr-drawing img').first().dblclick()
+  f = await cadre()
+  await tracer(420, 480)
+  await B.bringToFront()
+  await B.evaluate(() => { const e = window.trame.editor; let d = null; e.state.doc.descendants((n, p) => { if (n.type.name === 'drawing') d = { from: p, to: p + n.nodeSize } }); e.commands.deleteRange(d) })
+  await envoyer(B, A)
+  await A.bringToFront()
+  ok(!(await A.$('.ProseMirror .tr-drawing')), 'schéma supprimé sur PC 2, encore ouvert sur PC 1')
+  await terminer(f)
+  ok(await A.waitForSelector('#toast.on:has-text("ajoutée à la fin")', { timeout: 3000 }).then(() => true), 'schéma supprimé ailleurs : c’est dit')
+  r = await relue(A, sid)
+  ok(r.join() === 'Intro (ajout de B),dessin:3', `schéma supprimé ailleurs : « Terminer » le garde dans la note (${r.join()})`)
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) {
   console.error(e); console.error(errors); process.exitCode = 1

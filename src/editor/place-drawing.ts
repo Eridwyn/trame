@@ -1,0 +1,86 @@
+/**
+ * Mise en place d'un dessin dans la note au « Terminer ». La note a pu changer pendant que le dessin était ouvert
+ * (synchro, autre fenêtre) : le dessin est retrouvé par son contenu de départ, jamais par sa seule position, et il
+ * n'est jamais abandonné sans rien dire.
+ */
+import type { Editor } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import { NodeSelection } from '@tiptap/pm/state'
+import { storedForm } from '../store/externalize'
+import { ctx } from './context'
+import { insertPlanAfter } from './plan'
+
+interface Found { pos: number; src: string }
+
+function drawingsIn(doc: PMNode): Found[] {
+  const out: Found[] = []
+  doc.descendants((n, pos) => {
+    if ((n.type.name === 'drawing' || n.type.name === 'image') && typeof n.attrs.src === 'string') out.push({ pos, src: n.attrs.src })
+    return true
+  })
+  return out
+}
+const nearest = (l: Found[], pos: number) => l.reduce<Found | null>((a, b) => (a && Math.abs(a.pos - pos) <= Math.abs(b.pos - pos) ? a : b), null)
+
+/** Ce dessin est-il dans le document ? */
+export const hasDrawing = (doc: PMNode, src: string) => drawingsIn(doc).some((f) => f.src === src)
+
+/** Nouveau dessin à l'endroit du curseur, puis son tableau d'adressage dessous. */
+export function insertNewDrawing(editor: Editor, src: string, plan: string | null) {
+  const { selection } = editor.state
+  // un bloc sélectionné (image, autre dessin) n'est pas remplacé : une note rechargée par la synchro sélectionne toute
+  // seule son premier bloc
+  if (selection instanceof NodeSelection) editor.chain().insertContentAt(selection.to, { type: 'drawing', attrs: { src } }).focus().run()
+  else editor.chain().focus().insertDrawing(src).run()
+  if (!plan) return
+  // le dessin qui vient d'être inséré est sélectionné : insérer le tableau « au curseur » le remplacerait
+  const at = nearest(drawingsIn(editor.state.doc).filter((f) => f.src === src), editor.state.selection.from)
+  if (at) insertPlanAfter(editor, at.pos, plan)
+}
+
+/** Retient le dessin (ou la photo) qu'on ouvre ; la fonction rendue met le résultat à sa place. */
+export function drawingPlacer(editor: Editor, livePos: () => number | undefined, opened: PMNode) {
+  const orig = String(opened.attrs.src || '')
+  const startPos = livePos() ?? 0
+  const startSrcs = new Set(drawingsIn(editor.state.doc).map((f) => f.src))
+
+  /** null : le dessin de départ n'est plus dans la note */
+  const locate = (forms?: Map<string, string>): number | null => {
+    const { doc } = editor.state
+    const pos = livePos()
+    const here = pos == null ? null : doc.nodeAt(pos)
+    if (pos != null && here?.attrs.src === orig) return pos
+    const form = (s: string) => forms?.get(s) ?? s
+    const same = nearest(drawingsIn(doc).filter((f) => form(f.src) === form(orig)), pos ?? startPos)
+    if (same) return same.pos
+    // même bloc, contenu changé ailleurs : le dernier qui termine gagne, comme avant. Mais si ce contenu était déjà dans
+    // la note à l'ouverture, c'est un AUTRE dessin, venu à cette place : on n'y touche pas.
+    const known = [...startSrcs].map(form)
+    if (forms && pos != null && here?.type.name === opened.type.name && !known.includes(form(String(here.attrs.src || '')))) return pos
+    return null
+  }
+
+  return async (src: string, plan: string | null) => {
+    let at = locate()
+    if (at == null) {
+      // une note relue de la base a ses images sorties dans le magasin de fichiers : comparer les formes enregistrées
+      const forms = new Map<string, string>()
+      for (const s of new Set([orig, ...startSrcs, ...drawingsIn(editor.state.doc).map((f) => f.src)])) forms.set(s, await storedForm(s).catch(() => s))
+      at = locate(forms)
+    }
+    const { state } = editor
+    const node = at == null ? null : state.doc.nodeAt(at)
+    // une image annotée devient un dessin (même comportement que l'ancien carnet) ; légende, largeur… gardées
+    const { caption, width, align, alt } = (node ?? opened).attrs
+    const made = node?.type.name === 'drawing'
+      ? node.type.create({ ...node.attrs, src })
+      : state.schema.nodes.drawing.create({ src, caption, width, align, alt })
+    if (at == null || !node) {
+      at = state.doc.content.size
+      editor.view.dispatch(state.tr.insert(at, made))
+      ctx.toast('Ce dessin a été retiré ou remplacé dans la note entre-temps : ta version est ajoutée à la fin')
+    } else if (node.type.name === 'drawing') editor.view.dispatch(state.tr.setNodeMarkup(at, undefined, made.attrs))
+    else editor.view.dispatch(state.tr.replaceWith(at, at + node.nodeSize, made))
+    if (plan) insertPlanAfter(editor, at, plan)
+  }
+}

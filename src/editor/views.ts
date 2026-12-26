@@ -8,7 +8,7 @@ import type { NodeViewRendererProps, NodeViewRenderer } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { ctx, linkPainters } from './context'
 import { netTools, type DrawView } from './net-view'
-import { insertPlanAfter } from './plan'
+import { drawingPlacer } from './place-drawing'
 
 type Props = NodeViewRendererProps
 
@@ -132,26 +132,15 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       ctx.toast('Aperçu d’une version : restaure d’abord cette version pour modifier le dessin')
       return true
     }
+    const livePos = () => (typeof p.getPos === 'function' ? p.getPos() : undefined)
     if (kind === 'drawing') {
-      const edit = (view?: DrawView) => ctx.editDrawing(node.attrs.src, (src, plan) => {
-        setAttrs(p, { src })
-        const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
-        if (plan && pos != null) insertPlanAfter(p.editor, pos, plan)
-      }, view)
+      const edit = (view?: DrawView) => ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node), view)
       img.addEventListener('dblclick', () => !elsewhere() && edit())
       tools = netTools(dom, img, edit, elsewhere)
       tools.set(shownSrc)
       img.title = 'Double-clic pour modifier le dessin'
     } else {
-      img.addEventListener('dblclick', () => !elsewhere() && ctx.editDrawing(node.attrs.src, (src, plan) => {
-        // une image annotée devient un dessin (même comportement que l'ancien carnet)
-        const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
-        if (pos == null) return
-        const { state, dispatch } = p.editor.view
-        const { caption, width, align, alt } = node.attrs
-        dispatch(state.tr.replaceWith(pos, pos + node.nodeSize, state.schema.nodes.drawing.create({ src, caption, width, align, alt })))
-        if (plan) insertPlanAfter(p.editor, pos, plan)
-      }))
+      img.addEventListener('dblclick', () => !elsewhere() && ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node)))
     }
 
     return {

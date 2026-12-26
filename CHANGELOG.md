@@ -2,6 +2,13 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## Non publié
+
+### En bref
+
+- **Un schéma neuf ne disparaît plus quand tu ajoutes son tableau d'adressage** : le tableau prenait la place du schéma dans la note. Il vient maintenant dessous.
+- **« Terminer » garde toujours ton dessin**, même si la note a changé sur un autre appareil pendant que tu dessinais. Il reprend sa place ; s'il a été retiré entre-temps, il est ajouté à la fin de la note et Trame te le dit. Pareil pour une photo annotée.
+
 ## 0.3.16
 
 ### En bref

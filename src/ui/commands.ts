@@ -25,6 +25,7 @@ function openCalendar(a: App) {
 /** Le graphe est chargé à la demande (il n'alourdit pas le démarrage). */
 const openGraph = (a: App, o?: { local?: boolean }) => void import('../graph/page').then((m) => m.openGraph(a, o)).catch((e) => toast('Graphe indisponible : ' + (e instanceof Error ? e.message : String(e))))
 import { ctx } from '../editor/context'
+import { insertNewDrawing } from '../editor/place-drawing'
 import { isPhone } from './phone'
 import { isDesktop, lieux } from '../platform/desktop'
 import { manualUpdateCheck } from './update'
@@ -112,7 +113,7 @@ export function appCommands(): Command[] {
     { name: 'capturer', icon: '📥', label: 'Capturer une page web, un Word ou un PDF', also: ['web', 'clip'], mod: 'web', when: (a) => !a.readOnly, run: (a) => void openClipper(a) },
     {
       name: 'dessin', icon: '✏️', label: 'Nouveau dessin ou schéma (Alt+D)', also: ['schema'], mod: 'dessin', when: (a) => !a.readOnly,
-      run: (a) => { if (!noteToWrite(a)) return; ctx.editDrawing(null, (src, plan) => { a.editor.chain().focus().insertDrawing(src).run(); if (plan) a.editor.chain().focus().insertContent(plan).run() }) },
+      run: (a) => { if (!noteToWrite(a)) return; ctx.editDrawing(null, (src, plan) => insertNewDrawing(a.editor, src, plan)) },
     },
     { name: 'calcul-ip', icon: '🧮', label: 'Outils réseau : calcul IP, VLSM, ports, OSI (Alt+O)', also: ['ip', 'vlsm', 'reseau', 'masque'], mod: 'reseau', run: (a) => openTools(a.editor) },
     { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },

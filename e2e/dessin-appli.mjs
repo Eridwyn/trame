@@ -272,6 +272,36 @@ try {
   ok(recup.notes === 1 && recup.dessins === 1, `note mise à la corbeille pendant le dessin : dessin rangé dans « Dessin récupéré » (${JSON.stringify(recup)})`)
   ok((await toasts()).some((x) => /Dessin récupéré/.test(x)), 'et c’est dit')
   ok(!(await brouillonEnBase()), 'copie de secours oubliée une fois le dessin rangé')
+
+  // 11. schéma neuf, « Ajouter le tableau d'adressage » avant « Terminer » : le tableau remplaçait le schéma
+  const blocs = () => page.evaluate(async () => {
+    const t = window.trame; t.commitEditor(); await t.store.flush(); await t.store.load()
+    return t.store.get(t.current.id).doc.content.map((n) => n.type).filter((x) => x === 'drawing' || x === 'table')
+  })
+  for (const [nom, ouvrir] of [
+    ['bouton ✏️', () => page.click('button[title^="Dessin / schéma"]')],
+    ['Alt+D', () => page.keyboard.press('Alt+d')],
+    ['commande /dessin', async () => { await page.fill('#q', '/dessin'); await page.keyboard.press('Enter') }],
+  ]) {
+    await page.click('#newNote')
+    await page.waitForSelector('.ProseMirror[contenteditable="true"]')
+    await page.click('.ProseMirror')
+    await page.keyboard.type('Texte avant.')
+    await page.keyboard.press('Enter')
+    await ouvrir()
+    await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
+    const f11 = page.frames().find((fr) => /legacy\/dessin\.html/.test(fr.url()))
+    await f11.waitForSelector('#inkOv.open', { timeout: 10000 })
+    await f11.click('#inkMode [data-m=s]')
+    await f11.click('[data-e=m]') // un petit réseau tout fait
+    await page.waitForTimeout(600)
+    await f11.click('#inkMore')
+    await f11.click('#inkMoreM button:has-text("Ajouter le tableau")')
+    await terminer()
+    await page.waitForTimeout(500)
+    const b = await blocs()
+    ok(b.join() === 'drawing,table', `schéma neuf et tableau d’adressage (${nom}) : le schéma, puis le tableau (${b.join()})`)
+  }
   ok(!csp.length, 'aucune violation de CSP ' + csp.join(' | '))
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) { console.error(e); console.error(errors, csp); await page.screenshot({ path: 'e2e/out-dessin-appli-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }

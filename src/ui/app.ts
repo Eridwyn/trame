@@ -9,6 +9,7 @@ import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
 import { watchTables, refitAfter } from './tablefit'
 import { ctx, repaintNoteLinks } from '../editor/context'
+import { hasDrawing } from '../editor/place-drawing'
 import { buildToolbar, askComment } from './toolbar'
 import { wireComments, closeComment } from './comment-pop'
 import { newNoteFolder } from './newfolder'
@@ -441,11 +442,15 @@ export class App {
       // audit 0.3.8 v6 (données M1, M2) : au « Terminer » (ou au verrouillage), la note du départ n'est plus à l'écran
       // (mise à la corbeille ou supprimée ailleurs, devenue plus récente, autre note ouverte) : le dessin va dans une
       // note à part au lieu d'être versé dans un éditeur qui ne l'enregistrerait pas (ou dans une autre note)
-      const safe = (s: string, plan: string | null) => {
-        const n = this.current
-        if (!start || (n && n.id === start.id && !n.trashed && !this.newer && this.store.get(n.id))) return done(s, plan)
+      const there = () => { const n = this.current; return !!start && !!n && n.id === start.id && !n.trashed && !this.newer && !!this.store.get(n.id) }
+      const safe = async (s: string, plan: string | null) => {
+        if (there()) {
+          try { await done(s, plan) } catch (e) { console.warn('Trame : dessin pas remis à sa place', e) }
+          // vérifié, pas supposé : un dessin absent de la note au retour va dans une note à part
+          if (there() && hasDrawing(this.editor.state.doc, s)) return
+        }
         into = null // pas de note où il soit enregistré : la copie de secours reste si la note à part échoue
-        try { into = this.rescueDrawing(s, start.folder) } catch (e) { toast('Dessin pas enregistré : ' + (e instanceof Error ? e.message : e)) }
+        try { into = this.rescueDrawing(s, start?.folder ?? 'Général') } catch (e) { toast('Dessin pas enregistré : ' + (e instanceof Error ? e.message : e)) }
       }
       const persist = async () => {
         this.commitEditor()
