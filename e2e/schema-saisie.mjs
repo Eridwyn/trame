@@ -1,0 +1,207 @@
+// L'outil schéma à l'usage, dans le cadre seul : node e2e/schema-saisie.mjs
+// - rien de tapé ne se perd (Terminer aussitôt, copie de secours, Annuler, clic ailleurs) ;
+// - écriture : mots proposés, Tab, exemples, réseaux tout prêts, erreurs avec la bonne écriture ;
+// - panneau : carte réseau, DHCP, DNS, routes, Wi-Fi ; « ipconfig /all » ; téléchargements ; dossier technique ;
+// - téléphone : second doigt, menus dans l'écran.
+/* global InkEngine, Atelier, TrameInk */
+import { createServer } from 'vite'
+import { ROOT, PORT, launch } from './env.mjs'
+
+const srv = await createServer({ root: ROOT, server: { port: PORT, strictPort: true, hmr: false, watch: null }, logLevel: 'error' })
+await srv.listen()
+const b = await launch()
+const errs = []
+let ko = 0
+const ok = (c, m) => { if (c) console.log('✓', m); else { ko++; console.error('ÉCHEC :', m) } }
+const NET = `vlan 10 Compta 192.168.10.0/24
+vlan 30 Serveurs 192.168.30.0/24
+Internet > R1
+R1 Gi0/1.10 192.168.10.254/24
+R1 Gi0/1.30 192.168.30.254/24
+R1 Gi0/1 > SW1 trunk 10,30
+PC-01..03 > SW1 vlan 10
+SRV-01 > SW1 vlan 30`
+
+/** une feuille ouverte, et de quoi la conduire */
+async function feuille(net, vue = { viewport: { width: 1400, height: 900 }, acceptDownloads: true }) {
+  const c = await b.newContext(vue), p = await c.newPage()
+  p.setDefaultTimeout(8000)
+  p.on('pageerror', (e) => errs.push(e.message))
+  await p.goto(`http://localhost:${PORT}/legacy/dessin.html`)
+  await p.waitForFunction(() => window.Atelier && window.TrameInk)
+  await p.evaluate(() => { window.fin = 'non'; TrameInk.open(null, [], 'light').then((r) => { window.fin = r }) })
+  await p.waitForSelector('#inkOv.open')
+  const u = {
+    p, c,
+    pause: (n = 500) => p.waitForTimeout(n),
+    texte: async (t) => { await p.click('#inkLm [data-lm=txt]'); await p.fill('#kbT', t); await p.waitForTimeout(800) },
+    icones: async () => { await p.click('#inkLm [data-lm=ico]'); await p.waitForTimeout(300) },
+    n: (nom) => p.evaluate((nom) => { const e = InkEngine.doc.els.find((q) => q.t === 'stamp' && q.p?.name === nom); return e && JSON.parse(JSON.stringify({ p: e.p, ifs: e.ifs || [], routes: e.routes, ssid: e.ssid, zn: e.zn, k: e.k })) }, nom),
+    noms: () => p.evaluate(() => InkEngine.doc.els.filter((e) => e.t === 'stamp').map((e) => e.p?.name)),
+    cables: () => p.evaluate(() => InkEngine.doc.els.filter((e) => e.t === 'line' && e.a1 && e.a2).length),
+    at: (nom) => p.evaluate((nom) => { const E = InkEngine, e = E.doc.els.find((q) => q.p?.name === nom || String(q.lb || '').split('\n')[0] === nom), q = E.bbox(e), r = E.stage.getBoundingClientRect(), [x, y] = E.toScr((q.x + q.X) / 2, (q.y + q.Y) / 2); return [x + r.left, y + r.top] }, nom),
+    clic: async (nom) => { const [x, y] = await u.at(nom); await p.mouse.click(x, y); await p.waitForTimeout(150) },
+    finir: async () => { await p.click('[data-a=done]'); await p.waitForFunction(() => window.fin !== 'non'); return p.evaluate(() => { const r = window.fin; return r && decodeURIComponent(r.src) }) },
+  }
+  if (net) { await u.texte(net); await u.icones() }
+  return u
+}
+const essai = async (nom, f) => { try { await f() } catch (e) { ko++; console.error('ÉCHEC :', nom, '-', e.message.split('\n')[0]) } }
+
+try {
+  await essai('rien ne se perd', async () => {
+    let u = await feuille(NET)
+    await u.p.click('#inkLm [data-lm=txt]')
+    await u.p.focus('#kbT'); await u.p.keyboard.press('Control+End'); await u.p.keyboard.type('\nPC-08 > SW1 vlan 10')
+    ok(/PC-08/.test(await u.finir()), 'une ligne tapée puis « Terminer » aussitôt est enregistrée')
+    u = await feuille(NET)
+    await u.clic('SRV-01')
+    await u.p.click('#pf-note'); await u.p.keyboard.type('GARDE-MOI')
+    ok(await u.p.evaluate(() => /GARDE-MOI/.test(decodeURIComponent(TrameInk.snapshot() || ''))), 'une remarque en cours de frappe est dans la copie de secours')
+    // appui d'une vraie durée : le bouton ne doit pas disparaître sous la souris
+    const l = u.p.locator('#inkProp [data-s=dup]')
+    await l.scrollIntoViewIfNeeded()
+    const r = await l.boundingBox()
+    await u.p.mouse.move(r.x + 15, r.y + 9); await u.p.mouse.down(); await u.pause(90); await u.p.mouse.up(); await u.pause()
+    ok((await u.noms()).includes('SRV-02'), 'le premier clic sur un bouton, juste après une saisie, est pris')
+    await u.p.keyboard.press('Control+z'); await u.pause(200)
+    await u.clic('PC-01')
+    await u.p.fill('#pf-name', 'PC-ACCUEIL')
+    await u.p.click('#inkUndo'); await u.pause(200)
+    ok((await u.noms()).includes('PC-01') && (await u.noms()).length === 7, '« Annuler » pendant une saisie retire la saisie, pas le réseau')
+    await u.p.click('#inkRedo'); await u.pause(200)
+    ok((await u.noms()).includes('PC-ACCUEIL'), '« Rétablir » rend la saisie')
+    await u.c.close()
+  })
+
+  await essai('texte et commentaires', async () => {
+    const u = await feuille(), t = '# le bureau du fond\nPC-01 > SW1\nPC-02 > > SW1'
+    await u.texte(t); await u.pause(1000)
+    ok(/PC-02|>/.test(await u.p.textContent('#kb .err')), 'une ligne pas comprise est montrée')
+    const r = await u.p.locator('#inkStage').boundingBox()
+    await u.p.mouse.click(r.x + r.width - 60, r.y + r.height - 120); await u.pause()
+    ok(await u.p.inputValue('#kbT') === t, 'commentaires et lignes en erreur restent après un clic sur la feuille')
+    await u.p.fill('#kbT', 'PC-01 > SW1\nPC-02 > S'); await u.p.focus('#kbT'); await u.p.keyboard.press('Control+End'); await u.pause(400)
+    ok((await u.p.locator('#kb .sug button').count()) > 0, 'des mots sont proposés pendant la frappe')
+    await u.p.keyboard.press('Tab'); await u.pause(400)
+    ok((await u.p.inputValue('#kbT')).trimEnd().endsWith('> SW1'), 'Tab écrit le mot proposé')
+    await u.p.evaluate(() => { document.querySelector('#kb .memo').open = true; document.querySelectorAll('#kb .cas').forEach((d) => { d.open = true }) })
+    await u.p.click('#kb .ex [data-x="0.0"]'); await u.pause(600)
+    ok(await u.cables() === 2, 'un exemple ne double pas un câble déjà là')
+    for (const n of ['bureau', 'vlan', 'secours', 'sites', 'wifi']) {
+      await u.p.fill('#kbT', ''); await u.pause(400)
+      await u.p.click(`#kb [data-net=${n}]`); await u.pause(900)
+      const x = await u.p.evaluate(() => { const E = InkEngine, B = E.doc.els.filter((e) => e.t === 'stamp').map((e) => E.bbox(e)); return { n: B.length, sur: B.some((a, i) => B.some((c, j) => j > i && a.x < c.X && c.x < a.X && a.y < c.Y && c.y < a.Y)), pb: Atelier.issues.map((i) => i.msg), err: document.querySelector('#kb .err').textContent } })
+      ok(x.n > 5 && !x.sur && !x.pb.length && !x.err, `réseau tout prêt « ${n} » : ${x.n} équipements, rien à corriger ${x.pb.join(' ; ')}${x.err}`)
+    }
+    await u.c.close()
+  })
+
+  await essai('gestes', async () => {
+    const u = await feuille(NET), avant = await u.n('SRV-01')
+    await u.clic('SRV-01')
+    await u.p.keyboard.press('Control+x'); await u.pause(300)
+    await u.p.keyboard.press('Control+v'); await u.pause()
+    const apres = await u.n('SRV-01')
+    ok(apres && apres.ifs[0].ip === avant.ifs[0].ip && await u.cables() === 6, 'couper puis coller garde le nom, l’adresse et le câble')
+    await u.clic('PC-01')
+    await u.p.selectOption('#pf-zone', { index: 2 }); await u.pause(700)
+    const port = () => u.p.evaluate(() => { const D = InkEngine.doc.els, n = D.find((e) => e.p?.name === 'PC-01'), c = D.find((e) => e.t === 'line' && (e.a1 === n.id || e.a2 === n.id)), s = D.find((e) => e.p?.name === 'SW1'); return s.ifs.find((f) => f.id === c.i1 || f.id === c.i2).vlan })
+    ok(/^192\.168\.30\./.test((await u.n('PC-01')).ifs[0].ip) && await port() === '30' && (await u.n('PC-01')).p.gw === '192.168.30.254', 'changer de zone change l’adresse, la passerelle et le VLAN du port')
+    await u.p.keyboard.press('Control+z'); await u.pause(300)
+    ok(/^192\.168\.10\./.test((await u.n('PC-01')).ifs[0].ip) && await port() === '10', 'Ctrl+Z marche juste après un choix dans une liste')
+    await u.p.click('#inkMode [data-m=c]')
+    const [x, y] = await u.at('PC-01')
+    await u.p.mouse.dblclick(x, y); await u.pause(200)
+    await u.p.keyboard.type('zut'); await u.p.keyboard.press('Escape'); await u.p.keyboard.press('Delete'); await u.pause(200)
+    ok(await u.p.evaluate(() => InkEngine.doc.els.filter((e) => e.t === 'rect').map((e) => e.lb.split('\n')[0]).join()) === 'VLAN 10 Compta,VLAN 30 Serveurs', 'mode Dessin : un double-clic sur un PC ne touche pas à sa zone')
+    await u.c.close()
+  })
+
+  await essai('panneau', async () => {
+    const u = await feuille('R1 192.168.10.254/24 > SW1\nAP1 > SW1\nPC-01 > SW1')
+    await u.clic('PC-01')
+    ok(await u.p.locator('#inkProp .ifr').count() === 1, 'un PC a sa carte réseau dès le départ')
+    await u.p.fill('#pf-ip', '192.168.10.20/24'); await u.p.keyboard.press('Enter'); await u.pause(200)
+    const dns = u.p.locator('#inkProp [data-f=dns]')
+    await dns.fill('192.168.10.1, 9.9.9.9'); await u.p.keyboard.press('Enter'); await u.pause(200)
+    let n = await u.n('PC-01')
+    ok(n.ifs.length === 1 && n.ifs[0].ip === '192.168.10.20' && n.ifs[0].dns.split(/[ ,]+/).join() === '192.168.10.1,9.9.9.9', 'adresse et DNS sont sur la carte')
+    await u.p.click('#inkProp [data-ifadd]'); await u.pause(200)
+    ok((await u.n('PC-01')).ifs.length === 2, 'une deuxième carte s’ajoute')
+    await u.p.keyboard.press('Escape'); await u.p.click('#inkUndo'); await u.pause(200); await u.clic('PC-01')
+    await u.p.check('#inkProp [data-c=dhcp]'); await u.pause(200)
+    n = await u.n('PC-01')
+    ok(n.ifs[0].dhcp === '1' && !n.ifs[0].ip, 'DHCP : la carte n’a plus d’adresse fixe')
+    await u.clic('R1')
+    await u.p.click('#inkProp [data-rowadd=route]'); await u.pause(200)
+    await u.p.locator('#inkProp [data-f=rnet]').last().fill('192.168.50.0/24'); await u.p.keyboard.press('Tab')
+    await u.p.locator('#inkProp [data-f=rvia]').last().fill('192.168.10.253'); await u.p.keyboard.press('Enter'); await u.pause(300)
+    ok(JSON.stringify((await u.n('R1')).routes) === '[{"net":"192.168.50.0/24","via":"192.168.10.253"}]', 'une route s’écrit dans le panneau')
+    await u.clic('AP1')
+    await u.p.locator('#inkProp [data-f=sname]').last().fill('Bureau'); await u.p.keyboard.press('Tab')
+    await u.p.locator('#inkProp [data-f=svlan]').last().fill('10'); await u.p.keyboard.press('Enter'); await u.pause(300)
+    ok(JSON.stringify((await u.n('AP1')).ssid) === '[{"name":"Bureau","vlan":"10"}]', 'un réseau Wi-Fi s’écrit dans le panneau')
+    await u.p.click('#inkLm [data-lm=txt]'); await u.pause(300)
+    const t = await u.p.inputValue('#kbT')
+    ok(/PC-01 .*dhcp/.test(t) && /R1 route 192\.168\.50\.0\/24 via 192\.168\.10\.253/.test(t) && /AP1 ssid Bureau vlan 10/.test(t), 'tout ce qui est réglé à la souris est aussi dans le texte')
+    await u.c.close()
+  })
+
+  await essai('ipconfig, fichiers, dossier', async () => {
+    const u = await feuille(NET)
+    await u.p.click('#inkMore'); await u.p.click('#inkMoreM button:has-text("Coller une configuration")')
+    await u.p.fill('.inkdlg textarea', `Configuration IP de Windows
+
+   Nom de l'hôte . . . . . . . . . . : PC-RH
+   Suffixe DNS principal . . . . . . :
+
+Carte Ethernet Ethernet :
+
+   Adresse physique . . . . . . . . . . . : 00-15-5D-01-02-03
+   DHCP activé. . . . . . . . . . . . . . : Non
+   Adresse IPv4. . . . . . . . . . . . . .: 192.168.10.77(préféré)
+   Masque de sous-réseau. . . . . . . . . : 255.255.255.0
+   Passerelle par défaut. . . . . . . . . : 192.168.10.254
+   Serveurs DNS. . .  . . . . . . . . . . : 192.168.30.11`)
+    await u.p.click('.inkdlg button.main'); await u.pause()
+    const n = await u.n('PC-RH')
+    ok(n?.ifs.some((f) => f.ip === '192.168.10.77' && f.dns === '192.168.30.11') && n.p.gw === '192.168.10.254', '« ipconfig /all » collé donne un PC avec adresse, DNS et passerelle')
+    await u.p.keyboard.press('Escape')
+    for (const [nom, ext] of [['Télécharger en PNG', 'png'], ['Télécharger en SVG', 'svg'], ['Exporter pour draw.io', 'drawio']]) {
+      await u.p.click('#inkMore')
+      const [d] = await Promise.all([u.p.waitForEvent('download'), u.p.click(`#inkMoreM button:has-text("${nom}")`)])
+      ok(d.suggestedFilename().endsWith('.' + ext), `« ${nom} » donne un fichier`)
+    }
+    await u.texte(`vlan 10 A 10.0.0.0/16\nR1 10.0.0.254/16 > SW0\n${Array.from({ length: 6 }, (_, i) => `SW0 > SW${i + 1} trunk 10\nPC-${i + 1}01..${i + 1}20 10.0.${i + 1}.1..20/16 gw 10.0.0.254 role "Poste du service ${i + 1}, bureau partagé" > SW${i + 1} vlan 10`).join('\n')}`)
+    await u.p.click('#inkMore'); await u.p.click('#inkMoreM button:has-text("Dossier technique")'); await u.pause(1200)
+    const x = await u.p.evaluate(() => { const S = [...document.querySelectorAll('.dossier section.a4')]; return { n: S.length, sort: S.filter((s) => { const r = s.getBoundingClientRect(), f = s.querySelector('footer').getBoundingClientRect(); return [...s.children].some((c) => c.tagName !== 'FOOTER' && c.getBoundingClientRect().bottom > f.top + 1) || s.scrollHeight > r.height + 2 && s.scrollHeight > s.clientHeight + 2 }).length, dernier: S.some((s) => s.textContent.includes('PC-620')) } })
+    ok(x.n > 5 && !x.sort && x.dernier, `dossier technique d’un gros réseau : ${x.n} pages, aucune ne déborde, toutes les machines y sont`)
+    await u.c.close()
+  })
+
+  await essai('téléphone', async () => {
+    const u = await feuille(NET, { viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true })
+    const s = await u.c.newCDPSession(u.p), t = (type, pts) => s.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }).then(() => u.pause(30))
+    const avant = JSON.stringify(await u.n('PC-03')), [x, y] = await u.at('PC-03')
+    await t('touchStart', [[x, y]])
+    for (let i = 1; i <= 5; i++) await t('touchMove', [[x + i * 16, y]])
+    await t('touchStart', [[x + 80, y], [x, y - 120]]); await t('touchMove', [[x + 83, y + 4], [x - 10, y - 130]]); await t('touchEnd', []); await u.pause(700)
+    const a = await u.n('PC-03')
+    ok(/^192\.168\.(10|30)\./.test(a.ifs[0].ip) && a.p.gw === a.ifs[0].ip.replace(/\d+$/, '254'), 'un second doigt pendant un glisser : zone, adresse et passerelle restent d’accord')
+    if (JSON.stringify(a) !== avant) await u.p.tap('#inkUndo')
+    await u.pause(300)
+    ok((await u.noms()).length === 7, 'Annuler ne retire que ce geste')
+    await u.p.tap('#inkMore'); await u.pause(200)
+    const m = await u.p.evaluate(() => { const r = document.querySelector('#inkMoreM').getBoundingClientRect(); return [r.left, r.right, innerWidth, document.documentElement.scrollWidth] })
+    ok(m[0] >= 0 && m[1] <= m[2] && m[3] <= m[2], 'le menu « Plus » tient dans l’écran')
+    await u.p.keyboard.press('Escape')
+    await u.p.click('#inkLm [data-lm=txt]'); await u.pause(300)
+    ok(await u.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && !document.querySelector('#kb .memo').open), 'écriture : l’aide-mémoire est replié, rien ne dépasse')
+    await u.c.close()
+  })
+} catch (e) { ko++; console.error('ÉCHEC :', e) } finally {
+  ok(!errs.length, 'aucune erreur JS ' + errs.join(' | '))
+  if (ko) process.exitCode = 1
+  await b.close(); await srv.close()
+}

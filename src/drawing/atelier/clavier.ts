@@ -153,12 +153,12 @@ export class Clavier {
     this.showErr(false)
     this.suggest()
   }
-  /** remet les fiches des équipements dont la ligne vient de revenir */
+  /** remet les fiches des équipements dont la ligne vient de revenir ; ce que le texte sait dire (adresses, ports, routes) vient de lui */
   private back() {
     if (!this.gone.size) return
     const D = this.at.doc, names = new Set(D.els.filter(isStamp).map((n) => (n.p?.name || '').toLowerCase())), ids = new Set(D.els.map((e) => e.id))
     const said = new Set(parse(this.ta.value).items.flatMap((it) => (it.k === 'eq' ? [it.a.n, it.b?.n || ''] : it.k === 'zone' ? [] : [it.n])).map((s) => s.toLowerCase()))
-    for (const [k, n] of this.gone) if (said.has(k) && !names.has(k) && !ids.has(n.id)) { const c = structuredClone(n); if (c.zn && !ids.has(c.zn)) delete c.zn; D.els.push(c) }
+    for (const [k, n] of this.gone) if (said.has(k) && !names.has(k) && !ids.has(n.id)) { const c = structuredClone(n), F = (n.ifs || []).filter((f) => f.desc).map(({ id, name, desc }) => ({ id, ...(name ? { name } : {}), desc })); delete c.routes; delete c.ssid; if (F.length) c.ifs = F; else delete c.ifs; if (c.p) for (const x of ['gw', 'os', 'role'] as const) delete c.p[x]; if (c.zn && !ids.has(c.zn)) delete c.zn; D.els.push(c) }
   }
   /** garde les commentaires et les plages tels qu'ils sont écrits, une fois le schéma rangé (une place peut décider d'une zone) */
   private keep() {

@@ -26,6 +26,8 @@ export class Panneau {
   private last = ''
   private before: string | null = null
   private down = false
+  /** quelque chose a été tapé depuis que le champ a la main */
+  private typed = false
   private hold = false
   private stale = false
   private open = new Set<string>()
@@ -37,7 +39,7 @@ export class Panneau {
     // au doigt, faire défiler le panneau se finit par « pointercancel », sans « pointerup »
     for (const k of ['pointerup', 'pointercancel']) addEventListener(k, () => { if (this.down) setTimeout(() => { this.down = false; if (this.stale) { this.stale = false; this.draw() } else this.refresh() }, 0) })
     el.addEventListener('focusin', (e) => { if (this.live(e.target)) { this.at.settle(); this.before ??= this.at.E.snap() } })
-    el.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; if (!this.live(t)) return; if (LATE.includes(t.dataset.f!)) { this.wait = t; return } this.type(t); this.at.E.render() })
+    el.addEventListener('input', (e) => { const t = e.target as HTMLInputElement; if (!this.live(t)) return; this.typed = true; if (LATE.includes(t.dataset.f!)) { this.wait = t; return } this.type(t); this.at.E.render() })
     el.addEventListener('change', (e) => this.changed(e.target as HTMLInputElement))
     el.addEventListener('focusout', (e) => { if (this.live(e.target)) setTimeout(() => { if (!this.live(document.activeElement)) { this.flush(); this.refresh() } }, 0) })
     el.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest('button'); if (b) { this.down = false; this.click(b) } })
@@ -54,14 +56,16 @@ export class Panneau {
     this.wait = null
     if (w && b != null) { this.type(w); this.at.E.render() }
     this.before = null
-    if (b == null || !this.at.doc) return
+    const typed = this.typed
+    this.typed = false
+    if (b == null || !typed || !this.at.doc) return
     this.at.relabel(b)
     if (this.E.snap() !== b) { this.E.commit(b); if (tidy) this.at.changed() }
   }
   /** une saisie est en cours et change quelque chose */
   get typing() { return this.before != null && (!!this.wait || this.E.snap() !== this.before) }
   /** le dessin vient de se fermer */
-  drop() { this.before = this.wait = null; this.last = '' }
+  drop() { this.before = this.wait = null; this.typed = false; this.last = '' }
   // pas pendant qu'on appuie sur un bouton du panneau : il disparaîtrait sous le doigt
   draw() { if (this.hold) return; if (this.down) { this.stale = true; return } this.last = ''; this.refresh() }
   refresh(force = false) {
@@ -122,7 +126,7 @@ export class Panneau {
       if (one) h += this.cardMore(n, F[0] || { id: '' }, true)
       h += `<button type="button" class="opt full" data-ifadd="1">${host ? 'Ajouter une carte réseau' : 'Ajouter une interface'}</button>`
       h += this.f('gw', rt ? 'Passerelle par défaut' : 'Passerelle', p.gw || '', { ph: one && F[0]?.dhcp ? 'donnée par le DHCP' : '192.168.10.254' })
-      if (rt || n.routes?.length || this.open.has('route')) h += this.rows('Routes', [...(n.routes || []).map((r) => [r.net, r.via]), ...(this.open.has('route') || !rt ? [['', '']] : [])], 'rnet', 'rvia', ['Réseau à joindre', 'Routeur suivant'], ['192.168.20.0/24', '10.0.0.2'], 'routedel') + '<button type="button" class="opt full" data-rowadd="route">Ajouter une route</button>'
+      if (rt || n.routes?.length || this.open.has('route')) h += this.rows('Routes', [...(n.routes || []).map((r) => [r.net, r.via]), ...((this.open.has('route') || !rt) && (n.routes || []).every((r) => r.net && r.via) ? [['', '']] : [])], 'rnet', 'rvia', ['Réseau à joindre', 'Routeur suivant'], ['192.168.20.0/24', '10.0.0.2'], 'routedel') + '<button type="button" class="opt full" data-rowadd="route">Ajouter une route</button>'
       if (n.k === 'ap') h += this.rows('Réseaux Wi-Fi', [...(n.ssid || []).map((q) => [q.name, q.vlan || '']), ...(this.open.has('ssid') || !n.ssid?.length ? [['', '']] : [])], 'sname', 'svlan', ['Nom du réseau Wi-Fi', 'VLAN'], ['Wifi Invités', 'VLAN 30'], 'ssiddel') + '<button type="button" class="opt full" data-rowadd="ssid">Ajouter un réseau Wi-Fi</button>'
     }
     const Z = at.zoneNames(), z = g.zone(n)
