@@ -84,7 +84,7 @@ function mount() {
   shield(root)
   document.body.append(root)
   document.addEventListener('pointerdown', press, true); document.addEventListener('pointerup', release, true)
-  document.addEventListener('click', watch, true); document.addEventListener('keydown', escape)
+  document.addEventListener('click', watch, true); document.addEventListener('keydown', before, true); document.addEventListener('keydown', escape)
   addEventListener('scroll', place, true); addEventListener('resize', place)
 }
 
@@ -104,9 +104,11 @@ function shield(el: HTMLElement) {
   }
 }
 
+let listOpen = false
+const before = () => { listOpen = !!document.querySelector('.sg-box') }
 const escape = (e: KeyboardEvent) => {
-  // un schéma ou une image sélectionnés dans la note : l'éditeur prend la touche, elle ne sert à rien d'autre
-  const taken = e.defaultPrevented && !(e.target as Element).closest?.('.ProseMirror-hideselection')
+  // dans la note, l'éditeur prend toujours la touche sans rien en faire, sauf pour fermer la liste des liens [[
+  const taken = e.defaultPrevented && (listOpen || !(e.target as Element).closest?.('.ProseMirror'))
   if (e.key !== 'Escape' || taken || document.querySelector('.overlay,.ctxmenu,.pal.open')) return
   endGuide(true)
 }

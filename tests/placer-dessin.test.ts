@@ -7,7 +7,7 @@ import { Editor, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../src/editor/schema'
 import { loadDoc } from '../src/editor/editor'
 import { ctx } from '../src/editor/context'
-import { insertNewDrawing, twinOf } from '../src/editor/place-drawing'
+import { insertNewDrawing, leaveDrawing, twinOf } from '../src/editor/place-drawing'
 import { storedForm } from '../src/store/externalize'
 
 const svg = (t: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg"><text>${t}</text></svg>`)
@@ -244,5 +244,62 @@ describe('le tableau d’adressage reste celui de son schéma', () => {
     make(note({ type: 'imageRow', content: [drawing('un'), drawing('deux')] }, para('fin')))
     await open()('un', PLAN)
     expect(shape()).toEqual(['dessin:un', 'dessin:deux', 'Plan d’adressage', 'table', 'fin'])
+  })
+})
+
+describe('écrire juste après avoir refermé le dessin (la frappe le remplaçait)', () => {
+  /** comme une lettre tapée : remplace la sélection */
+  const type = (t: string) => editor.view.dispatch(editor.state.tr.insertText(t))
+  const select = (name: string) => {
+    let at = -1
+    editor.state.doc.descendants((n, pos) => { if (at < 0 && n.type.name === name) at = pos })
+    editor.commands.setNodeSelection(at)
+  }
+  const image: JSONContent = { type: 'image', attrs: { src: 'data:image/png;base64,AA' } }
+
+  it('dessin neuf : le texte vient dessous', () => {
+    make(note(para('avant')))
+    editor.commands.setTextSelection(editor.state.doc.content.size)
+    insertNewDrawing(editor, svg('neuf'), null)
+    leaveDrawing(editor, true)
+    type('suite')
+    expect(shape()).toEqual(['avant', 'dessin:neuf', 'suite'])
+  })
+  it('suivi d’un titre, d’un autre dessin, ou dans une rangée d’images : le texte a sa ligne dessous', () => {
+    const title: JSONContent = { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Titre' }] }
+    make(note(drawing('v1'), title)); select('drawing'); leaveDrawing(editor, true); type('suite')
+    expect(shape()).toEqual(['dessin:v1', 'suite', 'Titre'])
+    editor.destroy()
+    make(note(drawing('v1'), drawing('v2'))); select('drawing'); leaveDrawing(editor, true); type('suite')
+    expect(shape()).toEqual(['dessin:v1', 'suite', 'dessin:v2'])
+    editor.destroy()
+    make(note({ type: 'imageRow', content: [drawing('v1'), image] }, para('fin'))); select('drawing'); leaveDrawing(editor, true); type('suite ')
+    expect(shape()).toEqual(['dessin:v1', 'image', 'suite fin'])
+  })
+  it('refermé sans rien changer : la note n’est pas modifiée, et la frappe ne remplace rien', () => {
+    for (const next of [[], [drawing('v2')], [para('fin')], [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Titre' }] }]] as JSONContent[][]) {
+      make(note(drawing('v1'), ...next)); select('drawing')
+      const before = editor.state.doc
+      leaveDrawing(editor, false)
+      expect(editor.state.doc.eq(before)).toBe(true)
+      type('x')
+      expect(shape()[0]).toBe('dessin:v1')
+      expect(shape().filter((q) => q.startsWith('dessin:')).length).toBe(before.childCount - (next[0] && next[0].type !== 'drawing' ? 1 : 0) - (before.lastChild!.type.name === 'paragraph' && !before.lastChild!.content.size ? 1 : 0))
+      editor.destroy()
+    }
+    make(note(para('fin')))
+  })
+  it('suivi de son tableau d’adressage : on écrit sous le tableau, le schéma ne s’en sépare pas', () => {
+    for (const add of [true, false]) {
+      make(note(drawing('un'), para('fin'))); select('drawing')
+      insertNewDrawing(editor, svg('PC-01'), PLAN)
+      let at = -1
+      editor.state.doc.descendants((n, pos) => { if (n.type.name === 'drawing') at = pos })
+      editor.commands.setNodeSelection(at); leaveDrawing(editor, add); type('suite')
+      const S = shape()
+      expect(S.slice(1, 4)).toEqual(['dessin:PC-01', 'Plan d’adressage', 'table'])
+      expect(S[4]).toMatch(/suite/)
+      if (add) editor.destroy()
+    }
   })
 })

@@ -9,7 +9,7 @@ import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
 import { watchTables, refitAfter } from './tablefit'
 import { ctx, repaintNoteLinks } from '../editor/context'
-import { hasDrawing, twinOf, type Placer } from '../editor/place-drawing'
+import { hasDrawing, leaveDrawing, twinOf, type Placer } from '../editor/place-drawing'
 import { buildToolbar, askComment } from './toolbar'
 import { wireComments, closeComment } from './comment-pop'
 import { newNoteFolder } from './newfolder'
@@ -447,7 +447,7 @@ export class App {
         if (there()) {
           try { await done(s, plan) } catch (e) { console.warn('Trame : dessin pas remis à sa place', e) }
           // vérifié, pas supposé : un dessin absent de la note au retour va dans une note à part
-          if (there() && hasDrawing(this.editor.state.doc, s)) return
+          if (there() && hasDrawing(this.editor.state.doc, s)) { leaveDrawing(this.editor, true); ctx.focusEditor(); return }
         }
         into = null // pas de note où il soit enregistré : la copie de secours reste si la note à part échoue
         try { into = this.rescueDrawing(s, start?.folder ?? 'Général') } catch (e) { toast('Dessin pas enregistré : ' + (e instanceof Error ? e.message : e)) }
@@ -460,6 +460,8 @@ export class App {
         return !!into && !this.store.readOnly && !!this.store.get(into) && !(st.kind === 'error' && st.ids.includes(into))
       }
       void openDrawing(src, safe, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), start?.id ?? null, persist, view, (done as Placer).twin)
+        // refermé sans rien changer : le dessin rouvert ne reste pas sélectionné non plus
+        .then(() => { if (there()) leaveDrawing(this.editor, false) })
     }
   }
 
