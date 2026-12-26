@@ -5,6 +5,8 @@
  */
 import { isOutside, isRouter, isSwitch, lookFull, type InkDoc, type InkEl } from './types'
 import { Graph } from './graph'
+import { twoSides, type Two } from './deux'
+import { framesOf } from './cadres'
 import { LANE, cardSize, columnKey, roughMeasure, zoneMinW, zoneText, type Measure } from './look'
 
 export type Places = Map<string, [number, number]>
@@ -16,6 +18,25 @@ export function columns(g: Graph): Set<InkEl> {
   if (H.length < 30) return new Set()
   for (const n of H) { const k = columnKey(g, n); if (k) by.set(k, [...(by.get(k) || []), n]) }
   return new Set([...by.values()].filter((L) => L.length > 4).flat())
+}
+
+/** un switch de chaque côté, les machines communes empilées au milieu, le reste derrière son switch */
+function facing(t: Two, g: Graph, size: (n: InkEl) => { w: number; h: number }): Places {
+  const Q: Places = new Map(), ord = (n: InkEl) => { const l = g.linksOf(n)[0]; return l ? g.links.indexOf(l) : 1e6 }
+  // la sortie vers Internet en face de son switch, les autres autour
+  const center = (c: InkEl[]) => { const r = c.filter((n) => isRouter(n) || isOutside(n)), o = c.filter((n) => !r.includes(n)).sort((a, b) => ord(a) - ord(b)); o.splice(Math.ceil(o.length / 2), 0, ...r); return o }
+  const cols = [...t.L.map(center).reverse(), [t.left], [...t.mid].sort((a, b) => (a.zn || '').localeCompare(b.zn || '') || ord(a) - ord(b)), [t.right], ...t.R.map(center)]
+  const wide = (c: InkEl[]) => Math.max(...c.map((n) => size(n).w)), mid = t.L.length + 1
+  let x = 0
+  cols.forEach((c, i) => {
+    // de part et d'autre du milieu : la place d'une adresse ou d'un port au bout de chaque câble
+    if (i) x += i === mid || i === mid + 1 ? 190 : 100
+    const w = wide(c), gap = i === mid ? 56 : 44, h = c.reduce((s, n) => s + size(n).h, 0) + gap * (c.length - 1)
+    let y = -h / 2
+    for (const n of c) { Q.set(n.id!, [x + (w - size(n).w) / 2, y]); y += size(n).h + gap }
+    x += w
+  })
+  return Q
 }
 
 export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = roughMeasure, fresh: Set<string> = new Set()): Places {
@@ -30,6 +51,8 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
     const M = nodes.filter((n) => top(zoneOf(n)) === z)
     if (M.some((n) => isSwitch(n) || isRouter(n)) && M.some((n) => !isSwitch(n) && !isRouter(n))) sites.set(z, M)
   }
+  const framed = new Map<InkEl, string>()
+  framesOf(doc, nodes.filter((n) => !fresh.has(n.id!)).map((n) => { const [x, y] = now(n); return [n, { x: x * u, y: y * u, X: (x + W(n)) * u, Y: (y + H(n)) * u }] as const })).forEach((f, i) => { for (const n of f.N) framed.set(n, 'cadre ' + i) })
   const P: Places = new Map()
   if (sites.size > 1 || (sites.size === 1 && nodes.length > [...sites.values()][0].length)) {
     const inSite = new Set([...sites.values()].flat()), rest = nodes.filter((n) => !inSite.has(n))
@@ -45,9 +68,13 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
       const q = block(rest), b = bounds(q, rest), mid = (x - 130) / 2
       for (const n of rest) { const p = q.get(n.id!)!; P.set(n.id!, [p[0] - b.x + mid - b.w / 2, p[1] - b.y - b.h - 150]) }
     }
-  } else for (const [k, v] of block(nodes)) P.set(k, v)
+  } else {
+    const two = cols.size ? null : twoSides(g, nodes)
+    for (const [k, v] of two ? facing(two, g, (n) => size.get(n)!) : block(nodes)) P.set(k, v)
+  }
   return pinned(P)
 
+  function now(n: InkEl): [number, number] { const s = size.get(n)!; return [n.x! / u + n.s! / u / 2 - (s.ix + s.is / 2), n.y! / u - s.iy] }
   function bounds(q: Places, L: InkEl[]) {
     const x = Math.min(...L.map((n) => q.get(n.id!)![0])), y = Math.min(...L.map((n) => q.get(n.id!)![1]))
     return { x, y, w: Math.max(...L.map((n) => q.get(n.id!)![0] + W(n))) - x, h: Math.max(...L.map((n) => q.get(n.id!)![1] + H(n))) - y }
@@ -79,7 +106,8 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
     // machines : par zone, dans l'ordre des switchs où elles sont branchées
     const pi = (n: InkEl) => { const p = nbs(n).map((m) => sw.indexOf(m)).filter((i) => i >= 0); return p.length ? Math.min(...p) : null }
     const li = (n: InkEl) => { const l = g.linksOf(n)[0]; return l ? g.links.indexOf(l) : 1e6 }
-    const key = (n: InkEl) => (n.zn && g.byId.has(n.zn) ? n.zn : n.id!), zp = new Map<string, number[]>()
+    // un cadre dessiné à la main autour de machines les garde côte à côte
+    const key = (n: InkEl) => (n.zn && g.byId.has(n.zn) ? n.zn : framed.get(n) || n.id!), zp = new Map<string, number[]>()
     for (const n of hosts) { const p = pi(n); zp.set(key(n), [...(zp.get(key(n)) || []), ...(p == null ? [] : [p])]) }
     const zr = (n: InkEl) => { const v = zp.get(key(n))!; return v.length ? avg(v) : 99 }
     const first = new Map<string, number>()
@@ -151,7 +179,7 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
 
   /** ce qui est épinglé ne bouge pas, le reste se range autour */
   function pinned(P: Places): Places {
-    const pin = nodes.filter((n) => n.pin), now = (n: InkEl): [number, number] => { const s = size.get(n)!; return [n.x! / u + n.s! / u / 2 - (s.ix + s.is / 2), n.y! / u - s.iy] }
+    const pin = nodes.filter((n) => n.pin)
     const med = (a: number[]) => a.sort((p, q) => p - q)[a.length >> 1] || 0
     const ref = nodes.filter((n) => !fresh.has(n.id!)), F = pin.length ? ref.filter((n) => !n.pin) : ref
     if (!F.length && !pin.length) return P
@@ -172,6 +200,44 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
     }
     return P
   }
+}
+/**
+ * Ancien schéma passé au nouveau style : la même disposition, écartée juste ce qu'il faut pour des cartes plus larges que les icônes.
+ * null quand elle n'y tient pas (trop de monde, zones qui se chevaucheraient) : mieux vaut alors ranger.
+ */
+export function spaced(doc: InkDoc, kind: (k?: string) => string, me: Measure = roughMeasure): Places | null {
+  const g = new Graph(doc, kind), look = lookFull(doc), u = doc.u || 1, N = g.nodes.filter((n) => n.ns && n.id)
+  if (N.length < 2 || N.length > 40 || N.some((n) => n.lk)) return null
+  const S = N.map((n) => cardSize(g, n, look, me, () => false)), ix = new Map(N.map((n, i) => [n, i]))
+  // presque alignés : alignés
+  const snap = (v: number[]) => {
+    const o = v.map((_, i) => i).sort((a, b) => v[a] - v[b]), r = [...v]
+    for (let i = 0; i < o.length;) { let j = i; while (j < o.length && v[o[j]] - v[o[i]] < 26) j++; const m = avg(o.slice(i, j).map((k) => v[k])); for (; i < j; i++) r[o[i]] = m }
+    return r
+  }
+  const X = snap(N.map((n) => (n.x! + n.s! / 2) / u)), Y = snap(N.map((n) => (n.y! + n.s! / 2) / u))
+  const tied = new Set(g.links.flatMap((l) => { const a = ix.get(l.a), b = ix.get(l.b); return a == null || b == null ? [] : [`${a},${b}`, `${b},${a}`] }))
+  // une zone ne se pose ni sur une autre ni sur un équipement qui n'est pas à elle
+  const zs = g.zones.filter((z) => z.ns).map((z) => { const M = N.filter((n) => { let q: string | undefined = n.zn; for (let i = 0; q && i < 7; i++) { if (q === z.id) return true; q = g.byId.get(q)?.zn } return false }); return { M: M.map((n) => ix.get(n)!), w: zoneMinW(zoneText(z), me) } }).filter((z) => z.M.length)
+  const ok = (kx: number, ky: number) => {
+    const B = N.map((_, i) => ({ x: X[i] * kx - S[i].w / 2, y: Y[i] * ky - S[i].h / 2, X: X[i] * kx + S[i].w / 2, Y: Y[i] * ky + S[i].h / 2 }))
+    for (let i = 0; i < B.length; i++) for (let j = 0; j < i; j++) {
+      const p = B[i], q = B[j], t = tied.has(`${i},${j}`)
+      if (Math.max(p.x - q.X, q.x - p.X) < (t ? 110 : 28) && Math.max(p.y - q.Y, q.y - p.Y) < (t ? 60 : 36)) return false
+    }
+    const Z = zs.map((z) => { const M = z.M.map((i) => B[i]), x = Math.min(...M.map((b) => b.x)) - 18; return { M: z.M, x, y: Math.min(...M.map((b) => b.y)) - 46, X: Math.max(x + z.w, Math.max(...M.map((b) => b.X)) + 18), Y: Math.max(...M.map((b) => b.Y)) + 18 } })
+    const over = (p: { x: number; y: number; X: number; Y: number }, q: { x: number; y: number; X: number; Y: number }) => p.x < q.X && q.x < p.X && p.y < q.Y && q.y < p.Y
+    return Z.every((z, i) => B.every((b, j) => z.M.includes(j) || !over(z, b)) && Z.every((o, j) => j >= i || z.M.some((m) => o.M.includes(m)) || !over(z, o)))
+  }
+  let best: [number, number] | null = null
+  for (let a = 0; a <= 32; a++) for (let b = 0; b <= 32; b++) {
+    const kx = 1 + a * 0.08, ky = 1 + b * 0.08
+    if (best && kx * ky >= best[0] * best[1]) break
+    if (ok(kx, ky)) best = [kx, ky]
+  }
+  if (!best) return null
+  const [kx, ky] = best, x0 = Math.min(...X), y0 = Math.min(...Y)
+  return new Map(N.map((n, i) => [n.id!, [x0 + (X[i] - x0) * kx - S[i].w / 2, y0 + (Y[i] - y0) * ky - S[i].h / 2]]))
 }
 /** pose les cartes aux places données ; vrai si une zone vide a dû s'écarter */
 export function applyPlaces(doc: InkDoc, kind: (k?: string) => string, P: Places, me: Measure = roughMeasure): boolean {

@@ -1,7 +1,7 @@
 /** Corrections proposées : chacune dit ce qu'elle va écrire, puis le fait sur le schéma. */
-import { isHost, isRouter, isSwitch, isVirtual, type Iface, type InkEl } from './types'
+import { isHost, isRouter, isSwitch, isVirtual, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, bcOf, netOf, maskBits } from './ip'
-import type { Graph, Link } from './graph'
+import { carriesData, Graph, portLabel, type Link } from './graph'
 import { newIfaceId } from './migrate'
 import { allVlans, nativeOf, vlanList, vlanText } from './extra'
 
@@ -166,6 +166,16 @@ export function portFor(g: Graph, n: InkEl, o: InkEl, trunk: boolean): Iface | u
   else { const v = g.zoneVlan(g.zone(o)) || (o.ifs || []).map((x) => (x.trunk ? '' : String(x.vlan || '').replace(/\D/g, ''))).find(Boolean); if (v && !up) f.vlan = v }
   n.ifs = [...(n.ifs || []), f]
   return f
+}
+/** câbles qui arrivent sur ce switch sans dire sur quel port (anciens schémas) */
+export const unnamed = (g: Graph, n: InkEl): Link[] => g.linksOf(n).filter((l) => carriesData(l) && !portLabel(l, l.a === n ? 'a' : 'b'))
+/** un port libre pour chacun d'eux */
+export function namePorts(doc: InkDoc, kind: (k?: string) => string, n: InkEl): void {
+  for (const c of unnamed(new Graph(doc, kind), n).map((l) => l.c)) {
+    const g = new Graph(doc, kind), l = g.links.find((x) => x.c === c)!, f = portFor(g, n, g.other(l, n), l.trunk)
+    if (!f) continue
+    if (l.a === n) { c.i1 = f.id; c.l1 = f.name } else { c.i2 = f.id; c.l2 = f.name }
+  }
 }
 /** type de câble le plus probable entre deux équipements */
 export function cableFor(a: InkEl, b: InkEl): string {

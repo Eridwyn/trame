@@ -1826,8 +1826,8 @@ export const TOPICS: Topic[] = [
     },
     sections: [
       { title: 'Ce qui change, ce qui reste', kind: 'list', rows: [
-        ['Refait', 'La place des équipements, le tracé des câbles, les couleurs et les zones.'],
-        ['Gardé', 'Les équipements, les adresses, les ports, les remarques et tes dessins.'],
+        ['Refait', 'Les cartes, le tracé des câbles, les couleurs et les zones.'],
+        ['Gardé', 'Ta disposition quand elle tient, les équipements, les adresses, les ports, les remarques, tes cadres et tes textes. {Ranger} refait la disposition.'],
       ] },
     ],
     tips: [

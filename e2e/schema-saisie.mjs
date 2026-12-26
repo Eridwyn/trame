@@ -221,6 +221,21 @@ Carte Ethernet Ethernet :
     ok(await zones() === 'VLAN 20 Bureau 192.168.10.0/24', 'le bouton range les postes dans la nouvelle zone : ' + await zones())
     await u.c.close()
   })
+  await essai('DNS d’une machine à plusieurs cartes, et câbles sans port', async () => {
+    const u = await feuille('PVE-1 eth0 10.0.30.1/24 > SW2\nPVE-1 eth1 10.0.20.1/24 gw 10.0.20.254 > SW1\nPC-1 10.0.20.2/24 > SW1')
+    await u.clic('PVE-1'); await u.pause(400)
+    const champ = u.p.locator('#inkProp [data-f=dns]')
+    ok(await champ.count() === 1 && await champ.isVisible(), 'le DNS se voit sans ouvrir de détails')
+    await champ.fill('9.9.9.9'); await champ.press('Tab'); await u.pause(400)
+    ok((await u.n('PVE-1')).ifs.map((f) => f.dns || '').join() === ',9.9.9.9', 'il va sur la carte qui mène à la passerelle')
+    for (const b of await u.p.locator('#inkProp [data-more]').all()) { await b.click(); await u.pause(200) }
+    ok(await u.p.locator('#inkProp [data-f=dns]').count() === 2, 'une carte ouverte garde son DNS à elle, sans le montrer deux fois')
+    await u.p.evaluate(() => Atelier.change(() => { const D = InkEngine.doc, s = D.els.find((e) => e.p?.name === 'SW1'); s.ifs = []; for (const c of D.els) if (c.a2 === s.id) { delete c.i2; delete c.l2 } }))
+    await u.clic('SW1'); await u.pause(400)
+    await u.p.locator('#inkProp button', { hasText: 'Donner un port aux 2 câbles' }).click(); await u.pause(400)
+    ok((await u.n('SW1')).ifs.length === 2 && !await u.p.locator('#inkProp [data-ports]').count(), 'les câbles sans port en reçoivent un, d’un clic')
+    await u.c.close()
+  })
   await essai('port de trunk mis dans un seul VLAN, dans la fiche du switch', async () => {
     const u = await feuille('vlan 10 A 10.0.10.0/24\nvlan 20 B 10.0.20.0/24\nR1 Gi0/1.10 10.0.10.254/24\nR1 Gi0/1.20 10.0.20.254/24\nR1 Gi0/1 > SW1 Gi0/1 trunk 10,20\nPC-1 10.0.10.11/24 gw 10.0.10.254 > SW1 vlan 10\nSRV-1 10.0.20.11/24 gw 10.0.20.254 > SW1 vlan 20')
     await u.clic('SW1'); await u.pause(400)
@@ -229,6 +244,29 @@ Carte Ethernet Ethernet :
     await u.p.fill(champ, 'VLAN 10'); await u.p.press(champ, 'Tab'); await u.pause(400)
     ok(await u.p.evaluate(() => InkEngine.doc.els.find((e) => e.a1).cb) === 'eth', 'le câble n’est plus un trunk')
     ok(/à vérifier/.test(await u.p.innerText('#inkChk')), 'le bouton de vérification le signale')
+    await u.c.close()
+  })
+  await essai('ancien schéma à deux réseaux : disposition gardée, cadre et textes qui suivent', async () => {
+    const u = await feuille('NAT type routeur\nSWA type switch\nSWB type switch\nNAT 10.10.20.254/24 > SWA\npve-01 eth0 10.10.20.253/24 > SWA\npve-02 eth0 10.10.20.252/24 > SWA\npve-03 eth0 10.10.20.251/24 > SWA\npve-01 eth1 10.10.30.1/24 > SWB\npve-02 eth1 10.10.30.2/24 > SWB\npve-03 eth1 10.10.30.3/24 > SWB\ntruenas 10.10.30.5/24 > SWB')
+    // le même réseau, dessiné avec l'ancien outil : icônes seules, cadre et textes faits à la main
+    await u.p.evaluate(() => {
+      const E = InkEngine, D = E.doc, k = E.U1(), X = { NAT: [64, 302], SWA: [299, 302], SWB: [841, 302], 'pve-01': [570, 122], 'pve-02': [570, 302], 'pve-03': [570, 484], truenas: [1047, 302] }
+      for (const e of D.els) { delete e.ns; delete e.pin; if (e.t === 'stamp') { e.s = 60 * k; e.x = (X[e.p.name][0] - 30) * k; e.y = (X[e.p.name][1] - 30) * k; for (const f of e.ifs || []) f.name = '' } else { delete e.l1; delete e.l2 } }
+      D.els.push({ t: 'rect', id: 'cadre', c: '#8a2be2', w: 3 * k, dash: 1, x1: 498 * k, y1: 50 * k, x2: 642 * k, y2: 575 * k }, { t: 'text', id: 'titre', s: 'cluster', x: 536 * k, y: 595 * k, fs: 22 * k, c: '#8a2be2' }, { t: 'text', id: 'libre', s: 'réseau stockage', x: 878 * k, y: 20 * k, fs: 22 * k, c: '#1d2033' })
+      E.growToFit(); E.render(); Atelier.refresh()
+    })
+    const vu = () => u.p.evaluate(() => {
+      const E = InkEngine, D = E.doc, at = (n) => E.bbox(D.els.find((e) => e.p?.name === n)), id = (i) => E.bbox(D.els.find((e) => e.id === i)), z = id('cadre'), t = id('titre'), l = id('libre'), P = ['pve-01', 'pve-02', 'pve-03'].map(at), O = ['NAT', 'SWA', 'SWB', 'truenas'].map(at), hit = (a, b) => a.x < b.X && b.x < a.X && a.y < b.Y && b.y < a.Y
+      return { dedans: P.every((b) => b.x > z.x && b.X < z.X && b.y > z.y && b.Y < z.Y), dehors: !O.some((b) => hit(b, z)), titre: t.y > z.Y - 5 && t.y < z.Y + 60 * E.U1() && t.x > z.x && t.X < z.X, libre: l.x >= 0 && l.y >= 0 && l.X <= D.W && l.Y <= D.H && ![...P, ...O].some((b) => hit(b, l)), ordre: at('NAT').x < at('SWA').x && at('SWA').X < P[1].x && P[1].X < at('SWB').x && at('SWB').x < at('truenas').x && P[0].Y < P[1].y && P[1].Y < P[2].y }
+    })
+    const bien = (v) => Object.values(v).every(Boolean)
+    await u.p.evaluate(() => Atelier.toNewLook()); await u.pause(900)
+    let v = await vu(); ok(bien(v), 'nouveau style : même disposition, cadre, titre et texte à leur place ' + JSON.stringify(v))
+    ok(await u.p.evaluate(() => InkEngine.NL.T.some((t) => t.s === '10.10.30.1')), 'l’adresse est au bout de son câble')
+    await u.p.evaluate(() => Atelier.doTidy()); await u.pause(900)
+    v = await vu(); ok(bien(v), 'Ranger : un switch de chaque côté, le cadre suit ' + JSON.stringify(v))
+    await u.p.click('#inkUndo'); await u.p.click('#inkUndo'); await u.pause(300)
+    ok(await u.p.evaluate(() => InkEngine.doc.els.every((e) => !e.ns) && InkEngine.doc.els.find((e) => e.id === 'cadre').x1 === 498 * InkEngine.U1()), 'Annuler rend l’ancien dessin')
     await u.c.close()
   })
   await essai('téléphone', async () => {

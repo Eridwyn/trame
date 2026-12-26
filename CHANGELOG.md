@@ -2,6 +2,23 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.19
+
+### En bref
+
+- **Le DNS se voit tout de suite** sur une machine ou un routeur à plusieurs cartes : il est sous la passerelle, plus derrière « … ».
+- **« Ranger » comprend deux réseaux** : quand les mêmes machines ont une carte sur chacun de deux switchs, il met un switch de chaque côté, ces machines au milieu, et plus aucun câble ne se croise.
+- **Tes cadres et tes textes suivent** : un cadre dessiné à la main entoure toujours les mêmes machines après un rangement, et un texte libre garde sa place autour du schéma.
+- **Un ancien schéma garde sa disposition** en passant au nouveau style, au lieu d'être tout redistribué.
+- **Les câbles partent du bon côté** entre des équipements posés à la main.
+
+### Détails
+
+- Une machine à plusieurs cartes sans nom montre chaque adresse au bout de son câble.
+- Un switch dont des câbles n'ont pas de port propose de les numéroter d'un clic.
+- « Ranger au fur et à mesure » se décoche quand un ancien schéma garde sa disposition. « Ranger » reste là pour la refaire.
+- L'aide montre l'outil schéma tel qu'il est, avec des films et des images refaits.
+
 ## 0.3.18
 
 ### En bref

@@ -2,9 +2,9 @@
 import { isHost, isOutside, isRouter, isStamp, isSwitch, isVirtual, type Iface, type InkEl, type Look } from '../net/types'
 import { CABLE_LOOK, ZONE_COLORS, zoneText } from '../net/look'
 import { setTrunk, type Issue } from '../net/issues'
-import { newAddress } from '../net/fix'
+import { namePorts, newAddress, unnamed } from '../net/fix'
 import { newIfaceId } from '../net/migrate'
-import { ipNum, maskBits } from '../net/ip'
+import { ipNum, maskBits, netOf } from '../net/ip'
 import { carriesData, portLabel, vlanNum, type Graph } from '../net/graph'
 import { allVlans, groupOf, netParse, netText, vlanClean } from '../net/extra'
 import { press } from './moteur'
@@ -125,7 +125,10 @@ export class Panneau {
       h += `<div class="lab">${host ? (one ? 'Carte réseau' : 'Cartes réseau') : 'Interfaces'}</div>` + (one && !F.length ? [{ id: '' } as Iface] : F).map((x) => this.card(n, x, one, g)).join('')
       if (one) h += this.cardMore(n, F[0] || { id: '' }, true)
       h += `<button type="button" class="opt full" data-ifadd="1">${host ? 'Ajouter une carte réseau' : 'Ajouter une interface'}</button>`
+      const bare = isSwitch(n) ? unnamed(g, n).length : 0
+      if (bare) h += `<button type="button" class="opt full" data-ports="1">${bare > 1 ? `Donner un port aux ${bare} câbles qui n'en ont pas` : 'Donner un port au câble qui n\'en a pas'}</button>`
       h += this.f('gw', rt ? 'Passerelle par défaut' : 'Passerelle', p.gw || '', { ph: one && F[0]?.dhcp ? 'donnée par le DHCP' : '192.168.10.254' })
+      if (!one) h += this.dnsOf(n).map((x, _i, L) => this.f('dns', L.length > 1 ? `Serveurs DNS (${e(x.name || x.ip || 'carte')})` : 'Serveurs DNS', x.dns || '', { id: x.id, ph: '192.168.10.1, 9.9.9.9' })).join('')
       if (rt || n.routes?.length || this.open.has('route')) h += this.rows('Routes', [...(n.routes || []).map((r) => [r.net, r.via]), ...((this.open.has('route') || !rt) && (n.routes || []).every((r) => r.net && r.via) ? [['', '']] : [])], 'rnet', 'rvia', ['Réseau à joindre', 'Routeur suivant'], ['192.168.20.0/24', '10.0.0.2'], 'routedel') + '<button type="button" class="opt full" data-rowadd="route">Ajouter une route</button>'
       if (n.k === 'ap') h += this.rows('Réseaux Wi-Fi', [...(n.ssid || []).map((q) => [q.name, q.vlan || '']), ...(this.open.has('ssid') || !n.ssid?.length ? [['', '']] : [])], 'sname', 'svlan', ['Nom du réseau Wi-Fi', 'VLAN'], ['Wifi Invités', 'VLAN 30'], 'ssiddel') + '<button type="button" class="opt full" data-rowadd="ssid">Ajouter un réseau Wi-Fi</button>'
     }
@@ -156,12 +159,19 @@ export class Panneau {
     const ck = (k: string, on: boolean, s: string) => `<label class="ck"><input type="checkbox" data-c="${k}" data-i="${e(id)}"${on ? ' checked' : ''}>${s}</label>`
     let h = l ? `<p>Branchée vers ${e(g!.name(g!.other(l, n)))}</p>` : ''
     if (!port) h += ck('dhcp', !!x.dhcp, 'Adresse donnée par le DHCP')
-    if (host || rt || x.dns) h += port ? '' : this.f('dns', 'Serveurs DNS', x.dns || '', { id, ph: '192.168.10.1, 9.9.9.9' })
+    if ((host || rt || x.dns) && (one || !this.dnsOf(n).includes(x))) h += port ? '' : this.f('dns', 'Serveurs DNS', x.dns || '', { id, ph: '192.168.10.1, 9.9.9.9' })
     const fine = (host || rt ? (port ? '' : this.f('vlan', 'VLAN', x.vlan || '', { id, ph: '10' })) : '') + (port ? this.f('voice', 'VLAN voix (téléphones)', x.voice || '', { id, ph: '20' }) + (x.trunk ? this.f('native', 'VLAN natif', x.native || '', { id, ph: '1' }) : '') : '') +
       (rt && !port ? `<label for="pf-vr${e(id)}">Passerelle de secours</label><select class="in" id="pf-vr${e(id)}" data-c="vr" data-i="${e(id)}">${[['', 'Aucune'], ['hsrp', 'HSRP'], ['vrrp', 'VRRP']].map(([v, s]) => `<option value="${v}"${v === (x.vr || '') ? ' selected' : ''}>${s}</option>`).join('')}</select>${x.vr ? this.f('vip', 'Adresse partagée', x.vip || '', { id, ph: '192.168.10.254' }) + this.f('vprio', 'Priorité (le plus haut répond)', x.vprio || '', { id, ph: '100' }) + this.f('vgrp', 'Groupe', x.vgrp || '', { id, ph: groupOf(x) }) : ''}` : '') +
       this.f('mac', 'Adresse MAC', x.mac || '', { id }) + this.f('desc', 'Description', x.desc || '', { id }) + ck('off', !!x.off, host ? 'Carte éteinte' : 'Port éteint (shutdown)')
     if (one) return h + this.fold('card', 'Plus sur cette carte', fine)
     return h + fine + `<button type="button" class="lk" data-ifdel="${e(id)}">Retirer cette ${host ? 'carte' : 'interface'}</button>`
+  }
+  /** plusieurs cartes : le DNS se lit sans ouvrir de détails. Celles qui en ont un ; sinon la carte qui va vers la passerelle */
+  private dnsOf(n: InkEl): Iface[] {
+    const F = n.ifs || [], L = F.filter((x) => x.dns), gw = ipNum(n.p?.gw), near = (x: Iface) => { const a = ipNum(x.ip), b = maskBits(x.mask) ?? 24; return a != null && gw != null && netOf(a, b) === netOf(gw, b) }
+    if (L.length || !(isHost(n) || isRouter(n))) return L
+    const x = F.find(near) || F.find((q) => q.dhcp) || F.find((q) => q.ip) || F[0]
+    return x ? [x] : []
   }
   /** liste à deux colonnes : routes, réseaux Wi-Fi */
   private rows(title: string, L: string[][], a: string, b: string, names: string[], ph: string[], del: string) {
@@ -404,6 +414,7 @@ export class Panneau {
     if (d.rowadd && n) { this.open.add(d.rowadd); this.last = ' '; this.refresh(); this.el.querySelector<HTMLInputElement>(d.rowadd === 'route' ? '#pf-rnet' + (n.routes?.length || 0) : '#pf-sname' + (n.ssid?.length || 0))?.focus(); return }
     if (d.rowdel && n) { const i = +d.i!, k = d.rowdel === 'routedel' ? 'routes' : 'ssid', L = (n[k] || []) as unknown[]; this.open.delete(k === 'routes' ? 'route' : 'ssid'); at.change(() => { const M = L.filter((_x, j) => j !== i); if (M.length) (n[k] as unknown) = M; else delete n[k] }, { tidy: false }); this.last = ' '; this.refresh(); return }
     if (d.nl && n) { E.openLinked(n); return }
+    if (d.ports && n) { at.change(() => namePorts(at.doc, E.kname, n)); return }
     if (d.cfg && n) { this.flush(); E.showConfig(n); return }
     if (d.cb && n) { this.cable(n, d.cb); return }
     if (d.vz && n) { const l = at.graph().links.find((x) => x.c === n), h = l && [l.a, l.b].find((x) => isHost(x)); if (h) at.putInZone([h], d.vz); return }
