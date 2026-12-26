@@ -132,6 +132,14 @@ main .editor{min-height:0}
   /* code en foncé sur clair : lisible sur le papier, sans grand aplat d'encre */
   .net>.spot{display:none}
   .editor table.nettab{display:table;font-size:12px}.nettab tr{break-inside:avoid}
+  /* le papier ne défile pas : un tableau d'adressage, ou tout tableau de neuf colonnes et plus, tient dans la largeur de la feuille */
+  .editor table:is(.inkplan,:has(tr>:nth-child(9))){width:100%;min-width:0;max-width:100%;table-layout:auto;font-size:10px;line-height:1.3}
+  .editor table:has(tr>:nth-child(12)){font-size:8.5px}
+  .editor table:is(.inkplan,:has(tr>:nth-child(9))) :is(td,th){min-width:0!important;padding:3px 4px;white-space:normal;overflow-wrap:anywhere;hyphens:none}
+  .editor table:is(.inkplan,:has(tr>:nth-child(9))) :is(td,th) :is(p,.nw){white-space:normal;margin:0}
+  .editor table:is(.inkplan,:has(tr>:nth-child(9))) :is(colgroup,col){display:none}
+  .editor table.mots :is(td,th){overflow-wrap:break-word!important}
+  .editor table.inkplan tr{break-inside:avoid}
   .editor pre{white-space:pre-wrap;background:#f5f6fa!important;color:#1f2333!important;border:1px solid #d3d7e3;break-inside:avoid;
     --hl-key:#7b2fbe;--hl-fn:#1f55c4;--hl-str:#2f6f1e;--hl-num:#a8401a;--hl-com:#5f6680;--hl-meta:#0b6b86;--hl-title:#875a00;--hl-var:#b3261e}
 }`

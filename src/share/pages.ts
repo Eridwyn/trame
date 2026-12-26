@@ -16,8 +16,38 @@ export const printedCss = (css: string) => css
   .replace(/@media\s+print/g, '@media all')
   .replace(/break-(before|after):\s*page/g, 'break-$1:column')
 
-/** Écrit les numéros de page dans les sommaires de `d`, prêt à imprimer. Sans sommaire, ne change rien. */
+/** un cadre à l'abri des regards, pour mesurer */
+function hidden() {
+  const f = document.createElement('iframe')
+  f.setAttribute('aria-hidden', 'true')
+  f.style.cssText = 'position:fixed;left:-20000px;top:0;width:1280px;height:1100px;border:0;visibility:hidden'
+  document.body.append(f)
+  return f
+}
+/** la page `d` dans ce cadre, avec sa feuille de style d'impression */
+async function printed(f: HTMLIFrameElement, d: Document): Promise<Document> {
+  const m = f.contentDocument!
+  m.open(); m.write('<!DOCTYPE html>' + d.documentElement.outerHTML); m.close()
+  for (const s of m.querySelectorAll('style')) s.textContent = printedCss(s.textContent ?? '')
+  await Promise.all([...m.images].map((i) => i.decode().catch(() => {})))
+  return m
+}
+
+/** Tableaux de beaucoup de colonnes : la feuille de style coupe les mots pour tout faire tenir ; ceux qui tiennent sans ça gardent leurs mots entiers. */
+async function fitTables(d: Document): Promise<void> {
+  const wide = (x: Document) => [...x.querySelectorAll<HTMLTableElement>('.editor table')].filter((t) => t.matches('.inkplan') || [...t.rows].some((r) => r.cells.length > 8)), L = wide(d)
+  if (!L.length) return
+  const f = hidden()
+  try {
+    const m = await printed(f, d)
+    m.body.style.cssText = `margin:0;width:${WIDTH}px`
+    wide(m).forEach((t, i) => { t.classList.add('mots'); if (t.offsetWidth <= (t.parentElement?.clientWidth ?? WIDTH) + 1) L[i].classList.add('mots') })
+  } catch (e) { console.warn('Trame : largeur des tableaux', e) } finally { f.remove() }
+}
+
+/** Prépare `d` pour l'impression : largeur des grands tableaux, et numéros de page dans les sommaires s'il y en a. */
 export async function numberPages(d: Document): Promise<void> {
+  await fitTables(d)
   const boxes = [...d.querySelectorAll('.sommaire')].filter((b) => b.querySelector('.som-p'))
   if (!boxes.length) return
   const paper = d.querySelector('style[data-pages]') ?? d.createElement('style')
@@ -25,15 +55,9 @@ export async function numberPages(d: Document): Promise<void> {
   paper.textContent = PAPER
   d.head.append(paper)
   for (const b of boxes) b.classList.add('som-pages')
-  const f = document.createElement('iframe')
-  f.setAttribute('aria-hidden', 'true')
-  f.style.cssText = 'position:fixed;left:-20000px;top:0;width:1280px;height:1100px;border:0;visibility:hidden'
-  document.body.append(f)
+  const f = hidden()
   try {
-    const m = f.contentDocument!
-    m.open(); m.write('<!DOCTYPE html>' + d.documentElement.outerHTML); m.close()
-    for (const s of m.querySelectorAll('style')) s.textContent = printedCss(s.textContent ?? '')
-    await Promise.all([...m.images].map((i) => i.decode().catch(() => {})))
+    const m = await printed(f, d)
     const body = m.body
     body.style.cssText = `margin:0;width:${WIDTH}px`
     const w = Math.min(Math.max(body.scrollWidth, WIDTH), WIDTH * SHRINK)

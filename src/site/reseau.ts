@@ -132,7 +132,7 @@ export function startNet(root: HTMLElement, later: (ms: number, f: () => void) =
   function showTrace(t: Trace | null | undefined) {
     if (!t) { said.replaceChildren(verdict(`De ${byId(from).p!.name} vers…`), 'Touche une autre machine.'); return }
     const done = step >= t.steps.length
-    said.replaceChildren(verdict(done ? (t.ok ? 'Oui, ça passe' : 'Non, ça bloque') : `${byId(from).p!.name} joint ${byId(to).p!.name} ?`, done && !t.ok), list('ol', t.steps.slice(0, step + 1).map((s) => s.t)))
+    said.replaceChildren(verdict(done ? (t.nat ? 'Oui, si le NAT est configuré' : t.ok ? 'Oui, ça passe' : 'Non, ça bloque') : `${byId(from).p!.name} joint ${byId(to).p!.name} ?`, done && !t.ok), list('ol', t.steps.slice(0, step + 1).map((s) => s.t)))
     if (done && t.why) said.append(t.why)
     said.scrollTop = said.scrollHeight
   }

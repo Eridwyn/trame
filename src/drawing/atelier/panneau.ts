@@ -253,7 +253,7 @@ export class Panneau {
 
   // ------------------------------------------------------------------ vérifier
   private check() {
-    const { at } = this, L = [...at.issues].sort((a, b) => +!!a.tip - +!!b.tip), k = L.filter((i) => i.fix).length, n = at.errors(), any = at.doc.els.some(isStamp)
+    const { at } = this, L = [...at.issues].sort((a, b) => +!!a.tip - +!!b.tip), k = L.filter((i) => i.fix && !i.fix.ask).length, n = at.errors(), any = at.doc.els.some(isStamp)
     return `<h2>Vérification</h2><p>${!any ? 'Pose des équipements : Trame relit le schéma à chaque changement.' : L.length ? 'Trame relit le schéma à chaque changement.' : 'Adresses, masques, passerelles, VLAN, ports et câbles : rien à signaler.'}</p>${k > 1 ? `<button type="button" class="t main full" data-all="1">Tout corriger (${k})</button>` : ''}${L.map((i, j) => (j === n && n && i.tip ? '<div class="lab">Conseils</div>' : '') + this.issue(i, i.at === at.scene.focus, true)).join('')}`
   }
   private way() {
@@ -262,7 +262,7 @@ export class Panneau {
     const H = S.hop(), i = S.step
     let h = `<h2>A joint B ?</h2><p>Choisis ici, ou clique sur deux machines du schéma.</p><label for="pf-qa">De</label><select class="in" id="pf-qa" data-c="qa">${op(S.a, false)}</select><label for="pf-qb">Vers</label><select class="in" id="pf-qb" data-c="qb">${op(S.b, true)}</select>`
     if (T) {
-      h += `<div class="verd ${T.ok ? 'ok' : 'bad'}" role="status">${T.ok ? 'Oui, ça passe' : 'Non, ça bloque'}</div>${T.ok ? '' : `<div>${e(T.why)}</div>`}${this.wayFix() ? `<button type="button" class="t main full" data-wayfix="1">${e(this.wayFix()!.t)}</button>` : ''}`
+      h += `<div class="verd ${T.ok ? 'ok' : 'bad'}" role="status">${T.nat ? 'Oui, si le NAT est configuré' : T.ok ? 'Oui, ça passe' : 'Non, ça bloque'}</div>${T.why ? `<div>${e(T.why)}</div>` : ''}${this.wayFix() ? `<button type="button" class="t main full" data-wayfix="1">${e(this.wayFix()!.t)}</button>` : ''}`
       if (T.steps.length) h += `<div class="act"><button type="button" data-st="-1"${i == null ? ' disabled' : ''}>Précédent</button><button type="button" data-st="1">${i == null ? 'Pas à pas' : i < T.steps.length - 1 ? 'Suivant' : 'Terminer'}</button></div><ol>${T.steps.map((s, j) => `<li${j === i ? ' class="on"' : ''}>${e(s.t)}${j === i && H ? `<div>${H.tag ? 'Trame étiquetée VLAN ' + e(H.vlan || '?') : H.vlan ? 'Trame sans étiquette, VLAN ' + e(H.vlan) : 'Sans VLAN'}<br>MAC : ${e(H.mf)} vers ${e(H.mt)}<br>IP : ${e(H.src)} vers ${e(H.dst)}</div>` : ''}</li>`).join('')}</ol>`
     } else h += '<p class="gap">Choisis deux machines différentes.</p>'
     return h + `<p class="gap">${PLAIN}</p>`

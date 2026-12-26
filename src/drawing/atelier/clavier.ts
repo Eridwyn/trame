@@ -3,7 +3,7 @@ import { fromText, toText } from '../net/saisie'
 import { CASES, NETS, RULES, WORDS } from '../net/exemples'
 import { propose, type Tip } from '../net/propose'
 import { parse, withNotes, type TextError } from '../net/texte'
-import { isStamp, type InkEl } from '../net/types'
+import { isStamp, type InkDoc, type InkEl } from '../net/types'
 import type { Atelier } from './atelier'
 
 /** empreinte courte du texte produit : tant qu'elle ne bouge pas, le texte écrit par la personne reste le sien */
@@ -54,7 +54,7 @@ export class Clavier {
   get typing() { return !!this.t }
   /** ce qui vient d'être tapé est appliqué tout de suite, et cette saisie est finie */
   flush() { if (this.t) { clearTimeout(this.t); this.t = undefined; this.typed() } if (this.base != null) {
-      if (this.errors.length) this.owed.push(this.was); else this.owed = []
+      this.owed = this.debt()
       this.was = this.ta.value
       // ce que le texte vient d'effacer est gardé de côté : si la ligne revient (Ctrl+Z), sa fiche revient avec
       const have = new Set(this.at.doc.els.map((e) => e.id))
@@ -62,6 +62,8 @@ export class Clavier {
     }
     this.base = null
   }
+  /** textes dont ce qui a été effacé n'est pas encore parti du schéma : le premier compte le plus, il disait tout */
+  private debt() { const L = this.errors.length ? [...new Set([...this.owed, this.was])] : []; return L.length > 12 ? [L[0], ...L.slice(-11)] : L }
   /** le schéma a changé ailleurs (annuler, glisser) : le texte suit, sauf pendant qu'on écrit */
   sync(force = false) {
     if (this.busy || this.at.tidying) return
@@ -75,7 +77,14 @@ export class Clavier {
     if (x.c === print(s)) return x.t
     return withNotes(x.t, s)
   }
-  private fill() { this.owed = []; this.ta.value = this.was = this.text(); this.errors = []; this.showErr(true); this.suggest() }
+  private fill() {
+    this.ta.value = this.was = this.text()
+    const D = this.at.doc, x = D.tx, kn = this.at.E.kname
+    // un schéma refermé avec une ligne en erreur : elle est montrée tout de suite, et ce qui restait à effacer s'effacera
+    this.errors = x ? fromText(JSON.parse(this.at.E.snap()) as InkDoc, kn, this.was, this.was).errors : []
+    this.owed = x?.o && this.errors.length && x.t === this.was ? [...x.o] : []
+    this.showErr(true); this.suggest()
+  }
   private pick(from: number, to: number) {
     const L = this.ta.value.split('\n'), a = L.slice(0, from).join('\n').length + (from ? 1 : 0), b = L.slice(0, to + 1).join('\n').length
     this.ta.focus()
@@ -169,7 +178,7 @@ export class Clavier {
     if (t == null) return
     this.wrote = null
     const D = this.at.doc, s = toText(D, this.at.E.kname)
-    if (t.trim() === s.trim() || !t.trim()) delete D.tx; else D.tx = { t, c: print(s) }
+    if (t.trim() === s.trim() || !t.trim()) delete D.tx; else { const o = this.debt(); D.tx = { t, c: print(s), ...(o.length ? { o } : {}) } }
   }
   /** le même langage, sans passer par le champ (modèles) */
   apply(text: string) {

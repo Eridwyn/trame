@@ -7,7 +7,7 @@
  */
 import { isConn, isOutside, isStamp, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, maskBits, netOf } from './ip'
-import { zoneInfo, trunkCarries, logicalVlan, type Zone } from './check'
+import { isPrivate, zoneInfo, trunkCarries, logicalVlan, type Zone } from './check'
 import { nativeOf } from './extra'
 
 export const vlanNum = (v?: string) => String(v || '').replace(/\D/g, '')
@@ -65,6 +65,11 @@ export class Graph {
   }
   zoneNet = (z?: InkEl) => { const i = z?.id ? this.zi.get(z.id) : undefined; return i && i.net != null && i.bits != null ? { net: i.net, bits: i.bits } : null }
   zoneVlan = (z?: InkEl): string => (z?.id && this.zi.get(z.id)?.vlan) || ''
+  /** VLAN du réseau où tombe une adresse, d'après les zones du schéma */
+  addrVlan(ip?: string): string {
+    const a = ipNum(ip), z = a == null ? undefined : this.zones.find((x) => { const n = this.zoneNet(x); return !!n && !!this.zoneVlan(x) && netOf(a, n.bits) === netOf(n.net, n.bits) })
+    return this.zoneVlan(z)
+  }
   members = (z: InkEl) => this.nodes.filter((n) => this.zone(n) === z)
 
   /** VLAN dit par le port de switch où arrive cette machine, directement ou derrière un téléphone ou un hyperviseur */
@@ -73,7 +78,8 @@ export class Graph {
       const o = this.other(l, n), p = this.portOf(l, o), mine = this.portOf(l, n)
       if (o === from || !carriesData(l) || (f && mine && mine !== f && this.linksOf(n).some((x) => this.portOf(x, n) === f))) continue
       if (isSwitch(o) && p && !p.trunk) { const v = (n.k === 'ipphone' && !from && vlanNum(p.voice)) || vlanNum(p.vlan); if (v) return v }
-      if (!from && BEHIND.includes(o.k || '')) { const v = this.portVlan(o, undefined, n); if (v) return v }
+      // un hyperviseur relié par un trunk étiquette ses machines : le VLAN de sa carte d'administration n'est pas le leur
+      if (!from && BEHIND.includes(o.k || '') && !(o.k === 'vm' && this.linksOf(o).some((x) => x.trunk && this.other(x, o) !== n))) { const v = this.portVlan(o, undefined, n); if (v) return v }
       if (o.k === 'ap' && o.ssid?.length === 1 && vlanNum(o.ssid[0].vlan)) return vlanNum(o.ssid[0].vlan)
     }
     return ''
@@ -85,6 +91,26 @@ export class Graph {
   /** port éteint à un bout du câble */
   dead = (l: Link) => ([[l.a, l.fa], [l.b, l.fb]] as const).find(([, f]) => f?.off)
 
+  /**
+   * Chemin d'un routeur jusqu'à Internet sans passer par un autre routeur : câble direct, modem ou boîtier fibre sans adresse,
+   * et switch si la passerelle `gw` est publique ou l'adresse donnée par l'opérateur (DHCP).
+   */
+  wayOut(n: InkEl, gw: number | null, cut: (id?: string) => boolean = () => false): { l: Link; from: InkEl; to: InkEl }[] | null {
+    const wide = gw != null ? !isPrivate(gw) : (n.ifs || []).some((f) => f.dhcp), prev = new Map<InkEl, { l: Link; from: InkEl; v: string } | null>([[n, null]]), q = [n]
+    while (q.length) {
+      const x = q.shift()!, v = prev.get(x)?.v || ''
+      for (const l of this.linksOf(x)) {
+        const t = this.other(l, x), p = this.portOf(l, n), a = x === n ? ipNum(p?.ip) : null, bits = maskBits(p?.mask) ?? 24
+        if (prev.has(t) || !carriesData(l) || cut(l.c.id) || cut(t.id) || this.dead(l) || !this.carries(l, v)) continue
+        if (a != null && gw != null && bits < 32 && netOf(a, bits) !== netOf(gw, bits)) continue
+        const sw = isSwitch(t) ? this.portOf(l, t) : isSwitch(x) ? this.portOf(l, x) : undefined
+        prev.set(t, { l, from: x, v: v || (sw && !sw.trunk ? vlanNum(sw.vlan) : '') })
+        if (isOutside(t)) { const o = []; for (let y = t, s = prev.get(y); s; y = s.from, s = prev.get(y)) o.unshift({ l: s.l, from: s.from, to: y }); return o }
+        if (t.k === 'modem' ? !(t.ifs || []).some((f) => ipNum(f.ip) != null) : wide && (isSwitch(t) || t.k === 'rj45')) q.push(t)
+      }
+    }
+    return null
+  }
   private sites?: Map<InkEl, { id: number; out: boolean }>
   /** réseau relié d'un seul tenant, Internet non compris : deux sites peuvent avoir les mêmes adresses privées */
   site(n: InkEl): { id: number; out: boolean } {

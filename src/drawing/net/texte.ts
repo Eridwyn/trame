@@ -28,8 +28,10 @@ export type Item =
 
 export const PORT = /^(?:[a-z][a-z-]*\d+(?:\/\d+)+(?:\.\d+)?|(?:eth|vmbr|bond|em|ether|wlan|br|po|fa|gi|ge|te)\d+(?:\.\d+)?|en[spo]\w*\d+|vlan\d+|lo\d+|wan\d*|lan\d*)$/i
 const AD = /^\d+\.\d+\.\d+\.\d+(\/\d+)?$/
+/** familles moins courantes : « Serial0/0/0 », « s0/0/0 » → « Se0/0/0 » ; sans « / », « eth0 » est une carte Linux */
+const FAMILY: [RegExp, string][] = [[/^s(e(r(ial)?)?)?(?=\d+\/)/i, 'Se'], [/^e(t(h(ernet)?)?)?(?=\d+\/)/i, 'Et'], [/^po(rt-?channel)?(?=\d)/i, 'Po'], [/^twe\w*?(?=\d)/i, 'Twe'], [/^tw(o\w*?)?(?=\d)/i, 'Tw'], [/^fo(rty\w*?)?(?=\d)/i, 'Fo'], [/^hu(ndred\w*?)?(?=\d)/i, 'Hu'], [/^fi(ve\w*?)?(?=\d)/i, 'Fi']]
 /** « g0/1 », « GigabitEthernet0/1 » → « Gi0/1 » */
-export const portName = (p: string) => p.replace(/^g(i|ig\w*)?(?=\d)/i, 'Gi').replace(/^f(a|ast\w*)?(?=\d)/i, 'Fa').replace(/^te(n\w*)?(?=\d)/i, 'Te')
+export const portName = (p: string) => FAMILY.reduce((s, [re, k]) => s.replace(re, k), p).replace(/^g(i|ig\w*)?(?=\d)/i, 'Gi').replace(/^f(a|ast\w*)?(?=\d)/i, 'Fa').replace(/^te(n\w*)?(?=\d)/i, 'Te')
 export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 /** le type deviné d'après le nom */

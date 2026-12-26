@@ -8,7 +8,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
 import { storedForm } from '../store/externalize'
 import { ctx } from './context'
-import { insertPlanAfter } from './plan'
+import { insertPlanAfter, planAt } from './plan'
 
 interface Found { pos: number; src: string }
 
@@ -29,8 +29,8 @@ export const hasDrawing = (doc: PMNode, src: string) => drawingsIn(doc).some((f)
 export function insertNewDrawing(editor: Editor, src: string, plan: string | null) {
   const { selection } = editor.state
   // un bloc sélectionné (image, autre dessin) n'est pas remplacé : une note rechargée par la synchro sélectionne toute
-  // seule son premier bloc
-  if (selection instanceof NodeSelection) editor.chain().insertContentAt(selection.to, { type: 'drawing', attrs: { src } }).focus().run()
+  // seule son premier bloc. Un tableau d'adressage reste collé à son schéma : le nouveau va après
+  if (selection instanceof NodeSelection) editor.chain().insertContentAt(planAt(editor.state.doc, selection.to)?.end ?? selection.to, { type: 'drawing', attrs: { src } }).focus().run()
   else editor.chain().focus().insertDrawing(src).run()
   if (!plan) return
   // le dessin qui vient d'être inséré est sélectionné : insérer le tableau « au curseur » le remplacerait

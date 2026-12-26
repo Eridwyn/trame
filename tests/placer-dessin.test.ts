@@ -181,3 +181,37 @@ describe('note changée par la synchro pendant que le dessin est ouvert', () => 
     expect(JSON.stringify(editor.getJSON())).toContain('"caption":"Ma photo"')
   })
 })
+
+describe('le tableau d’adressage reste celui de son schéma', () => {
+  const PLAN2 = PLAN.replace('PC-01', 'SRV-9'), names = () => { const L: string[] = []; editor.state.doc.descendants((n) => { if (n.type.name === 'tableCell') L.push(n.textContent) }); return L }
+  it('un second schéma se pose après le tableau du premier, et garde les deux tableaux', async () => {
+    make(note(drawing('un')))
+    await open()('un', PLAN)
+    editor.commands.setNodeSelection(0)
+    insertNewDrawing(editor, svg('deux'), PLAN2)
+    expect(shape()).toEqual(['dessin:un', 'Plan d’adressage', 'table', 'dessin:deux', 'Plan d’adressage', 'table'])
+    expect(names()).toEqual(['PC-01', 'SRV-9'])
+  })
+  it('le tableau d’un autre schéma n’est pas remplacé', async () => {
+    make(note(drawing('un'), para('fin')))
+    await open()('un', PLAN2)
+    await open()('un', PLAN)
+    expect(names()).toEqual(['PC-01', 'SRV-9'])
+  })
+  it('refait, le tableau remplace l’ancien, et on écrit dessous, pas dans sa dernière case', async () => {
+    make(note(drawing('un'), para('fin')))
+    await open()('un', PLAN)
+    await open()('un', PLAN)
+    expect(shape()).toEqual(['dessin:un', 'Plan d’adressage', 'table', 'fin'])
+    expect(said.join()).toMatch(/Ctrl\+Z/)
+    editor.commands.insertContent('après ')
+    expect(names()).toEqual(['PC-01'])
+    expect(editor.state.doc.lastChild!.textContent).toMatch(/après/)
+  })
+  it('un tableau où l’on a posé un dessin est gardé', async () => {
+    make(note(drawing('un'), { type: 'table', attrs: { cls: 'inkplan' }, content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [para('PC-01'), drawing('dans la case')] }] }] } as JSONContent))
+    await open()('un', PLAN)
+    expect(shape().filter((x) => x === 'table').length).toBe(2)
+    expect(editor.getHTML()).toContain('case')
+  })
+})

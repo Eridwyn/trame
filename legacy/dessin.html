@@ -885,6 +885,15 @@ function exportSVG(){ // SVG rogné aux éléments (sans toucher au dessin)
   for(const el of doc.els)moveEl(el,dx,dy);doc.W=Math.max(160,Math.ceil(b.X-b.x+2*m));doc.H=Math.max(100,Math.ceil(b.Y-b.y+2*m));
   const out={svg:toSVG(),W:doc.W,H:doc.H};restore(s0);return out;
 }
+/* le fichier .svg part ailleurs : ses données gardent de quoi le rouvrir, sans les commentaires du texte, les remarques, ni ce qui est sur un calque masqué */
+function openSVG(svg){
+  return svg.replace(/(<metadata id='inkdata'>)([\s\S]*?)(<\/metadata>)/,(_,a,m,z)=>{
+    const o=JSON.parse(new DOMParser().parseFromString('<a>'+m+'</a>','text/xml').documentElement.textContent),off=new Set((o.lh||[]).map(String)),hid=e=>off.has(String(e.ly||'base')),gone=new Set(o.els.filter(e=>hid(e)&&e.id).map(e=>e.id));
+    o.els=o.els.filter(e=>!hid(e)&&!(isConn(e)&&(gone.has(e.a1)||gone.has(e.a2))));delete o.tx;delete o.lh;
+    for(const e of o.els){if(e.p)delete e.p.note;for(const f of e.ifs||[])delete f.desc;if(e.zn&&gone.has(e.zn))delete e.zn}
+    return a+xmlEsc(JSON.stringify(o))+z;
+  });
+}
 async function exportPNG(){
   const {svg,W,H}=exportSVG(),k=Math.min(3,Math.max(1,8000/Math.max(W,H)),2),im=await loadImg(svgUrl(svg));if(!im){toast('Export impossible');return null}
   const cv=document.createElement('canvas');cv.width=Math.round(W*k);cv.height=Math.round(H*k);const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.drawImage(im,0,0,cv.width,cv.height);
@@ -913,7 +922,7 @@ async function expAct(a){
   if(txt)commitText();closeMenus();
   if(a==='print'){printSheet();return}
   if(a==='drawio'){const r=toDrawio();download(expName('drawio'),r.xml,'application/xml');toast('⬇ Fichier .drawio téléchargé — ouvre-le sur app.diagrams.net'+(r.skipped?' ('+r.skipped+' trait(s) à main levée non exportés)':''));return}
-  if(a==='expSvg'){download(expName('svg'),exportSVG().svg,'image/svg+xml');toast('SVG téléchargé');return}
+  if(a==='expSvg'){download(expName('svg'),openSVG(exportSVG().svg),'image/svg+xml');toast('SVG téléchargé');return}
   if(a==='expPng'){const b=await exportPNG();if(b){download(expName('png'),b,'image/png');toast('PNG téléchargé')}return}
   if(a==='expCopy'){try{const pb=exportPNG();await navigator.clipboard.write([new ClipboardItem({'image/png':pb})]);toast('📋 Image copiée — colle-la avec Ctrl+V')}catch(e){console.warn(e);toast('Copie impossible ici : utilise « Télécharger en PNG »')}return}
   if(a==='planCopy'){const h=planHTML();if(!h){toast('Aucune icône dans le schéma');return}
@@ -1012,7 +1021,7 @@ function toDrawio(){
   const ids=new Map();let n=2;const cid=e=>{if(!ids.has(e))ids.set(e,'c'+(n++));return ids.get(e)};
   const usedL=[...new Set(doc.els.filter(vis).map(e=>e.ly||'base'))].filter(k=>k!=='base');
   const par=e=>e.ly&&e.ly!=='base'?'L_'+e.ly:'1';let out='',skipped=0;
-  const V=doc.els.filter(vis);V.forEach(e=>{if(!isConn(e))cid(e)});
+  const hidden=new Set(doc.els.filter(e=>e.id&&!vis(e)).map(e=>e.id)),V=doc.els.filter(e=>vis(e)&&!(isConn(e)&&(hidden.has(e.a1)||hidden.has(e.a2))));V.forEach(e=>{if(!isConn(e))cid(e)});
   const geo=(x,y,w,h)=>`<mxGeometry x="${f1(x)}" y="${f1(y)}" width="${f1(Math.max(1,w))}" height="${f1(Math.max(1,h))}" as="geometry"/>`;
   if(doc.img)out+=`<mxCell id="bgimg" value="" style="shape=image;imageAspect=0;image=${dataImg(doc.img)};" vertex="1" parent="1">${geo(doc.ix,doc.iy,doc.iw,doc.ih)}</mxCell>`;
   for(const e of V){

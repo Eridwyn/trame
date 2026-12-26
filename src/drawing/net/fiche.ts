@@ -16,7 +16,7 @@ export type Col = 'role' | 'zone' | 'ip' | 'port'
 export interface Fiche { id: string; name: string; type: string; rows: [string, string, Col][]; note?: string }
 
 export function ficheOf(g: Graph, n: InkEl, k: Keep = KEEP_ALL, show: (e: InkEl) => boolean = () => true): Fiche {
-  const R: [string, string, Col][] = [], z = g.zone(n), F = n.ifs || [], one = isHost(n) && F.filter((f) => f.ip || f.dhcp).length < 2
+  const R: [string, string, Col][] = [], z = [g.zone(n)].find((q) => q && show(q)), F = n.ifs || [], one = isHost(n) && F.filter((f) => f.ip || f.dhcp).length < 2
   if (k.role && n.p?.role) R.push(['Rôle', n.p.role, 'role'])
   if (k.role && n.p?.os) R.push(['Système', n.p.os, 'role'])
   if (z) R.push(['Zone', zoneText(z).name || (k.ip ? zoneText(z).net : 'Sans nom'), 'zone'])

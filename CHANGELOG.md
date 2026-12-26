@@ -26,6 +26,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Les anciens schémas sont mieux relus : une adresse écrite avec son masque ou « DHCP » est comprise, et leurs câbles et zones comptent dans les contrôles. Leur aspect ne change pas.
 - En partageant, le tableau d'adressage de la note perd les mêmes détails que le schéma, et un équipement d'un calque masqué n'est plus cité nulle part.
 - « Coller une configuration » annonce tout ce qui change, y compris une description ou une interface disparue, et dit ce que Trame n'a pas repris. Deux équipements dans le même texte ne sont plus mélangés.
+- Coller une configuration retrouve un port écrit autrement (« s0/0/0 » et « Serial0/0/0 ») ou sans nom sur le schéma, ne retire plus rien quand le texte n'est qu'un extrait, et dit quand un nom de VLAN n'est pas le même.
+- Un serveur Proxmox ou Linux au bout d'un trunk est configuré avec le bon VLAN, et Trame signale une borne dont l'adresse n'est pas dans le VLAN natif de son port.
+- Au clavier, déplacer un poste sur un autre port vide l'ancien, et renommer un équipement garde ses réglages et ses remarques.
+- Le tableau d'adressage reste sous son schéma quand tu en ajoutes un second, tu écris la suite dessous, et il tient dans la largeur de la page au PDF.
+- « Télécharger en SVG » et draw.io n'emportent plus tes remarques, tes commentaires ni les calques masqués.
 - Un VLAN sans machine a toujours la place d'écrire son nom et son réseau.
 - Quand le même schéma est modifié sur deux appareils, la version remplacée se retrouve dans les versions de la note.
 - L'IA sur toute la note rend les schémas rangés dans un bloc dépliant.

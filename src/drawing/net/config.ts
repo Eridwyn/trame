@@ -10,7 +10,7 @@ import { isHost, isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from 
 import { ipNum, ipStr, maskBits, maskOfBits, netOf } from './ip'
 import { logicalVlan } from './check'
 import { Graph, vlanNum } from './graph'
-import { allVlans, dnsList, groupOf, routesOf, vlanList, vlanText } from './extra'
+import { allVlans, dnsList, groupOf, nativeOf, routesOf, vlanList, vlanText } from './extra'
 import { zoneText } from './look'
 import { portName } from './texte'
 
@@ -39,7 +39,7 @@ export function wired(g: Graph, e: InkEl): Wired {
     const f = g.portOf(l, e) || (e.ifs?.length === 1 ? e.ifs[0] : undefined), p = g.other(l, e), q = g.portOf(l, p)
     if (!f) continue
     to.set(f, [...(to.get(f) || []), g.name(p) + (q?.name ? ' ' + q.name : '')])
-    if (l.trunk && isSwitch(e) && !f.trunk && !vlanNum(f.vlan) && !f.ip) o.trunk.add(f)
+    if (l.trunk && isSwitch(e) && !f.trunk && !vlanNum(f.vlan) && !f.ip && !f.dhcp) o.trunk.add(f)
     if (l.c.cb !== 'lacp') continue
     if (f.lag) { num.set(p, vlanNum(f.lag)); continue }
     if (!peers.includes(p)) peers.push(p)
@@ -60,7 +60,7 @@ const ipMask = (f: Iface) => {
   return ip == null ? null : { ip: ipStr(ip), bits: b ?? 24, sure: b != null, mask: ipStr(maskOfBits(b ?? 24)) }
 }
 /** nom de chaque VLAN d'après sa zone, tel que l'accepte un switch */
-function vlanNames(g: Graph): Map<string, string> {
+export function vlanNames(g: Graph): Map<string, string> {
   const o = new Map<string, string>(), two = new Set<string>()
   for (const z of g.zones) {
     const v = g.zoneVlan(z), n = hostName(zoneText(z).name.replace(/vlan\s*\d+\s*[—–-]?\s*/i, '') || '-').slice(0, 32)
@@ -95,6 +95,22 @@ function radio(e: InkEl): string[] {
     ...(air.length > 1 ? ['! plusieurs réseaux visibles : « mbssid guest-mode » sous chaque « dot11 ssid », et « mbssid » sous la radio'] : []), '!']
 }
 
+/** « Port-channel1 » → 1 */
+const poNum = (f: Iface) => /^po(\d+)$/.exec(portKey(f.name))?.[1]
+/** un port sans VLAN écrit prend celui de la zone de la machine branchée dessus, comme le dit déjà le texte */
+function accessOf(g: Graph, e: InkEl, f: Iface): string {
+  const l = g.linksOf(e).find((x) => g.portOf(x, e) === f), o = l && g.other(l, e)
+  return vlanNum(f.vlan) || (o && isHost(o) ? g.zoneVlan(g.zone(o)) : '')
+}
+/** adresse sur une carte au bout d'un trunk : hors du VLAN natif, elle part avec l'étiquette de son VLAN */
+function tagOf(g: Graph, e: InkEl, f: Iface): string {
+  if ((!ipMask(f) && !f.dhcp) || /\.\d+$/.test(f.name || '')) return ''
+  const l = g.linksOf(e).find((x) => g.portOf(x, e) === f || (!g.portOf(x, e) && e.ifs?.length === 1))
+  if (!l?.trunk) return ''
+  const v = vlanNum(f.vlan) || g.vlan(e, f) || g.addrVlan(f.ip)
+  return v === nativeOf(g.portOf(l, g.other(l, e))) ? '' : v
+}
+
 export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(e)): string {
   const g = new Graph(doc), ifs = e.ifs || [], w = wired(g, e)
   const title = clean(e.p?.name || String(e.lb || '').split('\n')[0] || e.k || '?')
@@ -108,8 +124,6 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
   function cisco() {
     const L: string[] = [], sw = isSwitch(e), rt = isRouter(e), l3 = e.k === 'l3switch', names = vlanNames(g)
     const used = new Set(ifs.map((f) => portKey(f.name)))
-    // un port sans VLAN écrit prend celui de la zone de la machine branchée dessus, comme le dit déjà le texte
-    const access = (f: Iface) => { const l = g.linksOf(e).find((x) => g.portOf(x, e) === f), o = l && g.other(l, e); return vlanNum(f.vlan) || (o && isHost(o) ? g.zoneVlan(g.zone(o)) : '') }
     const nameOf = (f: Iface) => {
       if (f.name) return clean(f.name)
       if (e.k === 'ap' && f.ip) return 'BVI1'
@@ -127,7 +141,7 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
         const t = trunkOf(f, w)
         // « trunk » seul laisse tout passer, mais un switch ne relaie que les VLAN qu'il connaît
         if (t === 'tous') knownVlans(g).forEach(add)
-        if (isSvi(f)) add(logicalVlan(f)); else if (t) { vlanList(t).forEach((v) => add(String(v))); add(vlanNum(f.native)) } else if (!f.ip) { add(access(f)); add(vlanNum(f.voice)) }
+        if (isSvi(f)) add(logicalVlan(f)); else if (t) { vlanList(t).forEach((v) => add(String(v))); add(vlanNum(f.native)) } else if (!f.ip) { add(accessOf(g, e, f)); add(vlanNum(f.voice)) }
       }
       const all = [...V].sort((a, b) => a - b), one = all.length <= 50 ? all : all.filter((v) => names.has(String(v)))
       for (const v of one) { L.push('vlan ' + v); if (names.has(String(v))) L.push(' name ' + names.get(String(v))) }
@@ -138,7 +152,7 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
     L.push(...radio(e))
 
     // agrégat de niveau 3 : tous ses ports le sont, pas seulement celui qui porte l'adresse
-    const routed = new Set(ifs.filter((f) => (f.ip || f.dhcp) && w.lag.has(f)).map((f) => w.lag.get(f)!))
+    const routed = new Set(ifs.filter((f) => (f.ip || f.dhcp) && (w.lag.has(f) || poNum(f))).map((f) => w.lag.get(f) || poNum(f)!))
     const port = (f: Iface): string[] => {
       const o: string[] = [], t = trunkOf(f, w)
       if (!sw || isSvi(f) || isLo(f) || f.ip || f.dhcp) return o
@@ -151,7 +165,7 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
         if (+vlanNum(f.native) > 1) o.push(' switchport trunk native vlan ' + vlanNum(f.native))
       } else {
         o.push(' switchport mode access')
-        if (access(f)) o.push(' switchport access vlan ' + access(f))
+        if (accessOf(g, e, f)) o.push(' switchport access vlan ' + accessOf(g, e, f))
         if (vlanNum(f.voice)) o.push(' switchport voice vlan ' + vlanNum(f.voice))
       }
       return o
@@ -191,7 +205,7 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
     }
     for (const f of ifs) if (!under(f)) one(f)
     for (const [G, f] of groups) {
-      const po = ifs.find((x) => ['po' + G, 'port-channel' + G].includes(portKey(x.name)))
+      const po = ifs.find((x) => poNum(x) === G)
       if (!po) L.push('interface Port-channel' + G, ...port(f), ...address(f), ...(rt && !port(f).length && !address(f).length ? [' no ip address'] : []), ' no shutdown', '!')
     }
     for (const f of ifs) { const G = under(f); if (G) one(f, 'Port-channel' + G) }
@@ -209,23 +223,26 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
     // Proxmox : l'adresse est sur un pont, auquel les machines virtuelles se branchent
     const pve = e.k === 'vm' && /proxmox|pve/i.test(`${title} ${e.p?.os || ''}`), br = pve && !ifs.some((f) => /^vmbr/i.test(f.name || '')) ? ifs.find((f) => ipNum(f.ip) != null || f.dhcp) || ifs[0] : undefined
     const tagged = ifs.some((f) => f.trunk || vlanNum(f.vlan)) || g.linksOf(e).some((l) => l.trunk)
+    const has = (n: string) => ifs.some((x) => (x.name || '').toLowerCase() === n.toLowerCase())
+    const bridge = (under?: string) => ['    bridge-ports ' + (under || 'none'), '    bridge-stp off', '    bridge-fd 0', ...(tagged ? ['    bridge-vlan-aware yes', '    bridge-vids 2-4094'] : [])]
+    const plain = (but?: Iface) => ifs.find((x) => x !== but && !ipNum(x.ip) && x.name && !/^vmbr/i.test(x.name))?.name
     ifs.forEach((f, i) => {
-      const a = ipMask(f), own = f.name && !/\s/.test(f.name) ? f.name : (pve ? 'eno' + (i + 1) : 'eth' + i), name = f === br ? 'vmbr0' : own
+      const a = ipMask(f), own = f.name && !/\s/.test(f.name) ? f.name : (pve ? 'eno' + (i + 1) : 'eth' + i), base = f === br ? 'vmbr0' : own, v = tagOf(g, e, f), name = v ? base + '.' + v : base
       L.push('', '# ' + (about(f) || own))
       if (own !== f.name) L.push('# nom de la carte à vérifier : ip link')
       if (f.mac) L.push('# adresse MAC notée sur le schéma : ' + clean(f.mac))
       if (f.off) L.push('# carte éteinte sur le schéma : elle ne démarre pas toute seule')
       if (f === br) L.push('iface ' + own + ' inet manual', '')
+      const up = /^(vmbr\d+)\.\d+$/i.exec(name)?.[1]
+      // le pont lui-même, sans adresse, quand elle est dans un VLAN (« vmbr0.30 »)
+      if (v || (up && !has(up) && !L.includes('auto ' + up))) { if (!f.off) L.push('auto ' + (up || base)); L.push('iface ' + (up || base) + ' inet manual', ...(up ? bridge(f === br ? own : plain(f)) : []), '') }
       if (!f.off) L.push('auto ' + name)
       if (f.dhcp) L.push('iface ' + name + ' inet dhcp')
       else if (!a) L.push('iface ' + name + ' inet manual')
       else { if (!a.sure) L.push('# masque à préciser'); L.push('iface ' + name + ' inet static', `    address ${a.ip}/${a.bits}`) }
       if (f === gwOn && gw != null && a && !f.dhcp) L.push('    gateway ' + ipStr(gw))
-      if (/^vmbr/i.test(name)) {
-        const under = f === br ? own : ifs.find((x) => x !== f && !ipNum(x.ip) && x.name && !/^vmbr/i.test(x.name))?.name
-        L.push('    bridge-ports ' + (under || 'none'), '    bridge-stp off', '    bridge-fd 0')
-        if (tagged) L.push('    bridge-vlan-aware yes', '    bridge-vids 2-4094')
-      }
+      if (v && !up) L.push('    vlan-raw-device ' + base)
+      if (/^vmbr\d*$/i.test(name)) L.push(...bridge(f === br ? own : plain(f)))
       const d = dnsList(f.dns).filter((x) => ipNum(x) != null)
       if (d.length) L.push('    dns-nameservers ' + d.join(' '))
       for (const r of routeOn(f)) L.push(`    up ip route add ${ipStr(r.net)}/${r.bits} via ${ipStr(r.via)}`)

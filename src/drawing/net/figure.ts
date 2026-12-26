@@ -42,7 +42,7 @@ export function reduce(doc: InkDoc, k: Keep, pdef: string[]): boolean {
         const f = e[i] ? ports.get(e[a] || '')?.ifs?.find((x) => x.id === e[i]) : undefined, t = f ? endLabel(f) : e[l] && !k.ip ? noAddress(e[l]) : e[l]
         if (t) e[l] = t; else delete e[l]
       }
-      if (!k.ip && e.lm) e.lm = noAddress(e.lm)
+      if (!k.port) delete e.lm; else if (!k.ip && e.lm) e.lm = noAddress(e.lm)
     } else if (!isStamp(e) && e.lb && !k.ip) e.lb = noAddress(e.lb)
   }
   if (!k.port || !k.ip) doc.lk2 = { ...lookFull(doc), port: k.port && lookFull(doc).port, ip: k.ip && lookFull(doc).ip }

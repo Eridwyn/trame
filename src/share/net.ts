@@ -8,7 +8,8 @@ import type { Note } from '../model'
 import { KEEP, type Col, type Keep } from '../drawing/net/fiche'
 import { migrateDoc } from '../drawing/net/migrate'
 import { planRows, type PlanRow } from '../drawing/net/plan'
-import type { InkDoc } from '../drawing/net/types'
+import { Graph } from '../drawing/net/graph'
+import { shownIn, type InkDoc } from '../drawing/net/types'
 import { figureOf, type Figure } from '../drawing/bridge'
 
 export type NetNodes = Figure['nodes']
@@ -54,13 +55,13 @@ const noIp = (n: JSONContent) => mapText(n, (s) => s.replace(/\s*\(?\b(?:\d{1,3}
 const noPort = (n: JSONContent) => mapText(n, (s) => (/^\s*\d+\s*(,|$)/.exec(s) ? s.replace(/,.*$/s, '') : ''))
 const tight = (s: string) => fold(s).replace(/ /g, '')
 
-/** les données d'un dessin, sans ouvrir l'outil */
-function dataOf(src: string): InkDoc | null {
+/** les données d'un dessin, sans ouvrir l'outil ; `lh` : ses calques masqués, gardés à la demande */
+function dataOf(src: string, lh = false): InkDoc | null {
   const m = /<metadata\b[^>]*id=['"]inkdata['"][^>]*>([\s\S]*?)<\/metadata>/.exec(bodyOf(src) || '')
   if (!m) return null
   try {
     const d = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&')) as InkDoc & { lh?: unknown }
-    delete d.lh
+    if (!lh) delete d.lh
     migrateDoc(d)
     return d
   } catch { return null }
@@ -73,6 +74,28 @@ export function hiddenValues(docs: InkDoc[], keep: Keep): Set<string> {
     if (!keep.port && /\D/.test(r.vlan)) out.add(tight(r.vlan))
   }
   return out
+}
+/** équipements et zones d'un calque masqué : un tableau ajouté avant de masquer le calque les cite encore */
+export function maskedNames(docs: InkDoc[]): Set<string> {
+  const off = new Set<string>(), on = new Set<string>()
+  for (const d of docs) { const show = shownIn(d), g = new Graph(d); for (const n of g.nodes) (show(n) ? on : off).add(tight(g.name(n))); for (const z of g.zones) (show(z) ? on : off).add(tight(String(z.lb).split('\n')[0])) }
+  on.add('')
+  return new Set([...off].filter((x) => !on.has(x)))
+}
+/** retire du tableau les lignes de ces équipements, et leur nom ailleurs */
+export function unmask(t: JSONContent, masked: Set<string>): JSONContent {
+  if (!masked.size) return t
+  const is = (c?: JSONContent) => !!c && masked.has(tight(textOf(c)))
+  let skip = 0
+  const rows = (t.content || []).flatMap((r) => {
+    const a = r.content?.[0]
+    if (skip > 0) { skip--; return [] }
+    if (is(a) && !holds(r)) { skip = (Number(a!.attrs?.rowspan) || 1) - 1; return [] }
+    // « Relié à » et l'interface d'en face qui le suit ; « Zone », seule ou emboîtée
+    let peer = false
+    return [{ ...r, content: (r.content || []).map((c) => { const hit = is(c), next = peer; peer = hit; return hit || next || textOf(c).split('›').some((x) => masked.has(tight(x))) ? mapText(c, () => '') : c }) }]
+  })
+  return { ...t, content: rows }
 }
 /** le tableau d'adressage ajouté sous le schéma perd les mêmes détails que lui */
 export function reducePlan(t: JSONContent, keep: Keep, secret: Set<string> = new Set()): JSONContent {
@@ -122,14 +145,17 @@ export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[
   }
   const walk = async (n: JSONContent): Promise<JSONContent> => {
     if (n.type === 'drawing' && isSvg(n.attrs?.src)) return { ...n, attrs: { ...n.attrs, ...(await one(n.attrs.src)) } }
-    if (n.type === 'table' && n.attrs?.cls === 'inkplan') n = reducePlan(n, keep, secret) // ses cellules peuvent contenir un dessin
+    if (n.type === 'image' && isSvg(n.attrs?.src)) return { ...n, attrs: { ...n.attrs, src: bareSvg(n.attrs.src) } } // un schéma téléchargé en SVG, puis déposé comme image
+    if (n.type === 'table' && n.attrs?.cls === 'inkplan') n = reducePlan(unmask(n, masked), keep, secret) // ses cellules peuvent contenir un dessin
     return n.content ? { ...n, content: await Promise.all(n.content.map(walk)) } : n
   }
   // le tableau peut être dans une autre note que son schéma
   const nets = notes.flatMap((n) => drawingsOf(n.doc).map((d) => d.attrs?.src).filter(isNetSrc) as string[])
   const secret = keep.ip && keep.port && keep.role && keep.note ? new Set<string>() : hiddenValues(nets.flatMap((s) => dataOf(s) ?? []), keep)
+  const masked = maskedNames(nets.flatMap((s) => dataOf(s, true) ?? []))
+  const image = (n: JSONContent): boolean => (n.type === 'image' && isSvg(n.attrs?.src)) || !!n.content?.some(image)
   const table = (n: JSONContent): boolean => (n.type === 'table' && n.attrs?.cls === 'inkplan') || !!n.content?.some(table)
-  return Promise.all(notes.map(async (n) => (drawingsOf(n.doc).length || (nets.length && table(n.doc)) ? { ...n, doc: await walk(n.doc) } : n)))
+  return Promise.all(notes.map(async (n) => (drawingsOf(n.doc).length || (nets.length && table(n.doc)) || image(n.doc) ? { ...n, doc: await walk(n.doc) } : n)))
 }
 
 const COLS: [Col, string][] = [['role', 'Rôle'], ['zone', 'Zone'], ['ip', 'Adresses'], ['port', 'Branché']]

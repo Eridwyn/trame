@@ -75,11 +75,17 @@ export function fixTrunk(g: Graph, l: Link, v: string): Fix {
   return { t: `Autoriser le VLAN ${v} sur ce trunk`, run: () => { for (const f of [l.fa, l.fb]) if (f?.trunk && !allVlans(f.trunk)) f.trunk = addVlan(f.trunk, v) } }
 }
 
+/** l'adresse d'une borne part sans étiquette : le VLAN natif du port est celui de son réseau */
+export function setNative(f: Iface, v: string): Fix {
+  return { t: `Mettre le natif ${v} sur ce port`, run: () => { f.native = v; if (f.trunk && !allVlans(f.trunk)) f.trunk = addVlan(f.trunk, v) } }
+}
 /** le même VLAN natif aux deux bouts */
 export function fixNative(l: Link): Fix {
   const v = [l.fa, l.fb].map(nativeOf).find((x) => x !== '1')!
   return { t: `Mettre le natif ${v} des deux côtés`, run: () => { l.fa!.native = v; l.fb!.native = v } }
 }
+/** un switch simple qui sert de passerelle doit savoir router */
+export const toL3 = (name: string, n: InkEl): Fix => ({ t: `Faire de ${name} un switch de niveau 3`, run: () => { n.k = 'l3switch' } })
 /** port suivant libre d'un switch, dans le style de ceux qui existent déjà */
 export function freePort(n: InkEl, up: boolean): string {
   const used = new Set((n.ifs || []).map((f) => (f.name || '').toLowerCase())), same = (n.ifs || []).map((f) => f.name || '').filter((s) => /^(?!vlan|lo)[a-z-]+[\d/]*\d$/i.test(s))

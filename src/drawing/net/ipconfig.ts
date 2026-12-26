@@ -8,24 +8,24 @@ import type { Conf } from './conf'
 const ADDR = /(\d{1,3}(?:\.\d{1,3}){3})/
 const letters = (s: string) => fold(s).replace(/[^a-z0-9]/g, '')
 /** nom de la carte dans son titre ; null si ce n'est pas un titre */
-function cardTitle(x: string): { name: string; tunnel: boolean } | null {
+function cardTitle(x: string): { name: string; tunnel: boolean; ppp?: boolean } | null {
   const en = /^(ethernet|wireless lan|unknown|ppp|tunnel|mobile broadband|token ring)\s+adapter\s+(.+?)\s*:\s*$/i.exec(x)
-  if (en) return { name: en[2], tunnel: /tunnel/i.test(en[1]) }
+  if (en) return { name: en[2], tunnel: /tunnel/i.test(en[1]), ppp: /ppp/i.test(en[1]) }
   const fr = /^carte\s+(ethernet|r\S+\s+sans\s+fil|r\S+\s+local|inconnue?|ppp|tunnel)?\s*(.*?)\s*:\s*$/i.exec(x)
-  return fr ? { name: fr[2] || fr[1] || 'Ethernet', tunnel: /tunnel/i.test(fr[1] || '') } : null
+  return fr ? { name: fr[2] || fr[1] || 'Ethernet', tunnel: /tunnel/i.test(fr[1] || ''), ppp: /ppp/i.test(fr[1] || '') } : null
 }
 export const isIpconfig = (text: string) => text.split(/\r?\n/).some((x) => !!cardTitle(x.trim())) || /^\s*(windows ip configuration|configuration ip de windows)/im.test(text)
 
 /** `skipped` : cartes laissées de côté (débranchées, tunnels, cartes virtuelles) */
 export function readIpconfig(text: string): (Conf & { skipped: string[] }) | null {
-  interface Card { name: string; f: Iface; gw?: string; more: string[]; skip: boolean; about: string }
+  interface Card { name: string; f: Iface; gw?: string; more: string[]; skip: boolean; about: string; /** connexion VPN de Windows */ ppp?: boolean }
   const cards: Card[] = [], o = { name: '' }, names: string[] = []
   let c: Card | null = null, last = ''
   for (const raw of text.split(/\r?\n/)) {
     const x = raw.trimEnd()
     if (!x.trim()) continue
     const t = cardTitle(x.trim())
-    if (t && !/^\s{2,}/.test(x)) { c = { name: t.name, f: { id: newIfaceId() }, more: [], skip: t.tunnel, about: '' }; cards.push(c); last = ''; continue }
+    if (t && !/^\s{2,}/.test(x)) { c = { name: t.name, f: { id: newIfaceId() }, more: [], skip: t.tunnel, about: '', ppp: t.ppp }; cards.push(c); last = ''; continue }
     const m = /^\s*(.+?)(?:\s*\.)+\s*:\s*(.*)$/.exec(x) || /^\s*([^:]{4,45}?)\s*:\s+(.*)$/.exec(x)
     let k = m ? letters(m[1]) : '', v = m ? m[2] : x.trim()
     if (!m) k = last // suite de la ligne précédente : un autre DNS, l'autre passerelle
@@ -41,7 +41,7 @@ export function readIpconfig(text: string): (Conf & { skipped: string[] }) | nul
   // « Hyper-V Network Adapter » est la carte normale d'une machine virtuelle ; « Hyper-V Virtual Ethernet » est celle de l'hôte
   const virtual = (q: Card) => !q.gw && /loopback|virtualbox|vmware|vmnet|hyper-v.*virtu|virtu.*hyper-v|vethernet|wi-?fi direct|bluetooth|pseudo/i.test(q.name + ' ' + q.about)
   // un VPN ou le Wi-Fi peut être listé avant la carte câblée : la vraie carte passe d'abord
-  const rank = (q: Card) => (/wintun|\btap\b|tap-windows|openvpn|wireguard|tailscale|zerotier|anyconnect|forti|\bvpn\b/i.test(q.name + ' ' + q.about) ? 2 : /wi-?fi|wireless|sans fil|802\.11/i.test(q.name + ' ' + q.about) ? 1 : 0)
+  const rank = (q: Card) => (q.ppp || /wintun|pangp|globalprotect|sonicwall|netextender|check ?point|juniper|pulse secure|ivanti|zscaler|nordlynx|\btap\b|tap-windows|openvpn|wireguard|tailscale|zerotier|anyconnect|forti|\bvpn\b/i.test(q.name + ' ' + q.about) ? 2 : /wi-?fi|wireless|sans fil|802\.11/i.test(q.name + ' ' + q.about) ? 1 : 0)
   const L = cards.filter((q) => !q.skip && q.f.ip && !virtual(q)).sort((a, b) => rank(a) - rank(b)), ifs: Iface[] = []
   for (const q of L) {
     if (!q.f.mask) q.f.mask = '/24'

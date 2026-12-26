@@ -131,7 +131,7 @@ export interface InkDoc {
   /** réglages d'affichage du nouveau style (perdus sans dommage par un Trame plus ancien : on reprend ceux par défaut) */
   lk2?: Partial<Look>
   /** texte tel qu'il a été écrit au clavier (commentaires, plages), avec l'empreinte du schéma qu'il décrit */
-  tx?: { t: string; c: string }
+  tx?: { t: string; c: string; /** textes d'avant une ligne en erreur : ce qui en a été effacé reste à effacer */ o?: string[] }
   [k: string]: unknown
 }
 
