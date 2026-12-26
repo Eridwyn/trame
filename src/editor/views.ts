@@ -8,9 +8,13 @@ import type { NodeViewRendererProps, NodeViewRenderer } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { ctx, linkPainters } from './context'
 import { netTools, type DrawView } from './net-view'
-import { insertPlanAfter } from './plan'
+import { drawingPlacer, leaveDrawing } from './place-drawing'
 
 type Props = NodeViewRendererProps
+
+let typedCaption: (() => void) | null = null
+/** Légende en cours de frappe : écrite dans la note tout de suite, sans attendre que le curseur en sorte. */
+export const commitCaption = () => typedCaption?.()
 
 function setAttrs(p: Props, attrs: Record<string, unknown>) {
   const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
@@ -103,11 +107,38 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
     fold.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setAttrs(p, { folded: true }) })
     bar.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); setAttrs(p, { folded: false }) })
 
-    cap.addEventListener('blur', () => {
-      const t = cap.textContent?.trim() || null
-      if (t !== node.attrs.caption) setAttrs(p, { caption: t })
+    const writeCaption = () => {
+      const t = cap.textContent?.trim() || null, pos = typeof p.getPos === 'function' ? p.getPos() : undefined
+      // un seul attribut changé : l'image reste sélectionnée, et le curseur dans la légende
+      if (pos != null && t !== (node.attrs.caption || null)) p.editor.view.dispatch(p.editor.state.tr.setNodeAttribute(pos, 'caption', t))
+    }
+    cap.addEventListener('focus', () => { typedCaption = writeCaption })
+    cap.addEventListener('blur', () => { writeCaption(); if (typedCaption === writeCaption) typedCaption = null })
+    cap.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault()
+        cap.blur()
+        // on continue d'écrire sous l'image, comme après « Terminer »
+        const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
+        if (pos == null || !p.editor.isEditable) return
+        p.editor.commands.setNodeSelection(pos)
+        leaveDrawing(p.editor, true)
+        p.editor.view.focus()
+      }
+      // Ctrl+A choisit la légende, pas toute la note (que la lettre suivante remplacerait)
+      if (e.key.toLowerCase() === 'a' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+        e.preventDefault(); e.stopPropagation()
+        getSelection()?.selectAllChildren(cap)
+      }
     })
-    cap.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); cap.blur() } })
+
+    // un bouton du bloc a le clavier (touche Tab) et on se met à écrire : l'éditeur reprend la main, sinon le navigateur
+    // écrirait lui-même à la place du bloc sélectionné
+    dom.addEventListener('keydown', (e) => {
+      if (!(e.target instanceof HTMLButtonElement) || ['Tab', 'Enter', ' ', 'Escape', 'Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return
+      p.editor.view.focus()
+      if (e.key === 'Backspace' || e.key === 'Delete') e.preventDefault()
+    })
 
     handle.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation()
@@ -132,26 +163,20 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       ctx.toast('Aperçu d’une version : restaure d’abord cette version pour modifier le dessin')
       return true
     }
+    const livePos = () => (typeof p.getPos === 'function' ? p.getPos() : undefined)
     if (kind === 'drawing') {
-      const edit = (view?: DrawView) => ctx.editDrawing(node.attrs.src, (src, plan) => {
-        setAttrs(p, { src })
-        const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
-        if (plan && pos != null) insertPlanAfter(p.editor, pos, plan)
-      }, view)
+      const edit = (view?: DrawView) => {
+        // « Modifier », « Simuler », « Dossier » : comme un double-clic, on écrira ensuite sous ce dessin
+        const pos = livePos()
+        if (pos != null) p.editor.commands.setNodeSelection(pos)
+        ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node), view)
+      }
       img.addEventListener('dblclick', () => !elsewhere() && edit())
       tools = netTools(dom, img, edit, elsewhere)
       tools.set(shownSrc)
       img.title = 'Double-clic pour modifier le dessin'
     } else {
-      img.addEventListener('dblclick', () => !elsewhere() && ctx.editDrawing(node.attrs.src, (src, plan) => {
-        // une image annotée devient un dessin (même comportement que l'ancien carnet)
-        const pos = typeof p.getPos === 'function' ? p.getPos() : undefined
-        if (pos == null) return
-        const { state, dispatch } = p.editor.view
-        const { caption, width, align, alt } = node.attrs
-        dispatch(state.tr.replaceWith(pos, pos + node.nodeSize, state.schema.nodes.drawing.create({ src, caption, width, align, alt })))
-        if (plan) insertPlanAfter(p.editor, pos, plan)
-      }))
+      img.addEventListener('dblclick', () => !elsewhere() && ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node)))
     }
 
     return {
@@ -161,7 +186,7 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       deselectNode: () => dom.classList.remove('sel'),
       stopEvent: (e) => cap.contains(e.target as Node) || e.target === handle || e.target === fold || e.target === bar || !!(e.target as HTMLElement).closest?.('.tr-net'),
       ignoreMutation: () => true,
-      destroy: () => { forget(dom); tools?.destroy() },
+      destroy: () => { if (typedCaption === writeCaption) typedCaption = null; forget(dom); tools?.destroy() },
     }
   }
 }

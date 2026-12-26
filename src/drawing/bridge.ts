@@ -102,7 +102,7 @@ export const drawingReady = (): Promise<void> => ensureFrame()
  * done() n'est appelé que si quelque chose a changé. persist() enregistre la note où done() a versé le dessin
  * (vrai : c'est en base) : la copie de secours n'est effacée qu'ensuite (audit 0.3.8 v6, code-perfs I1).
  */
-export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null, persist: () => Promise<boolean> = async () => true, /** arriver directement sur « Simuler » ou « Dossier » */ view?: 'way' | 'dossier') {
+export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void | Promise<void>, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null, persist: () => Promise<boolean> = async () => true, /** arriver directement sur « Simuler » ou « Dossier » */ view?: 'way' | 'dossier') {
   if (busy) return
   busy = true
   const back = document.activeElement
@@ -124,9 +124,9 @@ export async function openDrawing(src: string | null, done: (src: string, plan: 
     const r = await w.TrameInk!.open(input, notes, document.documentElement.dataset.theme || 'light', view)
     clearInterval(timer)
     session.over = true
-    frame!.hidden = true
+    // le cadre reste devant jusqu'à ce que le dessin soit dans la note : elle ne change pas sous nos pieds
+    try { if (r) await done(r.src, r.plan) } finally { frame!.hidden = true }
     if (r) {
-      done(r.src, r.plan)
       session.delivered = true
       deliver()
     }

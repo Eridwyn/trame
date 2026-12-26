@@ -272,6 +272,85 @@ try {
   ok(recup.notes === 1 && recup.dessins === 1, `note mise à la corbeille pendant le dessin : dessin rangé dans « Dessin récupéré » (${JSON.stringify(recup)})`)
   ok((await toasts()).some((x) => /Dessin récupéré/.test(x)), 'et c’est dit')
   ok(!(await brouillonEnBase()), 'copie de secours oubliée une fois le dessin rangé')
+
+  // 11. schéma neuf, « Ajouter le tableau d'adressage » avant « Terminer » : le tableau remplaçait le schéma
+  const blocs = () => page.evaluate(async () => {
+    const t = window.trame; t.commitEditor(); await t.store.flush(); await t.store.load()
+    return t.store.get(t.current.id).doc.content.map((n) => n.type).filter((x) => x === 'drawing' || x === 'table')
+  })
+  for (const [nom, ouvrir] of [
+    ['bouton ✏️', () => page.click('button[title^="Dessin / schéma"]')],
+    ['Alt+D', () => page.keyboard.press('Alt+d')],
+    ['commande /dessin', async () => { await page.fill('#q', '/dessin'); await page.keyboard.press('Enter') }],
+  ]) {
+    await page.click('#newNote')
+    await page.waitForSelector('.ProseMirror[contenteditable="true"]')
+    await page.click('.ProseMirror')
+    await page.keyboard.type('Texte avant.')
+    await page.keyboard.press('Enter')
+    await ouvrir()
+    await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
+    const f11 = page.frames().find((fr) => /legacy\/dessin\.html/.test(fr.url()))
+    await f11.waitForSelector('#inkOv.open', { timeout: 10000 })
+    await f11.click('#inkMode [data-m=s]')
+    await f11.click('[data-e=m]') // un petit réseau tout fait
+    await page.waitForTimeout(600)
+    await f11.click('#inkMore')
+    await f11.click('#inkMoreM button:has-text("Ajouter le tableau")')
+    await terminer()
+    await page.waitForTimeout(500)
+    const b = await blocs()
+    ok(b.join() === 'drawing,table', `schéma neuf et tableau d’adressage (${nom}) : le schéma, puis le tableau (${b.join()})`)
+  }
+
+  // 12. écrire juste après avoir refermé l'outil : le dessin, resté sélectionné, était remplacé par le texte
+  const suite = () => page.evaluate(async () => {
+    const t = window.trame; t.commitEditor(); await t.store.flush(); await t.store.load()
+    return t.store.get(t.current.id).doc.content.map((n) => (n.type === 'paragraph' ? (n.content || []).map((c) => c.text).join('') : n.type)).filter(Boolean).join(' | ')
+  })
+  const noteNeuve = async () => { await page.click('#newNote'); await page.waitForSelector('.ProseMirror[contenteditable="true"]'); await page.click('.ProseMirror'); await page.keyboard.type('Avant'); await page.keyboard.press('Enter') }
+  const ouvert = async () => { await page.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 }); const q = page.frames().find((fr) => /legacy\/dessin\.html/.test(fr.url())); await q.waitForSelector('#inkOv.open'); await page.waitForTimeout(400); return q }
+  for (const reseau of [true, false]) {
+    const quoi = reseau ? 'schéma' : 'dessin simple'
+    await noteNeuve()
+    await page.keyboard.press('Alt+d')
+    const f12 = await ouvert()
+    await f12.click(`#inkMode [data-m=${reseau ? 's' : 'c'}]`)
+    if (reseau) { await f12.click('[data-e=m]'); await page.waitForTimeout(600) } else await tracer(400, 300)
+    await terminer()
+    await page.keyboard.type('suite')
+    ok(await suite() === 'Avant | drawing | suite', `${quoi} neuf, puis on écrit : le texte vient dessous (${await suite()})`)
+    await page.locator('.tr-drawing img').first().dblclick()
+    await tracer(620, 430)
+    await terminer()
+    await page.keyboard.type('X')
+    ok(await suite() === 'Avant | drawing | Xsuite', `${quoi} rouvert et modifié, puis on écrit : toujours là (${await suite()})`)
+    await page.locator('.tr-drawing img').first().dblclick()
+    await ouvert()
+    await ink().locator('#inkOv [data-a="cancel"]').first().click()
+    await page.waitForSelector('iframe.ink-frame[hidden]', { state: 'attached' })
+    await page.waitForTimeout(200)
+    await page.keyboard.type('Y')
+    ok(await suite() === 'Avant | drawing | YXsuite', `${quoi} refermé par « Annuler », puis on écrit : toujours là (${await suite()})`)
+  }
+  // appareil lent (l'image suivante se fait attendre) : les premières lettres tapées se perdaient
+  await noteNeuve()
+  await page.keyboard.press('Alt+d')
+  await (await ouvert()).click('#inkMode [data-m=c]')
+  await tracer(400, 300)
+  await page.evaluate(() => { const r = window.requestAnimationFrame.bind(window); window.__raf = window.requestAnimationFrame; window.requestAnimationFrame = (f) => setTimeout(() => r(f), 400) })
+  await terminer()
+  await page.keyboard.type('suite')
+  await page.waitForTimeout(600) // les images en retard passent avant la suite
+  await page.evaluate(() => { window.requestAnimationFrame = window.__raf })
+  ok(await suite() === 'Avant | drawing | suite', `appareil lent : ce qu’on tape dès la fermeture n’est pas perdu (${await suite()})`)
+  await noteNeuve()
+  await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 200; c.getContext('2d').fillRect(20, 20, 90, 90); window.trame.editor.commands.insertContent({ type: 'image', attrs: { src: c.toDataURL('image/png') } }) })
+  await page.locator('.tr-image img').first().dblclick()
+  await tracer(620, 430)
+  await terminer()
+  await page.keyboard.type('suite')
+  ok(await suite() === 'Avant | drawing | suite', `photo annotée, puis on écrit : toujours là (${await suite()})`)
   ok(!csp.length, 'aucune violation de CSP ' + csp.join(' | '))
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) { console.error(e); console.error(errors, csp); await page.screenshot({ path: 'e2e/out-dessin-appli-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }

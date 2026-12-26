@@ -2,6 +2,23 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.17
+
+### En bref
+
+- **Tes schémas, tes dessins et tes photos ne disparaissent plus par mégarde.** Dans certains cas, une image restée sélectionnée était remplacée par la première lettre tapée ou par ce que tu collais. Le texte se met maintenant dessous. Pour l'effacer : sélectionne-la, puis Suppr ou Retour arrière.
+- **« Terminer » garde toujours ton dessin**, même avec son tableau d'adressage, et même si la note a changé sur un autre appareil pendant que tu dessinais.
+- **Plusieurs photos ajoutées d'un coup restent toutes dans la note**, choisies avec 🖼, glissées ou collées l'une après l'autre. Avant, seule la dernière restait.
+- **Une touche d'effacement de trop** à côté d'un dessin, d'un tableau, d'une liste ou d'un bloc dépliant le sélectionne d'abord, avec un cadre bien visible.
+- **Quand une synchro met à jour la note ouverte, ton curseur reste où tu écrivais.**
+
+### Détails
+
+- « Terminer » : le dessin reprend sa place ; s'il a été retiré ailleurs entre-temps, il est ajouté à la fin de la note et Trame te le dit. Pareil pour une photo annotée.
+- Dessin refermé avec « Terminer » ou « Annuler », ou schéma ouvert avec « Modifier » : tu écris ensuite juste dessous.
+- Légende d'une image : Ctrl+A choisit la légende et plus toute la note, Entrée place le curseur sous l'image, et changer de note au clavier ou à la souris ne la copie plus sur l'image de l'autre note.
+- Téléphone : « effacer » juste sous un schéma ou une image le sélectionne d'abord, au lieu de le supprimer d'un coup.
+
 ## 0.3.16
 
 ### En bref

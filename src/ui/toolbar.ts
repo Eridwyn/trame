@@ -7,6 +7,7 @@ import { NodeSelection } from '@tiptap/pm/state'
 import { h, dialog, toast } from './dom'
 import { pickFiles, insertFiles, importPdf } from '../editor/editor'
 import { ctx } from '../editor/context'
+import { insertNewDrawing, leaveDrawing } from '../editor/place-drawing'
 import { ytId } from '../editor/views'
 import { openTools } from '../tools/panel'
 import { alignCells, cellsAlign } from '../editor/table-align'
@@ -267,9 +268,9 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: '▸', title: 'Bloc dépliant : la première ligne reste visible, le reste se replie (sur la sélection : la met dedans)', run: (e) => c(e).toggleFoldBlock().run(), active: (e) => e.isActive('foldBlock') },
     { label: '―', title: 'Séparateur', run: (e) => c(e).setHorizontalRule().run() },
     '|',
-    { label: '▦', title: 'Insérer un tableau (3 × 3 avec en-tête)', run: (e) => c(e).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+    { label: '▦', title: 'Insérer un tableau (3 × 3 avec en-tête)', run: (e) => { leaveDrawing(e, true, true); c(e).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() } },
     { label: '🖼', title: 'Insérer une image (ou colle / glisse une capture)', run: async (e) => { const f = await pickFiles('image/*'); if (f.length) insertFiles(e, f) } },
-    { mod: 'dessin', label: '✏️', title: 'Dessin / schéma (Alt+D)', run: (e) => ctx.editDrawing(null, (src, plan) => { c(e).insertDrawing(src).run(); if (plan) c(e).insertContent(plan).run() }) },
+    { mod: 'dessin', label: '✏️', title: 'Dessin / schéma (Alt+D)', run: (e) => ctx.editDrawing(null, (src, plan) => insertNewDrawing(e, src, plan)) },
     { mod: 'video', label: '🎬', title: 'Vidéo YouTube', run: (e) => askVideo(e) },
     { mod: 'pdf', label: '📄', title: 'Insérer un PDF : pages en images (annotables), texte, ou pièce jointe', run: async (e) => { const [f] = await pickFiles('application/pdf,.pdf', false); if (f) await importPdf(e, f) } },
     { mod: 'pdf', label: '📎', title: 'Joindre un fichier PDF ou une vidéo (sans conversion)', run: async (e) => { const f = await pickFiles('application/pdf,video/*'); if (f.length) insertFiles(e, f, true) } },
@@ -424,7 +425,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     if (l === 'o' && isOn('reseau')) { e.preventDefault(); openTools(editor) }
     if (l === 'i' && isOn('ia')) { e.preventDefault(); if (document.body.classList.contains('ai-open')) { closeAI(); editor.commands.focus() } else ctx.openAI() } // 2e fois : referme
     if (l === 'm' && isOn('commandes')) { e.preventDefault(); void openCommandes(editor) }
-    if (l === 'd' && isOn('dessin')) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => { c(editor).insertDrawing(src).run(); if (plan) c(editor).insertContent(plan).run() }) }
+    if (l === 'd' && isOn('dessin')) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => insertNewDrawing(editor, src, plan)) }
   })
   return { setOff }
 }

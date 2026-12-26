@@ -1,5 +1,5 @@
 import { Editor, type JSONContent } from '@tiptap/core'
-import { EditorState, Selection } from '@tiptap/pm/state'
+import { EditorState, NodeSelection, Selection } from '@tiptap/pm/state'
 import type { Schema } from '@tiptap/pm/model'
 import { Placeholder } from '@tiptap/extensions'
 import { schemaExtensions } from './schema'
@@ -10,6 +10,7 @@ import { FoldView } from './fold'
 import { MarkdownExtras } from './markdown'
 import * as assets from '../store/assets'
 import { ctx } from './context'
+import { leaveCaption, sameSpot } from './same-spot'
 import { importPdfLegacy } from '../drawing/bridge'
 import { prepareHtml } from '../migration/legacy'
 import type { Asset } from '../store/assets'
@@ -75,13 +76,15 @@ export const onDocLoaded = new Set<(editor: Editor) => void>()
  * document VIDE. On affiche alors une copie lisible (blocs inconnus remplacés par un message), et c'est à
  * l'appelant de laisser la note en lecture seule : la copie ne doit jamais être enregistrée.
  */
-export function loadDoc(editor: Editor, doc: JSONContent): boolean {
+export function loadDoc(editor: Editor, doc: JSONContent, stay = false): boolean {
+  const before = editor.state, backToCaption = leaveCaption(editor)
   const ok = canRead(editor.schema, doc)
   const shown = ok ? doc : readableCopy(editor.schema, doc)
   editor.chain().setMeta('trame-load', true).setMeta('addToHistory', false).setContent(shown, { emitUpdate: false }).run()
   // historique d'annulation neuf pour chaque note : Ctrl+Z ne doit jamais ramener le contenu d'une autre note
   const { state } = editor.view
-  editor.view.updateState(EditorState.create({ doc: state.doc, plugins: state.plugins, selection: Selection.atStart(state.doc) }))
+  editor.view.updateState(EditorState.create({ doc: state.doc, plugins: state.plugins, selection: stay ? sameSpot(before, state.doc) : Selection.atStart(state.doc) }))
+  if (stay && ok) backToCaption?.()
   for (const f of onDocLoaded) f(editor)
   return ok
 }
@@ -121,7 +124,7 @@ export { insertFiles }
 
 /** PDF : pages en images annotables, texte, ou pièce jointe (outil de l'ancien carnet), puis insertion dans la note. */
 export async function importPdf(editor: Editor, file: File) {
-  const at = editor.state.selection.from
+  const { selection } = editor.state, at = selection instanceof NodeSelection ? selection.to : selection.from // sous l'image sélectionnée
   const html = await importPdfLegacy(file)
   if (!html) return
   const map = new Map<string, Asset>()

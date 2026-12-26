@@ -9,6 +9,8 @@ import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
 import { watchTables, refitAfter } from './tablefit'
 import { ctx, repaintNoteLinks } from '../editor/context'
+import { hasDrawing, leaveDrawing } from '../editor/place-drawing'
+import { commitCaption } from '../editor/views'
 import { buildToolbar, askComment } from './toolbar'
 import { wireComments, closeComment } from './comment-pop'
 import { newNoteFolder } from './newfolder'
@@ -405,7 +407,8 @@ export class App {
     ctx.toast = toast
     ctx.ask = (title, value) => dialog({ title: 'Nouvelle variable', body: title, input: value, ok: 'Créer la variable' })
     ctx.openAI = () => openAI(this)
-    ctx.focusEditor = () => { if (this.current) this.editor.commands.focus(null, { scrollIntoView: false }) }
+    // tout de suite : la commande de l'éditeur attend l'image suivante, et les lettres tapées entre-temps se perdraient
+    ctx.focusEditor = () => { if (this.current) this.editor.view.focus() }
     ctx.readOnly = () => this.store.readOnly
     ctx.codeToCommand = null
     const syncCodeCmd = () => {
@@ -419,7 +422,7 @@ export class App {
           await this.refreshAfterSync(ids)
           // la note ouverte est redessinée même si on y tapait (sinon l'éditeur réécrirait l'ancien bloc)
           const cur = this.current
-          if (cur && ids.includes(cur.id)) { const sc = $('#scroll'), top = sc.scrollTop; this.showDoc(this.store.get(cur.id)!.doc); sc.scrollTop = top }
+          if (cur && ids.includes(cur.id)) { const sc = $('#scroll'), top = sc.scrollTop; this.showDoc(this.store.get(cur.id)!.doc, true); sc.scrollTop = top }
         },
       }, id, body) : null
       ctx.generateCommand = isOn('commandes') ? (code, prefs, save) => void openGenerate(code, prefs, save) : null
@@ -441,11 +444,15 @@ export class App {
       // audit 0.3.8 v6 (données M1, M2) : au « Terminer » (ou au verrouillage), la note du départ n'est plus à l'écran
       // (mise à la corbeille ou supprimée ailleurs, devenue plus récente, autre note ouverte) : le dessin va dans une
       // note à part au lieu d'être versé dans un éditeur qui ne l'enregistrerait pas (ou dans une autre note)
-      const safe = (s: string, plan: string | null) => {
-        const n = this.current
-        if (!start || (n && n.id === start.id && !n.trashed && !this.newer && this.store.get(n.id))) return done(s, plan)
+      const there = () => { const n = this.current; return !!start && !!n && n.id === start.id && !n.trashed && !this.newer && !!this.store.get(n.id) }
+      const safe = async (s: string, plan: string | null) => {
+        if (there()) {
+          try { await done(s, plan) } catch (e) { console.warn('Trame : dessin pas remis à sa place', e) }
+          // vérifié, pas supposé : un dessin absent de la note au retour va dans une note à part
+          if (there() && hasDrawing(this.editor.state.doc, s)) { leaveDrawing(this.editor, true); ctx.focusEditor(); return }
+        }
         into = null // pas de note où il soit enregistré : la copie de secours reste si la note à part échoue
-        try { into = this.rescueDrawing(s, start.folder) } catch (e) { toast('Dessin pas enregistré : ' + (e instanceof Error ? e.message : e)) }
+        try { into = this.rescueDrawing(s, start?.folder ?? 'Général') } catch (e) { toast('Dessin pas enregistré : ' + (e instanceof Error ? e.message : e)) }
       }
       const persist = async () => {
         this.commitEditor()
@@ -455,6 +462,8 @@ export class App {
         return !!into && !this.store.readOnly && !!this.store.get(into) && !(st.kind === 'error' && st.ids.includes(into))
       }
       void openDrawing(src, safe, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), start?.id ?? null, persist, view)
+        // refermé sans rien changer : le dessin rouvert ne reste pas sélectionné non plus
+        .then(() => { if (there()) leaveDrawing(this.editor, false) })
     }
   }
 
@@ -580,7 +589,7 @@ export class App {
       this.patchListTitle(this.current)
       repaintNoteLinks()
     }
-    title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); this.editor.commands.focus('start') } }
+    title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); this.editor.commands.focus('start'); ctx.focusEditor() } } // tout de suite, sinon les premières lettres restent dans le titre
     ;($('#noteFolder') as HTMLSelectElement).onchange = (e) => { if (this.current) { this.store.update(this.current.id, { folder: (e.target as HTMLSelectElement).value }); toast('Note déplacée') } }
     $('#pinBtn').onclick = () => { if (this.current) { this.store.update(this.current.id, { pinned: !this.current.pinned }); this.renderTop() } }
     $('#shareBtn').onclick = () => openShare(this)
@@ -708,8 +717,8 @@ export class App {
 
   /** Modifiable ? Sur téléphone, seulement après ✏️ (pas de clavier qui surgit à la lecture). */
   /** Affiche le document ; s'il vient d'une version plus récente de Trame, la note passe en lecture seule. */
-  private showDoc(doc: Note['doc']) {
-    this.newer = !loadDoc(this.editor, doc)
+  private showDoc(doc: Note['doc'], stay = false) {
+    this.newer = !loadDoc(this.editor, doc, stay)
     this.shownDoc = this.editor.state.doc
     if (this.newer) this.banner('Cette note vient d’une version plus récente de Trame : mets Trame à jour pour la modifier.', 'warn', 'newerNote')
     else document.getElementById('newerNote')?.remove()
@@ -980,7 +989,7 @@ export class App {
       // la lecture reste où elle en était (la note change sous les yeux, la page ne saute pas en haut)
       const sc = $('#scroll'), top = sc.scrollTop
       // texte inchangé (dossier, épingle, ou retour de ce qu'on vient d'enregistrer d'une fenêtre séparée) : le curseur reste
-      if (fresh.doc !== cur.doc && !sameJSON(fresh.doc, cur.doc)) { this.showDoc(fresh.doc); sc.scrollTop = top }
+      if (fresh.doc !== cur.doc && !sameJSON(fresh.doc, cur.doc)) { this.showDoc(fresh.doc, true); sc.scrollTop = top }
       this.applyEditable()
       this.renderTop()
     }
@@ -1090,6 +1099,7 @@ export class App {
 
   /** Copie le contenu de l'éditeur dans la note (mémoire) ; l'enregistrement suit automatiquement. */
   commitEditor() {
+    commitCaption()
     if (this.editTimer) { clearTimeout(this.editTimer); this.editTimer = null } else return
     if (!this.current || this.readOnly || this.newer) return
     // contenu identique à celui affiché (passage lecture / écriture, frappe annulée…) : la note n'est pas modifiée
