@@ -7,6 +7,7 @@ import { layout } from '../src/drawing/net/look'
 import { Graph } from '../src/drawing/net/graph'
 import { Sim } from '../src/drawing/net/sim'
 import { genConfig } from '../src/drawing/net/config'
+import { applyConf, readConf } from '../src/drawing/net/conf'
 import { connect, fixAll, issuesOf } from '../src/drawing/net/issues'
 import type { InkDoc, InkEl } from '../src/drawing/net/types'
 
@@ -64,6 +65,12 @@ describe('un serveur et ses agrégats', () => {
     const e = make(toText(d, kind))
     expect(['Gi0/11', 'Gi0/13'].map((p) => port(e, 'SW1', p)!.lag)).toEqual(['1', '2'])
   })
+  it('sans numéro, puis la configuration du switch collée avec ses groupes 1 et 2 : ils restent séparés', () => {
+    const conf = genConfig(make(two('lacp 1', 'lacp 2')), node(make(two('lacp 1', 'lacp 2')), 'SW1'), 'cisco'), d = make(two('lacp', 'lacp'))
+    applyConf(d, kind, readConf(conf)!)
+    expect(['Gi0/11', 'Gi0/12', 'Gi0/13', 'Gi0/14'].map((p) => port(d, 'SW1', p)!.lag)).toEqual(['1', '1', '2', '2'])
+    expect(all(d)).toEqual([])
+  })
   it('voisin : les mêmes, numérotés, ne disent rien', () => { expect(all(make(two('lacp 1', 'lacp 2')))).toEqual([]) })
   it('voisin : un câble en accès au milieu d’un vrai agrégat reste signalé, sans correction d’office', () => {
     const d = make(L(V2, 'R1 Gi0/1.10 10.0.10.254/24', 'R1 Gi0/1.20 10.0.20.254/24', 'R1 Gi0/1 > SW1 Gi0/1 trunk 10,20', HOSTS, 'SW1 Gi0/7..8 > SW2 Gi0/7..8 lacp trunk 10,20', 'PC-2 10.0.10.12/24 gw 10.0.10.254 > SW2 vlan 10'))
@@ -84,6 +91,13 @@ describe('un serveur et ses agrégats', () => {
     fix(d, /n'est pas dans le VLAN 20/)
     expect(set(d, 'SW1', 'Gi0/5', 'Gi0/6')).toEqual(['v20', 'v20'])
     expect(all(d)).toEqual([])
+  })
+  it('un VLAN coupé entre deux switchs n’est pas reproché à l’autre agrégat du serveur', () => {
+    const d = make(L(V2, 'R1 Gi0/1.10 10.0.10.254/24', 'R1 Gi0/1.20 10.0.20.254/24', 'R1 Gi0/1 > SW1 Gi0/1 trunk 10,20', 'SW1 Gi0/2 > SW2 Gi0/2 trunk 20', 'PC-2 10.0.20.12/24 gw 10.0.20.254 > SW2 vlan 20', 'SRV-9 bond0 10.0.10.9/24 gw 10.0.10.254', 'SRV-9 eth0..1 > SW2 Gi0/11..12 lacp 1 vlan 10', 'SRV-9 bond1 10.0.20.9/24', 'SRV-9 eth2..3 > SW1 Gi0/11..12 lacp 2 vlan 20', HOSTS))
+    expect(hard(d)).toEqual(['Le VLAN 10 s\'arrête entre SW1 et SW2'])
+    fixAll(d, kind)
+    expect([...set(d, 'SW1', 'Gi0/2', 'Gi0/11'), ...set(d, 'SW2', 'Gi0/11')]).toEqual(['T10,20', 'v20', 'v10'])
+    expect(hard(d)).toEqual([])
   })
   it('un trunk qui oublie le VLAN d’une carte étiquetée est signalé ; complet, il ne dit rien', () => {
     const t = (tr: string) => L('vlan 10 Admin 10.0.10.0/24', 'vlan 50 Stockage 10.0.50.0/24', 'R1 Gi0/1.10 10.0.10.254/24', 'R1 Gi0/1 > SW1 Gi0/1 trunk 10', 'PVE1 type hyperviseur', 'PVE1 vmbr0 10.0.10.11/24 gw 10.0.10.254', 'PVE1 vmbr0.50 10.0.50.11/24', `PVE1 eno1 > SW1 Gi0/11 trunk ${tr} natif 10`, 'NAS-1 10.0.50.20/24 > SW1 Gi0/20 vlan 50', 'PC-1 10.0.10.30/24 gw 10.0.10.254 > SW1 vlan 10'), d = make(t('10'))

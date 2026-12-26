@@ -78,7 +78,7 @@ export class Graph {
     const ways = new Set(all.map((x) => this.other(x, h))), at = (x: Link) => this.portOf(x, this.other(x, h)), sets = all.map((x) => says(at(x)))
     const names = new Set((h.ifs || []).filter((f) => isAggregate(f.name)).map((f) => f.name!.toLowerCase().replace(/\.\d+$/, '')))
     const one = ways.size === all.length ? all.every((x) => meets(at(l), at(x))) : new Set(sets).size === 1 && names.size < 2
-    return ways.size < 2 || one ? all : mine
+    return ways.size > 1 && one ? all : mine
   }
   /** deux agrégats dessinés entre les deux mêmes équipements, sans numéro : la configuration en ferait un seul */
   twins(l: Link): Link[][] {

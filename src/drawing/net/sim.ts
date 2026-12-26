@@ -38,6 +38,7 @@ export class Sim {
     const p = this.g.portOf(l, n)
     if (f && !p) return !this.g.uncabled(n).includes(f)
     if (!f || !p || p === f || isSvi(f) || (p.name && f.name?.toLowerCase().startsWith(p.name.toLowerCase() + '.'))) return true
+    if (isHost(n) && this.elsewhere(n, l, f)) return false
     if (n.k === 'modem' || BEHIND.includes(n.k || '')) return ipNum(p.ip) == null
     // sous-interface d'un agrégat (« Po1.10 », « bond0.30 ») : par chacun de ses câbles
     const base = /^(.+)\.\d+$/.exec(f.name || '')?.[1]
@@ -48,6 +49,14 @@ export class Sim {
     // « Gi0/1 » porte des sous-interfaces : l'adresse de « Gi0/0 » n'y passe pas
     if (isRouter(n) && p.name && f.name && !isAggregate(f.name) && n.ifs!.some((x) => x.name?.toLowerCase().startsWith(p.name!.toLowerCase() + '.'))) return false
     return ipNum(p.ip) == null && !/\.\d+$/.test(f.name || '') && !this.g.linksOf(n).some((x) => x !== l && this.g.portOf(x, n) === f)
+  }
+
+  /** ce câble mène au VLAN d'une autre adresse de la machine, et un autre câble au VLAN de celle-ci : chaque agrégat a le sien */
+  private elsewhere(n: InkEl, l: Link, f: Iface): boolean {
+    const v = this.g.addrVlan(f.ip)
+    if (!v || this.g.carries(l, v)) return false
+    const W = (n.ifs || []).filter((x) => x !== f && x.ip).map((x) => this.g.addrVlan(x.ip)).filter((w) => w && w !== v)
+    return W.some((w) => this.g.carries(l, w)) && this.g.linksOf(n).some((x) => x !== l && carriesData(x) && this.g.carries(x, v))
   }
 
   /** chemin de niveau 2 de a à b dans un VLAN (vide : inconnu, tout passe) ; `fa` et `fb` : interfaces de départ et d'arrivée */

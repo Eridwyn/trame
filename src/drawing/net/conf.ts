@@ -273,6 +273,7 @@ export function applyConf(doc: InkDoc, kind: KindName, c0: Conf): { node: InkEl;
     p.vlan ||= '1'
     for (const l of g.linksOf(node!)) if (l.c.cb === 'trunk' && g.portOf(l, node!) === p && !g.portOf(l, g.other(l, node!))?.trunk) l.c.cb = 'eth'
   }
+  const groups = new Set(c.ifs.map((f) => f.lag).filter(Boolean)).size
   for (const q of c.ifs) {
     const p = M.get(q), f = said(c, q, p)
     if (!p && mute(c, q)) continue
@@ -285,7 +286,8 @@ export function applyConf(doc: InkDoc, kind: KindName, c0: Conf): { node: InkEl;
     }
     p.name ||= f.name
     if (facts(p, w) !== facts(f, null)) { const was = !!trunkOf(p, w); for (const k of FIELDS) if (f[k]) p[k] = f[k]; else delete p[k]; plain(p, was) }
-    if (f.lag && w.lag.get(p) !== f.lag) p.lag = f.lag
+    // plusieurs groupes : chacun garde son numéro écrit, sinon un câble sans numéro prendrait celui du voisin
+    if (f.lag && (w.lag.get(p) !== f.lag || (!p.lag && groups > 1))) p.lag = f.lag
     else if (!f.lag && w.lag.has(p)) unlag(p)
     // « vers SW1 Gi0/1 » est écrit par Trame d'après le câble : ce n'est pas une remarque à garder
     if (newDesc(f, p, w)) p.desc = f.desc
