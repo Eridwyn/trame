@@ -10,6 +10,7 @@ import { checkDoc, isPrivate, type Finding } from './check'
 import { Graph, carriesData, says, vlanNum, type Link } from './graph'
 import { cableFor, fixAddress, fixGateway, fixMask, fixNative, fixTrunk, followDns, freePort, gatewayOf, isDns, meantFor, portFor, renumber, sameNetGateway, setNative, subbed, toL3, type Fix } from './fix'
 import { VR_NAME, allVlans, groupOf, nativeOf, routesOf, vipsOf, vlanList, vlanText } from './extra'
+import { setTrack, trackable } from './relais'
 import { newIfaceId } from './migrate'
 import { Sim } from './sim'
 
@@ -35,6 +36,8 @@ const WHY: Record<string, string> = {
   'vip-out': 'Les machines du réseau ne pourront pas l\'utiliser comme passerelle.',
   'vip-used': 'L\'adresse partagée doit être libre : aucun équipement ne la porte.',
   'vip-diff': 'Les deux routeurs doivent partager la même adresse, dans le même groupe.',
+  'track-none': 'Le secours ne verra jamais ce lien tomber.',
+  'track-low': 'Le routeur garde l\'adresse partagée alors que son lien est coupé.',
   'vip-lone': 'Il faut un second routeur dans ce réseau, avec la même adresse partagée, pour prendre le relais.',
   'route-bad': 'Une route s\'écrit avec un réseau (192.168.20.0/24) et l\'adresse du routeur suivant.',
   'route-out': 'Le routeur suivant doit être joignable directement.',
@@ -463,6 +466,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
       case 'vlan-zone': return f.z?.vlan && f.f ? { t: `Mettre le VLAN ${f.z.vlan}`, run: () => { f.f!.vlan = f.z!.vlan } } : undefined
       case 'name-dup': return { t: 'Renommer le second', run: () => { const all = new Set(g.nodes.map((m) => nm(m).toLowerCase())), b = nm(n); let i = 2; while (all.has((b + '-' + i).toLowerCase())) i++; n.p = { ...n.p, name: b + '-' + i } } }
       case 'vip-diff': return f.f2?.vip && ipNum(f.f2.vip) != null ? { t: `Mettre ${VR_NAME[f.f2.vr!]} ${f.f2.vip} groupe ${groupOf(f.f2)}`, run: () => { f.f!.vr = f.f2!.vr; f.f!.vip = f.f2!.vip; f.f!.vgrp = groupOf(f.f2!) } } : undefined
+      case 'track-none': case 'track-low': { const p = f.code === 'track-low' ? f.f!.vtrk : trackable(g, n)[0]; return p ? { t: f.code === 'track-low' ? 'Baisser assez la priorité' : `Suivre ${p}`, run: () => setTrack(g, n, f.f!, p) } : undefined }
       case 'trunk-one': return { t: 'Passer les deux bouts en trunk', run: () => { const l = g.links.find((x) => x.c === n); if (l) setTrunk(g, l, l.fa?.trunk || l.fb?.trunk || 'tous') } }
     }
     return undefined

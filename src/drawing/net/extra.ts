@@ -29,6 +29,9 @@ export const macHex = (m?: string) => String(m || '').replace(/[^0-9a-f]/gi, '')
 
 /** passerelle de secours : priorité et groupe effectifs */
 export const prioOf = (f: Iface) => (/^\d+$/.test(f.vprio || '') ? +f.vprio! : 100)
+/** ce que perd la priorité quand le lien surveillé tombe */
+export const DROP = 20
+export const dropOf = (f: Iface) => (/^\d+$/.test(f.vdec || '') ? +f.vdec! : DROP)
 export function groupOf(f: Iface): string {
   if (/^\d+$/.test(f.vgrp || '')) return String(+f.vgrp!)
   const n = String(f.name || ''), v = digits(f.vlan) || /^vlan\s*(\d+)$/i.exec(n)?.[1] || /\.(\d+)$/.exec(n)?.[1] || ''

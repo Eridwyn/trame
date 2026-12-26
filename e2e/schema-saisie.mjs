@@ -269,6 +269,16 @@ Carte Ethernet Ethernet :
     ok(await u.p.evaluate(() => InkEngine.doc.els.every((e) => !e.ns) && InkEngine.doc.els.find((e) => e.id === 'cadre').x1 === 498 * InkEngine.U1()), 'Annuler rend l’ancien dessin')
     await u.c.close()
   })
+  await essai('secours entre deux routeurs : dire pourquoi il ne joue pas, et le réparer', async () => {
+    const u = await feuille('Internet > R1 Gi0/0\nInternet > R2 Gi0/0\nR1 Gi0/1 192.168.10.252/24 hsrp 192.168.10.254 prio 110 > SW1 Gi0/1\nR2 Gi0/1 192.168.10.253/24 hsrp 192.168.10.254 > SW1 Gi0/2\nPC-01 192.168.10.11/24 gw 192.168.10.254 > SW1 Fa0/1')
+    await u.p.evaluate(() => { Atelier.setMode('v'); InkEngine.setTool('cut'); const E = InkEngine, id = (n) => E.doc.els.find((e) => e.p?.name === n).id, c = E.doc.els.find((e) => e.a1 && [e.a1, e.a2].includes(id('Internet')) && [e.a1, e.a2].includes(id('R1'))); Atelier.scene.off.add(c.id); Atelier.scene.sync?.(); Atelier.refresh() })
+    await u.pause(400)
+    ok(/1 machine sur 1 touchée/.test(await u.p.innerText('body')) && /n'est pas suivi/.test(await u.p.innerText('body')), 'sans suivi : le résultat et sa cause')
+    await u.p.click('[data-relais]'); await u.pause(400)
+    ok(/Personne d'autre n'est touché/.test(await u.p.innerText('body')) && !(await u.p.locator('[data-relais]').count()), 'un clic suit le lien : R2 prend le relais')
+    ok((await u.n('R1')).ifs.find((f) => f.vip).vtrk === 'Gi0/0', 'le suivi est écrit sur R1')
+    await u.c.close()
+  })
   await essai('téléphone', async () => {
     const u = await feuille(NET, { viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true })
     const s = await u.c.newCDPSession(u.p), t = (type, pts) => s.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }).then(() => u.pause(30))

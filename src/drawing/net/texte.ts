@@ -16,7 +16,7 @@ export interface TextError { line: number; msg: string; /** la bonne écriture, 
 /** un côté d'une ligne : le nom, et ce qui est écrit à son sujet (absent = pas écrit) */
 export interface End {
   n: string; type?: string; ip?: string; dhcp?: string; p?: string; gw?: string; dns?: string; mac?: string; os?: string; role?: string; off?: string
-  vr?: string; vip?: string; vgrp?: string; vprio?: string
+  vr?: string; vip?: string; vgrp?: string; vprio?: string; vtrk?: string; vdec?: string
   /** VLAN, zone, type de câble, numéro LACP, trunk et ses VLAN, voix, natif */
   v?: string; z?: string; t?: string; lag?: string; tr?: string; tv?: string; voice?: string; native?: string
 }
@@ -74,6 +74,8 @@ const OPT: Record<string, Opt> = {
   hsrp: { f: 'vip', what: 'l\'adresse partagée', ex: 'hsrp 192.168.10.254', ok: addr, bad: IPB },
   vrrp: { f: 'vip', what: 'l\'adresse partagée', ex: 'vrrp 192.168.10.254', ok: addr, bad: IPB },
   prio: { f: 'vprio', what: 'la priorité', ex: 'prio 110', ok: (v) => (/^\d+$/.test(v) && +v <= 255 ? String(+v) : null), bad: 'une priorité va de 0 à 255' },
+  suivi: { f: 'vtrk', what: 'le port à surveiller', ex: 'hsrp 192.168.10.254 prio 110 suivi Gi0/0', ok: (v) => v },
+  baisse: { f: 'vdec', what: 'ce que perd la priorité', ex: 'suivi Gi0/0 baisse 30', ok: (v) => (/^\d+$/.test(v) && +v > 0 && +v <= 255 ? String(+v) : null), bad: 'la baisse va de 1 à 255' },
   groupe: { f: 'vgrp', what: 'le numéro du groupe', ex: 'groupe 10', ok: (v) => (/^\d+$/.test(v) && +v <= 4095 ? String(+v) : null), bad: 'un groupe est un nombre' },
 }
 /** entre guillemets, une adresse mal écrite dans le panneau est gardée telle quelle : c'est « Vérifier » qui la signale */
@@ -192,7 +194,7 @@ function side(T: Tok[], cable = false): End {
         throw new Bad(`« ${v.s} » ne va pas après « ${x} »${q.bad ? ' : ' + q.bad : ''}`, k === 'type' ? 'type ' + TYPE_WORDS.slice(0, 10).map((z) => z[0]).join(', type ') : q.ex)
       }
       if (k === 'hsrp' || k === 'vrrp') set('vr', k, 'La passerelle de secours')
-      set(q.f, q.f === 'p' ? portName(r) : r, `« ${x} »`)
+      set(q.f, q.f === 'p' || q.f === 'vtrk' ? portName(r) : r, `« ${x} »`)
       if (!v.q && ['os', 'role', 'zone'].includes(k)) open = `${k} "${v.s} `
     } else if (k in OPT) throw new Bad(`il manque ${OPT[k].what} après « ${x} »`, OPT[k].ex)
     else if (k === 'dhcp') o.dhcp = '1'
@@ -219,7 +221,8 @@ function side(T: Tok[], cable = false): End {
       throw new Bad(`je ne comprends pas « ${x} ». Un texte avec des espaces va entre guillemets`, text ? `${text}${x}"` : `role "${x}…"`)
     }
   }
-  if ((o.vprio || o.vgrp) && !o.vip) throw new Bad(`« ${o.vprio ? 'prio' : 'groupe'} » va avec une passerelle de secours`, 'hsrp 192.168.10.254 prio 110')
+  if (o.vdec && !o.vtrk) throw new Bad('« baisse » va avec « suivi »', 'suivi Gi0/0 baisse 30')
+  if ((o.vprio || o.vgrp || o.vtrk) && !o.vip) throw new Bad(`« ${o.vprio ? 'prio' : o.vgrp ? 'groupe' : 'suivi'} » va avec une passerelle de secours`, 'hsrp 192.168.10.254 prio 110')
   return o
 }
 

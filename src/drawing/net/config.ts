@@ -10,7 +10,7 @@ import { isLoop, isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from 
 import { ipNum, ipStr, maskBits, maskOfBits, netOf } from './ip'
 import { logicalVlan } from './check'
 import { Graph, vlanNum, type Link } from './graph'
-import { allVlans, dnsList, groupOf, nativeOf, routesOf, vlanList, vlanText } from './extra'
+import { allVlans, dnsList, dropOf, groupOf, nativeOf, routesOf, vipsOf, vlanList, vlanText } from './extra'
 import { zoneText } from './look'
 import { portName } from './texte'
 import { dnsLine, linuxInterfaces } from './config-linux'
@@ -142,6 +142,10 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
     }
     L.push('! ' + title + ' — généré par Trame depuis le schéma, à relire', 'hostname ' + host, '!')
     if (l3) L.push('ip routing', '!')
+    // liens surveillés par la passerelle de secours : un objet par port, valable en HSRP comme en VRRP
+    const seen = rt ? [...new Set(vipsOf(e).filter((f) => f.vtrk).map((f) => clean(f.vtrk!)))] : []
+    const track = (f: Iface, how: string) => (f.vtrk ? [` ${how} track ${seen.indexOf(clean(f.vtrk)) + 1} decrement ${dropOf(f)}`] : [])
+    if (seen.length) L.push(...seen.map((p, i) => `track ${i + 1} interface ${p} line-protocol`), '!')
     if (sw) {
       const V = new Set<number>(), add = (v: string) => { if (+v > 1 && +v < 4095) V.add(+v) }
       for (const f of ifs) {
@@ -186,8 +190,8 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
       const vip = ipNum(f.vip)
       if (rt && f.vr && vip != null) {
         const G = groupOf(f), p = /^\d+$/.test(f.vprio || '') ? f.vprio : ''
-        if (f.vr === 'hsrp') o.push(...(+G > 255 ? [' standby version 2'] : []), ` standby ${G} ip ${ipStr(vip)}`, ...(p ? [` standby ${G} priority ${p}`] : []), ` standby ${G} preempt`)
-        else o.push(` vrrp ${G} ip ${ipStr(vip)}`, ...(p ? [` vrrp ${G} priority ${p}`] : []))
+        if (f.vr === 'hsrp') o.push(...(+G > 255 ? [' standby version 2'] : []), ` standby ${G} ip ${ipStr(vip)}`, ...(p ? [` standby ${G} priority ${p}`] : []), ` standby ${G} preempt`, ...track(f, `standby ${G}`))
+        else o.push(` vrrp ${G} ip ${ipStr(vip)}`, ...(p ? [` vrrp ${G} priority ${p}`] : []), ...track(f, `vrrp ${G}`))
       }
       return o
     }

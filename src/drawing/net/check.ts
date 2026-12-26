@@ -11,7 +11,8 @@
 import { isConn, isHost, isLoop, isStamp, isSwitch, L2, ROUTERS, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, maskBits, netOf, bcOf, cidr } from './ip'
 import { BEHIND, Graph, carriesData } from './graph'
-import { VR_NAME, allVlans, dnsList, groupOf, nativeOf, netParse, routesOf, vipsOf, vlanClean } from './extra'
+import { hasPort, weakDrop } from './relais'
+import { VR_NAME, allVlans, dnsList, dropOf, groupOf, nativeOf, netParse, prioOf, routesOf, vipsOf, vlanClean } from './extra'
 
 export interface Zone { el: InkEl; label: string; net?: number; bits?: number; vlan?: string }
 
@@ -96,6 +97,8 @@ function checkRouter(e: InkEl, SS: InkEl[], g0: Graph, allIps: Set<number>, nm: 
     const mates = SS.filter((x) => x !== e && !g0.apart(x, e)).flatMap((x) => vipsOf(x).filter((y) => { const c = ipNum(y.ip); return c != null && netOf(c, b) === netOf(a, b) }).map((y) => ({ x, y })))
     const near = mates.filter(({ y }) => groupOf(y) === groupOf(f) || ipNum(y.vip) === vip), odd = near.find(({ y }) => y.vr !== f.vr || ipNum(y.vip) !== vip || groupOf(y) !== groupOf(f))
     if (odd) add(e, `${w}${nm(odd.x)} n'a pas le même réglage de secours : ${VR_NAME[odd.y.vr!]} ${odd.y.vip} groupe ${groupOf(odd.y)}, ici ${P} ${f.vip} groupe ${groupOf(f)}`, SS.indexOf(odd.x) < SS.indexOf(e) ? 'vip-diff' : undefined, { f, e2: odd.x, f2: odd.y })
+    else if (f.vtrk && !hasPort(g0, e, f.vtrk)) add(e, `${w}le lien suivi, ${f.vtrk}, n'existe pas sur ${nm(e)}`, 'track-none', { f })
+    else if (weakDrop(g0, e, f)) add(e, `${w}si ${f.vtrk} tombe, la priorité passe de ${prioOf(f)} à ${prioOf(f) - dropOf(f)} : pas assez pour passer la main`, 'track-low', { f })
     else if (!mates.length) add(e, `${w}aucun autre routeur ne partage l'adresse ${P} ${f.vip}`, 'vip-lone', { f })
   }
   for (const r of e.routes || []) {

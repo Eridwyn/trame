@@ -1624,6 +1624,7 @@ export const TOPICS: Topic[] = [
       { title: 'Essayer sans rien casser', kind: 'list', rows: [
         ['« A joint B ? »', 'Choisis deux machines : Trame suit le trajet pas à pas, et dit où ça bloque.'],
         ['« Et si je coupe ? »', 'Clique sur un câble ou un équipement : les machines touchées s’allument en rouge.'],
+        ['Le secours entre deux routeurs', 'R1 garde l’adresse partagée tant qu’il est allumé, même sans Internet. Fais-lui suivre ce lien : {Passer la main si ce lien tombe} sur son interface, ou {suivi Gi0/0} au clavier.'],
         ['Ce qui n’est pas calculé', 'Pare-feu et ACL, routage dynamique (OSPF, BGP…), NAT et Spanning Tree.'],
       ] },
     ],
@@ -1642,7 +1643,7 @@ export const TOPICS: Topic[] = [
     id: 'clavier-schema', theme: 'schemas',
     title: 'Écrire un réseau au clavier',
     summary: 'Une ligne par chose : Trame pose les équipements, choisit les ports et les adresses, et range.',
-    words: 'texte taper écrire vite rapide ligne câble vlan plage plusieurs pc saisie générer convention syntaxe règle exemple dhcp dns passerelle route trunk natif voix lacp hsrp vrrp ssid wifi off',
+    words: 'texte taper écrire vite rapide ligne câble vlan plage plusieurs pc saisie générer convention syntaxe règle exemple dhcp dns passerelle route trunk natif voix lacp hsrp vrrp suivi track secours ssid wifi off',
     pc: {
       where: 'dans l’outil schéma, bouton {Clavier}, à gauche',
       steps: [

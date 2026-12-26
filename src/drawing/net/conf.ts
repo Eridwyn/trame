@@ -8,7 +8,7 @@ import { logicalVlan } from './check'
 import { Graph, vlanNum } from './graph'
 import { ICON, zoneLabel, zoneText } from './look'
 import { newIfaceId } from './migrate'
-import { allVlans, dnsList, groupOf, macHex, netText, prioOf, vlanList, vlanText } from './extra'
+import { DROP, allVlans, dnsList, dropOf, groupOf, macHex, netText, prioOf, vlanList, vlanText } from './extra'
 import { hostName, trunkOf, vlanNames, wired, type Wired } from './config'
 import { portName } from './texte'
 import { isIpconfig, readIpconfig } from './ipconfig'
@@ -82,6 +82,7 @@ export function readConf(text: string): Conf | null {
   const by = new Map<string, Iface>(), mode = new Map<Iface, string>(), left = new Map<Iface, string>(), def: [string, number][] = [], stat = new Map<string, [string, number]>()
   let c: Iface[] = [], vl = '', wifi: Ssid | null = null, sw = false
   const each = (f: (x: Iface) => void) => c.forEach(f)
+  const objects = new Map<string, string>()
   for (const raw of lines(text)) {
     const x = raw.replace(/^\S+\(config[^)]*\)#\s?/, ' ').trimEnd(), t = spell(x.trim())
     let m: RegExpExecArray | null
@@ -101,6 +102,7 @@ export function readConf(text: string): Conf | null {
       else { const n = netText(netOf(a, b), b), p = stat.get(n); if (!p || d < p[1]) stat.set(n, [m[3], d]) }
     } else if ((m = /^ip default-gateway (\S+)/i.exec(t))) { if (ipNum(m[1]) != null) def.push([m[1], 1]) } else if ((m = /^ip name-server (.+)/i.exec(t))) o.dns.push(...m[1].split(/\s+/).filter((q) => ipNum(q) != null))
     else if (/^ip routing$/i.test(t)) o.l3 = true
+    else if ((m = /^track\s+(\d+)\s+interface\s+(.+?)\s+(?:line-protocol|ip routing)/i.exec(t))) { c = []; objects.set(m[1], ports(m[2])[0]) }
     else if (!c.length) continue
     else if ((m = /^ip address (\S+)(?: (\S+))?(\s+secondary)?/i.exec(t))) {
       if (/^dhcp$/i.test(m[1])) each((f) => { f.dhcp = '1' })
@@ -124,6 +126,9 @@ export function readConf(text: string): Conf | null {
     else if ((m = /^channel-group (\d+)/i.exec(t))) { const v = m[1]; each((f) => { f.lag = v }) } else if ((m = /^(standby|vrrp)\s+(?:(\d+)\s+)?ip\s+(\d\S+)(\s+secondary)?/i.exec(t))) {
       const [, how, G, ip, second] = m
       if (ipNum(ip) != null && !second) each((f) => { if (f.vip) return; f.vr = /^s/i.test(how) ? 'hsrp' : 'vrrp'; f.vip = ip; f.vgrp = G || '0' })
+    } else if ((m = /^(?:standby|vrrp)\s+(?:\d+\s+)?track\s+(\d+(?!\S)|[a-z]\S*(?:\s\d+\/\S+)?)(?:\s+(?:decrement\s+)?(\d+)|\s+(shutdown))?/i.exec(t))) {
+      const [, what, d, shut] = m
+      each((f) => { if (f.vtrk) { unread('deuxième lien suivi'); return } f.vtrk = what; f.vdec = shut ? '255' : d || '10' })
     } else if ((m = /^(?:standby|vrrp)\s+(?:\d+\s+)?priority\s+(\d+)/i.exec(t))) { const v = m[1]; each((f) => { f.vprio = v }) } else if ((m = /^description (.+)/i.exec(t))) { const v = m[1].trim(); each((f) => { f.desc = v }) } else if (/^shutdown/i.test(t)) each((f) => { f.off = '1' })
     else if (/^no shutdown/i.test(t)) each((f) => { delete f.off })
     else if (/^\S/.test(x) && !/^(no |ip |duplex|speed|spanning|negotiation|authentication|guest|mac|arp|cdp|lldp|storm|service|load|logging|keepalive|bandwidth|delay|mtu|media|power|snmp|udld|auto|srr|priority|queue|encapsulation|standby|vrrp|channel|nat|zone|crypto|tunnel|access|bridge|station|antenna|broadcast)/i.test(t)) { c = []; vl = ''; wifi = null }
@@ -141,7 +146,13 @@ export function readConf(text: string): Conf | null {
     if (f.trunk) { delete f.vlan; delete f.voice } else if (md && !/\.\d+$/.test(f.name!)) delete f.native
     if (md === 'routed') { delete f.vlan; delete f.voice; delete f.native }
     if (f.vip && f.vgrp === groupOf({ ...f, vgrp: undefined })) delete f.vgrp
-    if (!f.vip) { delete f.vprio; delete f.vgrp }
+    if (f.vtrk) {
+      // un numéro renvoie à un objet « track » ; ce qu'il surveille d'autre qu'un port (une adresse, une route) n'a pas sa place sur le schéma
+      const p = /^\d+$/.test(f.vtrk) ? objects.get(f.vtrk) : ports(f.vtrk)[0]
+      if (p) f.vtrk = p; else { if (f.vip) unread('suivi d’une adresse ou d’une route'); delete f.vtrk }
+      if (!f.vtrk || f.vdec === String(DROP)) delete f.vdec
+    }
+    if (!f.vip) { delete f.vprio; delete f.vgrp; delete f.vtrk; delete f.vdec }
   }
   // un agrégat se règle sur son Port-channel : ses ports en héritent
   o.alt = structuredClone(o.ifs)
@@ -149,7 +160,7 @@ export function readConf(text: string): Conf | null {
   for (const p of o.ifs.filter((f) => /^po(rt-channel)?\d+$/i.test(f.name || ''))) {
     const M = o.ifs.filter((f) => f !== p && f.lag === /(\d+)$/.exec(p.name!)![1])
     if (!M.length) continue
-    M.forEach((f, i) => { for (const k of ['trunk', 'native', 'vlan', 'voice'] as const) if (p[k]) f[k] = p[k]; if (f.trunk) delete f.vlan; if (!i) for (const k of ['ip', 'mask', 'dhcp', 'vr', 'vip', 'vgrp', 'vprio'] as const) if (p[k]) f[k] = p[k] })
+    M.forEach((f, i) => { for (const k of ['trunk', 'native', 'vlan', 'voice'] as const) if (p[k]) f[k] = p[k]; if (f.trunk) delete f.vlan; if (!i) for (const k of ['ip', 'mask', 'dhcp', 'vr', 'vip', 'vgrp', 'vprio', 'vtrk', 'vdec'] as const) if (p[k]) f[k] = p[k] })
     o.ifs = o.ifs.filter((f) => f !== p)
     // les sous-interfaces du Port-channel sont, sur le schéma, celles de son premier port
     for (const f of o.ifs) if (key(f.name).startsWith(key(p.name) + '.')) { f.name = M[0].name + f.name!.slice(f.name!.lastIndexOf('.')); o.seen.add(key(f.name)) }
@@ -167,7 +178,7 @@ export function readConf(text: string): Conf | null {
 
 export interface ConfDiff { node?: InkEl; lines: string[]; /** écarts que la mise à jour ne touche pas */ kept: string[]; /** noms de VLAN sans zone sur le schéma pour les porter */ names: string[] }
 type KindName = (k?: string) => string
-const FIELDS = ['ip', 'mask', 'vlan', 'trunk', 'native', 'voice', 'off', 'dhcp', 'vr', 'vip', 'vgrp', 'vprio'] as const
+const FIELDS = ['ip', 'mask', 'vlan', 'trunk', 'native', 'voice', 'off', 'dhcp', 'vr', 'vip', 'vgrp', 'vprio', 'vtrk', 'vdec'] as const
 const find = (g: Graph, c: Conf) => { const n = c.name.toLowerCase(); return n ? g.nodes.find((x) => g.name(x).toLowerCase() === n) || g.nodes.find((x) => !!x.p?.name && hostName(x.p.name).toLowerCase() === n) : undefined }
 /** les cartes du schéma dont parle la configuration : d'abord celles qu'on reconnaît à coup sûr, puis celles sans nom */
 function match(node: InkEl, c: Conf): Map<Iface, Iface> {
@@ -204,7 +215,7 @@ function facts(f: Iface, w: Wired | null) {
     t = T && !allVlans(T) && +nat > 1 ? vlanText([...new Set([...vlanList(T), +nat])].sort((a, b) => a - b)) : T, svi = /^vlan|\.\d+$/i.test(f.name || ''), ip = ipNum(f.ip) != null && !f.dhcp
   if (f.dhcp) o.a = 'DHCP'; else if (ip) o.a = `${f.ip}/${maskBits(f.mask) ?? 24}`
   if (svi) { if (o.a || f.vip || f.off) o.b = 'VLAN ' + logicalVlan(f) } else if (!ip && t) { o.b = 'trunk ' + t; if (+vlanNum(f.native) > 1) o.c = 'natif ' + vlanNum(f.native) } else if (!ip && !f.dhcp) { if (+vlanNum(f.vlan) > 1) o.b = 'VLAN ' + vlanNum(f.vlan); if (vlanNum(f.voice)) o.c = 'voix ' + vlanNum(f.voice) }
-  if (f.vr && f.vip) o.d = `${f.vr.toUpperCase()} ${f.vip} (groupe ${groupOf(f)}, priorité ${prioOf(f)})`
+  if (f.vr && f.vip) o.d = `${f.vr.toUpperCase()} ${f.vip} (groupe ${groupOf(f)}, priorité ${prioOf(f)}${f.vtrk ? `, suit ${portName(f.vtrk)}, baisse ${dropOf(f)}` : ''})`
   if (f.off) o.e = 'éteint'
   return Object.values(o).join(', ')
 }

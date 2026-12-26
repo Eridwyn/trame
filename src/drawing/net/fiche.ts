@@ -22,7 +22,7 @@ export function ficheOf(g: Graph, n: InkEl, k: Keep = KEEP_ALL, show: (e: InkEl)
   if (z) R.push(['Zone', zoneText(z).name || (k.ip ? zoneText(z).net : 'Sans nom'), 'zone'])
   if (k.ip) {
     for (const f of F) if (f.ip || f.dhcp) { const b = maskBits(f.mask); R.push([one ? 'Adresse' : f.name || (isSwitch(n) ? 'Administration' : 'Adresse'), f.ip ? f.ip + (b == null ? '' : '/' + b) + (f.dhcp ? ' (DHCP)' : '') : 'par DHCP', 'ip']) }
-    for (const f of F) if (f.vr && f.vip) R.push([VR_NAME[f.vr] || 'Secours', `${f.vip}, groupe ${groupOf(f)}, priorité ${prioOf(f)}`, 'ip'])
+    for (const f of F) if (f.vr && f.vip) R.push([VR_NAME[f.vr] || 'Secours', `${f.vip}, groupe ${groupOf(f)}, priorité ${prioOf(f)}${f.vtrk && k.port ? `, suit ${f.vtrk}` : ''}`, 'ip'])
     if (n.p?.gw) R.push(['Passerelle', n.p.gw, 'ip'])
     const dns = [...new Set(F.flatMap((f) => dnsList(f.dns)))]
     if (dns.length) R.push(['DNS', dns.join(', '), 'ip'])

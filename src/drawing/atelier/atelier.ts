@@ -474,7 +474,7 @@ export class Atelier {
     delete m.p.note; delete m.pin; delete m.g; delete m.nl
     const g = this.graph(), host = isHost(n), sw = g.linksOf(n).map((l) => ({ o: g.other(l, n), cb: l.c.cb })).find((x) => isSwitch(x.o))
     // la copie garde ses cartes, ses ports et leurs réglages ; jamais les adresses, qui seraient en double
-    m.ifs = (n.ifs || []).filter((f) => host || f.name).map((f) => { const q = { ...f, id: 'if' + Math.random().toString(36).slice(2, 10) }; for (const k of ['ip', 'mask', 'mac', 'vr', 'vip', 'vgrp', 'vprio', 'desc', 'off', 'lag'] as const) delete q[k]; return q })
+    m.ifs = (n.ifs || []).filter((f) => host || f.name).map((f) => { const q = { ...f, id: 'if' + Math.random().toString(36).slice(2, 10) }; for (const k of ['ip', 'mask', 'mac', 'vr', 'vip', 'vgrp', 'vprio', 'vtrk', 'vdec', 'desc', 'off', 'lag'] as const) delete q[k]; return q })
     if (!m.ifs.length) delete m.ifs
     if (!host) { delete m.routes; delete m.p.gw }
     m.x = n.x! + (E.bbox(n).X - E.bbox(n).x) + 16 * u

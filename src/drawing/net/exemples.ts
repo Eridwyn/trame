@@ -27,7 +27,7 @@ export const WORDS: [string, string][] = [
   ['os "Debian 12"', 'Son système.'],
   ['type imprimante', 'Ce que c\'est, quand le nom ne le dit pas.'],
   ['port "Ethernet 2"', 'Un nom de port avec des espaces.'],
-  ['hsrp 192.168.10.254', 'L\'adresse partagée par deux routeurs (ou « vrrp »). « prio 110 » dit lequel répond.'],
+  ['hsrp 192.168.10.254', 'L\'adresse partagée par deux routeurs (ou « vrrp »). « prio 110 » dit lequel répond, « suivi Gi0/0 » passe la main si ce lien tombe.'],
   ['route 10.1.0.0/16 via 10.0.0.2', 'Une route, juste après le nom du routeur.'],
   ['ssid "Wifi Invités" vlan 30', 'Un réseau Wi-Fi, juste après le nom de la borne.'],
   ['fibre, wifi, vpn, console, internet', 'Le type de câble.'],
@@ -60,7 +60,7 @@ export const CASES: { id: string; name: string; list: Example[] }[] = [
     { t: 'R1 Gi0/1 > SW1 Gi0/1 trunk 10,20\nR1 Gi0/1.10 192.168.10.254/24\nR1 Gi0/1.20 192.168.20.254/24', d: 'Un routeur qui relie les VLAN : une adresse par VLAN' },
     { t: 'R1 Gi0/2 10.0.0.1/30 > R2 Gi0/2 10.0.0.2/30', d: 'Deux routeurs reliés, l\'adresse de chaque bout' },
     { t: 'R1 route 192.168.50.0/24 via 10.0.0.2', d: 'Une route vers un autre réseau' },
-    { t: 'R1 Gi0/1.10 192.168.10.252/24 hsrp 192.168.10.254 prio 110\nR2 Gi0/1.10 192.168.10.253/24 hsrp 192.168.10.254', d: 'Deux routeurs, une passerelle de secours (hsrp ou vrrp)' },
+    { t: 'R1 Gi0/1.10 192.168.10.252/24 hsrp 192.168.10.254 prio 110 suivi Gi0/0\nR2 Gi0/1.10 192.168.10.253/24 hsrp 192.168.10.254', d: 'Deux routeurs, une passerelle de secours (hsrp ou vrrp)' },
     { t: 'FW1 > R1 fibre', d: 'Le type de câble : fibre, wifi, vpn, console, internet' },
   ] },
   { id: 'wifi', name: 'Wi-Fi', list: [
@@ -106,8 +106,8 @@ vlan 30 Serveurs 192.168.30.0/24
 # Deux routeurs, une seule passerelle vue des postes
 Internet > R1 Gi0/0
 Internet > R2 Gi0/0
-R1 Gi0/1.10 192.168.10.252/24 hsrp 192.168.10.254 prio 110
-R1 Gi0/1.30 192.168.30.252/24 hsrp 192.168.30.254 prio 110
+R1 Gi0/1.10 192.168.10.252/24 hsrp 192.168.10.254 prio 110 suivi Gi0/0
+R1 Gi0/1.30 192.168.30.252/24 hsrp 192.168.30.254 prio 110 suivi Gi0/0
 R2 Gi0/1.10 192.168.10.253/24 hsrp 192.168.10.254
 R2 Gi0/1.30 192.168.30.253/24 hsrp 192.168.30.254
 R1 Gi0/1 > SW1 Gi0/24 trunk 10,30

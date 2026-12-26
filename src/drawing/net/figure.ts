@@ -33,8 +33,8 @@ export function reduce(doc: InkDoc, k: Keep, pdef: string[]): boolean {
     if (p && !k.role) { delete p.role; delete p.os }
     if (p && !k.ip) { delete p.gw; delete p.ip; delete p.mask; delete p.mac }
     for (const f of n.ifs || []) {
-      if (!k.ip) for (const q of ['ip', 'mask', 'mac', 'dns', 'dhcp', 'vr', 'vip', 'vgrp', 'vprio'] as const) delete f[q]
-      if (!k.port) { delete f.name; delete f.lag }
+      if (!k.ip) for (const q of ['ip', 'mask', 'mac', 'dns', 'dhcp', 'vr', 'vip', 'vgrp', 'vprio', 'vtrk', 'vdec'] as const) delete f[q]
+      if (!k.port) { delete f.name; delete f.lag; delete f.vtrk }
       delete f.desc
     }
     if (!k.ip) delete n.routes

@@ -35,6 +35,8 @@ export interface Iface {
   lag?: string
   /** passerelle de secours : protocole (hsrp, vrrp), adresse partagée, groupe (sinon le VLAN), priorité (sinon 100) */
   vr?: string; vip?: string; vgrp?: string; vprio?: string
+  /** lien surveillé : quand ce port ne mène plus nulle part, la priorité baisse de `vdec` (sinon 20) et l'autre routeur prend le relais */
+  vtrk?: string; vdec?: string
 }
 /** route statique : réseau à joindre (« 192.168.20.0/24 ») et routeur suivant */
 export interface Route { net: string; via: string }
