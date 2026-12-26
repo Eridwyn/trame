@@ -1,0 +1,147 @@
+/**
+ * Un dessin « Terminé » n'est jamais perdu : tableau d'adressage ajouté à un schéma neuf (il remplaçait le schéma), et
+ * note changée par la synchro pendant que le dessin était ouvert (il était jeté sans rien dire).
+ */
+import { describe, it, expect, afterEach } from 'vitest'
+import { Editor, type JSONContent } from '@tiptap/core'
+import { schemaExtensions } from '../src/editor/schema'
+import { loadDoc } from '../src/editor/editor'
+import { ctx } from '../src/editor/context'
+import { insertNewDrawing } from '../src/editor/place-drawing'
+import { storedForm } from '../src/store/externalize'
+
+const svg = (t: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg"><text>${t}</text></svg>`)
+const PLAN = '<h3>Plan d’adressage</h3><table class="inkplan"><tbody><tr><th>Nom</th></tr><tr><td>PC-01</td></tr></tbody></table>'
+const para = (t: string): JSONContent => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })
+const drawing = (t: string, attrs = {}): JSONContent => ({ type: 'drawing', attrs: { src: svg(t), ...attrs } })
+const note = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content })
+
+const saved = { ...ctx }
+let editor: Editor
+let said: string[] = []
+const make = (content: JSONContent) => {
+  said = []
+  ctx.toast = (m) => { said.push(m) }
+  editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: schemaExtensions(), content })
+  return editor
+}
+afterEach(() => { editor.destroy(); Object.assign(ctx, saved); document.body.innerHTML = '' })
+
+/** la note, bloc par bloc : un dessin par son texte */
+const shape = () => {
+  const out: string[] = []
+  editor.state.doc.descendants((n) => {
+    if (n.type.name === 'drawing') out.push('dessin:' + (/<text>(.*?)<\/text>/.exec(decodeURIComponent(n.attrs.src))?.[1] ?? '?'))
+    else if (n.type.name === 'image') out.push('image')
+    else if (n.type.name === 'table') { out.push('table'); return false } else if (n.isTextblock && n.content.size) out.push(n.textContent)
+    return true
+  })
+  return out
+}
+/** double-clic sur le n-ième dessin ou image : rend « Terminer » */
+const open = (i = 0) => {
+  let finish: (src: string, plan: string | null) => void | Promise<void> = () => {}
+  ctx.editDrawing = (_s, done) => { finish = done }
+  editor.view.dom.querySelectorAll('.tr-media > img')[i].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+  return (t: string, plan: string | null = null) => finish(svg(t), plan)
+}
+
+describe('schéma neuf avec son tableau d’adressage', () => {
+  it('le schéma reste, le tableau vient dessous', () => {
+    make(note(para('avant')))
+    editor.commands.setTextSelection(editor.state.doc.content.size)
+    insertNewDrawing(editor, svg('neuf'), PLAN)
+    expect(shape()).toEqual(['avant', 'dessin:neuf', 'Plan d’adressage', 'table'])
+  })
+  it('au milieu du texte, dans un encadré, dans une rangée d’images : rien n’est perdu', () => {
+    make(note(para('un'), { type: 'callout', attrs: { kind: 'info' }, content: [para('deux')] }, { type: 'imageRow', content: [{ type: 'image', attrs: { src: 'data:image/png;base64,AA' } }] }, para('trois')))
+    editor.commands.setTextSelection(2)
+    insertNewDrawing(editor, svg('a'), PLAN)
+    let at = 0
+    editor.state.doc.descendants((n, pos) => { if (n.isText && n.text === 'deux') at = pos + 4 })
+    editor.commands.setTextSelection(at)
+    insertNewDrawing(editor, svg('b'), PLAN)
+    editor.state.doc.descendants((n, pos) => { if (n.type.name === 'image') at = pos })
+    editor.commands.setNodeSelection(at)
+    insertNewDrawing(editor, svg('c'), PLAN)
+    const s = shape()
+    for (const x of ['dessin:a', 'dessin:b', 'dessin:c', 'image', 'deux', 'trois']) expect(s).toContain(x)
+    expect(s.filter((x) => x === 'table').length).toBe(3)
+    expect(() => editor.state.doc.check()).not.toThrow()
+  })
+  it('note rechargée par la synchro, qui commence par un dessin : il n’est pas remplacé', () => {
+    make(note(para('x')))
+    loadDoc(editor, note(drawing('ancien')))
+    insertNewDrawing(editor, svg('neuf'), PLAN)
+    expect(shape()).toEqual(['dessin:ancien', 'dessin:neuf', 'Plan d’adressage', 'table'])
+  })
+})
+
+describe('note changée par la synchro pendant que le dessin est ouvert', () => {
+  it('paragraphe ajouté avant : le dessin est remis à sa place, avec son tableau', async () => {
+    make(note(para('intro'), drawing('v1', { caption: 'Légende', width: '50%' }), para('fin')))
+    const finish = open()
+    loadDoc(editor, note(para('ajout'), para('intro'), drawing('v1', { caption: 'Légende', width: '50%' }), para('fin')))
+    await finish('v2', PLAN)
+    expect(shape()).toEqual(['ajout', 'intro', 'dessin:v2', 'Plan d’adressage', 'table', 'fin'])
+    expect(JSON.stringify(editor.getJSON())).toContain('"caption":"Légende"')
+    expect(said).toEqual([])
+  })
+  it('ligne vide ajoutée avant, ligne vide après : le bloc est recréé, le dessin garde sa place', async () => {
+    const blank: JSONContent = { type: 'paragraph' }
+    make(note(para('intro'), drawing('v1'), blank))
+    const block = editor.view.dom.querySelector('.tr-drawing')
+    const finish = open()
+    loadDoc(editor, note(para('intro'), blank, drawing('v1'), blank))
+    expect(editor.view.dom.querySelector('.tr-drawing')).not.toBe(block) // c'est ce cas qui perdait le dessin
+    await finish('v2')
+    expect(shape()).toEqual(['intro', 'dessin:v2'])
+  })
+  it('paragraphe retiré avant : pareil', async () => {
+    make(note(para('un'), para('deux'), drawing('v1')))
+    const finish = open()
+    loadDoc(editor, note(para('deux'), drawing('v1')))
+    await finish('v2')
+    expect(shape()).toEqual(['deux', 'dessin:v2'])
+  })
+  it('dessin supprimé ailleurs : ajouté à la fin, et c’est dit', async () => {
+    make(note(para('intro'), drawing('v1')))
+    const finish = open()
+    loadDoc(editor, note(para('intro'), para('suite')))
+    await finish('v2')
+    expect(shape()).toEqual(['intro', 'suite', 'dessin:v2'])
+    expect(said.join()).toMatch(/ajoutée à la fin/)
+  })
+  it('dessin supprimé, un autre dessin prend sa place : l’autre n’est pas écrasé', async () => {
+    make(note(drawing('v1'), drawing('autre')))
+    const finish = open(0)
+    loadDoc(editor, note(drawing('autre')))
+    await finish('v2')
+    expect(shape()).toEqual(['dessin:autre', 'dessin:v2'])
+  })
+  it('un autre dessin ajouté avant : c’est le bon qui est remplacé', async () => {
+    make(note(drawing('v1'), para('fin')))
+    const finish = open()
+    loadDoc(editor, note(drawing('venu'), drawing('v1'), para('fin')))
+    await finish('v2')
+    expect(shape()).toEqual(['dessin:venu', 'dessin:v2', 'fin'])
+  })
+  it('même dessin modifié ailleurs : le dernier qui termine gagne (inchangé)', async () => {
+    make(note(para('intro'), drawing('v1')))
+    const finish = open()
+    loadDoc(editor, note(para('intro'), drawing('vB')))
+    await finish('vA')
+    expect(shape()).toEqual(['intro', 'dessin:vA'])
+  })
+  it('photo annotée, relue avec son image sortie du texte : elle devient le dessin, sans doublon', async () => {
+    const photo = 'data:image/png;base64,' + btoa('\x89PNG' + 'x'.repeat(4000))
+    const out = await storedForm(photo)
+    expect(out).toMatch(/^asset:/)
+    make(note(para('intro'), { type: 'image', attrs: { src: photo, caption: 'Ma photo' } }))
+    const finish = open()
+    loadDoc(editor, note(para('ajout'), para('intro'), { type: 'image', attrs: { src: out, caption: 'Ma photo' } }))
+    await finish('annotée')
+    expect(shape()).toEqual(['ajout', 'intro', 'dessin:annotée'])
+    expect(JSON.stringify(editor.getJSON())).toContain('"caption":"Ma photo"')
+  })
+})
