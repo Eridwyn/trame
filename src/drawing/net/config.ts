@@ -9,10 +9,11 @@
 import { isHost, isRouter, isSwitch, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, maskBits, maskOfBits, netOf } from './ip'
 import { logicalVlan } from './check'
-import { Graph, vlanNum } from './graph'
+import { Graph, vlanNum, type Link } from './graph'
 import { allVlans, dnsList, groupOf, nativeOf, routesOf, vlanList, vlanText } from './extra'
 import { zoneText } from './look'
 import { portName } from './texte'
+import { dnsLine, linuxInterfaces } from './config-linux'
 
 export type Target = 'cisco' | 'debian' | 'windows'
 export const TARGETS: [Target, string][] = [['cisco', 'Cisco IOS'], ['debian', 'Linux Debian'], ['windows', 'Windows (PowerShell)']]
@@ -103,9 +104,9 @@ function accessOf(g: Graph, e: InkEl, f: Iface): string {
   return vlanNum(f.vlan) || (o && isHost(o) ? g.zoneVlan(g.zone(o)) : '')
 }
 /** adresse sur une carte au bout d'un trunk : hors du VLAN natif, elle part avec l'étiquette de son VLAN */
-function tagOf(g: Graph, e: InkEl, f: Iface): string {
+function tagOf(g: Graph, e: InkEl, f: Iface, by?: Link): string {
   if ((!ipMask(f) && !f.dhcp) || /\.\d+$/.test(f.name || '')) return ''
-  const l = g.linksOf(e).find((x) => g.portOf(x, e) === f || (!g.portOf(x, e) && e.ifs?.length === 1))
+  const l = by || g.linksOf(e).find((x) => g.portOf(x, e) === f || (!g.portOf(x, e) && e.ifs?.length === 1))
   if (!l?.trunk) return ''
   const v = vlanNum(f.vlan) || g.vlan(e, f) || g.addrVlan(f.ip)
   return v === nativeOf(g.portOf(l, g.other(l, e))) ? '' : v
@@ -220,46 +221,31 @@ export function genConfig(doc: InkDoc, e: InkEl, target: Target = defaultTarget(
 
   function debian() {
     const L = ['# ' + title + ' — généré par Trame depuis le schéma, à relire', '# hostnamectl set-hostname ' + host, '# /etc/network/interfaces', '', 'auto lo', 'iface lo inet loopback']
-    // Proxmox : l'adresse est sur un pont, auquel les machines virtuelles se branchent
-    const pve = e.k === 'vm' && /proxmox|pve/i.test(`${title} ${e.p?.os || ''}`), br = pve && !ifs.some((f) => /^vmbr/i.test(f.name || '')) ? ifs.find((f) => ipNum(f.ip) != null || f.dhcp) || ifs[0] : undefined
-    const tagged = ifs.some((f) => f.trunk || vlanNum(f.vlan)) || g.linksOf(e).some((l) => l.trunk)
-    const has = (n: string) => ifs.some((x) => (x.name || '').toLowerCase() === n.toLowerCase())
-    const bridge = (under?: string) => ['    bridge-ports ' + (under || 'none'), '    bridge-stp off', '    bridge-fd 0', ...(tagged ? ['    bridge-vlan-aware yes', '    bridge-vids 2-4094'] : [])]
-    const plain = (but?: Iface) => ifs.find((x) => x !== but && !ipNum(x.ip) && x.name && !/^vmbr/i.test(x.name))?.name
-    ifs.forEach((f, i) => {
-      const a = ipMask(f), own = f.name && !/\s/.test(f.name) ? f.name : (pve ? 'eno' + (i + 1) : 'eth' + i), base = f === br ? 'vmbr0' : own, v = tagOf(g, e, f), name = v ? base + '.' + v : base
-      L.push('', '# ' + (about(f) || own))
-      if (own !== f.name) L.push('# nom de la carte à vérifier : ip link')
-      if (f.mac) L.push('# adresse MAC notée sur le schéma : ' + clean(f.mac))
-      if (f.off) L.push('# carte éteinte sur le schéma : elle ne démarre pas toute seule')
-      if (f === br) L.push('iface ' + own + ' inet manual', '')
-      const up = /^(vmbr\d+)\.\d+$/i.exec(name)?.[1]
-      // le pont lui-même, sans adresse, quand elle est dans un VLAN (« vmbr0.30 »)
-      if (v || (up && !has(up) && !L.includes('auto ' + up))) { if (!f.off) L.push('auto ' + (up || base)); L.push('iface ' + (up || base) + ' inet manual', ...(up ? bridge(f === br ? own : plain(f)) : []), '') }
-      if (!f.off) L.push('auto ' + name)
-      if (f.dhcp) L.push('iface ' + name + ' inet dhcp')
-      else if (!a) L.push('iface ' + name + ' inet manual')
-      else { if (!a.sure) L.push('# masque à préciser'); L.push('iface ' + name + ' inet static', `    address ${a.ip}/${a.bits}`) }
-      if (f === gwOn && gw != null && a && !f.dhcp) L.push('    gateway ' + ipStr(gw))
-      if (v && !up) L.push('    vlan-raw-device ' + base)
-      if (/^vmbr\d*$/i.test(name)) L.push(...bridge(f === br ? own : plain(f)))
-      const d = dnsList(f.dns).filter((x) => ipNum(x) != null)
-      if (d.length) L.push('    dns-nameservers ' + d.join(' '))
-      for (const r of routeOn(f)) L.push(`    up ip route add ${ipStr(r.net)}/${r.bits} via ${ipStr(r.via)}`)
-    })
-    return L.join('\n')
+    const address = (f: Iface, name: string) => {
+      const a = ipMask(f), o = f.dhcp ? [`iface ${name} inet dhcp`] : [...(a!.sure ? [] : ['# masque à préciser']), `iface ${name} inet static`, `    address ${a!.ip}/${a!.bits}`]
+      if (f === gwOn && gw != null && a && !f.dhcp) o.push('    gateway ' + ipStr(gw))
+      return [...o, ...dnsLine(f), ...routeOn(f).map((r) => `    up ip route add ${ipStr(r.net)}/${r.bits} via ${ipStr(r.via)}`)]
+    }
+    return [...L, ...linuxInterfaces({ g, e, w, about, address, tag: (f, l) => tagOf(g, e, f, l), pve: e.k === 'vm' && /proxmox|pve/i.test(`${title} ${e.p?.os || ''}`) })].join('\n')
   }
 
   function windows() {
     const L = ['# ' + title + ' — généré par Trame depuis le schéma, à relire (PowerShell en administrateur)']
     if (host.length > 15) L.push('# plus de 15 caractères : Windows raccourcira ce nom sur le réseau')
     L.push(`Rename-Computer -NewName "${host}"`)
+    // une carte écrite à part de ses câbles (« Hyper-V (LAN) », équipe de cartes) sort par la première carte en trunk
+    const wires = g.linksOf(e).filter((l) => l.trunk && !ipMask(g.portOf(l, e) || {} as Iface))
     ifs.forEach((f, i) => {
       const a = ipMask(f), alias = clean(f.name || (i ? 'Ethernet ' + (i + 1) : 'Ethernet')).replace(/["`$]/g, ''), d = dnsList(f.dns).filter((x) => ipNum(x) != null), R = routeOn(f), on = ` -InterfaceAlias "${alias}"`
       if (!a && !f.dhcp && !d.length && !f.off && !R.length) return
       L.push('', '# ' + (about(f) || alias))
       if (!f.name) L.push('# nom de la carte à vérifier : Get-NetAdapter')
       if (f.mac) L.push('# adresse MAC notée sur le schéma : ' + clean(f.mac))
+      // une adresse au bout d'un trunk part dans son VLAN, sinon la machine n'est pas joignable
+      const team = f.lag || w.lag.has(f), v = tagOf(g, e, f, g.linksOf(e).find((l) => g.portOf(l, e) === f) || (wires.length ? wires[0] : undefined))
+      if (team) L.push('# côté switch, ce câble fait partie d\'un agrégat LACP : créer la même équipe ici (New-NetLbfoTeam, mode Lacp)')
+      if (v && e.k === 'vm') L.push(`# le port du switch est un trunk : l'adresse de l'hôte est dans le VLAN ${v}, sur le commutateur virtuel`, `Set-VMNetworkAdapterVlan -ManagementOS -Access -VlanId ${v}`)
+      else if (v) L.push(`# le port du switch est un trunk : cette adresse est dans le VLAN ${v}. Si la carte refuse, mettre le VLAN natif du port en ${v}`, `Set-NetAdapter -Name "${alias}" -VlanID ${v} -Confirm:$false`)
       if (f.dhcp) { L.push(`Set-NetIPInterface${on} -Dhcp Enabled`); if (!d.length) L.push(`Set-DnsClientServerAddress${on} -ResetServerAddresses`) } else if (a) {
         if (!a.sure) L.push('# masque à préciser')
         L.push(`New-NetIPAddress${on} -IPAddress ${a.ip} -PrefixLength ${a.bits}` + (f === gwOn && gw != null ? ' -DefaultGateway ' + ipStr(gw) : ''))

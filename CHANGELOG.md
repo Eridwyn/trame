@@ -31,6 +31,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Un serveur Proxmox ou Linux au bout d'un trunk est configuré avec le bon VLAN, et Trame signale une borne dont l'adresse n'est pas dans le VLAN natif de son port.
 - Au clavier, déplacer un poste sur un autre port vide l'ancien, et renommer un équipement garde ses réglages et ses remarques.
 - Le tableau d'adressage reste sous son schéma quand tu en ajoutes un second, tu écris la suite dessous, et il tient dans la largeur de la page au PDF.
+- Ce que tu écris après un tableau d'adressage va dessous, et plus dans son titre. Au PDF, une adresse n'est jamais coupée en deux, que la feuille soit en hauteur ou en largeur, et tes propres tableaux gardent leur taille quand ils tiennent.
+- « Tout corriger » suit un changement d'adressage jusqu'au bout : le DNS des postes, le Wi-Fi des bornes, le VLAN voix et la passerelle de secours. Il laisse isolé un réseau de stockage qui l'est exprès.
+- « A joint Internet ? » dit non quand il manque la route de retour derrière un switch de niveau 3, et Trame signale un VLAN natif mal réglé.
+- La configuration d'un Proxmox à plusieurs cartes donne à chaque pont la sienne, réunit les liens (LACP) et met l'adresse dans le bon VLAN. Pareil pour un Linux et un Windows au bout d'un trunk.
+- Les 24 ports d'un petit switch (« GigabitEthernet10 ») sont tous lus quand tu colles sa configuration.
 - « Télécharger en SVG » et draw.io n'emportent plus tes remarques, tes commentaires ni les calques masqués.
 - Un VLAN sans machine a toujours la place d'écrire son nom et son réseau.
 - Quand le même schéma est modifié sur deux appareils, la version remplacée se retrouve dans les versions de la note.

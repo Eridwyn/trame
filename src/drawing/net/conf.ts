@@ -77,7 +77,7 @@ const digitsOnly = (s: string) => /^[\d,-]+$/.test(s)
 
 export function readConf(text: string): Conf | null {
   if (isIpconfig(text)) return readIpconfig(text)
-  const o: Conf = { name: '', kind: 'router', ifs: [], full: /^\s*(version \d.*|! .+ — généré par Trame .*)$/im.test(text) && /^\s*end\s*$/im.test(text), seen: new Set(), vlans: new Map(), routes: [], ssid: [], dns: [], unread: [], bare: new Set() }
+  const o: Conf = { name: '', kind: 'router', ifs: [], full: /^(version \d+\.\d.*|\s*! .+ — généré par Trame .*)$/im.test(text) && /^\s*end\s*$/im.test(text), seen: new Set(), vlans: new Map(), routes: [], ssid: [], dns: [], unread: [], bare: new Set() }
   const names: string[] = [], unread = (s: string) => { if (!o.unread.includes(s)) o.unread.push(s) }
   const by = new Map<string, Iface>(), mode = new Map<Iface, string>(), left = new Map<Iface, string>(), def: [string, number][] = [], stat = new Map<string, [string, number]>()
   let c: Iface[] = [], vl = '', wifi: Ssid | null = null, sw = false
@@ -115,7 +115,8 @@ export function readConf(text: string): Conf | null {
       each((f) => {
         const was = left.get(f)
         if (how === 'add') left.set(f, was && was !== 'tous' ? was + ',' + L : L)
-        else if (how === 'remove' && was && was !== 'tous') left.set(f, vlanText(vlanList(was).filter((v) => !vlanList(L).includes(v))))
+        // sans liste avant : tout, sauf ceux-là
+        else if ((how === 'remove' || how === 'except') && digitsOnly(L)) { const no = new Set(vlanList(L)); left.set(f, vlanText(vlanList(how === 'remove' && was && was !== 'tous' ? was : '1-4094').filter((v) => !no.has(v)))) }
         else if (how) left.set(f, 'tous')
         else if (digitsOnly(L)) left.set(f, L)
       })
@@ -154,7 +155,7 @@ export function readConf(text: string): Conf | null {
     for (const f of o.ifs) if (key(f.name).startsWith(key(p.name) + '.')) { f.name = M[0].name + f.name!.slice(f.name!.lastIndexOf('.')); o.seen.add(key(f.name)) }
   }
   const routed = o.ifs.some((f) => (f.ip || f.dhcp) && !/^(vlan|lo)/i.test(f.name || ''))
-  o.kind = o.ssid.length ? 'ap' : !sw ? 'router' : o.l3 || routed || o.ifs.filter((f) => f.ip && /^vlan/i.test(f.name || '')).length > 1 ? 'l3switch' : 'switch'
+  o.kind = o.ssid.length ? 'ap' : !sw ? 'router' : o.l3 || routed || (!o.full && o.ifs.filter((f) => f.ip && /^vlan/i.test(f.name || '')).length > 1) ? 'l3switch' : 'switch'
   // un port sans réglage, ou l'interface vide du VLAN 1, n'apprend rien
   const tells = (f: Iface) => !/^(dot11|null)/i.test(f.name!) && (f.ip || f.dhcp || f.trunk || f.native || f.lag || f.desc || o.bare.has(key(f.name)) || (!/^vlan/i.test(f.name!) && (f.vlan || f.voice || f.off)))
   o.ifs = o.ifs.filter(tells)
@@ -174,7 +175,15 @@ function match(node: InkEl, c: Conf): Map<Iface, Iface> {
   const pass = (f: (x: Iface, q: Iface) => unknown) => { for (const q of c.ifs) { if (o.has(q)) continue; const p = (node.ifs || []).find((x) => !taken.has(x) && f(x, q)); if (p) { o.set(q, p); taken.add(p) } } }
   pass((x, q) => x.name && key(x.name) === key(q.name))
   // port sans nom sur le schéma : c'est celui qui a la même adresse
-  if (!c.host) { pass((x, q) => !x.name && x.ip && ipNum(x.ip) === ipNum(q.ip)); return o }
+  if (!c.host) {
+    pass((x, q) => !x.name && x.ip && ipNum(x.ip) === ipNum(q.ip))
+    // son adresse a changé : même réseau, ou seule interface qui reste de chaque côté
+    const free = (f: Iface) => !!f.ip && !/^(vlan|lo)|\.\d+$/i.test(f.name || ''), A = (node.ifs || []).filter((x) => !x.name && free(x) && !taken.has(x)), B = c.ifs.filter((q) => free(q) && !o.has(q))
+    const near = (x: Iface, q: Iface) => netOf(ipNum(x.ip)!, maskBits(q.mask) ?? 24) === netOf(ipNum(q.ip)!, maskBits(q.mask) ?? 24)
+    for (const x of A) { const L = B.filter((q) => near(x, q)); if (L.length === 1 && !o.has(L[0]) && A.filter((y) => near(y, L[0])).length === 1) { o.set(L[0], x); taken.add(x) } }
+    if (c.full && A.length === 1 && B.length === 1 && !o.has(B[0]) && !taken.has(A[0])) o.set(B[0], A[0])
+    return o
+  }
   pass((x, q) => x.mac && macHex(x.mac) === macHex(q.mac))
   pass((x, q) => x.ip && x.ip === q.ip)
   pass((x) => !x.name || ((node.ifs || []).length === 1 && c.ifs.length === 1))
@@ -227,6 +236,7 @@ export function diffConf(doc: InkDoc, kind: KindName, c0: Conf): ConfDiff {
   for (const f of emptied(node, c, w)) say(f.name!, told(f), 'sans réglage')
   // un port câblé peut simplement porter un autre nom dans la configuration : on le dit, on n'y touche pas
   for (const f of gone(node, c, w)) if (w.desc.has(f)) kept.push(`${f.name} : ${told(f)} sur le schéma, absente de la configuration (gardée : un câble y est branché)`); else lines.push(`${f.name} : ${told(f)} sur le schéma, absente de la configuration`)
+  if (c.full && !c.host) { const used = new Set(M.values()); for (const x of node.ifs || []) if (!x.name && x.ip && !used.has(x)) kept.push(`${x.ip}, sur un port sans nom du schéma : absente de la configuration (gardée)`) }
   if (c.gw ? node.p?.gw !== c.gw : c.full && !c.gwIf && node.p?.gw && !c.ifs.some((f) => f.dhcp)) say('Passerelle', node.p?.gw || 'aucune', c.gw || 'aucune')
   const sets = (what: string, A: string[], B: string[]) => { for (const x of B) if (!A.includes(x)) lines.push(`${what} ${x} : absente du schéma`); if (c.full && !c.host) for (const x of A) if (!B.includes(x)) lines.push(`${what} ${x} : absente de la configuration`) }
   sets('Route', (node.routes || []).map(routeKey), c.routes.map(routeKey))

@@ -301,6 +301,9 @@ try {
     await page.waitForTimeout(500)
     const b = await blocs()
     ok(b.join() === 'drawing,table', `schéma neuf et tableau d’adressage (${nom}) : le schéma, puis le tableau (${b.join()})`)
+    await page.keyboard.type('suite')
+    const fin = await page.evaluate(() => window.trame.editor.getJSON().content.filter((n) => n.content || n.type === 'drawing').map((n) => (n.type === 'drawing' || n.type === 'table' ? n.type : (n.content || []).map((c) => c.text).join(''))))
+    ok(fin.at(-1) === 'suite' && fin.at(-2) === 'table' && fin.filter((x) => /suite/.test(x)).length === 1, `ce qu’on tape ensuite va sous le tableau, pas dans son titre (${fin.join(' | ')})`)
   }
 
   // 12. écrire juste après avoir refermé l'outil : le dessin, resté sélectionné, était remplacé par le texte
@@ -340,6 +343,29 @@ try {
   await terminer()
   await page.keyboard.type('suite')
   ok(await suite() === 'Avant | drawing | suite', `photo annotée, puis on écrit : toujours là (${await suite()})`)
+  // 13. PDF : dans un grand tableau d'adressage, aucune adresse n'est coupée, feuille en hauteur ou en largeur
+  await noteNeuve()
+  await page.evaluate(() => {
+    const T = (cls, R) => ({ type: 'table', attrs: { cls }, content: R.map((r, i) => ({ type: 'tableRow', content: r.map((t) => ({ type: i ? 'tableCell' : 'tableHeader', content: [{ type: 'paragraph', content: t ? [{ type: 'text', text: t }] : [] }] })) })) })
+    const H = ['Équipement', 'Type', 'Interface', 'Adresse IP', 'Masque', 'VLAN', 'DNS', 'Relié à', 'Interface distante', 'Liaison', 'Passerelle', 'Système / modèle', 'Rôle / services', 'Routes', 'Wi-Fi', 'Zone']
+    const R = Array.from({ length: 8 }, (_, i) => [`PC-DIRECTION-0${i + 1}`, 'PC', '', `192.168.110.10${i}`, '/24', '10', '192.168.130.111, 192.168.130.112', 'SW-COEUR-01', `Gi1/0/${i + 1}`, 'Ethernet (RJ45 cuivre)', '192.168.110.254', 'Windows 11', 'Bureautique', '192.168.200.0/24 via 10.255.255.2', '', 'VLAN 10 Direction'])
+    window.trame.editor.chain().focus('end').insertContent([T('inkplan', [H, ...R]), { type: 'paragraph' }, T(null, [['VLAN', 'L', 'M', 'M', 'J', 'V', 'S', 'D', 'Total'], ['10', '1', '0', '2', '1', '3', '0', '0', '7']])]).run()
+  })
+  await page.context().addInitScript(() => { window.print = () => {} })
+  await page.click('button:has-text("Partager")')
+  const [papier] = await Promise.all([page.context().waitForEvent('page'), page.click('.sh-out:has-text("PDF")')])
+  await papier.waitForSelector('.editor table[data-fl]')
+  await papier.emulateMedia({ media: 'print' })
+  for (const [sens, width, height] of [['hauteur', 718, 1040], ['largeur', 1047, 718]]) {
+    await papier.setViewportSize({ width, height })
+    const r = await papier.evaluate(() => {
+      const [plan, moi] = document.querySelectorAll('.editor table'), w = document.createTreeWalker(plan, 4), coupes = []
+      for (let n; (n = w.nextNode());) for (const m of n.data.matchAll(/(?:\d+\.){3}\d+/g)) { const q = document.createRange(); q.setStart(n, m.index); q.setEnd(n, m.index + m[0].length); if (new Set([...q.getClientRects()].map((x) => Math.round(x.top))).size > 1) coupes.push(m[0]) }
+      return { coupes: coupes.length, deborde: plan.offsetWidth - document.documentElement.clientWidth, police: getComputedStyle(plan).fontSize, moi: parseFloat(getComputedStyle(moi).fontSize) }
+    })
+    ok(!r.coupes && r.deborde <= 0 && r.moi > 12, `PDF, feuille en ${sens} : aucune adresse coupée, le tableau tient, un petit tableau garde sa taille ${JSON.stringify(r)}`)
+  }
+  await papier.close()
   ok(!csp.length, 'aucune violation de CSP ' + csp.join(' | '))
   ok(!errors.length, 'aucune erreur JS ' + errors.join(' | '))
 } catch (e) { console.error(e); console.error(errors, csp); await page.screenshot({ path: 'e2e/out-dessin-appli-ERREUR.png' }); process.exitCode = 1 } finally { await browser.close(); srv.httpServer.close() }

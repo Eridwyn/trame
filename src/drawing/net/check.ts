@@ -253,7 +253,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
       const other = side === 1 ? 2 : 1, oid = other === 1 ? c.a1 : c.a2, O = oid ? byId.get(oid) : undefined
       if (!O || O === e || !carriesData({ c })) return
       // derrière un hyperviseur ou un téléphone, chacun son VLAN : on ne compare que s'il est le même
-      if (first === c && isHost(e) && isHost(O) && (BEHIND.includes(e.k || '') || BEHIND.includes(O.k || ''))) { const [p, q] = [e, O].map((x) => zones(x).find((z) => z.vlan)?.vlan || ''); if (p !== q) return }
+      if (first === c && isHost(e) && isHost(O) && (BEHIND.includes(e.k || '') || BEHIND.includes(O.k || ''))) { const [p, q] = [e, O].map((x) => zones(x).find((z) => z.vlan)?.vlan || (x.ifs || []).map((y) => g0.addrVlan(y.ip)).find(Boolean) || ''); if (p !== q) return }
       const oa = air(O, c)
       if (oa && ((tag && oa !== tag) || (!tag && first !== c))) return
       const g = portOf(O, c, other)

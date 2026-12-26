@@ -50,9 +50,15 @@ export function newAddress(g: Graph, n: InkEl, z = g.zone(n), f?: Iface): boolea
   if (w) n.p = { ...n.p, gw: w }
   return true
 }
+/** une adresse change : ceux qui l'avaient pour serveur DNS suivent, sauf si un autre équipement la porte encore */
+export function followDns(g: Graph, was: string | undefined, now: string | undefined) {
+  const a = ipNum(was)
+  if (a == null || !now || g.nodes.some((n) => (n.ifs || []).some((f) => ipNum(f.ip) === a || ipNum(f.vip) === a))) return
+  for (const f of g.nodes.flatMap((n) => n.ifs || [])) if (f.dns) f.dns = f.dns.split(/([\s,;]+)/).map((x) => (ipNum(x) === a ? now : x)).join('')
+}
 export function fixAddress(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
-  const a = freeIp(g, g.zone(n), n, f)
-  return a && !isRouter(n) ? { t: `Donner ${a.ip}${a.mask} à ${g.name(n)}`, run: () => newAddress(g, n, g.zone(n), f) } : undefined
+  const a = freeIp(g, g.zone(n), n, f), t = f || n.ifs?.[0]
+  return a && !isRouter(n) ? { t: `Donner ${a.ip}${a.mask} à ${g.name(n)}`, run: () => { const was = t?.ip; if (newAddress(g, n, g.zone(n), f)) followDns(g, was, a.ip) } } : undefined
 }
 export function fixGateway(g: Graph, n: InkEl): Fix | undefined {
   // la passerelle d'un routeur mène vers l'opérateur ou un autre site : le réseau où on l'a posé n'en dit rien
@@ -79,6 +85,25 @@ export function fixTrunk(g: Graph, l: Link, v: string): Fix {
 export function setNative(f: Iface, v: string): Fix {
   return { t: `Mettre le natif ${v} sur ce port`, run: () => { f.native = v; if (f.trunk && !allVlans(f.trunk)) f.trunk = addVlan(f.trunk, v) } }
 }
+/** un VLAN a changé de numéro : partout où l'ancien sert (interfaces, ports, trunks, voix, natif, Wi-Fi), sur le même site */
+export function renumber(g: Graph, at: InkEl, from: string, to: string): Fix {
+  return {
+    t: `Passer tout le VLAN ${from} en ${to}`, run: () => {
+      const own = new RegExp(`^(vlan\\s*|.*\\.)0*${from}$`, 'i'), is = (v?: string) => String(v || '').replace(/\D/g, '') === from
+      for (const n of g.nodes) {
+        if (n !== at && g.apart(n, at)) continue
+        for (const f of n.ifs || []) {
+          const s = (f.name || '').replace(own, '$1' + to)
+          if (s !== f.name && f.name && !n.ifs!.some((x) => x.name === s)) f.name = s
+          for (const k of ['vlan', 'voice', 'native'] as const) if (is(f[k])) f[k] = to
+          if (f.trunk && !allVlans(f.trunk) && vlanList(f.trunk).includes(+from)) f.trunk = addVlan(vlanText(vlanList(f.trunk).filter((x) => x !== +from)), to)
+        }
+        for (const s of n.ssid || []) if (is(s.vlan)) s.vlan = to
+      }
+    },
+  }
+}
+
 /** le même VLAN natif aux deux bouts */
 export function fixNative(l: Link): Fix {
   const v = [l.fa, l.fb].map(nativeOf).find((x) => x !== '1')!

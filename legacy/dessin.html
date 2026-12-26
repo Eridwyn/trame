@@ -894,6 +894,7 @@ function openSVG(svg){
   return svg.replace(/(<metadata id='inkdata'>)([\s\S]*?)(<\/metadata>)/,(_,a,m,z)=>{
     const o=JSON.parse(new DOMParser().parseFromString('<a>'+m+'</a>','text/xml').documentElement.textContent),off=new Set((o.lh||[]).map(String)),hid=e=>off.has(String(e.ly||'base')),gone=new Set(o.els.filter(e=>hid(e)&&e.id).map(e=>e.id));
     o.els=o.els.filter(e=>!hid(e)&&!(isConn(e)&&(gone.has(e.a1)||gone.has(e.a2))));delete o.tx;delete o.lh;
+    const used=new Set(o.els.map(e=>e.ai));for(const k in o.as||{})if(!used.has(k))delete o.as[k];
     for(const e of o.els){if(e.p)delete e.p.note;for(const f of e.ifs||[])delete f.desc;if(e.zn&&gone.has(e.zn))delete e.zn}
     return a+xmlEsc(JSON.stringify(o))+z;
   });

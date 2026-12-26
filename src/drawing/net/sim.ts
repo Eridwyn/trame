@@ -9,7 +9,7 @@ import { ipNum, ipStr, netOf } from './ip'
 import { isPrivate } from './check'
 import { BEHIND, Graph, carriesData, type Link } from './graph'
 import { toL3, fixGateway, fixMask, fixNative, fixTrunk, gatewayOf, type Fix } from './fix'
-import { VR_NAME, netText, prioOf, routesOf } from './extra'
+import { VR_NAME, nativeOf, netText, prioOf, routesOf } from './extra'
 
 export interface Hop { l: Link; from: InkEl; to: InkEl; vlan: string; tag: boolean; /** équipements qui s'échangent la trame (adresses MAC) */ mf: string; mt: string; src: string; dst: string }
 export interface Step { t: string; /** nombre de sauts déjà faits */ h: number }
@@ -84,6 +84,9 @@ export class Sim {
   private vlanAt(n: InkEl, a: Addr, peer?: InkEl, pf?: Iface): string {
     const own = isRouter(n) || isSwitch(n) ? this.g.ifVlan(a.f) : this.g.vlan(n, a.f)
     if (own || !(isRouter(n) || isSwitch(n))) return own
+    // l'adresse du port même d'un routeur, au bout d'un trunk, part sans étiquette : dans le VLAN natif
+    const p = !isSwitch(n) && peer ? this.g.linksOf(n).filter((l) => this.g.portOf(l, n) === a.f && isSwitch(this.g.other(l, n))).map((l) => this.g.portOf(l, this.g.other(l, n))).find((x) => x?.trunk) : undefined
+    if (p && this.g.zoneVlan(this.g.zone(peer!))) return nativeOf(p)
     const z = this.g.zones.find((q) => { const w = this.g.zoneNet(q); return w && netOf(w.net, w.bits) === netOf(a.ip, w.bits) && w.bits <= a.bits + 8 })
     return (peer && !isRouter(peer) && !isSwitch(peer) && this.g.vlan(peer, pf)) || this.g.zoneVlan(z)
   }
@@ -142,8 +145,8 @@ export class Sim {
       if (same && ib && (!st || st.bits <= same.bits)) {
         const vB = this.vlanAt(B, ib), vA = this.vlanAt(at, same, B, ib.f)
         say(r ? `${this.nm(at)} connaît ce réseau : le paquet repart${same.f.name ? ' par ' + same.f.name : ''}.` : `${this.nm(A)} voit ${this.nm(B)} sur son propre réseau : l'échange est direct.`)
-        if (!r && vA && vB && vA !== vB) return no(A, `Avec le masque /${same.bits}, ${this.nm(A)} croit que ${this.nm(B)} est sur son réseau, alors que l'un est dans le VLAN ${vA} et l'autre dans le VLAN ${vB}.`, fixMask(g, A, same.f))
-        if (r && vA && vB && vA !== vB) return no(at, `${this.nm(at)} envoie le paquet dans le VLAN ${vA}, alors que ${this.nm(B)} est dans le VLAN ${vB}.`)
+        if (!r && !isRouter(A) && vA && vB && vA !== vB) return no(A, `Avec le masque /${same.bits}, ${this.nm(A)} croit que ${this.nm(B)} est sur son réseau, alors que l'un est dans le VLAN ${vA} et l'autre dans le VLAN ${vB}.`, fixMask(g, A, same.f))
+        if (vA && vB && vA !== vB) return no(at, `${this.nm(at)} envoie le paquet dans le VLAN ${vA}, alors que ${this.nm(B)} est dans le VLAN ${vB}.`)
         return leg(at, B, vA || vB, same.f, ib.f) || yes()
       }
       if (net) {
@@ -164,9 +167,10 @@ export class Sim {
         }
       }
       // adresse donnée par la box (DHCP) : c'est elle la passerelle
-      const wan = net && isRouter(at) && gw == null ? (at.ifs || []).find((f) => f.dhcp && !f.off) : undefined, boxes = wan ? g.nodes.filter((x) => x !== at && !passed.has(x) && isRouter(x) && !isOutside(x) && g.linksOf(x).some((l) => isOutside(g.other(l, x)))) : []
-      const plain = (s: Sim, x: InkEl) => { const q = s.l2(at, x, '', wan); return !!q && !q.bad && !q.dead && !q.port }, box = boxes.find((x) => plain(this, x)) || boxes.find((x) => plain(new Sim(g), x))
-      if (box) {
+      const wans = net && isRouter(at) && gw == null ? (at.ifs || []).filter((f) => f.dhcp && !f.off) : [], boxes = wans.length ? g.nodes.filter((x) => x !== at && !passed.has(x) && isRouter(x) && !isOutside(x) && g.linksOf(x).some((l) => isOutside(g.other(l, x)))) : []
+      const plain = (s: Sim) => boxes.flatMap((x) => wans.map((f) => ({ x, f }))).find(({ x, f }) => { const q = s.l2(at, x, '', f); return !!q && !q.bad && !q.dead && !q.port }), lease = plain(this) || plain(new Sim(g))
+      if (lease) {
+        const { x: box, f: wan } = lease
         if (this.cut(box.id)) return no(box, `${this.nm(box)} est éteint.`)
         say(`${this.nm(at)} reçoit son adresse et sa passerelle de ${this.nm(box)} (DHCP).`)
         const e = leg(at, box, '', wan)
@@ -210,25 +214,38 @@ export class Sim {
     if (back.ok) { go.steps.push({ t: `La réponse de ${this.nm(B)} revient.`, h: go.hops.length }); return go }
     return { ...go, ok: false, at: back.at, fix: back.fix, why: `La demande arrive, mais la réponse ne revient pas. ${back.why}` }
   }
-  /** vers Internet : la réponse revient au routeur de sortie, qui doit savoir ramener jusqu'à A */
+  /**
+   * Vers Internet : la réponse revient au routeur de sortie, qui doit savoir ramener jusqu'à A. S'il ne connaît pas ce réseau,
+   * le routeur d'avant a pu cacher A derrière sa propre adresse (NAT) : c'est alors à lui de savoir, et ainsi de suite.
+   */
   private fromInternet(A: InkEl, ia: Addr, go: Trace): Trace {
-    const X = go.via?.at(-1), F = go.via?.at(-2)
+    const via = go.via || [], X = via.at(-1)
     if (!X || X === A) return go
-    const L = this.addrs(X), from = L.find((a) => !isOutside(this.g.linksOf(X).map((l) => (this.g.portOf(l, X) === a.f ? this.g.other(l, X) : undefined)).find(Boolean))) || L[0]
-    const back = from && this.oneWay(X, A, from, ia)
-    if (!back || back.ok) return go
-    // un pare-feu ou un routeur derrière une box remplace l'adresse des machines par la sienne : la box n'a pas besoin de la route
-    if (F && F !== A && isRouter(F) && back.at === X.id && !back.hops.length && this.nats(F, X)) {
-      const f = this.addrs(F)[0], home = f && this.oneWay(F, A, f, ia)
-      if (!home || home.ok) return { ...go, nat: F.id, fix: X.k === 'modem' ? undefined : back.fix, why: `Oui, si ${this.nm(F)} fait du NAT, comme c'est l'habitude à cet endroit. Sinon, il manque sur ${this.nm(X)} la route vers le réseau de ${this.nm(A)}.` }
+    const out = (a: Addr) => this.g.linksOf(X).some((l) => this.g.portOf(l, X) === a.f && isOutside(this.g.other(l, X)))
+    const knows = (n: InkEl) => this.addrs(n).some((a) => netOf(a.ip, a.bits) === netOf(ia.ip, a.bits)) || routesOf(n).some((r) => r.bits && netOf(ia.ip, r.bits) === r.net)
+    for (let i = via.length - 1; i >= 0; i--) {
+      const n = via[i], L = this.addrs(n), from = (n === X && L.find((a) => !out(a))) || L[0], back = from && this.oneWay(n, A, from, ia), F = via[i - 1]
+      if (!back || back.ok) return n === X ? go : { ...go, nat: via.at(-2)!.id, fix: X.k === 'modem' ? undefined : this.routeFix(X, ia.ip, ia.bits), why: `Oui, si ${this.nm(via.at(-2)!)} fait du NAT, comme c'est l'habitude à cet endroit. Sinon, il manque sur ${this.nm(X)} la route vers le réseau de ${this.nm(A)}.` }
+      const lack = !knows(n)
+      if (lack && F && F !== A && isRouter(F) && this.nats(F, n)) continue
+      const fix = lack ? this.routeFix(n, ia.ip, ia.bits) : back.fix
+      return { ...go, ok: false, at: fix && lack ? n.id : back.at, fix: fix || back.fix, why: `La demande sort par ${this.nm(X)}, mais la réponse ne revient pas. ${lack && fix ? `${this.nm(n)} n'a pas de route vers le réseau de ${this.nm(A)}.` : back.why}` }
     }
-    return { ...go, ok: false, at: back.at, fix: back.fix, why: `La demande sort par ${this.nm(X)}, mais la réponse ne revient pas. ${back.why}` }
+    return go
   }
-  /** F, derrière X, fait-il normalement du NAT ? Oui pour un pare-feu, derrière une box, ou si X ne sert qu'à mener F vers Internet */
+  /**
+   * F, derrière X, fait-il normalement du NAT ? Oui derrière une box, ou si X ne sert qu'à mener F vers Internet.
+   * Un switch de niveau 3 n'en fait pas, et entre deux sites (X a son propre réseau local) ce n'est pas l'usage.
+   */
   nats(F: InkEl, X: InkEl) {
-    const mine = this.addrs(F)
-    return X.k === 'modem' || ['firewall', 'modem', 'vpn'].includes(F.k || '') || this.addrs(X).every((a) => !isPrivate(a.ip) || mine.some((b) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)) || this.g.linksOf(X).some((l) => this.g.portOf(l, X) === a.f && isOutside(this.g.other(l, X))))
+    if (F.k === 'l3switch') return false
+    const mine = this.addrs(F), auto = (F.ifs || []).some((f) => f.dhcp), up = ipNum(X.p?.gw)
+    // réseau de X qui a ses propres machines, ou qui ne sert ni à F, ni à sortir
+    const own = this.addrs(X).filter((a) => isPrivate(a.ip) && (!mine.some((b) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)) || this.g.nodes.some((n) => isHost(n) && this.g.addrs(n).some((b) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)))) && !(up != null && netOf(a.ip, a.bits) === netOf(up, a.bits)) && !this.g.linksOf(X).some((l) => this.g.portOf(l, X) === a.f && isOutside(this.g.other(l, X))))
+    return X.k === 'modem' || own.length <= (auto ? 1 : 0)
   }
+  /** ce routeur a-t-il sa propre sortie vers Internet ? */
+  exits = (n: InkEl) => this.g.linksOf(n).some((l) => isOutside(this.g.other(l, n)))
   run(aid: string, bid: string): Trace | null {
     const A = this.g.byId.get(aid), B = this.g.byId.get(bid)
     if (!A || !B || A === B) return null

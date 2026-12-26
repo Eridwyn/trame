@@ -78,6 +78,11 @@ export class Graph {
       const o = this.other(l, n), p = this.portOf(l, o), mine = this.portOf(l, n)
       if (o === from || !carriesData(l) || (f && mine && mine !== f && this.linksOf(n).some((x) => this.portOf(x, n) === f))) continue
       if (isSwitch(o) && p && !p.trunk) { const v = (n.k === 'ipphone' && !from && vlanNum(p.voice)) || vlanNum(p.vlan); if (v) return v }
+      // un hyperviseur a souvent une carte pour lui et une pour ses machines : elles sont dans celui de ses VLAN où on les a rangées, sinon derrière la carte sans adresse
+      if (!from && o.k === 'vm' && !this.linksOf(o).some((x) => x.trunk && this.other(x, o) !== n)) {
+        const up = this.linksOf(o).flatMap((x) => { const s = this.other(x, o), q = this.portOf(x, s), v = isSwitch(s) && q && !q.trunk && carriesData(x) ? vlanNum(q.vlan) : ''; return v ? [{ v, own: !!this.portOf(x, o)?.ip }] : [] }), z = this.zoneVlan(this.zone(n))
+        if (new Set(up.map((x) => x.v)).size > 1) return (up.find((x) => x.v === z) || up.find((x) => !x.own) || up[0]).v
+      }
       // un hyperviseur relié par un trunk étiquette ses machines : le VLAN de sa carte d'administration n'est pas le leur
       if (!from && BEHIND.includes(o.k || '') && !(o.k === 'vm' && this.linksOf(o).some((x) => x.trunk && this.other(x, o) !== n))) { const v = this.portVlan(o, undefined, n); if (v) return v }
       if (o.k === 'ap' && o.ssid?.length === 1 && vlanNum(o.ssid[0].vlan)) return vlanNum(o.ssid[0].vlan)

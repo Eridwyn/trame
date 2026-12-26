@@ -10,6 +10,7 @@ import { migrateDoc } from '../drawing/net/migrate'
 import { planRows, type PlanRow } from '../drawing/net/plan'
 import { Graph } from '../drawing/net/graph'
 import { shownIn, type InkDoc } from '../drawing/net/types'
+import { inlineUrl, isAssetRef, load } from '../store/assets'
 import { figureOf, type Figure } from '../drawing/bridge'
 
 export type NetNodes = Figure['nodes']
@@ -27,6 +28,18 @@ export function bareSvg(src: string): string {
   if (!isSvg(src) || (!/;base64/i.test(src.slice(0, 60)) && !src.includes('inkdata'))) return src
   const s = bodyOf(src)
   return s && s.includes('inkdata') ? urlOf(s.replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/g, '')) : src
+}
+
+/** la même chose pour une image rangée à part : '' si elle part telle quelle (une référence ne change jamais de contenu) */
+const bared = new Map<string, string>()
+async function bareAsset(ref: string): Promise<string> {
+  const hit = bared.get(ref)
+  if (hit != null) return hit
+  const a = await load(ref)
+  if (!a) return '' // pas encore reçue : revue la fois suivante
+  const src = /svg/i.test(a.type) ? await inlineUrl(ref) : '', out = src ? bareSvg(src) : ''
+  bared.set(ref, out === src ? '' : out)
+  return bared.get(ref)!
 }
 
 export function drawingsOf(doc: JSONContent): JSONContent[] {
@@ -144,6 +157,7 @@ export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[
     return f ? { src: bareSvg(f.redo && f.src ? f.src : src), net: f.nodes } : { src: bareSvg(src) }
   }
   const walk = async (n: JSONContent): Promise<JSONContent> => {
+    if (n.type === 'image' && isAssetRef(n.attrs?.src)) { const src = await bareAsset(n.attrs.src); return src ? { ...n, attrs: { ...n.attrs, src } } : n }
     if (n.type === 'drawing' && isSvg(n.attrs?.src)) return { ...n, attrs: { ...n.attrs, ...(await one(n.attrs.src)) } }
     if (n.type === 'image' && isSvg(n.attrs?.src)) return { ...n, attrs: { ...n.attrs, src: bareSvg(n.attrs.src) } } // un schéma téléchargé en SVG, puis déposé comme image
     if (n.type === 'table' && n.attrs?.cls === 'inkplan') n = reducePlan(unmask(n, masked), keep, secret) // ses cellules peuvent contenir un dessin
@@ -153,7 +167,7 @@ export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[
   const nets = notes.flatMap((n) => drawingsOf(n.doc).map((d) => d.attrs?.src).filter(isNetSrc) as string[])
   const secret = keep.ip && keep.port && keep.role && keep.note ? new Set<string>() : hiddenValues(nets.flatMap((s) => dataOf(s) ?? []), keep)
   const masked = maskedNames(nets.flatMap((s) => dataOf(s, true) ?? []))
-  const image = (n: JSONContent): boolean => (n.type === 'image' && isSvg(n.attrs?.src)) || !!n.content?.some(image)
+  const image = (n: JSONContent): boolean => (n.type === 'image' && (isSvg(n.attrs?.src) || isAssetRef(n.attrs?.src))) || !!n.content?.some(image)
   const table = (n: JSONContent): boolean => (n.type === 'table' && n.attrs?.cls === 'inkplan') || !!n.content?.some(table)
   return Promise.all(notes.map(async (n) => (drawingsOf(n.doc).length || (nets.length && table(n.doc)) || image(n.doc) ? { ...n, doc: await walk(n.doc) } : n)))
 }
