@@ -15,6 +15,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Un schéma neuf ne disparaît plus quand tu ajoutes son tableau d'adressage** : le tableau prenait la place du schéma dans la note. Il vient maintenant dessous.
 - **« Terminer » garde toujours ton dessin**, même si la note a changé sur un autre appareil pendant que tu dessinais. Il reprend sa place, même s'il y a deux schémas identiques ; si sa place n'est plus sûre, il est ajouté à la fin de la note, rien n'est remplacé et Trame te le dit. Pareil pour une photo annotée.
 - **Écrire juste après avoir refermé un dessin ne l'efface plus** : il restait sélectionné, et la première lettre tapée le remplaçait. Le curseur va maintenant dessous. Vaut pour un schéma, un dessin et une photo annotée, avec « Terminer » comme avec « Annuler ».
+- **Une image ou un dessin n'est plus remplacé par ce que tu tapes ou colles** : quand il est sélectionné, le texte se met dessous. Pour l'effacer, sélectionne-le, puis Suppr ou Retour arrière.
+- **Plusieurs photos ajoutées d'un coup restent toutes dans la note**, choisies avec 🖼, glissées ou collées l'une après l'autre. Avant, seule la dernière restait.
+- **Un Retour arrière au début du texte sous un dessin** le sélectionne au lieu de l'effacer d'un coup.
+- **Après le bouton « Modifier » d'un schéma, tu écris sous ce schéma**, et plus en haut de la note.
 - **Rien de ce que tu tapes ne se perd** : une remarque ou une ligne en cours de frappe est gardée au verrouillage, à la fermeture et dans la copie de secours, et « Annuler » ne retire plus que ce que tu viens d'écrire.
 
 ### Détails

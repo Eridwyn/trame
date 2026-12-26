@@ -588,7 +588,7 @@ export class App {
       this.patchListTitle(this.current)
       repaintNoteLinks()
     }
-    title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); this.editor.commands.focus('start') } }
+    title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); this.editor.commands.focus('start'); ctx.focusEditor() } } // tout de suite, sinon les premières lettres restent dans le titre
     ;($('#noteFolder') as HTMLSelectElement).onchange = (e) => { if (this.current) { this.store.update(this.current.id, { folder: (e.target as HTMLSelectElement).value }); toast('Note déplacée') } }
     $('#pinBtn').onclick = () => { if (this.current) { this.store.update(this.current.id, { pinned: !this.current.pinned }); this.renderTop() } }
     $('#shareBtn').onclick = () => openShare(this)

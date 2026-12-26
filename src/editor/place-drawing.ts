@@ -4,7 +4,7 @@
  * n'est jamais abandonné sans rien dire.
  */
 import type { Editor } from '@tiptap/core'
-import type { Node as PMNode } from '@tiptap/pm/model'
+import type { Node as PMNode, NodeType, ResolvedPos } from '@tiptap/pm/model'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { storedForm } from '../store/externalize'
@@ -39,27 +39,32 @@ export function insertNewDrawing(editor: Editor, src: string, plan: string | nul
   if (at) insertPlanAfter(editor, at.pos, plan)
 }
 
-/**
- * Outil refermé : le dessin ne reste pas sélectionné, sinon la prochaine lettre tapée le remplacerait. Le curseur va
- * dessous. `add` : une ligne vide est ajoutée s'il n'y en a pas pour écrire (jamais quand on a fermé sans rien changer).
- */
-export function leaveDrawing(editor: Editor, add: boolean) {
-  const { state } = editor, { selection, doc } = state
-  if (!(selection instanceof NodeSelection) || (selection.node.type.name !== 'drawing' && selection.node.type.name !== 'image')) return
-  // image d'une rangée : on écrit sous la rangée
+/** Image, dessin, vidéo, contenu importé : un bloc qu'une frappe ne doit pas remplacer. */
+export const keptMedia = (n: PMNode) => (n.type.isBlock && n.type.isAtom && n.type.name !== 'horizontalRule') || n.type.name === 'imageRow'
+
+/** Première place sous le bloc sélectionné où ce type de bloc est permis (image d'une rangée : sous la rangée). */
+export function roomAfter(selection: Selection, type: NodeType): ResolvedPos {
   let $at = selection.$to
-  while ($at.depth && !$at.parent.canReplaceWith($at.index(), $at.index(), state.schema.nodes.paragraph)) $at = doc.resolve($at.after())
+  while ($at.depth && !$at.parent.canReplaceWith($at.index(), $at.index(), type)) $at = $at.doc.resolve($at.after())
   // un schéma et son tableau d'adressage ne se séparent pas : on écrit sous le tableau
-  const plan = selection.node.type.name === 'drawing' ? planAt(doc, $at.pos) : null
-  if (plan) $at = doc.resolve(plan.end)
-  const at = $at.pos, tr = state.tr
-  if ($at.nodeAfter?.type.name === 'paragraph') tr.setSelection(TextSelection.create(doc, at + 1))
+  const plan = selection instanceof NodeSelection && selection.node.type.name === 'drawing' ? planAt($at.doc, $at.pos) : null
+  return plan ? $at.doc.resolve(plan.end) : $at
+}
+
+/**
+ * Le bloc ne reste pas sélectionné, sinon la prochaine lettre tapée le remplacerait : le curseur va dessous.
+ * `add` : une ligne vide est ajoutée s'il n'y en a pas pour écrire (jamais quand on a fermé l'outil sans rien changer).
+ * `own` : toujours sur sa propre ligne, pas au début du texte qui suit. Rend faux si aucun bloc n'était sélectionné.
+ */
+export function leaveDrawing(editor: Editor, add: boolean, own = false): boolean {
+  const { state } = editor, { selection, doc } = state
+  if (!(selection instanceof NodeSelection) || !keptMedia(selection.node)) return false
+  const $at = roomAfter(selection, state.schema.nodes.paragraph), at = $at.pos, next = $at.nodeAfter, tr = state.tr
+  if (next?.type.name === 'paragraph' && !(own && next.content.size)) tr.setSelection(TextSelection.create(doc, at + 1))
   else if (add) tr.insert(at, state.schema.nodes.paragraph.create()).setSelection(TextSelection.create(tr.doc, at + 1))
-  else {
-    const gap = $at.nodeAfter?.isTextblock ? null : new GapCursor($at)
-    tr.setSelection(gap ?? Selection.near($at, 1))
-  }
+  else tr.setSelection(next?.isTextblock ? Selection.near($at, 1) : new GapCursor($at))
   editor.view.dispatch(tr)
+  return true
 }
 
 /** rang du dessin ouvert parmi ceux qui lui sont identiques dans la note (copie « avant / après »), et leur nombre */
@@ -131,6 +136,8 @@ export function drawingPlacer(editor: Editor, livePos: () => number | undefined,
       ctx.toast('La note a changé pendant que ce dessin était ouvert : ta version est ajoutée à la fin, rien n’est remplacé')
     } else if (node.type.name === 'drawing') editor.view.dispatch(state.tr.setNodeMarkup(at, undefined, made.attrs))
     else editor.view.dispatch(state.tr.replaceWith(at, at + node.nodeSize, made))
+    // ouvert par « Modifier », ou note rechargée entre-temps : le curseur est peut-être ailleurs, on revient à ce dessin
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)))
     if (plan) insertPlanAfter(editor, at, plan)
   }
   place.twin = twin
