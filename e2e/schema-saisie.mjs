@@ -210,6 +210,16 @@ Carte Ethernet Ethernet :
       await u.c.close()
     }
   })
+  await essai('port de trunk mis dans un seul VLAN, dans la fiche du switch', async () => {
+    const u = await feuille('vlan 10 A 10.0.10.0/24\nvlan 20 B 10.0.20.0/24\nR1 Gi0/1.10 10.0.10.254/24\nR1 Gi0/1.20 10.0.20.254/24\nR1 Gi0/1 > SW1 Gi0/1 trunk 10,20\nPC-1 10.0.10.11/24 gw 10.0.10.254 > SW1 vlan 10\nSRV-1 10.0.20.11/24 gw 10.0.20.254 > SW1 vlan 20')
+    await u.clic('SW1'); await u.pause(400)
+    const id = await u.p.evaluate(() => InkEngine.doc.els.find((n) => n.p?.name === 'SW1').ifs.find((f) => f.name === 'Gi0/1').id)
+    const champ = `#inkProp [data-f=iv][data-i="${id}"]`
+    await u.p.fill(champ, 'VLAN 10'); await u.p.press(champ, 'Tab'); await u.pause(400)
+    ok(await u.p.evaluate(() => InkEngine.doc.els.find((e) => e.a1).cb) === 'eth', 'le câble n’est plus un trunk')
+    ok(/à vérifier/.test(await u.p.innerText('#inkChk')), 'le bouton de vérification le signale')
+    await u.c.close()
+  })
   await essai('téléphone', async () => {
     const u = await feuille(NET, { viewport: { width: 375, height: 740 }, hasTouch: true, isMobile: true })
     const s = await u.c.newCDPSession(u.p), t = (type, pts) => s.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) }).then(() => u.pause(30))
