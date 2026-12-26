@@ -4,7 +4,7 @@ import { Graph } from './graph'
 import { freePort } from './fix'
 import { ipNum } from './ip'
 import { zoneText } from './look'
-import { PORT, TYPE_WORDS, fold, guessKind, nameWord } from './texte'
+import { PORT, TYPE_WORDS, fold, guessKind, nameWord, portName } from './texte'
 
 export interface Tip { /** ce qui s'écrit */ w: string; /** à quoi ça sert */ d: string }
 const uniq = (L: string[]) => [...new Set(L.filter(Boolean))]
@@ -53,9 +53,9 @@ export function propose(doc: InkDoc, kind: (k?: string) => string, line: string)
   /** le port que cette ligne occupe déjà, sinon le premier libre ; pour une plage de machines, autant de ports qui se suivent */
   function nextPort(n: InkEl): string {
     const up = right && !!first && ['switch', 'l3switch', 'router', 'firewall'].includes(guessKind(first) || ''), r = /(\d+)\.\.\D*(\d+)/.exec(first || ''), many = r ? +r[2] - +r[1] + 1 : 1
-    const from = fold((cut.slice(0, at).trim().match(/"[^"]*"|\S+/g) || []).slice(1).find((x) => PORT.test(x)) || '')
+    const from = fold(portName((cut.slice(0, at).trim().match(/"[^"]*"|\S+/g) || []).slice(1).find((x) => PORT.test(x)) || ''))
     // un autre port à gauche : c'est un second câble, il lui faut son propre port
-    const mine = (q: string) => g.linksOf(n).filter((l) => { const o = g.other(l, n), s = fold(g.portOf(l, o)?.name || ''); return fold(g.name(o)) === fold(q) && (!from || !s || s === from) }).map((l) => g.portOf(l, n)?.name).find(Boolean)
+    const mine = (q: string) => g.linksOf(n).filter((l) => { const o = g.other(l, n), s = fold(portName(g.portOf(l, o)?.name || '')); return fold(g.name(o)) === fold(q) && (!from || !s || s === from) }).map((l) => g.portOf(l, n)?.name).find(Boolean)
     const p = (right && !r && first && mine(first.replace(/"/g, ''))) || freePort(n, up), m = /^(.*?)(\d+)$/.exec(p)
     if (many < 2 || many > 48 || !m) return p
     const pre = fold(first!.replace(/"/g, '').slice(0, r!.index).replace(/^"/, '')), own = new Set(g.linksOf(n).filter((l) => { const q = fold(g.name(g.other(l, n))), k = q.slice(pre.length); return q.startsWith(pre) && /^\d+$/.test(k) && +k >= +r![1] && +k <= +r![2] }).map((l) => g.portOf(l, n)))

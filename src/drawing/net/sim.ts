@@ -42,9 +42,11 @@ export class Sim {
     // sous-interface d'un agrégat (« Po1.10 », « bond0.30 ») : par chacun de ses câbles
     const base = /^(.+)\.\d+$/.exec(f.name || '')?.[1]
     if (base && isAggregate(base)) {
-      const P = this.g.linksOf(n).map((x) => this.g.portOf(x, n)), no = /\d+$/.exec(base)?.[0], agg = P.some((x) => no && x?.lag === no)
-      return ipNum(p.ip) == null && !P.some((x) => x?.name?.toLowerCase() === base.toLowerCase()) && (!agg || p.lag === no)
+      const P = this.g.linksOf(n).map((x) => this.g.portOf(x, n))
+      return ipNum(p.ip) == null && !P.some((x) => x?.name?.toLowerCase() === base.toLowerCase()) && this.g.inLag(n, l, base)
     }
+    // « Gi0/1 » porte des sous-interfaces : l'adresse de « Gi0/0 » n'y passe pas
+    if (isRouter(n) && p.name && f.name && !isAggregate(f.name) && n.ifs!.some((x) => x.name?.toLowerCase().startsWith(p.name!.toLowerCase() + '.'))) return false
     return ipNum(p.ip) == null && !/\.\d+$/.test(f.name || '') && !this.g.linksOf(n).some((x) => x !== l && this.g.portOf(x, n) === f)
   }
 

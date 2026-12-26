@@ -8,7 +8,7 @@
 import { isAggregate, isConn, isHost, isOutside, isRouter, isStamp, isSwitch, isVirtual, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, maskBits, netOf } from './ip'
 import { isPrivate, zoneInfo, trunkCarries, logicalVlan, type Zone } from './check'
-import { nativeOf } from './extra'
+import { allVlans, nativeOf, vlanList } from './extra'
 
 export const vlanNum = (v?: string) => String(v || '').replace(/\D/g, '')
 
@@ -20,6 +20,17 @@ export const carriesData = (l: { c: InkEl }) => !['console', 'power', 'logic'].i
 export interface Link { c: InkEl; a: InkEl; b: InkEl; fa?: Iface; fb?: Iface; trunk: boolean }
 /** nom du port à un bout du câble. L'étiquette rangée dans le dessin vaut l'adresse quand le port n'a pas de nom (pour un Trame plus ancien) : on ne la répète pas. */
 export const portLabel = (l: Link, end: 'a' | 'b') => { const f = l['f' + end as 'fa' | 'fb'], s = l.c[end === 'a' ? 'l1' : 'l2']; return s && s !== f?.ip ? s : f?.name || '' }
+
+/** réglage de VLAN d'un port, en un mot comparable */
+export const says = (f?: Iface) => (f?.trunk ? 'trunk ' + (allVlans(f.trunk) ? 'tous' : vlanList(f.trunk).join()) : f && vlanNum(f.vlan) ? 'vlan ' + vlanNum(f.vlan) : '')
+/** deux ports ont-ils au moins un VLAN en commun ? (un port sans réglage ne dit pas le contraire) */
+const meets = (p?: Iface, q?: Iface) => { const V = [p, q].map((f) => (f?.trunk && !allVlans(f.trunk) ? vlanList(f.trunk) : f && !f.trunk && vlanNum(f.vlan) ? [+vlanNum(f.vlan)] : null)); return !V[0] || !V[1] || V[0].some((v) => V[1]!.includes(v)) }
+/** des câbles sans numéro d'agrégat, en paquets d'au moins deux aux mêmes réglages ; un câble tout seul de son côté est une faute, pas un agrégat */
+function packs(L: Link[]): Link[][] {
+  const a = L[0].a, by = new Map<string, Link[]>()
+  for (const l of L) { const k = says(l.a === a ? l.fa : l.fb) + '|' + says(l.a === a ? l.fb : l.fa); by.set(k, [...(by.get(k) || []), l]) }
+  return by.size > 1 && [...by.values()].every((P) => P.length > 1) ? [...by.values()] : [L]
+}
 
 export class Graph {
   readonly nodes: InkEl[]
@@ -51,23 +62,47 @@ export class Graph {
   /** interface de n sur ce câble */
   portOf = (l: Link, n: InkEl) => (l.a === n ? l.fa : l.fb)
 
-  /** les câbles du même agrégat, celui-ci compris : un réglage vaut pour tous */
+  /**
+   * Les câbles du même agrégat, celui-ci compris : un réglage vaut pour tous.
+   * Dans le doute, le plus petit groupe : régler un câble de trop peut couper des machines.
+   */
   mates(l: Link): Link[] {
     const lag = (x: Link, n: InkEl) => this.portOf(x, n)?.lag || '', tied = (x: Link) => x.c.cb === 'lacp' || !!(x.fa?.lag && x.fb?.lag)
     if (!tied(l)) return [l]
-    // une machine reliée à deux switchs n'a qu'un agrégat ; un switch peut en avoir un vers chaque voisin
+    const pair = this.links.filter((x) => x === l || (tied(x) && [x.a, x.b].includes(l.a) && [x.a, x.b].includes(l.b) && lag(x, l.a) === lag(l, l.a) && lag(x, l.b) === lag(l, l.b)))
+    const own = lag(l, l.a) || lag(l, l.b) ? [pair] : packs(pair), mine = own.find((P) => P.includes(l))!
+    // une machine reliée à deux switchs : un seul agrégat si tout le dit, un par switch sinon
     const h = [l.a, l.b].find(isHost), o = h && this.other(l, h)
-    return this.links.filter((x) => x === l || (tied(x) && (h ? (x.a === h || x.b === h) && lag(x, h) === lag(l, h) && isSwitch(o) === isSwitch(this.other(x, h)) : [x.a, x.b].includes(l.a) && [x.a, x.b].includes(l.b) && lag(x, l.a) === lag(l, l.a) && lag(x, l.b) === lag(l, l.b))))
+    if (!h || own.length > 1) return mine
+    const all = this.links.filter((x) => x === l || (tied(x) && (x.a === h || x.b === h) && lag(x, h) === lag(l, h) && isSwitch(o) === isSwitch(this.other(x, h))))
+    const ways = new Set(all.map((x) => this.other(x, h))), at = (x: Link) => this.portOf(x, this.other(x, h)), sets = all.map((x) => says(at(x)))
+    const names = new Set((h.ifs || []).filter((f) => isAggregate(f.name)).map((f) => f.name!.toLowerCase().replace(/\.\d+$/, '')))
+    const one = ways.size === all.length ? all.every((x) => meets(at(l), at(x))) : new Set(sets).size === 1 && names.size < 2
+    return ways.size < 2 || one ? all : mine
+  }
+  /** deux agrégats dessinés entre les deux mêmes équipements, sans numéro : la configuration en ferait un seul */
+  twins(l: Link): Link[][] {
+    const P = this.links.filter((x) => x.c.cb === 'lacp' && !x.fa?.lag && !x.fb?.lag && [x.a, x.b].includes(l.a) && [x.a, x.b].includes(l.b))
+    return P.includes(l) ? packs(P) : []
+  }
+  /** ce câble peut-il porter cet agrégat (« Po1 », « bond0 ») de n ? Un numéro écrit sur les ports le dit */
+  inLag(n: InkEl, l: Link, name: string): boolean {
+    const no = /\d+$/.exec(name)?.[0]
+    return !no || !this.linksOf(n).some((x) => this.portOf(x, n)?.lag === no) || this.portOf(l, n)?.lag === no
   }
   private readonly bare = new Map<InkEl, Iface[]>()
   /** ports d'un routeur qui ont chacun leur réseau, mais pas de câble : un câble sans port précisé n'en sert qu'un */
   uncabled(n: InkEl): Iface[] {
     const had = this.bare.get(n)
     if (had) return had
-    const L = this.linksOf(n).filter((l) => carriesData(l) && !isOutside(this.other(l, n))), free = L.filter((l) => !this.portOf(l, n)), o: Iface[] = []
-    if (isRouter(n) && !isSwitch(n) && n.k !== 'modem' && free.length) {
+    // une box au-dessus du routeur mène à Internet, sauf si des machines y sont branchées aussi
+    const up = (o: InkEl) => isOutside(o) || (o.k === 'modem' && !this.linksOf(o).some((l) => { const t = this.other(l, o); return t !== n && (isHost(t) || isSwitch(t) || t.k === 'ap') }))
+    const L = this.linksOf(n).filter((l) => carriesData(l) && !up(this.other(l, n))), free = L.filter((l) => !this.portOf(l, n)), o: Iface[] = []
+    // un pare-feu en machine virtuelle a toutes ses cartes derrière un seul trait ; « LAN » et « SERVEURS » sur un trunk ne sont pas des prises
+    const virtual = free.some((l) => BEHIND.includes(this.other(l, n).k || '')), plug = free.some((l) => l.trunk) ? /^(?!lan|opt|dmz|wan).*\d$/i : /./
+    if (isRouter(n) && !isSwitch(n) && n.k !== 'modem' && free.length && !virtual) {
       const used = (f: Iface) => { const a = ipNum(f.ip); return a != null && this.zones.some((z) => { const w = this.zoneNet(z); return w && netOf(a, w.bits) === netOf(w.net, w.bits) && this.members(z).some((m) => isHost(m) && !this.apart(m, n)) }) }
-      const F = (n.ifs || []).filter((f) => f.name && !f.off && !vlanNum(f.vlan) && !/\.\d+$|^(tun|wg|ppp|di)/i.test(f.name) && !isVirtual(f.name) && !isAggregate(f.name) && !this.linksOf(n).some((l) => this.portOf(l, n) === f) && used(f))
+      const F = (n.ifs || []).filter((f) => f.name && !f.off && !vlanNum(f.vlan) && !/\.\d+$|^(tun|wg|ppp|di|wl|ath|br-)/i.test(f.name) && plug.test(f.name) && !isVirtual(f.name) && !isAggregate(f.name) && !this.linksOf(n).some((l) => this.portOf(l, n) === f) && used(f))
       // le câble vaut d'abord pour l'adresse du VLAN de son port
       const V = free.map((l) => vlanNum(this.portOf(l, this.other(l, n))?.vlan)).filter(Boolean)
       o.push(...[...F].sort((p, q) => +V.includes(this.addrVlan(q.ip)) - +V.includes(this.addrVlan(p.ip))).slice(free.length))

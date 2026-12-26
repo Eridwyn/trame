@@ -26,7 +26,7 @@ export type Item =
   | { k: 'ssid'; line: number; n: string; name: string; vlan?: string }
   | { k: 'eq'; line: number; a: End; b?: End }
 
-export const PORT = /^(?:[a-z][a-z-]*\d+(?:\/\d+)+(?:\.\d+)?|(?:eth|vmbr|bond|em|ether|wlan|br|po|fa|gi|ge|te)\d+(?:\.\d+)?|en[spo]\w*\d+(?:\.\d+)?|vlan\d+|lo\d+|wan\d*|lan\d*)$/i
+export const PORT = /^(?:[a-z][a-z-]*\d+(?:\/\d+)+(?:\.\d+)?|(?:eth|vmbr|bond|lagg|eth-trunk|em|ether|wlan|br|po|fa|gi|ge|te)\d+(?:\.\d+)?|en[spo]\w*\d+(?:\.\d+)?|vlan\d+|lo\d+|wan\d*|lan\d*)$/i
 const AD = /^\d+\.\d+\.\d+\.\d+(\/\d+)?$/
 /** familles moins courantes : « Serial0/0/0 », « s0/0/0 » → « Se0/0/0 » ; sans « / », « eth0 » est une carte Linux */
 const FAMILY: [RegExp, string][] = [[/^s(e(r(ial)?)?)?(?=\d+\/)/i, 'Se'], [/^e(t(h(ernet)?)?)?(?=\d+\/)/i, 'Et'], [/^po(rt-?channel)?(?=\d)/i, 'Po'], [/^twe\w*?(?=\d)/i, 'Twe'], [/^tw(o\w*?)?(?=\d)/i, 'Tw'], [/^fo(rty\w*?)?(?=\d)/i, 'Fo'], [/^hu(ndred\w*?)?(?=\d)/i, 'Hu'], [/^fi(ve\w*?)?(?=\d)/i, 'Fi']]
@@ -37,7 +37,7 @@ export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g
 /** le type deviné d'après le nom */
 const KIND: [RegExp, string][] = [
   [/^(internet|wan|fai)/i, 'globe'], [/^(sw|switch|commut)/i, 'switch'], [/^(r|rt|rtr|routeur|router)[-_]?\d*(?:$|[-_])/i, 'router'], [/^(routeur|router)/i, 'router'],
-  [/^(fw|pf|asa|parefeu|pare-feu)/i, 'firewall'], [/^(dc|ad)[-_\d]|^(dc|ad)$/i, 'dc'], [/^(srv|serveur|server|vm)/i, 'server'], [/^(proxmox|pve|esx|hyper-?v)/i, 'vm'], [/^nas/i, 'nas'], [/^(ap|wifi|borne)/i, 'ap'],
+  [/^(fw|pf|asa|parefeu|pare-feu)/i, 'firewall'], [/^(dc|ad)[-_\d]|^(dc|ad)$/i, 'dc'], [/^(srv|serveur|server|vm)/i, 'server'], [/^(proxmox|pve|esx|hyper-?v)/i, 'vm'], [/^nas/i, 'nas'], [/^((live|free|b|sfr|neuf|orange)[-_ ]?)?box|^modem/i, 'modem'], [/^(ap|wifi|borne)/i, 'ap'],
   [/^(imp|print)/i, 'printer'], [/^(lap|port)/i, 'laptop'], [/^(tel|phone|ipphone)/i, 'ipphone'], [/^cam/i, 'camera'], [/^(pc|poste|user)/i, 'pc'],
 ]
 export const guessKind = (name: string) => KIND.find((q) => q[0].test(name))?.[1]

@@ -59,6 +59,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Trame signale un port de routeur qui a une adresse mais pas de câble, et un routeur de secours qui ne reçoit pas un VLAN.
 - « A joint B ? » comprend les adresses posées sur un agrégat (« Po1.10 », « bond0.30 ») et la carte étiquetée d'un serveur rangé dans une autre zone.
 - Un serveur DNS qui change de VLAN garde ses clients : leur réglage suit.
+- Un serveur relié à deux switchs par deux agrégats les garde séparés : régler l'un ne touche plus l'autre. Deux agrégats sans numéro vers le même switch donnent un conseil.
+- « BOX », « Livebox » ou « Modem » écrits au clavier posent une box, et « BOX dhcp > Internet » ne lui fait plus perdre son adresse locale.
+- Trame signale aussi un trunk qui oublie le VLAN d'une carte étiquetée (« vmbr0.50 »), et un second switch de niveau 3 qui ne pourrait pas prendre le relais.
 - Une configuration générée reste un point de départ : relis-la avant de l'envoyer. Le routage dynamique, le NAT, les ACL et le Spanning Tree ne sont ni écrits ni simulés.
 
 ## 0.3.16
