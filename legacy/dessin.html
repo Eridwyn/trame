@@ -878,7 +878,11 @@ function showConfig(el){const N=window.TrameNet,s=cfgBox.querySelector('select')
 
 /* ---------------- export de l'image + plan d'adressage ---------------- */
 let wantPlan=false;
-function exportSVG(){ // SVG rogné aux éléments (sans toucher au dessin)
+function exportSVG(){ // ce qui sort de l'outil ne dit rien d'un équipement masqué
+  if(!(doc.lh||[]).length)return cropSVG();
+  const s0=snap(),v0={...view};window.TrameNet.muteHidden(doc);const out=cropSVG();restore(s0);view=v0;render(1);return out;
+}
+function cropSVG(){ // SVG rogné aux éléments (sans toucher au dessin)
   if(NL&&!doc.img){const s0=snap(),v0={...view};fitSheet(24*U1());const out={svg:toSVG(),W:doc.W,H:doc.H};restore(s0);view=v0;render(1);return out}
   if(!(S.crop&&!doc.img&&doc.els.length))return {svg:toSVG(),W:doc.W,H:doc.H};
   const s0=snap(),keep=sel.slice(),b=union(doc.els),m=20*U1(),dx=-Math.floor(b.x-m),dy=-Math.floor(b.y-m),W0=doc.W,H0=doc.H;

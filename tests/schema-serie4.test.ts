@@ -303,4 +303,13 @@ describe('partage', () => {
     reduce(d, { ip: true, port: false, role: true, note: true }, ['name'])
     expect(JSON.stringify(d.els)).not.toMatch(/salle 3/)
   })
+  it('ancien style : le câble vers un équipement masqué ne dit plus son port ni son adresse', () => {
+    const { d } = make('PC-1 10.0.0.1/24 > SW1 Fa0/1'), c = d.els.find((x) => x.a1)!, pc = node(d, 'PC-1').id === c.a1 ? 'l1' : 'l2', all = { ip: true, port: true, role: true, note: true }
+    Object.assign(d, { lh: ['b'] }); Object.assign(node(d, 'PC-1'), { ly: 'b' })
+    Object.assign(c, { l1: 'bout 1', l2: 'bout 2' })
+    expect(reduce(structuredClone(d), all, ['name'])).toBe(false) // nouveau style : le câble n'est pas dessiné
+    delete c.ns
+    expect(reduce(d, all, ['name'])).toBe(true)
+    expect([c[pc], c[pc === 'l1' ? 'l2' : 'l1']]).toEqual([undefined, pc === 'l1' ? 'bout 2' : 'bout 1'])
+  })
 })

@@ -13,10 +13,10 @@ import { isBlankNet, isNewLook, layout, pieces, settleZones, svgOf, ICON } from 
 import { adopt, restyle } from './style'
 import { applyPlaces, tidy } from './tidy'
 import { fichesOf } from './fiche'
-import { reduce } from './figure'
+import { muteHidden, reduce } from './figure'
 import { Atelier } from '../atelier/atelier'
 
-const api = { migrateDoc, ifaceForLabel, newIfaceId, lossCheck, checkDoc, endIface, zonesOf, stampLabel, endLabel, genConfig, defaultTarget, TARGETS, planRows, PLAN_COLS, PLAN_EQ, ipNum, ipStr, maskBits, isBlankNet, isNewLook, layout, pieces, settleZones, svgOf, ICON, adopt, restyle, tidy, applyPlaces, fichesOf, reduce }
+const api = { migrateDoc, ifaceForLabel, newIfaceId, lossCheck, checkDoc, endIface, zonesOf, stampLabel, endLabel, genConfig, defaultTarget, TARGETS, planRows, PLAN_COLS, PLAN_EQ, ipNum, ipStr, maskBits, isBlankNet, isNewLook, layout, pieces, settleZones, svgOf, ICON, adopt, restyle, tidy, applyPlaces, fichesOf, reduce, muteHidden }
 declare global { interface Window { TrameNet: typeof api } }
 window.TrameNet = api
 if (window.InkEngine) window.Atelier = new Atelier(window.InkEngine)

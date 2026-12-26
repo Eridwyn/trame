@@ -2,7 +2,7 @@
  * Un schéma vu hors de l'outil (note, page web, PDF) : ce qui n'est pas gardé est retiré du dessin lui-même
  * avant de le redessiner, jamais caché par-dessus.
  */
-import { isConn, isStamp, isSwitch, type InkDoc, type InkEl } from './types'
+import { isConn, isStamp, isSwitch, shownIn, type InkDoc, type InkEl } from './types'
 import { lookFull } from './types'
 import { endLabel, stampLabel } from './label'
 import type { Keep } from './fiche'
@@ -11,12 +11,20 @@ const IP = /\b(?:\d{1,3}\.){3}\d{1,3}(?:\s*\/\s*\d{1,2})?\b/g
 /** étiquette sans ses adresses (et sans la ligne ou la ponctuation qui ne portait qu'elles) */
 export const noAddress = (s: string) => s.split('\n').map((l) => (l.search(IP) < 0 ? l : l.replace(IP, '').replace(/\b(GW|Passerelle|Masque)\s*$/i, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').replace(/^[\s·,;:|–—-]+|[\s·,;:|–—(-]+$/g, ''))).filter(Boolean).join('\n')
 
+/** à l'ancien style, le câble d'un équipement masqué reste dessiné : il ne dit plus son port ni son adresse ; vrai si l'image change */
+export function muteHidden(doc: InkDoc): boolean {
+  const show = shownIn(doc), off = new Set(doc.els.filter((e) => e.id && !show(e)).map((e) => e.id))
+  let hit = false
+  if (off.size) for (const e of doc.els) if (isConn(e) && !e.ns) for (const [a, i, l] of [['a1', 'i1', 'l1'], ['a2', 'i2', 'l2']] as const) if (off.has(e[a]) && (e[l] || e[i])) { hit = true; delete e[l]; delete e[i] }
+  return hit
+}
+
 /** retire du dessin ce qui n'est pas gardé ; vrai si l'image change (à redessiner) */
 export function reduce(doc: InkDoc, k: Keep, pdef: string[]): boolean {
   // le texte tel qu'il a été tapé (commentaires compris) ne sort jamais de l'outil
   delete doc.tx
-  const seen = (n: InkEl, f: string) => (n.pv || pdef).includes(f)
-  if (k.ip && k.port && k.role && (k.note || !doc.els.some((n) => isStamp(n) && n.p?.note && seen(n, 'note')))) return false
+  const muted = muteHidden(doc), seen = (n: InkEl, f: string) => (n.pv || pdef).includes(f)
+  if (k.ip && k.port && k.role && (k.note || !doc.els.some((n) => isStamp(n) && n.p?.note && seen(n, 'note')))) return muted
   const ports = new Map<string, InkEl>()
   for (const n of doc.els) if (isStamp(n)) {
     if (n.id) ports.set(n.id, n)
