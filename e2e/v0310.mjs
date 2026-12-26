@@ -150,7 +150,12 @@ try {
   await p.screenshot({ path: `${SHOTS}/out-v0310-5-cles.png` })
   await p.evaluate(() => { window.__rk = 0; new MutationObserver(() => { if (document.querySelector('.rk-prog .rk-step')) window.__rk++ }).observe(document.body, { childList: true, subtree: true }) })
   await p.click('.dlg .dlg-btns .primary')
+  // 0.3.20 : pendant ce temps, aucun raccourci ne crée ni ne modifie de note
+  const count = await p.evaluate(() => window.trame.store.notes.size)
+  await p.waitForSelector('.rk-prog', { state: 'attached' })
+  await p.keyboard.press('Control+Alt+n')
   await p.waitForSelector('.dlg code.recovery', { timeout: 60000 })
+  ok((await p.evaluate(() => window.trame.store.notes.size)) === count, 'Ctrl+Alt+N ne fait rien pendant le changement des clés')
   ok(await p.evaluate(() => window.__rk > 0), 'fenêtre d’avancement pendant le changement des clés')
   await p.screenshot({ path: `${SHOTS}/out-v0310-6-cles-ok.png` })
   ok(await p.$eval('.dlg .dlg-btns .primary', (b) => b.disabled), '« Je l’ai rangée » inactif tant que la case n’est pas cochée')

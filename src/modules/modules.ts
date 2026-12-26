@@ -64,7 +64,7 @@ export const isOn = (id: ModuleId) => state.on.includes(id)
 export function onModules(f: () => void) { listeners.add(f); return () => listeners.delete(f) }
 
 export async function loadModules() {
-  const s = await db.get<ModuleState>('meta', KEY)
+  const s = await db.get<ModuleState>('meta', KEY).catch((e) => { console.warn('Trame : choix des modules illisible', e); return undefined })
   stored = s && Array.isArray(s.on) ? s : undefined
   state = s && Array.isArray(s.on) ? { ...s, on: resolve(s) } : DEFAULT
   listeners.forEach((f) => f())

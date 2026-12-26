@@ -206,6 +206,7 @@ export class App {
     this.store.onState(() => { this.renderStatus(); if (this.store.state.kind === 'saved') this.space.checkSoon() })
     this.renderSide()
     this.renderStatus()
+    if (!solo && this.store.damaged.length) this.damagedBanner(this.store.damaged.length)
 
     this.windows?.ready()
     let last: string | null = null
@@ -622,6 +623,11 @@ export class App {
   /** « Nouvelle clé de secours » (proposée quand une synchro a annulé celle créée ici). */
   newRecovery() {
     newRecoveryDialog(this.vault).catch((e) => toast('Nouvelle clé de secours impossible : ' + (e instanceof Error ? e.message : String(e))))
+  }
+
+  /** Des notes ne se lisent plus : les autres s'ouvrent, et on dit quoi faire pour celles-là. */
+  private damagedBanner(n: number) {
+    this.banner(`⚠ ${n > 1 ? `${n} notes sont illisibles` : 'Une note est illisible'} (enregistrement abîmé ou rangé avec une ancienne clé). Les autres notes vont bien. ${n > 1 ? 'Elles sont gardées telles quelles' : 'Elle est gardée telle quelle'} : pour ${n > 1 ? 'les' : 'la'} retrouver, restaure une sauvegarde (⚙ Réglages et outils).`, 'error', 'damagedNotes')
   }
 
   banner(msg: string, kind: 'warn' | 'error', id?: string, action?: { label: string; run: () => void }) {

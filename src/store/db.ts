@@ -209,6 +209,21 @@ export async function getAll<T>(store: StoreName): Promise<T[]> {
   return Promise.all(all.map((r) => openRecord<T>(store, r)))
 }
 
+/**
+ * Comme getAll, mais un enregistrement illisible (abîmé, ou rangé avec une autre clé) n'empêche pas de lire les
+ * autres : il est laissé tel quel dans la base, et sa clé est rendue à part. Si RIEN ne se lit, l'erreur remonte.
+ */
+export async function getAllReadable<T>(store: Exclude<StoreName, 'meta'>): Promise<{ all: T[]; bad: IDBValidKey[] }> {
+  const d = await openDB()
+  const recs = await req(d.transaction(store, 'readonly').objectStore(store).getAll())
+  const all: T[] = [], bad: IDBValidKey[] = []
+  let first: unknown
+  const open = await Promise.allSettled(recs.map((r) => openRecord<T>(store, r)))
+  open.forEach((o, i) => { if (o.status === 'fulfilled') all.push(o.value); else { first ??= o.reason; bad.push(inlineKey(store, recs[i])) } })
+  if (bad.length && (!all.length || first instanceof LockedError)) throw first
+  return { all, bad }
+}
+
 export async function getAllByIndex<T>(store: StoreName, index: string, k: IDBValidKey): Promise<T[]> {
   const d = await openDB()
   const all = await req(d.transaction(store, 'readonly').objectStore(store).index(index).getAll(k))
@@ -248,19 +263,68 @@ export async function scanRaw(store: StoreName, fn: (key: IDBValidKey, rec: unkn
   }
 }
 
-/** Le même, chaque enregistrement déchiffré. */
-export async function scan<T>(store: StoreName, fn: (value: T, key: IDBValidKey) => unknown): Promise<void> {
+/** Une lecture dont l'enregistrement est illisible (abîmé, ou rangé avec une autre clé) rend undefined ; toute autre erreur remonte. */
+export const unlessDamaged = <T>(p: Promise<T>): Promise<T | undefined> => p.catch((e) => { if (e instanceof envelope.CorruptError) return undefined; throw e })
+
+/** Le même, chaque enregistrement déchiffré. `skipDamaged` : passe ceux qui sont illisibles au lieu de s'arrêter. */
+export async function scan<T>(store: StoreName, fn: (value: T, key: IDBValidKey) => unknown, skipDamaged = false): Promise<void> {
   const keys = await rawKeys(store), step = store === 'assets' ? 1 : 50
   for (let i = 0; i < keys.length; i += step) {
     const part = keys.slice(i, i + step), recs = await rawMany(store, part)
-    const open = await Promise.all(recs.map((r, j) => r === undefined ? undefined : openRecord<T>(store, r, store === 'meta' ? part[j] : undefined)))
-    for (let j = 0; j < part.length; j++) if (recs[j] !== undefined) await fn(open[j] as T, part[j])
+    const one = (r: unknown, j: number) => openRecord<T>(store, r, store === 'meta' ? part[j] : undefined)
+    const open = await Promise.all(recs.map((r, j) => r === undefined ? undefined : skipDamaged ? unlessDamaged(one(r, j)) : one(r, j)))
+    for (let j = 0; j < part.length; j++) if (recs[j] !== undefined && !(skipDamaged && open[j] === undefined)) await fn(open[j] as T, part[j])
+  }
+}
+
+// ---------------------------------------------------------------- changement de clé
+/** écritures en cours, et changement de clé en cours */
+const writing = new Set<Promise<unknown>>()
+let rekeying: Promise<void> | null = null
+let rekeys = 0
+
+/** Toute écriture passe par ici : pendant un changement de clé, elle attend, puis part avec la nouvelle clé. */
+async function write<T>(fn: () => Promise<T>): Promise<T> {
+  while (rekeying) await rekeying
+  const p = fn()
+  writing.add(p)
+  try { return await p } finally { writing.delete(p) }
+}
+
+/**
+ * Change la clé de tout le coffre. `prepare` relit et rechiffre (les écritures en cours sont finies, les suivantes
+ * attendent) et rend ce qu'il faut écrire ; c'est écrit en une transaction, puis la nouvelle clé est mise en service.
+ * Sans cette attente, une note enregistrée pendant ce temps était remplacée par son ancien texte, ou gardait
+ * l'ancienne clé : illisible pour toujours. En cas d'erreur, rien n'est écrit et l'ancienne clé reste en service.
+ */
+export async function rekey(newKey: CryptoKey, prepare: () => Promise<{ puts: { store: StoreName; key: IDBValidKey; rec: unknown }[]; dels: { store: StoreName; key: IDBValidKey }[] }>): Promise<void> {
+  while (rekeying) await rekeying
+  let free!: () => void
+  rekeying = new Promise<void>((r) => { free = r })
+  try {
+    await Promise.allSettled([...writing])
+    const { puts, dels } = await prepare()
+    await rawTransaction(puts, dels)
+    setKey(newKey)
+    rekeys++
+  } finally {
+    rekeying = null
+    free()
   }
 }
 
 /** Écrit des enregistrements déjà préparés (chiffrés ou en clair), en une transaction. */
 export async function putRaw(store: StoreName, items: { key: IDBValidKey; rec: unknown }[]): Promise<void> {
   if (!items.length) return
+  const before = rekeys
+  return write(async () => {
+    // préparés avec l'ancienne clé : les ranger les rendrait illisibles
+    if (rekeys !== before) throw new Error('Les clés du coffre viennent de changer : à refaire')
+    await putRawNow(store, items)
+  })
+}
+
+async function putRawNow(store: StoreName, items: { key: IDBValidKey; rec: unknown }[]): Promise<void> {
   const d = await openDB()
   const t = d.transaction(store, 'readwrite')
   const p = done(t)
@@ -276,6 +340,7 @@ const GROUP = 8 * 1048576
  * Écrit des enregistrements déjà préparés dans plusieurs magasins, et en efface d'autres, en UNE transaction.
  * 0.3.13 : confiés par groupes, le suivant quand le précédent est reçu ; un gros coffre d'un bloc figeait l'appli
  * près de 2 secondes par Go. Tout ou rien quand même : la transaction ne se termine qu'après le dernier groupe.
+ * N'attend pas un changement de clé : à n'appeler que depuis rekey.
  */
 export async function rawTransaction(puts: { store: StoreName; key: IDBValidKey; rec: unknown }[], dels: { store: StoreName; key: IDBValidKey }[] = []): Promise<void> {
   if (!puts.length && !dels.length) return
@@ -311,7 +376,10 @@ export async function entries<T>(store: StoreName): Promise<{ key: IDBValidKey; 
 
 /** Écrit plusieurs objets dans plusieurs magasins en UNE transaction : tout ou rien. */
 export async function putMany(items: { store: StoreName; value: unknown; key?: IDBValidKey }[]): Promise<void> {
-  if (!items.length) return
+  if (items.length) return write(() => putManyNow(items))
+}
+
+async function putManyNow(items: { store: StoreName; value: unknown; key?: IDBValidKey }[]): Promise<void> {
   // le chiffrement est asynchrone : il se fait AVANT la transaction (sinon elle se fermerait en route)
   const sealed = await Promise.all(items.map(async (i) => ({ ...i, value: await sealRecord(i.store, i.value, i.key) })))
   const d = await openDB()
@@ -338,7 +406,10 @@ export async function put(store: StoreName, value: unknown, key?: IDBValidKey): 
 }
 
 export async function del(store: StoreName, keys: IDBValidKey[]): Promise<void> {
-  if (!keys.length) return
+  if (keys.length) return write(() => delNow(store, keys))
+}
+
+async function delNow(store: StoreName, keys: IDBValidKey[]): Promise<void> {
   const d = await openDB()
   const t = d.transaction(store, 'readwrite')
   const p = done(t)
