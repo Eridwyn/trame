@@ -6,9 +6,8 @@ import { ouvrirCoffre } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 const version = JSON.parse(readFileSync(`${ROOT}/package.json`, 'utf8')).version
-// la fenêtre montre cinq versions au plus : on part de la cinquième avant celle-ci
-const versions = [...readFileSync(`${ROOT}/CHANGELOG.md`, 'utf8').matchAll(/^## (\d+\.\d+\.\d+)/gm)].map((m) => m[1])
-const avant = versions[versions.indexOf(version) + 5], premiere = versions[versions.indexOf(version) + 4]
+// la fenêtre montre cinq versions au plus : la plus ancienne montrée, et celle d'avant (qu'on « avait »)
+const [plusAncienne, avait] = [...readFileSync(`${ROOT}/CHANGELOG.md`, 'utf8').matchAll(/^## (\d+\.\d+\.\d+)\s*$/gm)].map((m) => m[1]).slice(4, 6)
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
 const browser = await launch()
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
@@ -22,13 +21,13 @@ try {
   ok(!(await quoiDeNeuf()), 'tout premier lancement : pas de fenêtre')
   ok(await page.evaluate(() => localStorage.getItem('trame-vu')) === version, 'version notée')
 
-  // « mise à jour » depuis une version plus ancienne
-  await page.evaluate((v) => localStorage.setItem('trame-vu', v), avant)
+  // « mise à jour » depuis la version d'il y a cinq versions
+  await page.evaluate((v) => localStorage.setItem('trame-vu', v), avait)
   await page.reload()
   await ouvrirCoffre(page)
   ok(await quoiDeNeuf(), `après une mise à jour : « Quoi de neuf dans Trame ${version} »`)
   const txt = await page.textContent('.dlg')
-  ok(txt.includes(`Version ${version}`) && txt.includes(`Version ${premiere}`) && !txt.includes(`Version ${avant}`), 'les versions depuis celle qu’on avait, pas avant')
+  ok(txt.includes(`Version ${version}`) && txt.includes('Version ' + plusAncienne) && !txt.includes('Version ' + avait), 'les versions depuis celle qu’on avait, pas avant')
   await page.screenshot({ path: 'e2e/out-nouveautes-1.png' })
   await page.click('.dlg .btn.primary')
   await page.reload()

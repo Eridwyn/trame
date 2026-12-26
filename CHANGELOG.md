@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
-## 0.3.17
+## 0.3.18
 
 ### En bref
 
@@ -13,11 +13,6 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **La configuration Cisco est plus complète** : noms des VLAN, liens réunis (LACP), routage d'un switch de niveau 3, VLAN voix et natif, HSRP et VRRP, routes, réseaux Wi-Fi.
 - **Colle un « ipconfig /all »** : le PC apparaît avec ses cartes, ou se met à jour s'il existe déjà.
 - **L'empreinte marche avec Bitwarden sur Android** (« Coffre et sécurité »).
-- **Un schéma neuf ne disparaît plus quand tu ajoutes son tableau d'adressage** : le tableau prenait la place du schéma dans la note. Il vient maintenant dessous.
-- **« Terminer » garde toujours ton dessin**, même si la note a changé sur un autre appareil pendant que tu dessinais. Il reprend sa place, même s'il y a deux schémas identiques ; si sa place n'est plus sûre, il est ajouté à la fin de la note, rien n'est remplacé et Trame te le dit. Pareil pour une photo annotée.
-- **Écrire juste après avoir refermé un dessin ne l'efface plus** : il restait sélectionné, et la première lettre tapée le remplaçait. Le curseur va maintenant dessous. Vaut pour un schéma, un dessin et une photo annotée, avec « Terminer » comme avec « Annuler ».
-- **Une image ou un dessin n'est plus remplacé par ce que tu tapes ou colles** : quand il est sélectionné, le texte se met dessous. Pour l'effacer, sélectionne-le, puis Suppr ou Retour arrière.
-- **Plusieurs photos ajoutées d'un coup restent toutes dans la note**, choisies avec 🖼, glissées ou collées l'une après l'autre. Avant, seule la dernière restait.
 - **Rien de ce que tu tapes ne se perd** : une remarque ou une ligne en cours de frappe est gardée au verrouillage, à la fermeture et dans la copie de secours, et « Annuler » ne retire plus que ce que tu viens d'écrire.
 
 ### Détails
@@ -47,13 +42,6 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Au téléphone, poser un second doigt pendant un geste ne perd plus rien.
 - Les très grands schémas ne sont plus rognés, et les câbles de deux switchs se posent rarement sur la même ligne.
 - Les touches 1, 2, 3 et 0 marchent sans Maj sur un clavier français.
-- Un Retour arrière au début du texte sous un dessin le sélectionne au lieu de l'effacer d'un coup.
-- Pareil pour un tableau, une liste ou un bloc dépliant : une touche d'effacement de trop juste à côté le sélectionne, avec un cadre bien visible, et la lettre suivante ne le remplace plus.
-- Ctrl+A dans la légende d'une image choisit la légende, et plus toute la note.
-- Sur téléphone, « effacer » juste sous un schéma ou une image le sélectionne d'abord, au lieu de le supprimer d'un coup.
-- Changer de note pendant que tu écris une légende (Alt+←, bouton « précédent » de la souris) ne copie plus cette légende sur une image de l'autre note, et ce que tu as tapé est gardé.
-- Quand une synchro met à jour la note ouverte, ton curseur reste où tu écrivais, dans le texte comme dans une légende. Avant, un schéma en tête de note se retrouvait sélectionné hors de l'écran, et un Retour arrière l'effaçait.
-- Après le bouton « Modifier » d'un schéma, tu écris sous ce schéma, et plus en haut de la note.
 - Au clavier, « dhcp » écrit sur un routeur n'efface plus l'adresse de son réseau local, et une ligne recopiée puis corrigée ne vide plus celle d'origine.
 - Un exemple ajouté à ton texte ne change plus un équipement du même nom : il en prend un autre, et Trame te le dit.
 - Trame signale un câble simple là où il faut un trunk, et fait le nécessaire d'un clic. Une route de retour oubliée se voit aussi quand le VLAN est tout en DHCP.
@@ -72,8 +60,24 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - « type l3 » écrit après les adresses d'un switch les met bien sur ses interfaces de VLAN, et « Relier » ne prend plus un port d'agrégat pour un routeur.
 - Une borne à plusieurs Wi-Fi, ou un hyperviseur dont les machines sont dans plusieurs VLAN, demande un trunk : Trame le dit et le fait d'un clic.
 - Un FortiGate, un OPNsense ou un MikroTik écrits au clavier ne sont plus pris pour un switch, et la passerelle d'une agence se crée sur le routeur de l'agence.
-- Entrée dans la légende d'une image place le curseur sous l'image. Avant, ce que tu tapais ensuite n'allait nulle part.
 - Une configuration générée reste un point de départ : relis-la avant de l'envoyer. Le routage dynamique, le NAT, les ACL et le Spanning Tree ne sont ni écrits ni simulés.
+
+## 0.3.17
+
+### En bref
+
+- **Tes schémas, tes dessins et tes photos ne disparaissent plus par mégarde.** Dans certains cas, une image restée sélectionnée était remplacée par la première lettre tapée ou par ce que tu collais. Le texte se met maintenant dessous. Pour l'effacer : sélectionne-la, puis Suppr ou Retour arrière.
+- **« Terminer » garde toujours ton dessin**, même avec son tableau d'adressage, et même si la note a changé sur un autre appareil pendant que tu dessinais.
+- **Plusieurs photos ajoutées d'un coup restent toutes dans la note**, choisies avec 🖼, glissées ou collées l'une après l'autre. Avant, seule la dernière restait.
+- **Une touche d'effacement de trop** à côté d'un dessin, d'un tableau, d'une liste ou d'un bloc dépliant le sélectionne d'abord, avec un cadre bien visible.
+- **Quand une synchro met à jour la note ouverte, ton curseur reste où tu écrivais.**
+
+### Détails
+
+- « Terminer » : le dessin reprend sa place ; s'il a été retiré ailleurs entre-temps, il est ajouté à la fin de la note et Trame te le dit. Pareil pour une photo annotée.
+- Dessin refermé avec « Terminer » ou « Annuler », ou schéma ouvert avec « Modifier » : tu écris ensuite juste dessous.
+- Légende d'une image : Ctrl+A choisit la légende et plus toute la note, Entrée place le curseur sous l'image, et changer de note au clavier ou à la souris ne la copie plus sur l'image de l'autre note.
+- Téléphone : « effacer » juste sous un schéma ou une image le sélectionne d'abord, au lieu de le supprimer d'un coup.
 
 ## 0.3.16
 
