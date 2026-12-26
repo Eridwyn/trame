@@ -142,6 +142,14 @@ export class Graph {
     const V = new Set(this.nodes.filter((m) => m !== n && isHost(m) && this.addrs(m).some((x) => netOf(x.ip, b) === netOf(a, b)) && !this.apart(m, n)).map((m) => this.portVlan(m)).filter(Boolean))
     return V.size === 1 ? [...V][0] : ''
   }
+  /** VLAN que sert une borne ou un hyperviseur : ses réseaux Wi-Fi ou ses machines, et sa propre adresse. « » : un réseau Wi-Fi sans VLAN, donc sans étiquette */
+  serves(o: InkEl): string[] {
+    const own = (o.ifs || []).filter((f) => ipNum(f.ip) != null && !/\.\d+$/.test(f.name || '')).map((f) => this.netVlan(o, f)).filter(Boolean), away = (v: string) => !own.length && this.addrs(o).length > 0 && this.zones.some((z) => this.zoneVlan(z) === v && !!this.zoneNet(z))
+    // sans étiquette, un réseau Wi-Fi sort avec l'adresse de la borne
+    if (o.k === 'ap') return [...new Set([...(o.ssid || []).filter((s) => s.name || s.vlan).map((s) => vlanNum(s.vlan) || own[0] || ''), ...own, ...((o.ssid || []).some((s) => away(vlanNum(s.vlan))) ? [''] : [])])]
+    const guests = this.linksOf(o).filter(carriesData).map((l) => this.other(l, o)).filter(isHost)
+    return o.k === 'vm' ? [...new Set([...guests.map((m) => this.vlan(m)), ...own].filter(Boolean))] : []
+  }
   /**
    * VLAN d'un port de switch qui n'en dit pas, d'après ce qui est au bout de son câble. Vide : on ne sait pas, ou il y en a plusieurs.
    * La configuration s'en sert : sans lui, le port resterait dans le VLAN 1 alors que la simulation laisse passer.
@@ -150,6 +158,8 @@ export class Graph {
     const o = this.other(l, n), q = this.portOf(l, o), one = (V: string[]) => { const S = new Set(V.filter(Boolean)); return S.size === 1 ? [...S][0] : '' }
     if (!carriesData(l)) return ''
     if (isSwitch(o)) return q?.ip || q?.trunk ? '' : vlanNum(q?.vlan)
+    // plusieurs VLAN derrière ce câble : il faut un trunk, et rien à deviner
+    if (this.serves(o).length > 1) return ''
     const L = this.linksOf(o).filter(carriesData), F = (o.ifs || []).filter((f) => ipNum(f.ip) != null && !/\.\d+$/.test(f.name || ''))
     // la carte de ce câble ; à défaut, celles qui n'ont pas de câble à elles (une adresse sur « bond0 » ou « vmbr0 » sort par les cartes)
     const mine = q?.ip ? [q] : F.filter((f) => !L.some((x) => this.portOf(x, o) === f)), said = one(mine.map((f) => this.netVlan(o, f)))

@@ -156,3 +156,33 @@ it('OpenWrt à une seule prise : le pont « br-lan » sort par eth0, à côté d
   const d = make(L('zone LAN 192.168.1.0/24', 'R1 type routeur', 'R1 port br-lan 192.168.1.1/24', 'R1 eth0.2 10.0.0.2/24', 'R1 eth0 > SW1', 'PC-1 192.168.1.11/24 gw 192.168.1.1 > SW1 zone LAN'))
   expect(run(d, 'PC-1', 'R1').ok).toBe(true)
 })
+
+describe('dixième relecture', () => {
+  const T = (n: string) => L(V, `Internet > ${n} Gi0/0`, `${n} Gi0/1 > SW1 Gi0/1 trunk 10,20`, `${n} Gi0/1.10 192.168.10.254/24`, `${n} Gi0/1.20 192.168.20.254/24`, H)
+  it('un pare-feu au nom de marque n’est pas un switch ; un nom inconnu devient un routeur, pas un switch de niveau 3', () => {
+    expect(node(make(T('FortiGate')), 'FortiGate').k).toBe('firewall')
+    const d = make(T('PARIS'))
+    expect(fix(d, /PARIS doit être un routeur/).fix!.t).toBe('Faire de PARIS un routeur')
+    expect(all(d)).toEqual([])
+    expect(conf(d, 'PARIS')).not.toContain('switchport')
+  })
+  it('voisin : un switch simple avec des interfaces de VLAN devient un switch de niveau 3', () => {
+    const d = make(L(V, 'SW1 vlan10 192.168.10.254/24', 'SW1 vlan20 192.168.20.254/24', H))
+    expect(fix(d, /SW1 doit être un switch de niveau 3/).fix!.t).toContain('niveau 3')
+  })
+  it('deux bâtiments avec le même numéro de VLAN et chacun son réseau : rien à signaler', () => {
+    const d = make(L('vlan 10 PostesA 10.1.10.0/24', 'vlan 100 Transit 10.0.0.0/29', 'CA type switch-l3', 'CA vlan10 10.1.10.254/24', 'CA vlan100 10.0.0.2/29', 'CB type switch-l3', 'CB vlan10 10.2.10.254/24', 'CB vlan100 10.0.0.3/29', 'CA route 10.2.0.0/16 via 10.0.0.3', 'CB route 10.1.0.0/16 via 10.0.0.2', 'CA Gi0/2 > CB Gi0/1 trunk 100', 'PC-1 10.1.10.11/24 gw 10.1.10.254 > CA vlan 10', 'CB Gi0/9 > SWB Gi0/1 trunk 10', 'SWB vlan10 10.2.10.2/24 gw 10.2.10.254'))
+    expect(msgs(d).filter((m) => /s'arrête/.test(m))).toEqual([])
+  })
+  it('la passerelle manquante de l’agence se crée à l’agence, pas au siège', () => {
+    const d = make(L(NET, 'vlan 30 Agence 192.168.30.0/24', 'vlan 40 Caisses 192.168.40.0/24', 'Internet > R2 Gi0/0', 'R2 Gi0/1.30 192.168.30.254/24', 'R2 Gi0/1 > SW2 Gi0/1 trunk 30,40', 'PC-3 192.168.30.11/24 gw 192.168.30.254 > SW2 vlan 30', 'PC-5 192.168.40.11/24 gw 192.168.40.254 > SW2 vlan 40'))
+    fix(d, /Caisses n'a pas de passerelle/)
+    expect(port(d, 'R2', 'Gi0/1.40')?.ip).toBe('192.168.40.254')
+    expect(port(d, 'R1', 'Gi0/1.40')).toBeUndefined()
+    expect(run(d, 'PC-5', 'PC-3').ok).toBe(true)
+  })
+  it('câble oublié entre la box et le switch, postes en adresse automatique', () => {
+    const d = make(L('zone Maison 192.168.1.0/24', 'Internet > BOX', 'BOX 192.168.1.254/24 > AP1', 'PC-1..2 dhcp > SW1 zone Maison'))
+    expect(msgs(d).some((m) => /n'arrive pas à/.test(m))).toBe(true)
+  })
+})

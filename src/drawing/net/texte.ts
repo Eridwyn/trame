@@ -37,7 +37,7 @@ export const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g
 /** le type deviné d'après le nom */
 const KIND: [RegExp, string][] = [
   [/^(internet|wan|fai)/i, 'globe'], [/^(sw|switch|commut)/i, 'switch'], [/^(r|rt|rtr|routeur|router)[-_]?\d*(?:$|[-_])/i, 'router'], [/^(routeur|router)/i, 'router'],
-  [/^(fw|pf|asa|parefeu|pare-feu)/i, 'firewall'], [/^(dc|ad)[-_\d]|^(dc|ad)$/i, 'dc'], [/^(srv|serveur|server|vm)/i, 'server'], [/^(proxmox|pve|esx|hyper-?v)/i, 'vm'], [/^nas/i, 'nas'], [/^((live|free|b|sfr|neuf|orange)[-_ ]?)?box|^modem/i, 'modem'], [/^(ap|wifi|borne)/i, 'ap'],
+  [/^(fw|pf|asa|parefeu|pare-feu|forti|opnsense|stormshield|sophos)/i, 'firewall'], [/^(mikrotik|openwrt)/i, 'router'], [/^(dc|ad)[-_\d]|^(dc|ad)$/i, 'dc'], [/^(srv|serveur|server|vm)/i, 'server'], [/^(proxmox|pve|esx|hyper-?v)/i, 'vm'], [/^nas/i, 'nas'], [/^((live|free|b|sfr|neuf|orange)[-_ ]?)?box|^modem/i, 'modem'], [/^(ap|wifi|borne)/i, 'ap'],
   [/^(imp|print)/i, 'printer'], [/^(lap|port)/i, 'laptop'], [/^(tel|phone|ipphone)/i, 'ipphone'], [/^cam/i, 'camera'], [/^(pc|poste|user)/i, 'pc'],
 ]
 export const guessKind = (name: string) => KIND.find((q) => q[0].test(name))?.[1]

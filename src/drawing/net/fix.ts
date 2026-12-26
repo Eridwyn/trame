@@ -117,7 +117,9 @@ export function fixNative(g: Graph, l: Link): Fix {
   return { t: `Mettre le natif ${v} des deux côtés`, run: () => { for (const f of g.mates(l).flatMap((x) => [x.fa, x.fb])) if (f && (f.trunk || f === l.fa || f === l.fb)) f.native = v } }
 }
 /** un switch simple qui sert de passerelle doit savoir router */
-export const toL3 = (name: string, n: InkEl): Fix => ({ t: `Faire de ${name} un switch de niveau 3`, run: () => { n.k = 'l3switch' } })
+/** « Gi0/1.10 » avec une adresse : c'est un routeur ou un pare-feu, pas un switch */
+export const subbed = (n: InkEl) => (n.ifs || []).some((f) => /\.\d+$/.test(f.name || '') && ipNum(f.ip) != null)
+export const toL3 = (name: string, n: InkEl): Fix => (subbed(n) ? { t: `Faire de ${name} un routeur`, run: () => { n.k = 'router' } } : { t: `Faire de ${name} un switch de niveau 3`, run: () => { n.k = 'l3switch' } })
 /** port suivant libre d'un switch, dans le style de ceux qui existent déjà */
 export function freePort(n: InkEl, up: boolean): string {
   const used = new Set((n.ifs || []).map((f) => (f.name || '').toLowerCase())), same = (n.ifs || []).map((f) => f.name || '').filter((s) => /^(?!vlan|lo)[a-z-]+[\d/]*\d$/i.test(s))

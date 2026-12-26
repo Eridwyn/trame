@@ -186,6 +186,11 @@ export class Net {
         }
       }
   }
+  /** VLAN d'une machine derrière une borne ou un hyperviseur, d'après le nom de sa zone */
+  vlanOf(n: string): number {
+    const e = this.d.els.find((x: any) => x.p?.name === n)
+    return +(/vlan\s*(\d+)/i.exec(this.d.els.find((z: any) => z.id === e?.zn)?.lb || '')?.[1] || 1)
+  }
   /** trame émise par n sur un port, avec une étiquette : qui la reçoit, en couche 3 ? */
   flood(from: string, port: string, tag: number, self = -1): { d: string; i: P }[] {
     const H: { d: string; i: P }[] = [],
@@ -197,7 +202,7 @@ export class Net {
             [l.a, l.b],
             [l.b, l.a],
           ] as const)
-            if (me[0] === n && (me[1] === p || p === '*' || (me[1] === '*' && (p === 'sans nom' || this.D.get(n)?.host)))) into(ot[0], ot[1], t)
+            if (me[0] === n && (me[1] === p || p === '*' || (me[1] === '*' && (p === 'sans nom' || this.D.get(n)?.host)))) into(ot[0], ot[1], t, n)
     }
     const relay = (n: string, v: number, but: string) => {
       const D = this.D.get(n)!
@@ -220,23 +225,41 @@ export class Net {
         else if (p.voice === v) out(n, q, v)
       }
     }
-    const into = (n: string, pn: string, t: number) => {
+    /** borne et hyperviseur : chaque machine reliée dessus est dans son VLAN, étiqueté vers le switch si le port est un trunk */
+    const air = (n: string, t: number, by: string) => {
+      const L = this.L.filter((l) => !l.cut && (l.a[0] === n || l.b[0] === n)).map((l) => (l.a[0] === n ? l.b : l.a)),
+        sw = (x: [string, string]) => (this.D.get(x[0])?.sw ? this.D.get(x[0])!.I.get(x[1]) : undefined)
+      const src = L.find((x) => x[0] === by)
+      if (!src) return
+      const p = sw(src),
+        v = p ? t || (p.mode === 'trunk' ? p.nat : p.acc) : this.vlanOf(by)
+      if (seen.has(n + '~' + v)) return
+      seen.add(n + '~' + v)
+      for (const x of L) {
+        if (x[0] === by) continue
+        const q = sw(x)
+        if (q) into(x[0], x[1], q.mode === 'trunk' && v !== q.nat ? v : 0, n)
+        else if (this.vlanOf(x[0]) === v) into(x[0], x[1], 0, n)
+      }
+    }
+    const into = (n: string, pn: string, t: number, by: string) => {
       const D = this.D.get(n)
       if (!D) return
+      if (['ap', 'vm'].includes((D as any).k) && by) air(n, t, by)
       if (D.host) {
         for (const i of D.I.values()) {
           const c = D.cards!(i.n)
           if (!i.shut && c.tag === t && (c.ports.includes(pn) || c.ports.includes('*') || pn === '*')) H.push({ d: n, i })
         }
         const K = (D as any).k
-        if (['ap', 'ipphone', 'vm', 'modem'].includes(K) && !seen.has(n + '/' + t)) {
+        if (['ipphone', 'modem'].includes(K) && !seen.has(n + '/' + t)) {
           seen.add(n + '/' + t)
           for (const l of this.L)
             for (const [me, ot] of [
               [l.a, l.b],
               [l.b, l.a],
             ] as const)
-              if (me[0] === n && !(me[1] === pn)) into(ot[0], ot[1], t)
+              if (me[0] === n && !(me[1] === pn)) into(ot[0], ot[1], t, n)
         }
         return
       }

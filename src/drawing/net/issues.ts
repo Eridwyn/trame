@@ -8,7 +8,7 @@ import { isAggregate, isHost, isOutside, isRouter, isSwitch, isVirtual, type Ifa
 import { ipNum, ipStr, bcOf, maskBits, netOf } from './ip'
 import { checkDoc, isPrivate, type Finding } from './check'
 import { Graph, carriesData, says, vlanNum, type Link } from './graph'
-import { cableFor, fixAddress, fixGateway, fixMask, fixNative, fixTrunk, followDns, freePort, gatewayOf, isDns, meantFor, portFor, renumber, sameNetGateway, setNative, toL3, type Fix } from './fix'
+import { cableFor, fixAddress, fixGateway, fixMask, fixNative, fixTrunk, followDns, freePort, gatewayOf, isDns, meantFor, portFor, renumber, sameNetGateway, setNative, subbed, toL3, type Fix } from './fix'
 import { VR_NAME, allVlans, groupOf, nativeOf, routesOf, vipsOf, vlanList, vlanText } from './extra'
 import { newIfaceId } from './migrate'
 import { Sim } from './sim'
@@ -136,6 +136,9 @@ function needsTrunk(g: Graph, l: Link, add: Add) {
   const mine = (f: Iface) => tied && isAggregate(f.name) && g.inLag(many!, l, f.name!.replace(/\.\d+$/, '')) && !g.linksOf(many!).some((x) => x.trunk && !M.includes(x) && x.c.cb === 'lacp')
   const subs = many ? (many.ifs || []).filter((f) => /\.\d+$/.test(f.name || '') && (mp?.name ? f.name!.toLowerCase().startsWith(mp.name.toLowerCase() + '.') || mine(f) : g.linksOf(many).filter((x) => isSwitch(g.other(x, many))).length === 1)) : []
   if (many && subs.length) add(l.c, `Le câble entre ${g.name(l.a)} et ${g.name(l.b)} doit être un trunk`, `${g.name(many)} y attend ${subs.length > 1 ? 'plusieurs VLAN' : 'un VLAN étiqueté'} (${subs.slice(0, 3).map((f) => f.name).join(', ')}${subs.length > 3 ? '…' : ''}) : un câble simple ne laisse passer qu'un réseau.`, { t: 'Passer ce lien en trunk', run: () => setTrunk(g, l, 'tous') })
+  // un hyperviseur dont les machines sont dans plusieurs VLAN, sur un port qui n'en dit aucun : la configuration n'en ferait passer qu'un
+  const vm = [l.a, l.b].find((n) => n.k === 'vm' && isSwitch(g.other(l, n))), vp = vm && g.portOf(l, g.other(l, vm)), VM = vm && !vlanNum(vp?.vlan) && !vp?.ip && g.linksOf(vm).every((x) => !carriesData(x) || !isSwitch(g.other(x, vm)) || M.includes(x)) ? g.serves(vm) : []
+  if (VM.length > 1) { add(l.c, `Le câble entre ${g.name(l.a)} et ${g.name(l.b)} doit être un trunk`, `Plusieurs VLAN passent par ${g.name(vm)} (${VM.sort((a, b) => +a - +b).join(', ')}) : un câble simple n'en laisse passer qu'un.`, { t: 'Passer ce lien en trunk', run: () => setTrunk(g, l, 'tous') }); return }
   // une carte « eth0.30 » étiquette ses trames : un port d'accès ne les prend pas
   const hs = [l.a, l.b].find((n) => isHost(n) && isSwitch(g.other(l, n))), hp = hs && g.portOf(l, g.other(l, hs)), hm = hs && g.portOf(l, hs), ups = hs ? g.linksOf(hs).filter((x) => isSwitch(g.other(x, hs))) : []
   const tags1 = hs && hp && !hp.ip ? (hs.ifs || []).filter((f) => { const m = /^(.+)\.(\d+)$/.exec(f.name || ''); return m && (f.ip || f.dhcp) && (m[1].toLowerCase() === hm?.name?.toLowerCase() || (!ups.some((x) => x.trunk || g.portOf(x, hs)?.name?.toLowerCase() === m[1].toLowerCase()) && l === ups[0])) }) : []
@@ -247,9 +250,13 @@ function lostDns(g: Graph, add: Add) {
 
 /** adresse d'administration d'un switch, réseau Wi-Fi : leur VLAN doit aller jusqu'à sa passerelle, même sans machine dessinée dedans */
 function adminCut(g: Graph, sim: Sim, cut: Map<string, unknown>, add: Add) {
-  const gate = (v: string, but: InkEl) => g.nodes.flatMap((r) => (r !== but && isRouter(r) && !g.apart(r, but) ? (r.ifs || []).filter((f) => ipNum(f.ip) != null && g.ifVlan(f) === v).map((f) => ({ r, f })) : []))[0]
+  const gate = (v: string, but: InkEl, from?: Iface) => {
+    const a = ipNum(from?.ip), L = g.nodes.flatMap((r) => (r !== but && isRouter(r) && !g.apart(r, but) ? (r.ifs || []).flatMap((f) => { const ip = ipNum(f.ip), b = maskBits(f.mask) ?? 24; return ip != null && g.ifVlan(f) === v ? [{ r, f, net: netOf(ip, b), b }] : [] }) : []))
+    // deux bâtiments peuvent avoir le même numéro, chacun avec son réseau
+    return a != null ? L.find((x) => netOf(a, x.b) === x.net) : new Set(L.map((x) => x.net)).size === 1 ? L[0] : undefined
+  }
   const seen = new Set<string>(), look = (n: InkEl, v: string, from: Iface | undefined, why: string) => {
-    const to = gate(v, n), q = to && sim.l2(n, to.r, v, from, to.f), l = q?.bad, k = l ? (l.c.id || g.links.indexOf(l)) + '/' + v : ''
+    const to = gate(v, n, from), q = to && sim.l2(n, to.r, v, from, to.f), l = q?.bad, k = l ? (l.c.id || g.links.indexOf(l)) + '/' + v : ''
     if (!l?.trunk || g.nativeOdd(l, v) || cut.has(k) || seen.has(k)) return
     seen.add(k)
     add(l.c, `Le VLAN ${v} s'arrête entre ${g.name(l.a)} et ${g.name(l.b)}`, why, fixTrunk(g, l, v))
@@ -345,7 +352,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
     if (!R) {
       // un switch simple porte la passerelle : il lui manque de savoir router
       const S = g.nodes.find((n) => isSwitch(n) && !isRouter(n) && (n.ifs || []).some((f) => { const a = ipNum(f.ip); return a != null && H.some((h) => ipNum(h.p?.gw) === a) }))
-      if (S) { if (!out.some((x) => x.at === S.id && x.msg.includes('niveau 3'))) add(S, `${nm(S)} doit être un switch de niveau 3`, 'Des machines l\'ont pour passerelle, mais un switch simple ne fait pas passer d\'un VLAN à l\'autre.', toL3(nm(S), S)); continue }
+      if (S) { if (!out.some((x) => x.at === S.id && / doit être un (routeur|switch de niveau 3)$/.test(x.msg))) add(S, `${nm(S)} doit être un ${subbed(S) ? 'routeur' : 'switch de niveau 3'}`, 'Des machines l\'ont pour passerelle, mais un switch simple ne fait pas passer d\'un VLAN à l\'autre.', toL3(nm(S), S)); continue }
       if (g.nodes.some(isRouter)) add(z, `${title1(z)} n'a pas de passerelle`, 'Aucun routeur du schéma n\'a d\'adresse dans ce réseau : ses machines restent entre elles.', newGateway(g, z, H, nm), true)
       continue
     }
@@ -364,7 +371,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
       if (g.linksOf(n).length && (!q || q.port) && g.nodes.some(isSwitch)) lone.add(n)
     }
     // sans VLAN : seulement si aucun câble ne relie les deux
-    else if (!v) for (const n of H) if (on(n) && g.linksOf(n).length && g.linksOf(R).length && g.site(n).id !== g.site(R).id && !g.apart(n, R)) lone.add(n)
+    else if (!v) for (const n of H) if ((on(n) || n.ifs?.some((f) => f.dhcp)) && g.linksOf(n).length && g.linksOf(R).length && g.site(n).id !== g.site(R).id && !g.apart(n, R)) lone.add(n)
     if (v && gate?.vr && gate.vip) backup(g, sim, cut, add, R, gate, v, H, on)
     if (gate && lone.size && !g.uncabled(R).includes(gate) && !g.linksOf(R).some((l) => g.dead(l)) && !g.apart(R, [...lone][0])) add(R, `${nm(R)} : le ${title1(z)} n'arrive pas à ${gate.name || 'son interface'}`, `Aucun câble ne mène de ${nm([...lone][0])}${lone.size > 1 ? ' et ses voisins' : ''} à l'interface qui porte ${w}.`, undefined, true)
   }
@@ -405,7 +412,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
     }
     if (!ap || !isSwitch(S) || !W.length) continue
     const miss = W.filter((v) => !g.carries(l, v)), who = (v: string) => ap.ssid!.filter((s) => vlanNum(s.vlan) === v).map((s) => `« ${s.name} »`).join(', ')
-    if (l.trunk) { for (const v of miss) if (!cut.has(l.c.id + '/' + v)) add(l.c, `Le Wi-Fi ${who(v)} n'arrive pas à ${nm(ap)}`, `Son VLAN ${v} n'est pas autorisé sur le trunk.`, fixTrunk(g, l, v)) } else if (W.length > 1 || miss.length) add(l.c, `Le câble de ${nm(ap)} doit être un trunk`, `${W.length > 1 ? `Ses réseaux Wi-Fi sont dans les VLAN ${W.join(', ')}` : `Son Wi-Fi ${who(W[0])} est dans le VLAN ${W[0]}`}, et le port n'en laisse passer qu'un.`, { t: 'Passer ce lien en trunk', run: () => setTrunk(g, l, W.join(',')) })
+    if (l.trunk) { for (const v of miss) if (!cut.has(l.c.id + '/' + v)) add(l.c, `Le Wi-Fi ${who(v)} n'arrive pas à ${nm(ap)}`, `Son VLAN ${v} n'est pas autorisé sur le trunk.`, fixTrunk(g, l, v)) } else if (W.length > 1 || miss.length || g.serves(ap).length > 1) add(l.c, `Le câble de ${nm(ap)} doit être un trunk`, `${W.length > 1 ? `Ses réseaux Wi-Fi sont dans les VLAN ${W.join(', ')}` : `Son Wi-Fi ${who(W[0])} est dans le VLAN ${W[0]}${miss.length ? '' : ', le reste de la borne n\'y est pas'}`}, et le port n'en laisse passer qu'un.`, { t: 'Passer ce lien en trunk', run: () => setTrunk(g, l, g.serves(ap).some((v) => !W.includes(v)) ? 'tous' : W.join(',')) })
   }
   adminCut(g, sim, cut, add)
   for (const r of g.nodes) noExit(g, r, add)
@@ -514,7 +521,7 @@ function newGateway(g: Graph, z: InkEl, H: InkEl[], nm: (n: InkEl) => string): F
   if (g.nodes.some((n) => (n.ifs || []).some((f) => ipNum(f.ip) === last || ipNum(f.vip) === last))) return undefined
   const svis = (n: InkEl) => (n.ifs || []).filter((f) => /^vlan\s*\d/i.test(f.name || '') && ipNum(f.ip) != null)
   // un switch de niveau 3 qui route déjà des VLAN : son interface de VLAN, pas une sous-interface
-  const C = v ? g.nodes.filter((n) => n.k === 'l3switch' && !g.nodes.some((r) => r !== n && isRouter(r) && (r.ifs || []).some((f) => sub.test(f.name || '')) && !svis(n).length)).sort((a, b) => svis(b).length - svis(a).length)[0] : undefined
+  const near = (n: InkEl) => !H[0] || !g.apart(n, H[0]), C = v ? g.nodes.filter((n) => n.k === 'l3switch' && near(n) && !g.nodes.some((r) => r !== n && isRouter(r) && (r.ifs || []).some((f) => sub.test(f.name || '')) && !svis(n).length)).sort((a, b) => svis(b).length - svis(a).length)[0] : undefined
   const svi = C && svis(C).find((f) => g.ifVlan(f) === v)
   if (C && svi) return moveNet(g, net, v, C, svi, nm, point)
   if (C) return {
@@ -525,8 +532,9 @@ function newGateway(g: Graph, z: InkEl, H: InkEl[], nm: (n: InkEl) => string): F
       point()
     },
   }
-  const links = g.links.filter((l) => (isRouter(l.a) && isSwitch(l.b)) || (isRouter(l.b) && isSwitch(l.a))), one = g.zones.filter((q) => g.zoneNet(q)).length === 1
-  const S = g.nodes.find((r) => isRouter(r) && (r.ifs || []).some((f) => sub.test(f.name || '')))
+  // deux sites reliés par Internet : le routeur est celui de ces machines
+  const links = g.links.filter((l) => near(l.a) && ((isRouter(l.a) && isSwitch(l.b)) || (isRouter(l.b) && isSwitch(l.a)))), one = g.zones.filter((q) => g.zoneNet(q)).length === 1
+  const S = g.nodes.find((r) => isRouter(r) && near(r) && (r.ifs || []).some((f) => sub.test(f.name || '')))
   // plusieurs VLAN derrière un seul câble simple : il doit devenir un trunk, avec une interface par VLAN
   const simple = v && !S && !one && links.length === 1 && !links[0].trunk && ![links[0].fa, links[0].fb].some((f) => f?.ip || f?.dhcp || vlanNum(f?.vlan)) && ![links[0].a, links[0].b].some((n) => n.k === 'l3switch') ? links[0] : undefined
   const l = links.find((x) => S && (x.a === S || x.b === S)) || links.find((x) => x.trunk) || simple || (one ? links[0] : undefined), R = S || (l && (isRouter(l.a) ? l.a : l.b))

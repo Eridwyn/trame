@@ -70,6 +70,33 @@ describe('port de switch dont le VLAN n’est pas écrit', () => {
   it('un NAS dont l’adresse est sur « bond0 », un Proxmox sur « vmbr0 »', () => {
     good(make(net('vlan') + L('', 'NAS-01 bond0 192.168.30.20/24 gw 192.168.30.254', 'NAS-01 eth0..1 > SW1 Gi0/5..6 lacp', 'PVE1 vmbr0 192.168.30.21/24 gw 192.168.30.254', 'PVE1 eno1 > SW1 Gi0/8')))
   })
+  const W = L('vlan 10 Compta 192.168.10.0/24', 'vlan 50 Invites 192.168.50.0/24', 'Internet > R1 Gi0/0', 'R1 Gi0/1.10 192.168.10.254/24', 'R1 Gi0/1.50 192.168.50.254/24', 'R1 Gi0/1 > SW1 trunk', 'PC-01 192.168.10.11/24 gw 192.168.10.254 > SW1 vlan 10')
+  const trunk = (d: InkDoc) => { const i = issuesOf(d, kind).filter((x) => !x.tip); expect(i.map((x) => x.msg)).toEqual([expect.stringMatching(/^Le câble .* doit être un trunk$/)]); i[0].fix!.run() }
+  it('une borne à un seul Wi-Fi en VLAN 50 : son port est dans ce VLAN', () => {
+    const d = make(L(W, 'AP1 > SW1 Gi0/5', 'AP1 ssid Invites vlan 50', 'Tab-1 192.168.50.11/24 gw 192.168.50.254 > AP1 wifi vlan 50'))
+    good(d)
+    expect(new Net(d).conf.get('SW1')).toContain('access vlan 50')
+  })
+  it('une borne qui a aussi un Wi-Fi sans VLAN, ou son adresse ailleurs : un trunk, et rien de deviné', () => {
+    for (const x of [['AP1 ssid Ecole'], ['AP1 192.168.10.20/24'], ['AP1 192.168.1.20/24']]) {
+      const d = make(L(W, 'AP1 > SW1 Gi0/5', ...x, 'AP1 ssid Invites vlan 50'))
+      expect(new Net(d).conf.get('SW1')).not.toContain('access vlan 50')
+      trunk(d)
+      expect(issuesOf(d, kind).filter((i) => !i.tip)).toEqual([])
+      expect(new Net(d).fautes()).toEqual([])
+    }
+  })
+  const VM = (v: string, ip: string) => `VM-0${v} 192.168.${ip}/24 gw 192.168.${v}.254 > PVE1 vlan ${v}`
+  it('un hyperviseur dont les machines sont dans deux VLAN : un trunk, et tout passe', () => {
+    const d = make(L(W, 'PVE1 > SW1', VM('10', '10.21'), VM('50', '50.21')))
+    trunk(d)
+    expect(good(d)).toBe(6)
+  })
+  it('voisins : toutes dans le même VLAN, un trunk déjà là, ou une carte par VLAN', () => {
+    expect(good(make(L(W, 'PVE1 > SW1', VM('50', '50.21'))))).toBe(2)
+    expect(issuesOf(make(L(W, 'PVE1 > SW1 trunk 10,50', VM('10', '10.21'), VM('50', '50.21'))), kind)).toEqual([])
+    expect(issuesOf(make(L(W, 'PVE1 eno1 > SW1 vlan 10', 'PVE1 eno2 > SW1 vlan 50', VM('10', '10.21'), VM('50', '50.21'))), kind).filter((i) => /trunk/.test(i.msg))).toEqual([])
+  })
   it('un schéma sans aucun VLAN garde des ports ordinaires', () => {
     const d = make(net('bureau') + '\nSW1 Gi0/1 > SW2 Gi0/1\nPC-09 192.168.1.90/24 gw 192.168.1.254 > SW2 zone Bureau')
     expect(good(d)).toBeGreaterThan(1)
