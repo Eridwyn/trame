@@ -8,7 +8,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { NodeSelection } from '@tiptap/pm/state'
 import { storedForm } from '../store/externalize'
 import { ctx } from './context'
-import { insertPlanAfter, planAt } from './plan'
+import { below, insertPlanAfter, planAt, writeAt } from './plan'
 
 interface Found { pos: number; src: string }
 
@@ -32,10 +32,14 @@ export function insertNewDrawing(editor: Editor, src: string, plan: string | nul
   // seule son premier bloc. Un tableau d'adressage reste collé à son schéma : le nouveau va après
   if (selection instanceof NodeSelection) editor.chain().insertContentAt(planAt(editor.state.doc, selection.to)?.end ?? selection.to, { type: 'drawing', attrs: { src } }).focus().run()
   else editor.chain().focus().insertDrawing(src).run()
-  if (!plan) return
-  // le dessin qui vient d'être inséré est sélectionné : insérer le tableau « au curseur » le remplacerait
+  // le dessin qui vient d'être inséré est sélectionné : la première lettre tapée, ou le tableau, le remplacerait
   const at = nearest(drawingsIn(editor.state.doc).filter((f) => f.src === src), editor.state.selection.from)
-  if (at) insertPlanAfter(editor, at.pos, plan)
+  if (at) finish(editor, at.pos, plan)
+}
+/** son tableau d'adressage s'il est demandé ; dans tous les cas, la suite de la note s'écrit dessous */
+function finish(editor: Editor, pos: number, plan: string | null) {
+  if (plan) insertPlanAfter(editor, pos, plan)
+  else writeAt(editor, below(editor.state.doc, pos))
 }
 
 /** rang du dessin ouvert parmi ceux qui lui sont identiques dans la note (copie « avant / après »), et leur nombre */
@@ -107,7 +111,7 @@ export function drawingPlacer(editor: Editor, livePos: () => number | undefined,
       ctx.toast('La note a changé pendant que ce dessin était ouvert : ta version est ajoutée à la fin, rien n’est remplacé')
     } else if (node.type.name === 'drawing') editor.view.dispatch(state.tr.setNodeMarkup(at, undefined, made.attrs))
     else editor.view.dispatch(state.tr.replaceWith(at, at + node.nodeSize, made))
-    if (plan) insertPlanAfter(editor, at, plan)
+    finish(editor, at, plan)
   }
   place.twin = twin
   return place
