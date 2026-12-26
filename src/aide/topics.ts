@@ -1540,7 +1540,7 @@ export const TOPICS: Topic[] = [
       steps: [
         ['Clique sur {✏️} pour ouvrir l’outil.', 'Le bouton ✏️ entouré dans la barre d’outils'],
         ['Clique sur un équipement à gauche, ou glisse-le sur la feuille.', 'La liste des équipements, le switch entouré'],
-        ['Donne-lui un nom et une adresse, à droite.', 'Les réglages du switch SW-BUREAU'],
+        ['Donne-lui un nom et une adresse, à droite. Un PC a déjà sa carte réseau, avec son DNS et le DHCP.', 'Les réglages du PC : nom, carte réseau, adresse et DNS'],
         ['Choisis {Relier}, puis clique sur un équipement et sur celui à relier.', 'Le switch relié à un PC'],
         ['Clique sur {Terminer}.', 'Le bouton Terminer entouré'],
         ['Le schéma est dans ta note.', 'Le schéma fini dans la note'],
@@ -1551,7 +1551,7 @@ export const TOPICS: Topic[] = [
       steps: [
         ['Passe en modification, puis fais glisser la barre jusqu’à {✏️} Dessin.', 'Le bouton ✏️ Dessin entouré'],
         ['Touche un équipement dans la liste au-dessus de la feuille : il se pose.', 'La liste des équipements, le switch entouré'],
-        ['Donne-lui un nom et une adresse, sous la feuille.', 'Les réglages du switch'],
+        ['Donne-lui un nom et une adresse, sous la feuille. Un PC a déjà sa carte réseau, avec son DNS et le DHCP.', 'Les réglages du PC : nom, carte réseau, adresse et DNS'],
         ['Touche l’icône {Relier} (deux carrés reliés), puis un équipement et celui à relier.', 'Le switch relié à un PC'],
         ['Touche {Terminer}.', 'Le bouton Terminer entouré'],
         ['Le schéma est dans ta note.', 'Le schéma fini dans la note'],
@@ -1624,6 +1624,7 @@ export const TOPICS: Topic[] = [
       { title: 'Essayer sans rien casser', kind: 'list', rows: [
         ['« A joint B ? »', 'Choisis deux machines : Trame suit le trajet pas à pas, et dit où ça bloque.'],
         ['« Et si je coupe ? »', 'Clique sur un câble ou un équipement : les machines touchées s’allument en rouge.'],
+        ['Le secours entre deux routeurs', 'R1 garde l’adresse partagée tant qu’il est allumé, même sans Internet. Fais-lui suivre ce lien : {Passer la main si ce lien tombe} sur son interface, ou {suivi Gi0/0} au clavier.'],
         ['Ce qui n’est pas calculé', 'Pare-feu et ACL, routage dynamique (OSPF, BGP…), NAT et Spanning Tree.'],
       ] },
     ],
@@ -1642,12 +1643,13 @@ export const TOPICS: Topic[] = [
     id: 'clavier-schema', theme: 'schemas',
     title: 'Écrire un réseau au clavier',
     summary: 'Une ligne par chose : Trame pose les équipements, choisit les ports et les adresses, et range.',
-    words: 'texte taper écrire vite rapide ligne câble vlan plage plusieurs pc saisie générer convention syntaxe règle exemple dhcp dns passerelle route trunk natif voix lacp hsrp vrrp ssid wifi off',
+    words: 'texte taper écrire vite rapide ligne câble vlan plage plusieurs pc saisie générer convention syntaxe règle exemple dhcp dns passerelle route trunk natif voix lacp hsrp vrrp suivi track secours ssid wifi off',
     pc: {
       where: 'dans l’outil schéma, bouton {Clavier}, à gauche',
       steps: [
         ['Ouvre l’outil avec {✏️}, puis clique sur {Clavier}.', 'Le bouton Clavier entouré'],
-        ['Écris une ligne par câble. Le schéma se dessine à mesure.', 'Le texte du réseau et le schéma qu’il donne'],
+        ['Écris une ligne par chose. Le schéma se dessine à mesure, et {PC-10..13} pose quatre postes d’un coup.', 'Le texte du réseau et le schéma qu’il donne'],
+        ['Un doute sur l’écriture ? Sous le texte, l’«Aide-mémoire» a des exemples : un clic en ajoute un.', 'L’aide-mémoire, un exemple entouré'],
         ['C’est bon ? Clique sur {Terminer}.', 'Le bouton Terminer entouré'],
       ],
     },
@@ -1655,7 +1657,8 @@ export const TOPICS: Topic[] = [
       where: 'dans l’outil schéma, bouton {Clavier}, au-dessus de la feuille',
       steps: [
         ['Ouvre l’outil avec {✏️}, puis touche {Clavier}.', 'Le bouton Clavier entouré'],
-        ['Écris une ligne par câble. Le schéma se dessine à mesure.', 'Le texte du réseau et le schéma qu’il donne'],
+        ['Écris une ligne par chose. Le schéma se dessine à mesure, et {PC-10..13} pose quatre postes d’un coup.', 'Le texte du réseau et le schéma qu’il donne'],
+        ['Un doute sur l’écriture ? Sous le texte, l’«Aide-mémoire» a des exemples : un clic en ajoute un.', 'L’aide-mémoire, un exemple entouré'],
         ['C’est bon ? Touche {Terminer}.', 'Le bouton Terminer entouré'],
       ],
     },
@@ -1824,8 +1827,8 @@ export const TOPICS: Topic[] = [
     },
     sections: [
       { title: 'Ce qui change, ce qui reste', kind: 'list', rows: [
-        ['Refait', 'La place des équipements, le tracé des câbles, les couleurs et les zones.'],
-        ['Gardé', 'Les équipements, les adresses, les ports, les remarques et tes dessins.'],
+        ['Refait', 'Les cartes, le tracé des câbles, les couleurs et les zones.'],
+        ['Gardé', 'Ta disposition quand elle tient, les équipements, les adresses, les ports, les remarques, tes cadres et tes textes. {Ranger} refait la disposition.'],
       ] },
     ],
     tips: [

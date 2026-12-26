@@ -29,6 +29,9 @@ export const macHex = (m?: string) => String(m || '').replace(/[^0-9a-f]/gi, '')
 
 /** passerelle de secours : priorité et groupe effectifs */
 export const prioOf = (f: Iface) => (/^\d+$/.test(f.vprio || '') ? +f.vprio! : 100)
+/** ce que perd la priorité quand le lien surveillé tombe */
+export const DROP = 20
+export const dropOf = (f: Iface) => (/^\d+$/.test(f.vdec || '') ? +f.vdec! : DROP)
 export function groupOf(f: Iface): string {
   if (/^\d+$/.test(f.vgrp || '')) return String(+f.vgrp!)
   const n = String(f.name || ''), v = digits(f.vlan) || /^vlan\s*(\d+)$/i.exec(n)?.[1] || /\.(\d+)$/.exec(n)?.[1] || ''
@@ -46,5 +49,17 @@ export const netText = (net: number, bits: number) => ipStr(net) + '/' + bits
 
 /** équipement qui porte une adresse partagée active */
 export const vipsOf = (n: InkEl) => (isRouter(n) ? n.ifs || [] : []).filter((f) => f.vr && ipNum(f.vip) != null)
+/** réglages dont la valeur ne se lit pas : ignorés sans rien dire, ils tromperaient */
+export function unread(f: Iface): string[] {
+  const o: string[] = [], num = (v: string | undefined, max: number) => !v || (/^\d+$/.test(v.trim()) && +v <= max)
+  if (f.vr && !num(f.vprio, 255)) o.push(`priorité pas comprise « ${f.vprio} » : un nombre de 0 à 255`)
+  if (f.vr && !num(f.vgrp, 4095)) o.push(`groupe pas compris « ${f.vgrp} » : un nombre`)
+  if (f.vtrk && !num(f.vdec, 255)) o.push(`baisse de priorité pas comprise « ${f.vdec} » : un nombre de 1 à 255`)
+  for (const [k, w] of [['vlan', 'VLAN'], ['voice', 'VLAN voix'], ['native', 'VLAN natif']] as const) {
+    const v = f[k]?.trim(), m = v && /^\D*(\d+)\D*$/.exec(v)
+    if (v && !/tous|all|trunk/i.test(v) && !(m && +m[1] >= 1 && +m[1] <= 4094)) o.push(`${w} pas compris « ${v} » : un nombre de 1 à 4094`)
+  }
+  return o
+}
 export const VR_NAME: Record<string, string> = { hsrp: 'HSRP', vrrp: 'VRRP' }
 export const dnsList = (s?: string) => String(s || '').split(/[\s,;]+/).filter(Boolean)

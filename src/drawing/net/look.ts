@@ -5,9 +5,10 @@
  * icône). L'écran (canvas) et l'image enregistrée (SVG) dessinent les mêmes pièces : ils ne peuvent pas diverger.
  * Coordonnées en unités du dessin divisées par `doc.u`.
  */
-import { isStamp, isSwitch, isRouter, lookFull, shownIn, type InkDoc, type InkEl, type Layer, type Look } from './types'
+import { isStamp, isSwitch, isRouter, lookFull, shownIn, type InkDoc, type Iface, type InkEl, type Layer, type Look } from './types'
 import { Graph, portLabel, vlanNum, zoneAround, type Link } from './graph'
 import { maskBits, netOf } from './ip'
+import { twoSides } from './deux'
 import { VR_NAME, dnsList } from './extra'
 
 export type Pt = [number, number]
@@ -75,6 +76,8 @@ export const addrLines = (n: InkEl): [string, string][] => (n.ifs || []).flatMap
 ])
 /** nom du port écrit sur le câble, et s'il est éteint */
 const portTag = (l: Link, end: 'a' | 'b') => { const s = portLabel(l, end); return (end === 'a' ? l.fa : l.fb)?.off ? (s + ' éteint').trim() : s }
+/** plusieurs cartes sans nom : l'adresse s'écrit au bout de son câble, sinon rien ne dit laquelle va où */
+const cardIp = (n: InkEl, f?: Iface) => (f?.ip && !f.name && (n.ifs || []).filter((q) => q.ip).length > 1 ? f.ip : '')
 const wide = (n: InkEl) => isSwitch(n) || isRouter(n)
 const isRow = (n: InkEl) => wide(n) || addrLines(n).length > 1
 /** renseignements cochés « à montrer » en plus du nom et de l'adresse */
@@ -161,9 +164,10 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
     }
   } else for (const l of g.links) if (l.c.ns && !hidden(l.c) && B.has(l.a.id!) && B.has(l.b.id!)) raw.push(edge(l))
   function edge(l: Link): Omit<Edge, 'P' | 'sa' | 'sb'> {
-    return { l, id: l.c.id || '', el: l.c, a: B.get(l.a.id!)!, b: B.get(l.b.id!)!, pa: look.port ? portTag(l, 'a') : '', pb: look.port ? portTag(l, 'b') : '' }
+    const end = (k: 'a' | 'b') => (look.port ? portTag(l, k) || (look.ip ? cardIp(l[k], k === 'a' ? l.fa : l.fb) : '') : '')
+    return { l, id: l.c.id || '', el: l.c, a: B.get(l.a.id!)!, b: B.get(l.b.id!)!, pa: end('a'), pb: end('b') }
   }
-  const E = routes(raw, boxes, g)
+  const E = routes(raw, boxes, g, !look.auto)
   // le titre d'une zone se met du côté où aucun câble n'entre
   const Z: ZoneBox[] = []
   if (layer !== 'cab') for (const z of zones) {
@@ -194,12 +198,28 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
 }
 /** couloirs voisins essayés quand celui d'un câble est déjà pris, du plus proche au plus loin */
 const SHIFTS = Array.from({ length: 24 }, (_, i) => (i % 2 ? -1 : 1) * 11 * (1 + (i >> 1)))
+/**
+ * câble entre deux cartes posées à la main (ou de part et d'autre d'un schéma à deux réseaux), plus loin de côté qu'en hauteur : il part vers l'autre par le côté.
+ * Des machines alignées sous (ou sur) leur switch gardent toutes leur arrivée par le haut (ou le bas).
+ */
+function sideways(l: Link, a: NodeBox, b: NodeBox, B: Map<string, NodeBox>, g: Graph, hand: boolean, two: boolean): boolean {
+  if (!hand && !two && !l.a.pin && !l.b.pin) return false
+  const gap = Math.max(b.x - a.x - a.w, a.x - b.x - b.w), drop = Math.max(b.y - a.y - a.h, a.y - b.y - b.h)
+  if (gap < 60 || (gap <= drop && !two)) return false
+  // une voisine sur la même rangée, reliée au même équipement
+  const row = (hub: InkEl, n: InkEl, m: NodeBox) => g.linksOf(hub).some((x) => {
+    const q = g.other(x, hub), o = q !== n && q.id ? B.get(q.id) : undefined
+    return !!o && Math.min(o.y + o.h, m.y + m.h) - Math.max(o.y, m.y) > 0 && Math.max(o.x - m.x - m.w, m.x - o.x - o.w) < 130
+  })
+  return !row(l.a, l.b, b) && !row(l.b, l.a, a)
+}
 const hull = (P: Pt[]): Box => { const X = P.map((p) => p[0]), Y = P.map((p) => p[1]), x = Math.min(...X), y = Math.min(...Y); return { x, y, w: Math.max(...X) - x, h: Math.max(...Y) - y } }
 
 /** trajets à angle droit : un point de départ par câble, des couloirs séparés, et on contourne les cartes */
-function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][], g: Graph): Edge[] {
+function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][], g: Graph, hand: boolean): Edge[] {
+  const two = !!twoSides(g, g.nodes.filter((n) => n.ns && n.id && !n.lk))
   interface W extends Edge { ap: number; bp: number; ai: number; bi: number; na: number; nb: number }
-  const E: W[] = [], by = new Map<string, { e: W; end: 'a' | 'b'; me: NodeBox; ot: NodeBox; s: Side }[]>()
+  const B = new Map(boxes), E: W[] = [], by = new Map<string, { e: W; end: 'a' | 'b'; me: NodeBox; ot: NodeBox; s: Side }[]>()
   const put = (k: string, v: { e: W; end: 'a' | 'b'; me: NodeBox; ot: NodeBox; s: Side }) => { const L = by.get(k); if (L) L.push(v); else by.set(k, [v]) }
   const cols = new Map<string, { w: W; sw: NodeBox; id: string; M: { e: W; b: NodeBox }[] }>()
   for (const r of raw) {
@@ -213,7 +233,7 @@ function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]
       }
     }
     let sa: Side, sb: Side
-    if (b.y - a.y - a.h > 44) { sa = 'b'; sb = 't' } else if (a.y - b.y - b.h > 44) { sa = 't'; sb = 'b' } else if (b.cx > a.cx) { sa = 'r'; sb = 'l' } else { sa = 'l'; sb = 'r' }
+    if (sideways(r.l, a, b, B, g, hand, two)) { sa = b.cx > a.cx ? 'r' : 'l'; sb = sa === 'r' ? 'l' : 'r' } else if (b.y - a.y - a.h > 44) { sa = 'b'; sb = 't' } else if (a.y - b.y - b.h > 44) { sa = 't'; sb = 'b' } else if (b.cx > a.cx) { sa = 'r'; sb = 'l' } else { sa = 'l'; sb = 'r' }
     const e: W = { ...r, sa, sb, P: [], ap: 0, bp: 0, ai: 0, bi: 0, na: 0, nb: 0 }
     E.push(e)
     put(r.l.a.id + sa, { e, end: 'a', me: a, ot: b, s: sa })

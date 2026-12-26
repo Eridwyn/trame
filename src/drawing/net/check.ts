@@ -11,7 +11,8 @@
 import { isConn, isHost, isLoop, isStamp, isSwitch, L2, ROUTERS, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, maskBits, netOf, bcOf, cidr } from './ip'
 import { BEHIND, Graph, carriesData } from './graph'
-import { VR_NAME, allVlans, dnsList, groupOf, nativeOf, netParse, routesOf, vipsOf, vlanClean } from './extra'
+import { hasPort, weakDrop } from './relais'
+import { VR_NAME, allVlans, dnsList, dropOf, groupOf, nativeOf, netParse, prioOf, routesOf, unread, vipsOf, vlanClean } from './extra'
 
 export interface Zone { el: InkEl; label: string; net?: number; bits?: number; vlan?: string }
 
@@ -87,15 +88,27 @@ function checkRouter(e: InkEl, SS: InkEl[], g0: Graph, allIps: Set<number>, nm: 
     const a = ipNum(f.ip)!, b = maskBits(f.mask), q = b == null ? undefined : F.slice(0, i).find((x) => { const c = maskBits(x.mask); return c != null && ipNum(x.ip) !== a && netOf(ipNum(x.ip)!, Math.min(b, c)) === netOf(a, Math.min(b, c)) })
     if (q) add(e, `${q.name || q.ip} et ${f.name || f.ip} sont dans le même réseau (${cidr(a, b!)})`, 'net-twice', { f })
   })
+  for (const f of e.ifs || []) if (f.vr && ipNum(f.vip) == null) {
+    const w = f.name ? f.name + ' : ' : ''
+    if (f.vip) add(e, `${w}adresse partagée ${VR_NAME[f.vr]} invalide « ${f.vip} »`, 'vip-bad', { f }); else add(e, `${w}${VR_NAME[f.vr]} est choisi, mais sans adresse partagée`, 'vip-none', { f })
+  }
   for (const f of vipsOf(e)) {
     const vip = ipNum(f.vip)!, a = ipNum(f.ip), b = maskBits(f.mask) ?? 24, P = VR_NAME[f.vr!], w = f.name ? f.name + ' : ' : ''
     if (a == null) { add(e, `${w}il faut une adresse propre en plus de l'adresse ${P} ${f.vip}`, 'vip-alone', { f }); continue }
     if (netOf(a, b) !== netOf(vip, b)) add(e, `${w}l'adresse ${P} ${f.vip} est hors de son réseau (${cidr(a, b)})`, 'vip-out', { f })
     const own = SS.flatMap((x) => (x.ifs || []).filter((y) => ipNum(y.ip) === vip).map((y) => ({ x, y })))[0]
-    if (own && (f.vr === 'hsrp' || own.y !== f) && !g0.apart(own.x, e)) add(e, `${w}l'adresse ${P} ${f.vip} est déjà celle de ${nm(own.x)}`, 'vip-used', { f, e2: own.x })
+    // en VRRP, un des routeurs a le droit de porter lui-même l'adresse partagée
+    const same = !!own && own.y.vr === f.vr && ipNum(own.y.vip) === vip
+    if (own && !(same && f.vr === 'vrrp') && !g0.apart(own.x, e)) {
+      // les autres routeurs du groupe n'y sont pour rien : dit une seule fois, sur celui qui la porte
+      if (same) add(e, `${w}${f.vip} est à la fois l'adresse de ${nm(own.x)} et l'adresse partagée`, own.x === e ? 'vip-used' : undefined, { f, e2: own.x, f2: own.y })
+      else add(e, `${w}l'adresse partagée ${P} ${f.vip} est déjà celle de ${nm(own.x)}`, 'vip-used', { f, e2: own.x, f2: own.y })
+    }
     const mates = SS.filter((x) => x !== e && !g0.apart(x, e)).flatMap((x) => vipsOf(x).filter((y) => { const c = ipNum(y.ip); return c != null && netOf(c, b) === netOf(a, b) }).map((y) => ({ x, y })))
     const near = mates.filter(({ y }) => groupOf(y) === groupOf(f) || ipNum(y.vip) === vip), odd = near.find(({ y }) => y.vr !== f.vr || ipNum(y.vip) !== vip || groupOf(y) !== groupOf(f))
     if (odd) add(e, `${w}${nm(odd.x)} n'a pas le même réglage de secours : ${VR_NAME[odd.y.vr!]} ${odd.y.vip} groupe ${groupOf(odd.y)}, ici ${P} ${f.vip} groupe ${groupOf(f)}`, SS.indexOf(odd.x) < SS.indexOf(e) ? 'vip-diff' : undefined, { f, e2: odd.x, f2: odd.y })
+    else if (f.vtrk && !hasPort(g0, e, f.vtrk)) add(e, `${w}le lien suivi, ${f.vtrk}, n'existe pas sur ${nm(e)}`, 'track-none', { f })
+    else if (weakDrop(g0, e, f)) add(e, `${w}si ${f.vtrk} tombe, la priorité passe de ${prioOf(f)} à ${prioOf(f) - dropOf(f)} : pas assez pour passer la main`, 'track-low', { f })
     else if (!mates.length) add(e, `${w}aucun autre routeur ne partage l'adresse ${P} ${f.vip}`, 'vip-lone', { f })
   }
   for (const r of e.routes || []) {
@@ -154,6 +167,7 @@ function checkNames(e: InkEl, add: (e: InkEl, m: string, code?: string, x?: Part
   const names = new Map<string, number>()
   for (const f of ifs) if (f.name) names.set(f.name.toLowerCase(), (names.get(f.name.toLowerCase()) || 0) + 1)
   for (const f of ifs) {
+    for (const m of unread(f)) add(e, (f.name ? f.name + ' : ' : '') + m, 'value-bad', { f })
     if (!f.ip && ipNum(String(f.name || '').trim().split('/')[0]) != null) add(e, `L'adresse ${f.name!.trim()} est écrite à la place du nom de la carte réseau`, 'ip-name', { f })
     if (f.trunk && !allVlans(f.trunk) && vlanClean(f.trunk).split(/[\s,;]+/).filter(Boolean).some((x) => !/^\d+(-\d+)?$/.test(x))) add(e, `${f.name ? f.name + ' : ' : ''}liste de VLAN pas comprise « ${f.trunk} »`, 'trunk-bad', { f })
   }

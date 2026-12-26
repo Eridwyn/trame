@@ -1,6 +1,7 @@
 /** Les mots proposés pendant qu'on écrit un réseau, d'après ce qui est déjà sur la ligne et dans le schéma. */
 import { isRouter, isSwitch, type InkDoc, type InkEl } from './types'
-import { Graph } from './graph'
+import { trackable } from './relais'
+import { Graph, portLabel } from './graph'
 import { freePort } from './fix'
 import { ipNum } from './ip'
 import { zoneText } from './look'
@@ -10,7 +11,7 @@ export interface Tip { /** ce qui s'écrit */ w: string; /** à quoi ça sert */
 const uniq = (L: string[]) => [...new Set(L.filter(Boolean))]
 const WORDS: Record<string, string> = {
   gw: 'la passerelle', dns: 'les serveurs DNS', dhcp: 'adresse automatique', vlan: 'le VLAN du port', zone: 'le réseau, sans VLAN', trunk: 'plusieurs VLAN', natif: 'le VLAN natif', voix: 'le VLAN voix', off: 'port éteint', mac: 'l\'adresse MAC', os: 'le système', role: 'son rôle', type: 'ce que c\'est',
-  hsrp: 'passerelle de secours', vrrp: 'passerelle de secours', prio: 'la priorité', lacp: 'plusieurs câbles en un', fibre: 'type de câble', wifi: 'type de câble', vpn: 'type de câble', route: 'vers un autre réseau', ssid: 'un réseau Wi-Fi',
+  hsrp: 'passerelle de secours', vrrp: 'passerelle de secours', prio: 'la priorité', suivi: 'le lien à surveiller', baisse: 'ce que perd la priorité', lacp: 'plusieurs câbles en un', fibre: 'type de câble', wifi: 'type de câble', vpn: 'type de câble', route: 'vers un autre réseau', ssid: 'un réseau Wi-Fi',
 }
 
 /** `line` : la ligne jusqu'au curseur. Rend le mot en cours et ce qui peut le finir, le plus utile d'abord. */
@@ -44,7 +45,8 @@ export function propose(doc: InkDoc, kind: (k?: string) => string, line: string)
   if (last === 'dns') return out(uniq(g.nodes.flatMap((n) => (n.ifs || []).flatMap((f) => [...(f.dns || '').split(/[\s,;]+/), ...(n.k === 'dc' || n.k === 'dns' || /dns/i.test(n.p?.role || '') ? [f.ip || ''] : [])]))).map((w) => ({ w, d: 'serveur DNS' })))
   if (last === 'zone') return out(g.zones.filter((z) => !g.zoneVlan(z)).map((z) => ({ w: nameWord(zoneText(z).name.replace(/\s+/g, '-')), d: 'zone du schéma' })))
   if (last === 'type') return out(TYPE_WORDS.filter((q, i) => TYPE_WORDS.findIndex((p) => p[1] === q[1]) === i).map(([w, q]) => ({ w, d: kind(q) })))
-  if (['mac', 'os', 'role', 'port', 'hsrp', 'vrrp', 'prio', 'groupe', 'ssid', 'route'].includes(last)) return none
+  if (last === 'suivi') return out((me ? trackable(g, me) : []).map((w) => ({ w, d: 'relié à ' + g.name(g.linksOf(me!).filter((l) => fold(portName(portLabel(l, l.a === me ? 'a' : 'b'))) === fold(portName(w))).map((l) => g.other(l, me!))[0]) })))
+  if (['mac', 'os', 'role', 'port', 'hsrp', 'vrrp', 'prio', 'baisse', 'groupe', 'ssid', 'route'].includes(last)) return none
   if (!right && fold(T[1] || '') === 'route') return T.length === 3 ? out([{ w: 'via', d: 'l\'adresse du routeur suivant' }]) : none
   if (!right && fold(T[1] || '') === 'ssid') return T.length === 3 ? out([{ w: 'vlan', d: 'son VLAN' }]) : none
   // la suite de la ligne
@@ -67,7 +69,7 @@ export function propose(doc: InkDoc, kind: (k?: string) => string, line: string)
   const L: string[] = []
   if (right) L.push(...(sw || !sw && !rt ? ['vlan', 'trunk'] : ['trunk']), ...(has('vlan') || prev === 'vlan' ? ['voix'] : []), ...(has('trunk') ? ['natif'] : []), 'lacp', 'fibre', 'wifi', 'zone', 'off')
   else if (sw) L.push('gw', ...(has('trunk') ? ['natif'] : []), 'trunk', 'vlan', 'off', 'role', 'os', 'type')
-  else if (rt) L.push(...(ip ? ['hsrp', 'vrrp', ...(has('hsrp') || has('vrrp') ? ['prio'] : [])] : []), ...(T.length === 1 ? ['route'] : []), 'gw', 'dhcp', 'off', 'role', 'os', 'type')
+  else if (rt) L.push(...(ip ? ['hsrp', 'vrrp', ...(has('hsrp') || has('vrrp') ? ['prio', 'suivi', ...(has('suivi') ? ['baisse'] : [])] : [])] : []), ...(T.length === 1 ? ['route'] : []), 'gw', 'dhcp', 'off', 'role', 'os', 'type')
   else L.push(...(k === 'ap' && T.length === 1 ? ['ssid'] : []), ...(ip ? [] : ['dhcp']), 'gw', 'dns', 'role', 'os', 'mac', 'type')
   const alone = (w: string) => !has(w) && !(w === 'vlan' && has('trunk')) && !(w === 'trunk' && has('vlan')) && !(w === 'vrrp' && has('hsrp')) && !(w === 'hsrp' && has('vrrp'))
   return out([...free, ...(!right && !word ? [{ w: '>', d: 'relié à' }] : []), ...words(L.filter(alone))])

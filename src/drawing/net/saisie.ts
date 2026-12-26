@@ -13,7 +13,7 @@
 import { isAggregate, isConn, isHost, isOutside, isRouter, isStamp, isSwitch, type Iface, type InkDoc, type InkEl, type Route, type Ssid } from './types'
 import { ipNum, maskBits, netOf } from './ip'
 import { BEHIND, Graph, vlanNum, type Link } from './graph'
-import { cableFor, freeIp, freePort, gatewayOf } from './fix'
+import { cableFor, freeIp, freePort, gatewayOf, ownOfPair } from './fix'
 import { ICON, ZONE_COLORS, zoneLabel, zoneText } from './look'
 import { newIfaceId } from './migrate'
 import { allVlans, macHex, vlanList, vlanText } from './extra'
@@ -82,7 +82,7 @@ export function toText(doc: InkDoc, kind: Kind): string {
     F.forEach((f) => {
       const sub = /\.(\d+)$/.exec(f.name || '')?.[1], v = vlanNum(f.vlan)
       put(nm(n), portText(f.name || ''), cardText(f), F.length === 1 && gw, F.length > 1 && isHost(n) && macText(f), !isHost(n) && !!f.mac && macText(f),
-        isRouter(n) && !isSwitch(n) && v && v !== sub && 'vlan ' + v, f.vr && f.vip && `${f.vr} ${rawWord('hsrp', f.vip)}`, f.vip && f.vgrp && 'groupe ' + f.vgrp, f.vip && f.vprio && 'prio ' + f.vprio, f.off && !cabled.has(f) && 'off')
+        isRouter(n) && !isSwitch(n) && v && v !== sub && 'vlan ' + v, f.vr && f.vip && `${f.vr} ${rawWord('hsrp', f.vip)}`, f.vip && f.vgrp && 'groupe ' + f.vgrp, f.vip && f.vprio && 'prio ' + f.vprio, f.vip && f.vtrk && 'suivi ' + valueWord(f.vtrk), f.vip && f.vtrk && f.vdec && 'baisse ' + f.vdec, f.off && !cabled.has(f) && 'off')
       said.add(n)
     })
     if (gw && F.length !== 1 && !(isHost(n) && !F.length)) { put(nm(n), gw); said.add(n) }
@@ -153,7 +153,7 @@ export function toText(doc: InkDoc, kind: Kind): string {
 }
 const offText = (f?: Iface) => (f?.off ? 'off' : '')
 
-const NODE = ['gw', 'os', 'role'] as const, CARD = ['dhcp', 'dns', 'mac', 'vr', 'vip', 'vgrp', 'vprio', 'off'] as const
+const NODE = ['gw', 'os', 'role'] as const, CARD = ['dhcp', 'dns', 'mac', 'vr', 'vip', 'vgrp', 'vprio', 'vtrk', 'vdec', 'off'] as const
 type Pair = { a: End; b: End; id: string; sig: string }
 /** les câbles d'un texte, dans l'ordre, avec ce qui les décrit */
 function pairs(items: Item[]): Map<Item, Pair> {
@@ -623,7 +623,7 @@ export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string, 
     const g = new Graph(doc, kind), z = n.zn ? g.byId.get(n.zn) : undefined, dhcp = (n.ifs || []).some((f) => f.dhcp)
     if (auto.has(n) && !dhcp && !(n.ifs || []).some((f) => f.ip)) { const a = freeIp(g, z, n); if (a) { const f = iface(n, ''); f.ip = a.ip; f.mask = a.mask } }
     const net = g.zoneNet(z), gw = ipNum(n.p?.gw), inside = net && (n.ifs || []).some((f) => { const a = ipNum(f.ip); return a != null && netOf(a, net.bits) === netOf(net.net, net.bits) })
-    if (net && inside && !dhcp && !told.get(n)?.has('gw') && (gw == null || netOf(gw, net.bits) !== netOf(net.net, net.bits))) { const w = gatewayOf(g, z); if (w) n.p = { ...n.p, gw: w } }
+    if (net && inside && !dhcp && !told.get(n)?.has('gw') && (gw == null || netOf(gw, net.bits) !== netOf(net.net, net.bits))) { const w = gatewayOf(g, z); if (w && !ownOfPair(g, w)) n.p = { ...n.p, gw: w } }
   }
   errors.sort((a, b) => a.line - b.line)
   return { errors, fresh }

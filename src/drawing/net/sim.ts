@@ -9,7 +9,8 @@ import { ipNum, ipStr, netOf } from './ip'
 import { isPrivate } from './check'
 import { BEHIND, Graph, carriesData, type Link } from './graph'
 import { toL3, fixGateway, fixMask, fixNative, fixTrunk, gatewayOf, type Fix } from './fix'
-import { VR_NAME, nativeOf, netText, prioOf, routesOf } from './extra'
+import { linkDown, rival } from './relais'
+import { VR_NAME, dropOf, nativeOf, netText, prioOf, routesOf } from './extra'
 
 export interface Hop { l: Link; from: InkEl; to: InkEl; vlan: string; tag: boolean; /** équipements qui s'échangent la trame (adresses MAC) */ mf: string; mt: string; src: string; dst: string }
 export interface Step { t: string; /** nombre de sauts déjà faits */ h: number }
@@ -21,7 +22,12 @@ type Leg = { l: Link; from: InkEl; to: InkEl }
 const isSvi = (f?: Iface) => (isVirtual(f?.name) || /^bvi/i.test(f?.name || ''))
 
 export class Sim {
-  constructor(readonly g: Graph, readonly off: Set<string> = new Set()) {}
+  constructor(readonly g: Graph, readonly off: Set<string> = new Set(), /** cartes de secours dont on suppose le lien suivi */ private readonly watch: Map<Iface, string> = new Map()) {}
+  /** priorité du moment : elle baisse quand le lien suivi est tombé */
+  private level(n: InkEl, f: Iface) {
+    const w = this.watch.get(f), p = w || f.vtrk
+    return prioOf(f) - (p && linkDown(this.g, n, p, this.off) ? (w ? 1000 : dropOf(f)) : 0)
+  }
   private nm = (n: InkEl) => this.g.name(n)
   private cut = (id?: string) => !!id && this.off.has(id)
   /** laisse passer une trame d'un câble à l'autre sans la router */
@@ -110,12 +116,13 @@ export class Sim {
   }
   /** qui répond à cette adresse, le meilleur d'abord (une passerelle de secours a plusieurs candidats) */
   private owners(ip: number, but: InkEl): { n: InkEl; f: Iface; vr?: string }[] {
-    const o: { n: InkEl; f: Iface; vr?: string; s: number; ip: number }[] = []
+    const o: { n: InkEl; f: Iface; vr?: string; s: number; own: number; ip: number }[] = []
     for (const n of this.g.nodes) if (n !== but) for (const f of n.ifs || []) {
-      if (ipNum(f.ip) === ip) o.push({ n, f, s: 1e4, ip })
-      else if (f.vr && isRouter(n) && ipNum(f.vip) === ip) o.push({ n, f, vr: f.vr, s: prioOf(f), ip: ipNum(f.ip) || 0 })
+      if (ipNum(f.ip) === ip) o.push({ n, f, s: 1e4, own: 1e4, ip })
+      else if (f.vr && isRouter(n) && ipNum(f.vip) === ip) o.push({ n, f, vr: f.vr, s: this.level(n, f), own: prioOf(f), ip: ipNum(f.ip) || 0 })
     }
-    return o.sort((p, q) => q.s - p.s || q.ip - p.ip)
+    // à égalité après une baisse, celui qui répondait déjà garde la main
+    return o.sort((p, q) => q.s - p.s || q.own - p.own || q.ip - p.ip)
   }
   /** la route qui manque : premier routeur sur le chemin vers ce réseau, en passant par les réseaux partagés */
   private routeFix(at: InkEl, net: number, bits: number): Fix | undefined {
@@ -208,7 +215,8 @@ export class Sim {
       }
       const v = this.vlanAt(at, w), live = O.filter((x) => !this.cut(x.n.id) && !x.f.off), pick = live.find((x) => { const q = this.l2(at, x.n, v, w.f, x.f); return q && !q.bad && !q.dead && !q.port }) || live[0]
       if (!pick) return this.cut(O[0].n.id) ? no(O[0].n, `${this.nm(O[0].n)} est éteint.`) : no(O[0].n, `L'interface ${O[0].f.name || ''} de ${this.nm(O[0].n)} est éteinte.`.replace('  ', ' '), { t: `Allumer ${O[0].f.name || 'l\'interface'}`, run: () => { delete O[0].f.off } })
-      if (pick.vr) say(pick === O[0] ? `${this.nm(pick.n)} répond à ${gwS} (${VR_NAME[pick.vr]}, priorité ${prioOf(pick.f)}).` : `${this.nm(O[0].n)} ne répond plus : ${this.nm(pick.n)} prend le relais à l'adresse ${gwS} (${VR_NAME[pick.vr]}).`)
+      if (pick.vr) say(pick === O[0] ? `${this.nm(pick.n)} répond à ${gwS} (${VR_NAME[pick.vr]}, priorité ${this.level(pick.n, pick.f)}).` : `${this.nm(O[0].n)} ne répond plus : ${this.nm(pick.n)} prend le relais à l'adresse ${gwS} (${VR_NAME[pick.vr]}).`)
+      if (pick.vr) { const was = rival(g, pick.n, pick.f, this.off); if (was) say(`${this.nm(was.n)} a perdu son lien ${was.f.vtrk} : sa priorité est tombée à ${this.level(was.n, was.f)}, il a passé la main.`) }
       if (passed.has(pick.n)) return no(at, `Le paquet tourne en rond entre ${this.nm(at)} et ${this.nm(pick.n)}.`, need || (ib ? this.routeFix(pick.n, ib.ip, ib.bits) : undefined))
       const e = leg(at, pick.n, v, w.f, pick.f)
       if (e) return e
@@ -321,8 +329,8 @@ export class Sim {
     return o
   }
   /** qui perd quoi quand on coupe : comparé au même schéma, tout allumé */
-  static impact(g: Graph, off: Set<string>) {
-    const known = new Set(Sim.targets(g)), T = g.nodes.filter((n) => n.id && (isHost(n) ? known.has(n) || g.linksOf(n).length : isOutside(n))), on = new Sim(g), cut = new Sim(g, off), hosts = T.filter((n) => !isOutside(n))
+  static impact(g: Graph, off: Set<string>, watch?: Map<Iface, string>) {
+    const known = new Set(Sim.targets(g)), T = g.nodes.filter((n) => n.id && (isHost(n) ? known.has(n) || g.linksOf(n).length : isOutside(n))), on = new Sim(g), cut = new Sim(g, off, watch), hosts = T.filter((n) => !isOutside(n))
     // machine sans adresse connue (DHCP, schéma pas fini) : on regarde si un câble y mène encore
     const near = [new Set<string>(), off].map((o) => Sim.wired(g, o)), byCable = (a: InkEl, b: InkEl): 0 | 1 | 2 => (near[0].get(a) !== near[0].get(b) ? 0 : !off.has(b.id!) && near[1].get(a) === near[1].get(b) ? 1 : 2)
     const hit: { n: InkEl; lost: InkEl[]; all: boolean }[] = [], fam = Sim.family(g, T, off), done = new Map<string, 0 | 1 | 2>()

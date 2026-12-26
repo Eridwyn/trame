@@ -5,14 +5,14 @@
 import { isConn, isHost, isRouter, isStamp, isSwitch, lookFull, type Iface, type InkEl, type Layer, type Look } from '../net/types'
 import { Graph, portLabel, vlanNum } from '../net/graph'
 import { ICON, ZONE_COLORS, isBlankNet, settleZones, zoneLabel, zoneText } from '../net/look'
-import { applyPlaces, tidy } from '../net/tidy'
+import { applyPlaces, spaced, tidy, type Places } from '../net/tidy'
 import { connect, fixAll, issuesOf, type Issue } from '../net/issues'
 import { followDns, gatewayOf, isDns, newAddress, portFor } from '../net/fix'
 import { stampLabel, endLabel } from '../net/label'
 import { ipNum, netOf } from '../net/ip'
 import { restyle } from '../net/style'
 import { svgi, type Engine, type Mode } from './moteur'
-import { Ride, riders } from './suivre'
+import { Along, Ride, riders } from './suivre'
 import { Panneau } from './panneau'
 import { Scene } from './scene'
 import { Clavier } from './clavier'
@@ -324,22 +324,23 @@ export class Atelier {
     if (k) this.E.toast(k > 1 ? `${k} équipements épinglés sont restés en place.` : 'Un équipement épinglé est resté en place.')
   }
   /** déplace doucement chacun vers sa place */
-  go(fresh?: Set<string>, view = false, now = false) {
+  go(fresh?: Set<string>, view = false, now = false, at?: Places) {
     const { E } = this, D = this.doc
     this.settle()
     if (!E.NL) return
-    const N = D.els.filter((n) => isStamp(n) && n.ns && n.id), from = N.map((n) => [n.x!, n.y!]), all = view || this.sheetSeen(), ride = new Ride(E)
+    const N = D.els.filter((n) => isStamp(n) && n.ns && n.id), from = N.map((n) => [n.x!, n.y!]), all = view || this.sheetSeen()
     // rangement décoché : écrire au clavier ne place que les nouveaux venus
     const hold = fresh && !this.look.auto && N.some((n) => !fresh.has(n.id!)) ? N.filter((n) => !fresh.has(n.id!) && !n.pin) : []
     for (const n of hold) n.pin = 1
-    const P = tidy(D, E.kname, E.meas, fresh)
+    const P = at || tidy(D, E.kname, E.meas, fresh)
     for (const n of hold) delete n.pin
     const shoved = applyPlaces(D, E.kname, P, E.meas)
     const to = N.map((n) => [n.x!, n.y!])
     // rien n'a bougé, mais une zone neuve peut dépasser de la feuille
     const over = D.els.some((z) => z.t === 'rect' && z.ns && Math.max(z.x1!, z.x2!) > D.W!)
     if (!shoved && to.every((p, i) => Math.abs(p[0] - from[i][0]) < 1 && Math.abs(p[1] - from[i][1]) < 1)) { N.forEach((n, i) => { [n.x, n.y] = from[i] }); if (over) { E.growToFit(); E.touch() } if (all) E.fit(); if (over) E.render(); return }
-    const put = (k: number) => { N.forEach((n, i) => { n.x = from[i][0] + (to[i][0] - from[i][0]) * k; n.y = from[i][1] + (to[i][1] - from[i][1]) * k; E.inval(n) }); ride.ride() }
+    const along = new Along(E, N, from, to, fresh)
+    const put = (k: number) => { N.forEach((n, i) => { n.x = from[i][0] + (to[i][0] - from[i][0]) * k; n.y = from[i][1] + (to[i][1] - from[i][1]) * k; E.inval(n) }); along.at(k) }
     const end = () => { this.anim = null; put(1); E.growToFit(); E.touch(); if (all) E.fit(); E.render() }
     if (now || matchMedia('(prefers-reduced-motion:reduce)').matches || N.length > 150) { end(); return }
     let raf = 0, t0 = 0
@@ -372,8 +373,18 @@ export class Atelier {
       for (const n of D.els) if (isStamp(n) && still(n)) { n.pin = 1; k++ }
       restyle(D); this.E.relay(); settleZones(D, true)
     }, { tidy: false })
-    if (D.img) { this.E.render(); this.E.fit() } else this.go(undefined, true)
-    this.E.toast(k ? 'Nouveau style, sans déplacer ce qui est posé sur le dessin. Annuler (Ctrl+Z) rend l\'ancien.' : 'Nouveau style. Annuler (Ctrl+Z) rend l\'ancien.')
+    const kept = !D.img && !k && this.keepLayout()
+    if (D.img) { this.E.render(); this.E.fit() } else if (!kept) this.go(undefined, true)
+    this.E.toast(kept ? 'Nouveau style, avec ta disposition. « Ranger » la refait. Annuler (Ctrl+Z) rend l\'ancien.' : k ? 'Nouveau style, sans déplacer ce qui est posé sur le dessin. Annuler (Ctrl+Z) rend l\'ancien.' : 'Nouveau style. Annuler (Ctrl+Z) rend l\'ancien.')
+  }
+  /** l'ancienne disposition se garde si les cartes, plus larges que les icônes, y tiennent sans se gêner */
+  private keepLayout(): boolean {
+    const { E } = this, D = this.doc, P = spaced(D, E.kname, E.meas)
+    if (!P) return false
+    // la suite aussi se fait à la main : un ajout ne doit pas tout redistribuer
+    this.doc.lk2 = { ...this.doc.lk2, auto: false }
+    this.go(undefined, true, false, P)
+    return true
   }
   sample() { this.keys.apply(SAMPLE); this.E.toast('Un petit bureau, à adapter.') }
 
@@ -463,7 +474,7 @@ export class Atelier {
     delete m.p.note; delete m.pin; delete m.g; delete m.nl
     const g = this.graph(), host = isHost(n), sw = g.linksOf(n).map((l) => ({ o: g.other(l, n), cb: l.c.cb })).find((x) => isSwitch(x.o))
     // la copie garde ses cartes, ses ports et leurs réglages ; jamais les adresses, qui seraient en double
-    m.ifs = (n.ifs || []).filter((f) => host || f.name).map((f) => { const q = { ...f, id: 'if' + Math.random().toString(36).slice(2, 10) }; for (const k of ['ip', 'mask', 'mac', 'vr', 'vip', 'vgrp', 'vprio', 'desc', 'off', 'lag'] as const) delete q[k]; return q })
+    m.ifs = (n.ifs || []).filter((f) => host || f.name).map((f) => { const q = { ...f, id: 'if' + Math.random().toString(36).slice(2, 10) }; for (const k of ['ip', 'mask', 'mac', 'vr', 'vip', 'vgrp', 'vprio', 'vtrk', 'vdec', 'desc', 'off', 'lag'] as const) delete q[k]; return q })
     if (!m.ifs.length) delete m.ifs
     if (!host) { delete m.routes; delete m.p.gw }
     m.x = n.x! + (E.bbox(n).X - E.bbox(n).x) + 16 * u

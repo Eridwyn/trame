@@ -1,7 +1,7 @@
 /** Corrections proposées : chacune dit ce qu'elle va écrire, puis le fait sur le schéma. */
-import { isHost, isRouter, isSwitch, isVirtual, type Iface, type InkEl } from './types'
+import { isHost, isRouter, isSwitch, isVirtual, type Iface, type InkDoc, type InkEl } from './types'
 import { ipNum, ipStr, bcOf, netOf, maskBits } from './ip'
-import type { Graph, Link } from './graph'
+import { carriesData, Graph, portLabel, type Link } from './graph'
 import { newIfaceId } from './migrate'
 import { allVlans, nativeOf, vlanList, vlanText } from './extra'
 
@@ -21,6 +21,18 @@ export function freeIp(g: Graph, z?: InkEl, but?: InkEl, f?: Iface): { ip: strin
   for (const from of n.bits <= 24 ? [a + 11, a + 1] : [a + 1]) for (let i = from; i < end; i++) if (!u.has(i)) return { ip: ipStr(i), mask: '/' + n.bits }
   return null
 }
+/** adresse libre pour un routeur : près de la fin du réseau, à côté de la passerelle */
+export function freeHigh(g: Graph, f: Iface): string {
+  const a = ipNum(f.ip), bits = maskBits(f.mask) ?? 24
+  if (a == null || bits > 30 || bits < 8) return ''
+  const u = usedIps(g), end = bcOf(a, bits), low = Math.max(netOf(a, bits), end - 4096)
+  // .254 est la passerelle : les routeurs qui la partagent prennent .252 et .253
+  for (const i of [end - 3, end - 2, end - 1]) if (i > low && !u.has(i)) return ipStr(i)
+  for (let i = end - 4; i > low; i--) if (!u.has(i)) return ipStr(i)
+  return ''
+}
+/** l'adresse propre d'un routeur qui en partage une autre : la prendre comme passerelle casserait le secours */
+export const ownOfPair = (g: Graph, w: string) => { const a = ipNum(w); return a != null && g.nodes.some((r) => isRouter(r) && (r.ifs || []).some((f) => f.vr && !!f.vip && ipNum(f.ip) === a && ipNum(f.vip) !== a)) }
 /** hors de toute zone : le réseau que la machine a déjà */
 function ownNet(f?: Iface) {
   const a = ipNum(f?.ip), bits = maskBits(f?.mask)
@@ -47,7 +59,7 @@ export function newAddress(g: Graph, n: InkEl, z = g.zone(n), f?: Iface): boolea
   const v = g.zoneVlan(z)
   if (t.vlan && v) t.vlan = v
   const w = gatewayOf(g, z)
-  if (w) n.p = { ...n.p, gw: w }
+  if (w && !ownOfPair(g, w)) n.p = { ...n.p, gw: w }
   return true
 }
 /** une adresse change : ceux qui l'avaient pour serveur DNS suivent, sauf si un autre équipement la porte encore */
@@ -71,7 +83,7 @@ export function fixGateway(g: Graph, n: InkEl): Fix | undefined {
   // la passerelle d'un routeur mène vers l'opérateur ou un autre site : le réseau où on l'a posé n'en dit rien
   if (isRouter(n)) return undefined
   const w = gatewayOf(g, g.zone(n)) || sameNetGateway(g, n)
-  return w && w !== n.p?.gw ? { t: `Mettre la passerelle ${w}`, lone: true, run: () => { n.p = { ...n.p, gw: w } } } : undefined
+  return w && w !== n.p?.gw && !ownOfPair(g, w) ? { t: `Mettre la passerelle ${w}`, lone: true, run: () => { n.p = { ...n.p, gw: w } } } : undefined
 }
 /** hors de toute zone : le routeur qui a une adresse dans le même réseau */
 export function sameNetGateway(g: Graph, n: InkEl) {
@@ -166,6 +178,16 @@ export function portFor(g: Graph, n: InkEl, o: InkEl, trunk: boolean): Iface | u
   else { const v = g.zoneVlan(g.zone(o)) || (o.ifs || []).map((x) => (x.trunk ? '' : String(x.vlan || '').replace(/\D/g, ''))).find(Boolean); if (v && !up) f.vlan = v }
   n.ifs = [...(n.ifs || []), f]
   return f
+}
+/** câbles qui arrivent sur ce switch sans dire sur quel port (anciens schémas) */
+export const unnamed = (g: Graph, n: InkEl): Link[] => g.linksOf(n).filter((l) => carriesData(l) && !portLabel(l, l.a === n ? 'a' : 'b'))
+/** un port libre pour chacun d'eux */
+export function namePorts(doc: InkDoc, kind: (k?: string) => string, n: InkEl): void {
+  for (const c of unnamed(new Graph(doc, kind), n).map((l) => l.c)) {
+    const g = new Graph(doc, kind), l = g.links.find((x) => x.c === c)!, f = portFor(g, n, g.other(l, n), l.trunk)
+    if (!f) continue
+    if (l.a === n) { c.i1 = f.id; c.l1 = f.name } else { c.i2 = f.id; c.l2 = f.name }
+  }
 }
 /** type de câble le plus probable entre deux équipements */
 export function cableFor(a: InkEl, b: InkEl): string {

@@ -11,6 +11,7 @@
  *
  * La migration est faite à l'ouverture du dessin, en mémoire : le fichier n'est réécrit que si on enregistre.
  */
+import { bareIp, bareIps } from './ip'
 import { isConn, isStamp, type Iface, type InkDoc, type InkEl, type LegacyProps, type EquipProps } from './types'
 
 export const NET_VERSION = 1
@@ -150,7 +151,12 @@ function tidyUp(doc: InkDoc) {
       used.add(id)
       e.id = id
     }
+    // un masque écrit là où seule l'adresse compte
+    if (isStamp(e) && e.p?.gw) e.p.gw = bareIp(e.p.gw)
+    if (isStamp(e)) for (const r of e.routes || []) if (r.via) r.via = bareIp(r.via)
     if (isStamp(e)) for (const f of e.ifs || []) {
+      if (f.vip) f.vip = bareIp(f.vip)
+      if (f.dns) f.dns = bareIps(f.dns)
       const m = /^\s*((?:\d{1,3}\.){3}\d{1,3})\s*(\/\d{1,2})\s*$/.exec(f.ip || '')
       if (m) { f.ip = m[1]; f.mask ||= m[2] } else if (/^\s*dhcp\s*$/i.test(f.ip || '')) { delete f.ip; f.dhcp = '1' }
     }

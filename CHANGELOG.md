@@ -2,6 +2,28 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.19
+
+### En bref
+
+- **Le DNS se voit tout de suite** sur une machine ou un routeur à plusieurs cartes : il est sous la passerelle, plus derrière « … ».
+- **« Ranger » comprend deux réseaux** : quand les mêmes machines ont une carte sur chacun de deux switchs, il met un switch de chaque côté, ces machines au milieu, et plus aucun câble ne se croise.
+- **Tes cadres et tes textes suivent** : un cadre dessiné à la main entoure toujours les mêmes machines après un rangement, et un texte libre garde sa place autour du schéma.
+- **Un ancien schéma garde sa disposition** en passant au nouveau style, au lieu d'être tout redistribué.
+- **Le secours entre deux routeurs joue aussi quand un lien tombe** : R1 suit son lien vers Internet et passe la main à R2 s'il est coupé. « Et si je coupe ? » en tient compte, et dit pourquoi quand le secours ne joue pas.
+- **Les câbles partent du bon côté** entre des équipements posés à la main.
+
+### Détails
+
+- Une machine à plusieurs cartes sans nom montre chaque adresse au bout de son câble.
+- Un switch dont des câbles n'ont pas de port propose de les numéroter d'un clic.
+- « Ranger au fur et à mesure » se décoche quand un ancien schéma garde sa disposition. « Ranger » reste là pour la refaire.
+- Le lien suivi se choisit dans les réglages de l'interface, ou s'écrit au clavier (« hsrp 192.168.10.254 prio 110 suivi Gi0/0 »). Il est dans la configuration Cisco, en HSRP comme en VRRP, et se relit quand tu la colles. « Vérifier » signale une priorité qui ne baisse pas assez.
+- Une adresse partagée, une passerelle ou un DNS écrit avec son masque (« 192.168.100.254/24 ») est compris, aussi dans un schéma déjà enregistré. Avant, il était ignoré sans rien dire.
+- Trame ne propose plus l'adresse propre d'un routeur comme passerelle quand il en partage une avec un autre. Si un routeur porte lui-même l'adresse partagée, un bouton lui en donne une autre.
+- Une adresse partagée, une priorité, un groupe ou un VLAN qui ne se lit pas est signalé dans « Vérifier ».
+- L'aide montre l'outil schéma tel qu'il est, avec des films et des images refaits.
+
 ## 0.3.18
 
 ### En bref

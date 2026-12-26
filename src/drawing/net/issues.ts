@@ -8,8 +8,9 @@ import { isAggregate, isHost, isOutside, isRouter, isSwitch, isVirtual, type Ifa
 import { ipNum, ipStr, bcOf, maskBits, netOf } from './ip'
 import { checkDoc, isPrivate, type Finding } from './check'
 import { Graph, carriesData, says, vlanNum, type Link } from './graph'
-import { cableFor, fixAddress, fixGateway, fixMask, fixNative, fixTrunk, followDns, freePort, gatewayOf, isDns, meantFor, portFor, renumber, sameNetGateway, setNative, subbed, toL3, type Fix } from './fix'
+import { cableFor, fixAddress, fixGateway, fixMask, fixNative, fixTrunk, followDns, freeHigh, freePort, ownOfPair, gatewayOf, isDns, meantFor, portFor, renumber, sameNetGateway, setNative, subbed, toL3, type Fix } from './fix'
 import { VR_NAME, allVlans, groupOf, nativeOf, routesOf, vipsOf, vlanList, vlanText } from './extra'
+import { setTrack, trackable } from './relais'
 import { newIfaceId } from './migrate'
 import { Sim } from './sim'
 
@@ -33,8 +34,13 @@ const WHY: Record<string, string> = {
   'net-twice': 'Un routeur a une seule interface par réseau, sinon il ne sait pas par où sortir.',
   'vip-alone': 'Chaque routeur garde son adresse, et partage en plus celle de secours.',
   'vip-out': 'Les machines du réseau ne pourront pas l\'utiliser comme passerelle.',
-  'vip-used': 'L\'adresse partagée doit être libre : aucun équipement ne la porte.',
+  'vip-used': 'Chaque routeur a son adresse à lui. L\'adresse partagée est en plus, et n\'est à aucun des deux : celui qui répond la prend.',
+  'vip-bad': 'Il faut quatre nombres de 0 à 255. Tant qu\'elle n\'est pas lisible, Trame fait comme si elle n\'existait pas.',
+  'vip-none': 'Écris l\'adresse que les postes auront pour passerelle, la même sur les deux routeurs.',
+  'value-bad': 'Trame ne peut pas en tenir compte.',
   'vip-diff': 'Les deux routeurs doivent partager la même adresse, dans le même groupe.',
+  'track-none': 'Le secours ne verra jamais ce lien tomber.',
+  'track-low': 'Le routeur garde l\'adresse partagée alors que son lien est coupé.',
   'vip-lone': 'Il faut un second routeur dans ce réseau, avec la même adresse partagée, pour prendre le relais.',
   'route-bad': 'Une route s\'écrit avec un réseau (192.168.20.0/24) et l\'adresse du routeur suivant.',
   'route-out': 'Le routeur suivant doit être joignable directement.',
@@ -125,6 +131,18 @@ function backup(g: Graph, sim: Sim, cut: Map<string, unknown>, add: Add, R: InkE
     if (!bad || g.nativeOdd(bad, v) || cut.has(k!)) continue
     add(bad.c, `Le VLAN ${v} n'arrive pas à ${g.name(r)}, le routeur de secours`, `Si ${g.name(R)} tombe, ${g.name(r)} ne pourra pas prendre le relais à l'adresse ${gate.vip}.`, bad.trunk ? fixTrunk(g, bad, v) : undefined)
   }
+}
+/** corrections d'une passerelle de secours */
+function pairFix(g: Graph, x: Finding, nm: (n: InkEl) => string): Fix | undefined {
+  const f = x.f!, o = x.f2
+  if (x.code === 'vip-diff') return o?.vip && ipNum(o.vip) != null ? { t: `Mettre ${VR_NAME[o.vr!]} ${o.vip} groupe ${groupOf(o)}`, run: () => { f.vr = o.vr; f.vip = o.vip; f.vgrp = groupOf(o) } } : undefined
+  if (x.code === 'vip-used') {
+    // l'adresse partagée ne bouge pas : c'est la passerelle des postes
+    const r = x.e2!, vip = ipNum(f.vip), ip = isRouter(r) ? freeHigh(g, o!) : ''
+    return !isRouter(r) ? fixAddress(g, r, o) : ip ? { t: `Donner ${ip} à ${nm(r)}`, run: () => { if (ipNum(o!.ip) === vip) o!.ip = ip } } : undefined
+  }
+  const low = x.code === 'track-low', p = low ? f.vtrk : trackable(g, x.at)[0]
+  return p ? { t: low ? 'Baisser assez la priorité' : `Suivre ${p}`, run: () => setTrack(g, x.at, f, p) } : undefined
 }
 /** un câble simple dont un bout étiquette ses trames : il faut un trunk, un port d'accès ne les prend pas */
 function needsTrunk(g: Graph, l: Link, add: Add) {
@@ -299,7 +317,7 @@ function noExit(g: Graph, r: InkEl, add: Add) {
   else if (one) add(r, `${g.name(r)} n'a pas de passerelle`, `Il est derrière ${g.name(one.u)}, qui mène à Internet : sans passerelle, ses machines ne sortent pas.`, set, true)
 }
 
-const TIPS = ['vip-lone', 'route-absent']
+const TIPS = ['vip-lone', 'vip-none', 'route-absent']
 
 export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k || '?'): Issue[] {
   const g = new Graph(doc, kind), out: Issue[] = [], nm = (n: InkEl) => g.name(n)
@@ -344,7 +362,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
     else if (A.some((a) => netOf(a.ip, net.bits) === netOf(net.net, net.bits)) && !n.p?.gw && gatewayOf(g, z)) add(n, `${nm(n)} n'a pas de passerelle`, 'Il parle à ses voisins, mais ne sort pas de son réseau.', fixGateway(g, n))
     else if (ip && !dup && n.p?.gw && A.some((a) => netOf(a.ip, net.bits) === netOf(net.net, net.bits)) && !has(n, 'gw-bad', 'gw-self', 'gw-out', 'gw-absent')) {
       const w = gatewayOf(g, z), own = ipNum(n.p.gw)
-      if (w && own !== ipNum(w) && !g.nodes.some((r) => (isRouter(r) || r.k === 'server' || r.k === 'vm') && (r.ifs || []).some((f) => ipNum(f.ip) === own || ipNum(f.vip) === own))) add(n, `${nm(n)} : la passerelle n'est pas la bonne`, `${n.p.gw}, alors que le routeur de ce réseau est en ${w}.`, fixGateway(g, n))
+      if (w && !ownOfPair(g, w) && own !== ipNum(w) && !g.nodes.some((r) => (isRouter(r) || r.k === 'server' || r.k === 'vm') && (r.ifs || []).some((f) => ipNum(f.ip) === own || ipNum(f.vip) === own))) add(n, `${nm(n)} : la passerelle n'est pas la bonne`, `${n.p.gw}, alors que le routeur de ce réseau est en ${w}.`, fixGateway(g, n))
     }
   }
 
@@ -450,7 +468,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
     if (f.code === 'mac-dup') return `${nm(n)} et ${nm(o!)} ont la même adresse MAC`
     if (f.code === 'name-dup') return `Deux équipements s'appellent ${nm(n)}`
     if (f.code === 'ip-zone') return `${nm(n)} n'est pas dans le bon réseau`
-    return f.code === 'net-diff' || f.code === 'mask-diff' ? f.msg : `${nm(n)} : ${f.msg.charAt(0).toLowerCase() + f.msg.slice(1)}`.replace(/ : ip /, ' : IP ').replace(/ : vLAN /, ' : VLAN ')
+    return f.code === 'net-diff' || f.code === 'mask-diff' ? f.msg : `${nm(n)} : ${/^\S*\d/.test(f.msg) ? f.msg : f.msg.charAt(0).toLowerCase() + f.msg.slice(1)}`.replace(/ : ip /, ' : IP ').replace(/ : vLAN /, ' : VLAN ')
   }
   function fixOf(f: Finding): Fix | undefined {
     const n = f.at
@@ -462,7 +480,7 @@ export function issuesOf(doc: InkDoc, kind: (k?: string) => string = (k) => k ||
       case 'ip-name': { const [a, m] = f.f!.name!.trim().split('/'); return { t: 'La mettre dans l\'adresse', run: () => { f.f!.ip = a; if (m && maskBits(m) != null) f.f!.mask = '/' + maskBits(m); delete f.f!.name } } }
       case 'vlan-zone': return f.z?.vlan && f.f ? { t: `Mettre le VLAN ${f.z.vlan}`, run: () => { f.f!.vlan = f.z!.vlan } } : undefined
       case 'name-dup': return { t: 'Renommer le second', run: () => { const all = new Set(g.nodes.map((m) => nm(m).toLowerCase())), b = nm(n); let i = 2; while (all.has((b + '-' + i).toLowerCase())) i++; n.p = { ...n.p, name: b + '-' + i } } }
-      case 'vip-diff': return f.f2?.vip && ipNum(f.f2.vip) != null ? { t: `Mettre ${VR_NAME[f.f2.vr!]} ${f.f2.vip} groupe ${groupOf(f.f2)}`, run: () => { f.f!.vr = f.f2!.vr; f.f!.vip = f.f2!.vip; f.f!.vgrp = groupOf(f.f2!) } } : undefined
+      case 'vip-diff': case 'vip-used': case 'track-none': case 'track-low': return pairFix(g, f, nm)
       case 'trunk-one': return { t: 'Passer les deux bouts en trunk', run: () => { const l = g.links.find((x) => x.c === n); if (l) setTrunk(g, l, l.fa?.trunk || l.fb?.trunk || 'tous') } }
     }
     return undefined
