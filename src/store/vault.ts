@@ -7,8 +7,8 @@
  *    reste lisible et sera chiffré à l'ouverture suivante. Rien n'est réécrit avant d'être chiffré.
  *  - Changer de mot de passe ne rechiffre rien (seule la clé maître est ré-enveloppée).
  *  - PIN : 5 essais faux et il est effacé ; il faut alors le mot de passe.
- *  - Empreinte / passkey : la clé maître n'est ouverte qu'avec le secret PRF de la passkey (vérification
- *    de l'utilisateur exigée par l'appareil) ; propre à cet appareil, jamais synchronisée.
+ *  - Empreinte / passkey : la clé maître n'est ouverte qu'avec le secret de la passkey (vérification de
+ *    l'utilisateur exigée) ; sans l'extension PRF, il faut EN PLUS une clé non exportable de ce navigateur ; propre à cet appareil, jamais synchronisée.
  *  - Ajouter un moyen d'ouverture (nouvelle clé de secours, PIN, passkey) exige le mot de passe, retapé
  *    juste avant (audit 0.3.0) : une session laissée ouverte ne suffit pas à se fabriquer un double des clés.
  */
@@ -16,7 +16,7 @@ import * as db from './db'
 import * as K from '../crypto/keys'
 import { buf, fromB64, fromUtf8, random, toB64, utf8 } from '../crypto/bytes'
 import * as envelope from '../crypto/envelope'
-import { bioKey } from '../crypto/bio'
+import { bioKey, type BioHow } from '../crypto/bio'
 
 export const PIN_TRIES = 5
 /** Durée pendant laquelle le mot de passe retapé autorise UN ajout de moyen d'ouverture. */
@@ -38,12 +38,34 @@ export type PinResult = 'ok' | 'bad' | 'blocked'
 export interface BioRecord {
   /** identifiant de la passkey (base64) */
   cred: string
-  /** sel donné à l'extension PRF (base64) */
+  /** sel (base64) : donné à l'extension PRF, et à la dérivation de la clé d'enveloppe */
   salt: string
-  /** clé maître enveloppée par la clé dérivée du secret PRF */
+  /** clé maître enveloppée par la clé dérivée du secret (vide si devW : l'enveloppe est dedans) */
   w: K.Wrapped
+  /** absent (anciennes fiches) : « prf » */
+  how?: BioHow
+  /** où se trouve la passkey, dit par le navigateur à la création : à redonner à chaque lecture */
+  transports?: string[]
+  /** « handle » seulement : clé de ce navigateur, non exportable, et l'enveloppe `w` rechiffrée avec */
+  dev?: CryptoKey
+  devW?: K.Wrapped
   label: string
   created: number
+}
+
+const NO_WRAP: K.Wrapped = { iv: '', ct: '' }
+
+/** Rechiffre une enveloppe avec une clé neuve, propre à ce navigateur et non exportable. */
+async function sealDevice(inner: K.Wrapped): Promise<{ dev: CryptoKey; devW: K.Wrapped }> {
+  const dev = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const iv = random(12)
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: buf(iv) }, dev, buf(utf8.encode(JSON.stringify(inner))))
+  return { dev, devW: { iv: toB64(iv), ct: toB64(new Uint8Array(ct)) } }
+}
+
+async function openDevice(dev: CryptoKey, w: K.Wrapped): Promise<K.Wrapped> {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf(fromB64(w.iv)) }, dev, buf(fromB64(w.ct)))
+  return JSON.parse(fromUtf8(new Uint8Array(pt)))
 }
 
 /** Ouvre la clé maître d'un AUTRE coffre (sauvegarde venue d'ailleurs) avec son mot de passe ou sa clé de secours. */
@@ -394,12 +416,7 @@ export class Vault {
     const inner = await K.wrap(await K.passwordKey(pin, kdf), this.master, this.aad('pin'))
     const rec: PinRecord = { kdf, w: inner, tries: 0 }
     try {
-      const dev = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
-      const iv = random(12)
-      const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: buf(iv) }, dev, buf(utf8.encode(JSON.stringify(inner))))
-      rec.dev = dev
-      rec.devW = { iv: toB64(iv), ct: toB64(new Uint8Array(ct)) }
-      rec.w = { iv: '', ct: '' }
+      Object.assign(rec, await sealDevice(inner), { w: NO_WRAP })
     } catch { /* navigateur sans clé non exportable stockable : PIN seul */ }
     await db.put('meta', rec, 'pin')
   }
@@ -419,8 +436,7 @@ export class Vault {
     let inner = rec.w
     if (rec.dev && rec.devW) {
       try {
-        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: buf(fromB64(rec.devW.iv)) }, rec.dev, buf(fromB64(rec.devW.ct)))
-        inner = JSON.parse(fromUtf8(new Uint8Array(pt)))
+        inner = await openDevice(rec.dev, rec.devW)
       } catch { await this.dropPin(); return 'blocked' }
     }
     const m = /^\d{6}$/.test(pin) ? await K.unwrap(await K.passwordKey(pin, rec.kdf), inner, this.aad('pin')) : null
@@ -443,26 +459,41 @@ export class Vault {
   async bioInfo(): Promise<BioRecord | null> { return (await db.get<BioRecord>('meta', 'bio').catch(() => undefined)) ?? null }
 
   /**
-   * Enregistre le déverrouillage par passkey : `secret` = sortie PRF de la passkey pour `salt`.
+   * Enregistre le déverrouillage par passkey : `secret` = ce que rend la passkey (voir crypto/bio).
+   * Avec « handle », la clé de ce navigateur est obligatoire : s'il ne sait pas la garder, l'erreur remonte.
    * Exige confirmPassword juste avant.
    */
-  async setBio(cred: string, salt: string, secret: Uint8Array, label: string) {
+  async setBio(cred: string, salt: string, secret: Uint8Array, label: string, opts: { how?: BioHow; transports?: string[] } = {}) {
     this.assertWritable()
     if (!this.header || !this.master) throw new db.LockedError()
     if (secret.length < 32) throw new Error('secret trop court')
     this.takeReauth()
     const w = await K.wrap(await bioKey(secret, salt), this.master, this.aad('bio'))
-    await db.put('meta', { cred, salt, w, label, created: Date.now() } satisfies BioRecord, 'bio')
+    const rec: BioRecord = { cred, salt, w, label, created: Date.now(), how: opts.how ?? 'prf' }
+    if (opts.transports?.length) rec.transports = opts.transports
+    if (rec.how === 'handle') Object.assign(rec, await sealDevice(w), { w: NO_WRAP })
+    await db.put('meta', rec, 'bio')
+  }
+
+  /** Clé maître ouverte par le secret de la passkey, ou null. */
+  private async bioMaster(rec: BioRecord, secret: Uint8Array): Promise<Uint8Array | null> {
+    if (secret.length < 32) return null
+    let w = rec.w
+    if (rec.how === 'handle') {
+      if (!rec.dev || !rec.devW) return null
+      try { w = await openDevice(rec.dev, rec.devW) } catch { return null }
+    }
+    return K.unwrap(await bioKey(secret, rec.salt), w, this.aad('bio'))
   }
 
   async removeBio() { this.assertWritable(); await db.del('meta', ['bio']) }
 
-  /** Ouvre le coffre avec la sortie PRF de la passkey ; false si elle ne correspond pas. */
+  /** Ouvre le coffre avec le secret de la passkey ; false si elle ne correspond pas. */
   async unlockBio(secret: Uint8Array): Promise<boolean> {
     if (!this.header) return false
     const rec = await this.bioInfo()
-    if (!rec || secret.length < 32) return false
-    const m = await K.unwrap(await bioKey(secret, rec.salt), rec.w, this.aad('bio'))
+    if (!rec) return false
+    const m = await this.bioMaster(rec, secret)
     if (!m) return false
     // en-tête scellé : la clé ouverte doit être celle de CE coffre (une fiche glissée dans la base ne suffit pas)
     if (this.header.mac && !(await K.headerSealed(this.header, m))) { m.fill(0); return false }
@@ -470,11 +501,11 @@ export class Vault {
     return true
   }
 
-  /** Vérifie, coffre ouvert, qu'une sortie PRF redonne bien la clé maître (sans rien changer). */
+  /** Vérifie, coffre ouvert, que le secret de la passkey redonne bien la clé maître (sans rien changer). */
   async checkBio(secret: Uint8Array): Promise<boolean> {
     const rec = await this.bioInfo()
-    if (!rec || !this.master || secret.length < 32) return false
-    const m = await K.unwrap(await bioKey(secret, rec.salt), rec.w, this.aad('bio'))
+    if (!rec || !this.master) return false
+    const m = await this.bioMaster(rec, secret)
     const same = !!m && m.length === this.master.length && m.every((b, i) => b === this.master![i])
     m?.fill(0)
     return same

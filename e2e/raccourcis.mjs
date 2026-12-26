@@ -25,9 +25,10 @@ const mouseBtn = async (button) => {
   await p.waitForTimeout(400)
 }
 const esc = async () => { for (let i = 0; i < 2; i++) await press([], 'Escape', 'Escape', 27); await p.evaluate(() => document.querySelectorAll('.overlay').forEach((o) => o.remove())) }
-// HTML de la note, sans la barre des blocs de code (langage, Copier) ni leurs couleurs
+// HTML de la note, sans la barre des blocs de code (langage, Copier) ni leurs couleurs, ni les boutons posés par l'affichage (plier un titre)
 const html = () => p.$eval('.ProseMirror', (e) => {
   const c = e.cloneNode(true)
+  c.querySelectorAll('.ProseMirror-widget').forEach((x) => x.remove())
   c.querySelectorAll('.codeblock').forEach((d) => { d.querySelector('.cb-bar')?.remove(); d.replaceWith(...d.childNodes) })
   c.querySelectorAll('pre code').forEach((x) => { x.replaceChildren(x.textContent) })
   return c.innerHTML.replace(/<br[^>]*>/g, '')

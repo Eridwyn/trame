@@ -148,8 +148,8 @@ ip default-gateway 10.0.99.1`
   it('lit un switch et montre les écarts avec le schéma', () => {
     const c = readConf(CONF)!, { d } = make()
     expect(c).toMatchObject({ name: 'SW1', kind: 'switch', gw: '10.0.99.1' })
-    expect(c.ifs.map((f) => f.name)).toEqual(['Gi0/1', 'Vlan99'])
-    expect(diffConf(d, kind, c).lines).toHaveLength(3)
+    expect(c.ifs.map((f) => f.name)).toEqual(['Gi0/1', 'Fa0/3', 'Vlan99'])
+    expect(diffConf(d, kind, c).lines).toHaveLength(4)
     const n = d.els.length, r = applyConf(d, kind, c)
     expect(r.added).toBe(false)
     expect(d.els).toHaveLength(n)

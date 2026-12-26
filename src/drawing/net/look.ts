@@ -5,9 +5,10 @@
  * icône). L'écran (canvas) et l'image enregistrée (SVG) dessinent les mêmes pièces : ils ne peuvent pas diverger.
  * Coordonnées en unités du dessin divisées par `doc.u`.
  */
-import { isStamp, isSwitch, isRouter, lookFull, type InkDoc, type InkEl, type Layer, type Look } from './types'
+import { isStamp, isSwitch, isRouter, lookFull, shownIn, type InkDoc, type InkEl, type Layer, type Look } from './types'
 import { Graph, portLabel, vlanNum, zoneAround, type Link } from './graph'
 import { maskBits, netOf } from './ip'
+import { VR_NAME, dnsList } from './extra'
 
 export type Pt = [number, number]
 export interface Box { x: number; y: number; w: number; h: number }
@@ -68,7 +69,12 @@ export const zoneLabel = (name: string, net: string) => [name.trim(), net.trim()
 
 const short = (m?: string) => { const b = maskBits(m); return b == null ? '' : '/' + b }
 /** lignes « interface, adresse » écrites dans la carte */
-export const addrLines = (n: InkEl): [string, string][] => (n.ifs || []).filter((f) => f.ip).map((f) => [f.name || '', f.ip! + short(f.mask)])
+export const addrLines = (n: InkEl): [string, string][] => (n.ifs || []).flatMap((f) => [
+  ...(f.ip || f.dhcp ? [[f.name || '', f.ip ? f.ip + short(f.mask) + (f.dhcp ? ' (DHCP)' : '') : 'DHCP'] as [string, string]] : []),
+  ...(f.vr && f.vip ? [[VR_NAME[f.vr] || 'Secours', f.vip] as [string, string]] : []),
+])
+/** nom du port écrit sur le câble, et s'il est éteint */
+const portTag = (l: Link, end: 'a' | 'b') => { const s = portLabel(l, end); return (end === 'a' ? l.fa : l.fb)?.off ? (s + ' éteint').trim() : s }
 const wide = (n: InkEl) => isSwitch(n) || isRouter(n)
 const isRow = (n: InkEl) => wide(n) || addrLines(n).length > 1
 /** renseignements cochés « à montrer » en plus du nom et de l'adresse */
@@ -78,8 +84,11 @@ function extras(n: InkEl): string[] {
   if (pv.includes('role') && p.role) o.push(p.role)
   if (pv.includes('os') && p.os) o.push(p.os)
   if (pv.includes('note') && p.note) o.push(p.note)
+  if (pv.includes('dns')) { const d = [...new Set((n.ifs || []).flatMap((f) => dnsList(f.dns)))]; if (d.length) o.push('DNS ' + d.join(', ')) }
+  if (pv.includes('routes')) for (const r of n.routes || []) o.push(`${r.net} via ${r.via}`)
+  for (const s of n.ssid || []) o.push(`${/^wi-?fi/i.test(s.name) ? '' : 'Wi-Fi '}${s.name}${s.vlan ? ', VLAN ' + s.vlan : ''}`)
   if (pv.includes('mac')) for (const f of n.ifs || []) if (f.mac) o.push('MAC ' + f.mac)
-  return o.map((s) => (s.length > 34 ? s.slice(0, 33) + '…' : s))
+  return o.map((s) => { const L = [...s]; return L.length > 34 ? L.slice(0, 33).join('') + '…' : s })
 }
 
 export interface CardText { row: boolean; name: string; ad: [string, string][]; ex: string[] }
@@ -105,6 +114,9 @@ export function cardSize(g: Graph, n: InkEl, look: { ip: boolean }, me: Measure,
 /** taille de l'icône d'un équipement au nouveau style */
 export const ICON = 40
 
+/** place qu'il faut au nom et au réseau d'une zone pour tenir côte à côte */
+export const zoneMinW = (t: { name: string; net: string }, me: Measure) => me(t.name, 13, 700) + (t.net ? me(t.net, 13, 500) + 12 : 0) + 34
+
 export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer = 'all', me: Measure = roughMeasure, hidden: (e: InkEl) => boolean = () => false): Layout {
   const g = new Graph(doc, kind), u = doc.u || 1, look = { ...lookFull(doc), ...LAYERS[layer], layer }
   const l3 = layer === 'ip'
@@ -120,17 +132,23 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
   const kids = (z: InkEl) => zones.filter((q) => q !== z && q.zn === z.id)
   const zt = new Map(zones.map((z) => [z.id!, zoneText(z)]))
   const zbox = (z: InkEl, low: boolean, deep = 0): Box => {
-    const t = zt.get(z.id!)!, minW = me(t.name, 13, 700) + (t.net ? me(t.net, 13, 500) + 12 : 0) + 34
+    const minW = zoneMinW(zt.get(z.id!)!, me)
     const M: Box[] = NN.filter((n) => n.zn === z.id).map((n) => B.get(n.id!)!)
     if (deep < 4) for (const k of kids(z)) M.push(zbox(k, false, deep + 1))
-    if (!M.length) return { x: Math.min(z.x1!, z.x2!) / u, y: Math.min(z.y1!, z.y2!) / u, w: Math.abs(z.x2! - z.x1!) / u, h: Math.abs(z.y2! - z.y1!) / u }
+    if (!M.length) return { x: Math.min(z.x1!, z.x2!) / u, y: Math.min(z.y1!, z.y2!) / u, w: Math.max(Math.abs(z.x2! - z.x1!) / u, Math.ceil(minW)), h: Math.abs(z.y2! - z.y1!) / u }
     const x = Math.min(...M.map((b) => b.x)) - 16, y = Math.min(...M.map((b) => b.y)) - (low ? 18 : 42)
     return { x, y, w: Math.max(Math.max(...M.map((b) => b.x + b.w)) + 16 - x, minW), h: Math.max(...M.map((b) => b.y + b.h)) + (low ? 42 : 18) - y }
   }
   // câbles à tracer
   const raw: Omit<Edge, 'P' | 'sa' | 'sb'>[] = []
   if (l3) {
-    for (const l of g.links) if (l.c.ns && !hidden(l.c) && B.has(l.a.id!) && B.has(l.b.id!) && !(isSwitch(l.a) || isSwitch(l.b))) raw.push(edge(l))
+    // un switch de niveau 3 relié à un routeur dans un réseau sans cadre : c'est leur câble qui montre le lien
+    const pair = new Set<string>(), nets = zones.flatMap((z) => g.zoneNet(z) || []), both = (l: Link) => {
+      const k = [l.a.id, l.b.id].sort().join('|'), A = g.addrs(l.a), ok = !pair.has(k) && isRouter(l.a) && isRouter(l.b) && g.addrs(l.b).some((b) => A.some((a) => netOf(a.ip, a.bits) === netOf(b.ip, a.bits)) && !nets.some((z) => netOf(z.net, z.bits) === netOf(b.ip, z.bits)))
+      if (ok) pair.add(k)
+      return ok
+    }
+    for (const l of g.links) if (l.c.ns && !hidden(l.c) && B.has(l.a.id!) && B.has(l.b.id!) && (!(isSwitch(l.a) || isSwitch(l.b)) || both(l))) raw.push(edge(l))
     for (const z of zones) {
       const net = g.zoneNet(z)
       if (!net) continue
@@ -143,7 +161,7 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
     }
   } else for (const l of g.links) if (l.c.ns && !hidden(l.c) && B.has(l.a.id!) && B.has(l.b.id!)) raw.push(edge(l))
   function edge(l: Link): Omit<Edge, 'P' | 'sa' | 'sb'> {
-    return { l, id: l.c.id || '', el: l.c, a: B.get(l.a.id!)!, b: B.get(l.b.id!)!, pa: look.port ? portLabel(l, 'a') : '', pb: look.port ? portLabel(l, 'b') : '' }
+    return { l, id: l.c.id || '', el: l.c, a: B.get(l.a.id!)!, b: B.get(l.b.id!)!, pa: look.port ? portTag(l, 'a') : '', pb: look.port ? portTag(l, 'b') : '' }
   }
   const E = routes(raw, boxes, g)
   // le titre d'une zone se met du côté où aucun câble n'entre
@@ -174,6 +192,8 @@ export function layout(doc: InkDoc, kind: (k?: string) => string, layer: Layer =
   }
   return { g, look, B, E, T, Z, legend, legendY, bounds: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } }
 }
+/** couloirs voisins essayés quand celui d'un câble est déjà pris, du plus proche au plus loin */
+const SHIFTS = Array.from({ length: 24 }, (_, i) => (i % 2 ? -1 : 1) * 11 * (1 + (i >> 1)))
 const hull = (P: Pt[]): Box => { const X = P.map((p) => p[0]), Y = P.map((p) => p[1]), x = Math.min(...X), y = Math.min(...Y); return { x, y, w: Math.max(...X) - x, h: Math.max(...Y) - y } }
 
 /** trajets à angle droit : un point de départ par câble, des couloirs séparés, et on contourne les cartes */
@@ -245,7 +265,7 @@ function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]
     if (best!.c) best = around(p, q, v, best!, cost, boxes) // une carte barre la route : on passe à côté
     const taken = (P: Pt[]) => segs.some((s) => Math.abs(s[0][w] - s[1][w]) < 1 && Math.abs(s[0][w] - P[1][w]) < 9
       && Math.max(Math.min(s[0][o], s[1][o]), Math.min(P[1][o], P[2][o])) < Math.min(Math.max(s[0][o], s[1][o]), Math.max(P[1][o], P[2][o])) + 6)
-    if (best!.P.length === 4 && taken(best!.P)) for (const s of [11, -11, 22, -22, 33, -33, 44, -44]) {
+    if (best!.P.length === 4 && taken(best!.P)) for (const s of SHIFTS) {
       const P = best!.P.map((r) => [...r] as Pt)
       P[1][w] += s; P[2][w] += s
       const t = P[1][w]
@@ -279,7 +299,7 @@ function column(c: { w: { ap: number; ai: number; na: number }; sw: NodeBox; id:
     for (const [x, z] of down) n += hit([R[R.length - 1][0], y], [x, y], skip) + hit([x, y], [x, z], skip) + (lane(y, R[R.length - 1][0], x) ? 0.4 : 0)
     if (n < best.c) best = { c: n, R }
   }
-  for (const s of [0, 13, -13, 26, -26, 39, 52]) { const y = p[1] + off + s; if (best.c && y > p[1] + 18 && y < top - 20) test([p, [p[0], y]]) }
+  for (const s of Array.from({ length: 80 }, (_, i) => (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 13)) { const y = p[1] + off + s; if (best.c && y > p[1] + 18 && y < top - 20) test([p, [p[0], y]]) }
   if (best.c >= 1) for (const x of boxes.flatMap(([, b]) => [b.x - 14, b.x + b.w + 14]).sort((a, b) => Math.abs(a - p[0]) + Math.abs(a - X[0]) - Math.abs(b - p[0]) - Math.abs(b - X[0])).slice(0, 24)) for (const y of [26, 39]) if (best.c) test([p, [p[0], p[1] + y], [x, p[1] + y], [x, top - y - 10]])
   const y = best.R[best.R.length - 1][1]
   for (const { e, b, s, x } of W) {
@@ -327,7 +347,7 @@ function tags(E: Edge[], boxes: [string, NodeBox][], Z: ZoneBox[], look: Look, l
     if (best) T.push(best)
   }
   for (const e of E) {
-    const s = layer === 'vlan' && e.l.trunk ? (g.allowed(e.l) ? 'VLAN ' + g.allowed(e.l).split(/[\s,;]+/).join(', ') : 'tous les VLAN') : String(e.el?.lm || '')
+    const s = layer === 'vlan' && e.l.trunk ? (g.allowed(e.l) ? 'VLAN ' + g.allowed(e.l).split(/[\s,;]+/).join(', ') : 'tous les VLAN') + ([e.l.fa, e.l.fb].map((f) => vlanNum(f?.native)).filter((v) => v && v !== '1').slice(0, 1).map((v) => `, natif ${v}`).join('')) : String(e.el?.lm || '')
     if (!s) continue
     // au milieu du plus long tronçon
     let i = e.side === 'b' ? e.P.length - 1 : 1
@@ -350,6 +370,7 @@ const dist = (P: Pt[], i: number) => Math.hypot(P[i][0] - P[i - 1][0], P[i][1] -
 export function cableStyle(g: Graph, e: Edge, look: Look, zones: InkEl[]): { c: string; w: number; d?: number[]; dbl?: boolean; zone?: InkEl } {
   if (!e.el) return { c: e.zc || '#475069', w: 2.6 }
   const cb = e.el.cb || (e.l.trunk ? 'trunk' : 'eth'), s = CABLE_LOOK[cb] || CABLE_LOOK.eth
+  if (g.dead(e.l)) return { c: '#9aa1bb', w: s.w, d: [3, 6] }
   if (look.byV && cb === 'eth' && !e.l.trunk) {
     const hz = [e.l.a, e.l.b].filter((n) => !isSwitch(n) && !isRouter(n)).map((n) => g.zone(n)).find(Boolean)
     const v = [e.l.fa, e.l.fb].map((f) => (f && !f.trunk ? vlanNum(f.vlan) : '')).find(Boolean)
@@ -442,7 +463,8 @@ function head(P: Pt[], c: string): Piece {
   return { k: 'path', d: `M${n1(z[0])} ${n1(z[1])}L${q(0.45)}L${q(-0.45)}Z`, fill: c }
 }
 
-const xe = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&apos;')
+/** sans les caractères qu'une image SVG ne sait pas lire, ni les émojis coupés en deux */
+const xe = (s: string) => s.replace(/(?![\t\n\r])\p{Cc}|[\uFFFE\uFFFF]/gu, ' ').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&apos;')
 const FONT = 'Segoe UI, system-ui, sans-serif'
 /** même rendu en SVG ; chaque équipement est repérable (data-n), pour la fiche au survol dans une page web */
 export function svgOf(G: Group[], icon: (el: InkEl) => string, u = 1): string {
@@ -460,9 +482,11 @@ export function svgOf(G: Group[], icon: (el: InkEl) => string, u = 1): string {
 
 /** fixe les zones et leur contenu : à l'ouverture, et quand un ancien dessin passe au nouveau style */
 export function settleZones(doc: InkDoc, all = false) {
-  const g = new Graph(doc), Z = g.zones.filter((z) => z.ns), ids = new Set(Z.map((z) => z.id))
+  const g = new Graph(doc), show = shownIn(doc), Z = g.zones.filter((z) => z.ns), ids = new Set(Z.map((z) => z.id))
   const inside = (n: InkEl, z?: InkEl) => { if (!z) return false; const x = n.x! + n.s! / 2, y = n.y! + n.s! / 2; return x > Math.min(z.x1!, z.x2!) && x < Math.max(z.x1!, z.x2!) && y > Math.min(z.y1!, z.y2!) && y < Math.max(z.y1!, z.y2!) }
   for (const n of g.nodes) {
+    // masqué : la zone est serrée autour de ce qui se voit, sans lui ; il y est toujours
+    if (!all && n.zn && ids.has(n.zn) && !show(n)) continue
     // rangé dans une zone qui ne l'entoure plus (déplacé par un Trame plus ancien) : on croit ce qu'on voit
     if (!all && n.zn && ids.has(n.zn) && inside(n, g.byId.get(n.zn))) continue
     const z = Z.filter((q) => inside(n, q)).sort((p, q) => Math.abs((p.x2! - p.x1!) * (p.y2! - p.y1!)) - Math.abs((q.x2! - q.x1!) * (q.y2! - q.y1!)))[0]

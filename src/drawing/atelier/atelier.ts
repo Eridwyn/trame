@@ -2,20 +2,21 @@
  * L'écran de l'outil dessin / schéma (0.3.15) : trois modes sur la même feuille (Schéma, Dessin, Vérifier), chacun avec
  * ses seules options. Le moteur (feuille, stylet, annuler, enregistrement) reste dans legacy/dessin.html.
  */
-import { isConn, isHost, isRouter, isStamp, isSwitch, lookFull, type InkEl, type Layer, type Look } from '../net/types'
-import { Graph, portLabel } from '../net/graph'
+import { isConn, isHost, isRouter, isStamp, isSwitch, lookFull, type Iface, type InkEl, type Layer, type Look } from '../net/types'
+import { Graph, portLabel, vlanNum } from '../net/graph'
 import { ICON, ZONE_COLORS, isBlankNet, settleZones, zoneLabel, zoneText } from '../net/look'
 import { applyPlaces, tidy } from '../net/tidy'
 import { connect, fixAll, issuesOf, type Issue } from '../net/issues'
-import { newAddress, portFor } from '../net/fix'
+import { followDns, gatewayOf, isDns, newAddress, portFor } from '../net/fix'
 import { stampLabel, endLabel } from '../net/label'
-import { netOf } from '../net/ip'
+import { ipNum, netOf } from '../net/ip'
 import { restyle } from '../net/style'
 import { svgi, type Engine, type Mode } from './moteur'
 import { Ride, riders } from './suivre'
 import { Panneau } from './panneau'
 import { Scene } from './scene'
 import { Clavier } from './clavier'
+import { NETS } from '../net/exemples'
 import { pasteConf } from './coller'
 import { Dossier } from './dossier'
 
@@ -34,9 +35,23 @@ const COMMON = ['pc', 'laptop', 'server', 'switch', 'router', 'firewall', 'ap', 
 const PREFIX: Record<string, string> = { pc: 'PC-', laptop: 'PORTABLE-', server: 'SRV-', switch: 'SW', l3switch: 'SW', router: 'R', firewall: 'FW', ap: 'AP', nas: 'NAS', globe: 'Internet', cloud: 'Cloud', printer: 'IMP-', dc: 'DC-', user: 'Utilisateur-', users: 'Équipe-' }
 const LAYERS: [Layer, string][] = [['all', 'Tout'], ['cab', 'Câblage'], ['vlan', 'VLAN'], ['ip', 'Adresses IP']]
 const MODE_NAME: Record<Mode, string> = { s: 'Schéma', c: 'Dessin', v: 'Vérifier' }
-const SAMPLE = 'vlan 10 Bureau 192.168.10.0/24\nvlan 30 Serveurs 192.168.30.0/24\n\nR1 Gi0/0 203.0.113.2/30\nR1 Gi0/1.10 192.168.10.254/24\nR1 Gi0/1.30 192.168.30.254/24\n\nInternet > R1 Gi0/0\nR1 Gi0/1 > SW1 trunk 10,30\nPC-01..03 > SW1 vlan 10\nSRV-01 > SW1 vlan 30\nNAS > SW1 vlan 30'
+const SAMPLE = NETS[0].t
 
 type Action = [name: string, words: string, run: () => void, modes: string, sub?: string]
+
+/** l'étiquette d'un bout de câble dit déjà la bonne chose : on ne la réécrit pas (un ancien schéma garde la sienne) */
+const says = (l: string | undefined, f: Iface) => {
+  const w = String(l || '').trim().split(/[\s()|,]+/).filter(Boolean), ips = w.filter((x) => /^\d+\.\d+\.\d+\.\d+/.test(x))
+  return (!f.name || String(l).includes(f.name)) && ips.length > 0 && ips.every((x) => x.split('/')[0] === f.ip) && (!!f.name || !w.some((x) => !ips.includes(x)))
+}
+/** le port du switch où arrive cette machine passe dans le VLAN de sa zone ; `only` : seulement s'il n'en a pas, ou avait celui-là */
+function joinVlan(g: Graph, n: InkEl, z: InkEl, only?: string) {
+  const v = g.zoneVlan(z)
+  if (v) for (const l of g.linksOf(n)) {
+    const o = g.other(l, n), f = g.portOf(l, o), k = n.k === 'ipphone' && f?.voice ? 'voice' : 'vlan'
+    if (isSwitch(o) && f && !f.trunk && !f.ip && (only == null || !f[k] || vlanNum(f[k]) === only)) f[k] = v
+  }
+}
 
 export class Atelier {
   issues: Issue[] = []
@@ -103,8 +118,8 @@ export class Atelier {
     E.bar.addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest('input,select,textarea')) e.preventDefault() })
     on('#inkMode', 'click', (e) => { const m = btn(e)?.dataset.m; if (m) this.setMode(m as Mode) })
     on('#inkTools', 'click', (e) => { const b = btn(e); if (!b) return; if (b.id === 'inkTidy') this.doTidy(); else if (b.dataset.t) { E.setTool(b.dataset.t); this.toSheet() } })
-    on('#inkUndo', 'click', () => { this.settle(); E.undo() })
-    on('#inkRedo', 'click', () => { this.settle(); E.redo() })
+    on('#inkUndo', 'click', () => { this.finish(); E.undo(); this.keys.sync(true) })
+    on('#inkRedo', 'click', () => { this.finish(); E.redo(); this.keys.sync(true) })
     on('#inkChk', 'click', () => E.setTool('chk'))
     on('#inkMore', 'click', () => { const m = this.$('#inkMoreM'), o = m.hidden; this.closeMenus(); if (o) { this.moreMenu(); m.hidden = false } })
     on('#inkMoreM', 'click', (e) => { const i = btn(e)?.dataset.i; if (i == null) return; this.closeMenus(); this.more()[+i][2]() })
@@ -160,9 +175,13 @@ export class Atelier {
   }
   /** arrivée directe depuis la note : « Simuler », « Dossier » */
   start(view: string) { if (view === 'dossier') this.dossier.open(); else if (view === 'way') this.E.setTool('way') }
-  closed() { this.anim = null; this.closeMenus(); this.dossier.close(); this.scene.reset(); for (const d of this.E.ov.querySelectorAll('.inkdlg,.inkcfg')) d.remove() }
+  closed() { this.anim = null; this.panel.drop(); this.keys.close(); this.closeMenus(); this.dossier.close(); this.scene.reset(); for (const d of this.E.ov.querySelectorAll('.inkdlg,.inkcfg')) d.remove() }
   /** avant d'enregistrer : rien ne reste à moitié déplacé */
-  leave() { this.settle(); this.panel.flush() }
+  leave() { this.finish(); this.keys.sync() }
+  /** ce qui est en train d'être tapé ou rangé est terminé */
+  finish() { this.settle(); this.panel.flush(); this.keys.flush(); this.settle() }
+  /** une saisie n'est pas encore enregistrée dans le dessin */
+  typing() { return this.panel.typing || this.keys.typing }
 
   rendered(viewOnly: boolean) {
     this.$('#inkZv').textContent = Math.round(this.E.view.z * 100) + ' %'
@@ -235,6 +254,7 @@ export class Atelier {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const n = this.hits.length || 1; this.hi = (this.hi + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; this.showHits(); return true }
       return false
     }
+    if (this.keys.tab(e)) return true
     if (e.key === 'Escape') { if (!t.closest('.inkdlg') || !this.escape()) t.blur(); return true }
     if (e.key === 'Enter' && t.tagName === 'INPUT' && t.closest('.inkprop')) { t.blur(); return true }
     if (e.key === 'Enter' && t.id === 'inkQ') { this.$('#inkList').querySelector<HTMLButtonElement>('button[data-k]')?.click(); return true }
@@ -258,17 +278,25 @@ export class Atelier {
   }
   errors() { return this.issues.filter((i) => !i.tip).length }
   fix(i: Issue) { this.change(() => i.fix!.run()) }
-  fixEverything() { let n = 0; this.change(() => { n = fixAll(this.doc, this.E.kname) }); this.E.toast(`${n} correction${n > 1 ? 's' : ''} faite${n > 1 ? 's' : ''}. Annuler les retire toutes.`) }
+  fixEverything() {
+    let n = 0
+    this.change(() => { n = fixAll(this.doc, this.E.kname) })
+    const k = issuesOf(this.doc, this.E.kname).filter((i) => i.fix && !i.tip).length
+    this.E.toast(`${n} correction${n > 1 ? 's' : ''} faite${n > 1 ? 's' : ''}${k ? `, ${k} à décider une par une` : ''}. Annuler les retire toutes.`)
+  }
 
   // ------------------------------------------------------------------ modifier
   /** étiquettes d'accord avec les fiches (c'est aussi ce que lit un Trame plus ancien) */
-  relabel() {
-    for (const n of this.doc.els) if (isStamp(n) && (n.p || n.ifs)) { const lb = stampLabel(n.p || {}, n.ifs || [], n.pv || this.E.PDEF); if (lb) n.lb = lb; else delete n.lb; this.E.inval(n) }
+  relabel(before?: string | null) {
+    // un ancien schéma garde ses étiquettes : seul ce qui vient de changer est réécrit
+    const was = !this.fresh && before ? new Map((JSON.parse(before) as { els: InkEl[] }).els.filter((e) => e.id).map((e) => [e.id!, JSON.stringify(e)])) : null
+    const same = (e?: InkEl) => !!e?.id && was!.get(e.id) === JSON.stringify(e, (k, v) => (k[0] === '_' ? undefined : v)), kept = was && new Set(this.doc.els.filter(same).map((e) => e.id))
+    for (const n of this.doc.els) if (isStamp(n) && (n.p || n.ifs) && !kept?.has(n.id)) { const lb = stampLabel(n.p || {}, n.ifs || [], n.pv || this.E.PDEF); if (lb) n.lb = lb; else delete n.lb; this.E.inval(n) }
     const id = new Map(this.doc.els.filter((e) => e.id).map((e) => [e.id!, e]))
-    for (const c of this.doc.els) if (isConn(c)) {
+    for (const c of this.doc.els) if (isConn(c) && !(kept?.has(c.id) && [c.a1, c.a2].every((x) => !x || kept.has(x)))) {
       for (const [a, i, l] of [['a1', 'i1', 'l1'], ['a2', 'i2', 'l2']] as const) {
         const f = c[i] ? id.get(c[a] || '')?.ifs?.find((x) => x.id === c[i]) : undefined
-        if (c[i] && !f) { delete c[i]; delete c[l] } else if (f) { const t = endLabel(f); if (t) c[l] = t; else delete c[l] }
+        if (c[i] && !f) { delete c[i]; delete c[l] } else if (f) { if (!says(c[l], f)) { const t = endLabel(f); if (t) c[l] = t; else delete c[l] } }
       }
       if (!c.ns && (c.l1 || c.l2 || c.lm) && !c.lfs) c.lfs = 13 * this.E.U1()
       this.E.inval(c)
@@ -279,7 +307,7 @@ export class Atelier {
     this.settle()
     const b = this.E.snap(), seen = this.sheetSeen()
     f()
-    this.relabel()
+    this.relabel(b)
     if (this.E.snap() === b) { this.E.render(); return }
     this.key = ''
     this.E.commit(b)
@@ -301,9 +329,16 @@ export class Atelier {
     this.settle()
     if (!E.NL) return
     const N = D.els.filter((n) => isStamp(n) && n.ns && n.id), from = N.map((n) => [n.x!, n.y!]), all = view || this.sheetSeen(), ride = new Ride(E)
-    applyPlaces(D, E.kname, tidy(D, E.kname, E.meas, fresh), E.meas)
+    // rangement décoché : écrire au clavier ne place que les nouveaux venus
+    const hold = fresh && !this.look.auto && N.some((n) => !fresh.has(n.id!)) ? N.filter((n) => !fresh.has(n.id!) && !n.pin) : []
+    for (const n of hold) n.pin = 1
+    const P = tidy(D, E.kname, E.meas, fresh)
+    for (const n of hold) delete n.pin
+    const shoved = applyPlaces(D, E.kname, P, E.meas)
     const to = N.map((n) => [n.x!, n.y!])
-    if (to.every((p, i) => Math.abs(p[0] - from[i][0]) < 1 && Math.abs(p[1] - from[i][1]) < 1)) { N.forEach((n, i) => { [n.x, n.y] = from[i] }); if (all) E.fit(); return }
+    // rien n'a bougé, mais une zone neuve peut dépasser de la feuille
+    const over = D.els.some((z) => z.t === 'rect' && z.ns && Math.max(z.x1!, z.x2!) > D.W!)
+    if (!shoved && to.every((p, i) => Math.abs(p[0] - from[i][0]) < 1 && Math.abs(p[1] - from[i][1]) < 1)) { N.forEach((n, i) => { [n.x, n.y] = from[i] }); if (over) { E.growToFit(); E.touch() } if (all) E.fit(); if (over) E.render(); return }
     const put = (k: number) => { N.forEach((n, i) => { n.x = from[i][0] + (to[i][0] - from[i][0]) * k; n.y = from[i][1] + (to[i][1] - from[i][1]) * k; E.inval(n) }); ride.ride() }
     const end = () => { this.anim = null; put(1); E.growToFit(); E.touch(); if (all) E.fit(); E.render() }
     if (now || matchMedia('(prefers-reduced-motion:reduce)').matches || N.length > 150) { end(); return }
@@ -321,6 +356,8 @@ export class Atelier {
     raf = requestAnimationFrame(step)
   }
   /** fin immédiate d'un rangement en cours */
+  /** le schéma est en train de se ranger à l'écran */
+  get tidying() { return !!this.anim }
   settle() { const a = this.anim; this.anim = null; a?.stop(true) }
   private sheetSeen() {
     const [w, h] = this.E.size, [x, y] = this.E.toScr(0, 0), [X, Y] = this.E.toScr(this.doc.W, this.doc.H)
@@ -328,9 +365,15 @@ export class Atelier {
   }
 
   toNewLook() {
-    this.change(() => { restyle(this.doc); this.E.relay(); settleZones(this.doc, true) }, { tidy: false })
-    this.go(undefined, true)
-    this.E.toast('Nouveau style. Annuler (Ctrl+Z) rend l\'ancien.')
+    const D = this.doc, still = (n: InkEl) => !!D.img || (!!n.g && D.els.some((e) => e.g === n.g && !isStamp(e) && !isConn(e)))
+    let k = 0
+    this.change(() => {
+      // posé sur une photo, ou groupé avec un dessin (une baie) : sa place veut dire quelque chose
+      for (const n of D.els) if (isStamp(n) && still(n)) { n.pin = 1; k++ }
+      restyle(D); this.E.relay(); settleZones(D, true)
+    }, { tidy: false })
+    if (D.img) { this.E.render(); this.E.fit() } else this.go(undefined, true)
+    this.E.toast(k ? 'Nouveau style, sans déplacer ce qui est posé sur le dessin. Annuler (Ctrl+Z) rend l\'ancien.' : 'Nouveau style. Annuler (Ctrl+Z) rend l\'ancien.')
   }
   sample() { this.keys.apply(SAMPLE); this.E.toast('Un petit bureau, à adapter.') }
 
@@ -401,8 +444,11 @@ export class Atelier {
     const g = this.graph(), a = w === 1 ? 'a1' : 'a2', i = w === 1 ? 'i1' : 'i2', l = w === 1 ? 'l1' : 'l2', from = g.byId.get(c[a] || ''), other = g.byId.get((w === 1 ? c.a2 : c.a1) || '')
     // le port libéré d'un switch disparaît avec son câble, s'il ne portait rien d'autre
     if (from && isSwitch(from) && c[i]) from.ifs = (from.ifs || []).filter((f) => f.id !== c[i] || f.ip || f.desc || f.mac)
+    const cur = isSwitch(from) ? g.iface(from!, c[i]) : undefined
     c[a] = this.E.nid(to); delete c[i]; delete c[l]
-    const f = other && portFor(this.graph(), to, other, c.cb === 'trunk')
+    const f = other && portFor(this.graph(), to, other, c.cb === 'trunk' || !!cur?.trunk)
+    // le nouveau port reprend les réglages de l'ancien : VLAN, trunk, voix, natif
+    if (f && cur && !cur.ip && isSwitch(to)) for (const k of ['vlan', 'trunk', 'voice', 'native'] as const) if (cur[k]) f[k] = cur[k]; else if (cur.vlan || cur.trunk) delete f[k]
     if (f) { c[i] = f.id; c[l] = f.name }
     this.relabel()
   }
@@ -416,11 +462,14 @@ export class Atelier {
     m.p = { ...m.p, name: nm() }
     delete m.p.note; delete m.pin; delete m.g; delete m.nl
     const g = this.graph(), host = isHost(n), sw = g.linksOf(n).map((l) => ({ o: g.other(l, n), cb: l.c.cb })).find((x) => isSwitch(x.o))
-    m.ifs = host ? (n.ifs || []).slice(0, 1).map((f) => ({ id: 'if' + Math.random().toString(36).slice(2, 10), ...(f.name ? { name: f.name } : {}) })) : []
+    // la copie garde ses cartes, ses ports et leurs réglages ; jamais les adresses, qui seraient en double
+    m.ifs = (n.ifs || []).filter((f) => host || f.name).map((f) => { const q = { ...f, id: 'if' + Math.random().toString(36).slice(2, 10) }; for (const k of ['ip', 'mask', 'mac', 'vr', 'vip', 'vgrp', 'vprio', 'desc', 'off', 'lag'] as const) delete q[k]; return q })
+    if (!m.ifs.length) delete m.ifs
+    if (!host) { delete m.routes; delete m.p.gw }
     m.x = n.x! + (E.bbox(n).X - E.bbox(n).x) + 16 * u
     this.change(() => {
       this.doc.els.push(m)
-      if (host) { newAddress(this.graph(), m, g.zone(n)); if (sw) { const c = connect(this.doc, E.kname, sw.o.id!, m.id!, sw.cb); const p = g.linksOf(n).find((l) => g.other(l, n) === sw.o); const f = c && p && g.portOf(p, sw.o), nf = c && sw.o.ifs?.find((x) => x.id === c.i1); if (f?.vlan && nf) nf.vlan = f.vlan } }
+      if (host) { if (!m.ifs?.some((f) => f.dhcp)) newAddress(this.graph(), m, g.zone(n)); if (sw) { const c = connect(this.doc, E.kname, sw.o.id!, m.id!, sw.cb); const p = g.linksOf(n).find((l) => g.other(l, n) === sw.o); const f = c && p && g.portOf(p, sw.o), nf = c && sw.o.ifs?.find((x) => x.id === c.i1); if (nf && f) for (const k of ['vlan', 'voice'] as const) if (f[k] && !nf.trunk) nf[k] = f[k] } }
       this.freeSpot(m)
       E.sel = [m]
     }, { fresh: new Set([m.id]) })
@@ -463,14 +512,22 @@ export class Atelier {
   renumber(n: InkEl, z: InkEl) {
     if (!isHost(n)) return false
     const g = this.graph(), w = g.zoneNet(z), a = g.addrs(n)[0]
-    if (!w || (a && netOf(a.ip, w.bits) === netOf(w.net, w.bits))) return false
-    if (!newAddress(g, n, z)) return false
-    // le port du switch passe dans le même VLAN
-    const v = g.zoneVlan(z)
-    if (v) for (const l of g.linksOf(n)) { const f = g.portOf(l, g.other(l, n)); if (f?.vlan) f.vlan = v }
-    return true
+    joinVlan(g, n, z)
+    if (!w) return false
+    if (a && netOf(a.ip, w.bits) === netOf(w.net, w.bits)) { const q = ipNum(n.p?.gw), r = gatewayOf(g, z); if (r && (q == null || netOf(q, w.bits) !== netOf(w.net, w.bits))) n.p = { ...n.p, gw: r }; return false }
+    if (n.ifs?.[0]?.dhcp) return false
+    const was = n.ifs?.[0]?.ip, ok = newAddress(g, n, z)
+    // un serveur DNS qui change de réseau : ses clients le suivent
+    if (ok && isDns(g, n)) followDns(g, was, n.ifs![0].ip, n)
+    return ok
   }
-  setZone(z: InkEl, name: string, net: string) { z.lb = zoneLabel(name || 'Zone', net); this.E.inval(z) }
+  setZone(z: InkEl, name: string, net: string) {
+    const was = this.graph().zoneVlan(z)
+    z.lb = zoneLabel(name || 'Zone', net); this.E.inval(z)
+    // la zone prend un VLAN, ou en change : les ports de ses machines suivent
+    const g = this.graph()
+    if (g.zoneVlan(z) !== was) for (const n of g.members(z)) if (isHost(n)) joinVlan(g, n, z, was)
+  }
 
   // ------------------------------------------------------------------ déplacer
   /** tout ce qui part avec la sélection : le contenu des zones, et les annotations des équipements */
@@ -513,7 +570,7 @@ export class Atelier {
       if (z) { const ok = this.renumber(n, z); said.push(`${g.name(n)} passe dans ${zoneText(z).name || 'la zone'}${ok ? ' : ' + n.ifs![0].ip : '.'}`) } else { said.push(`${g.name(n)} sort de ${zoneText(g.byId.get(was) || {} as InkEl).name || 'la zone'}.`); n.pin = 1 }
     }
     const moved = mv.filter((n) => isStamp(n) && n.ns)
-    if (this.look.auto && !d.all) {
+    if (!d.all) {
       const k = moved.filter((n) => !this.rezoned.includes(n) && !n.pin)
       k.forEach((n) => { n.pin = 1 })
       if (k.length && !said.length) said.push(k.length > 1 ? `${k.length} équipements resteront ici quand le reste se range.` : `${g.name(k[0])} restera ici quand le reste se range.`)
@@ -522,7 +579,7 @@ export class Atelier {
     if (said.length) this.E.toast(said.length > 2 ? `${said.length} équipements ont changé de zone.` : said.join(' '))
   }
   after() { this.key = ''; if (this.rezoned.some((n) => n.zn)) this.changed(); this.rezoned = []; this.refresh() }
-  nudged(L: InkEl[]) { this.moving(); this.drag = null; if (this.look.auto) for (const n of L) if (isStamp(n) && n.ns) n.pin = 1 }
+  nudged(L: InkEl[]) { this.moving(); this.drag = null; for (const n of L) if (isStamp(n) && n.ns) n.pin = 1 }
   /** aligne une sélection d'équipements, avec des espaces égaux */
   line(k: 'h' | 'v') {
     const { E } = this, u = E.U1(), L = E.sel.filter(isStamp)
@@ -534,7 +591,7 @@ export class Atelier {
       for (const n of L) {
         const b = B.get(n)!
         if (k === 'h') { E.moveEl(n, p - b.x, mid - h(n) / 2 - b.y); p += w(n) + 30 * u } else { E.moveEl(n, mid - w(n) / 2 - b.x, p - b.y); p += h(n) + 44 * u }
-        if (n.ns && this.look.auto) n.pin = 1
+        if (n.ns) n.pin = 1
       }
       R.ride()
     }, { tidy: false })

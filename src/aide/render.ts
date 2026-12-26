@@ -21,6 +21,8 @@ export const topic = (id: string) => TOPICS.find((t) => t.id === id)
 const NB = '\u00a0'
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   .replace(/«[ \u00a0]?/g, '«' + NB).replace(/[ \u00a0]?»/g, NB + '»').replace(/ ([?!:;])/g, NB + '$1')
+/** Du texte à recopier : aucune espace n'est changée. */
+const raw = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 /** Texte d'une fiche : {x} devient un bouton ou une touche, ⦃ ⦄ de vraies accolades. */
 export const rich = (s: string) => esc(s)
   .replace(/\{([^{}]+)\}/g, '<span class="a-k">$1</span>')
@@ -56,7 +58,9 @@ function section({ title, kind, rows }: Section, o: RenderOptions) {
       `<tr><th scope="row">${rich(a)}</th>${c.map((x) => `<td>${rich(x)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
     : kind === 'choice'
       ? `<div class="a-cx">${rows.map(([want, answer, id]) => link(topic(id)!, o, 't-partager', `<b>${esc(want)}</b><span>${rich(answer)}</span>`)).join('')}</div>`
-      : `<dl class="a-ls">${rows.map(([a, b]) => `<div><dt>${rich(a)}</dt><dd>${rich(b)}</dd></div>`).join('')}</dl>`
+      : kind === 'code'
+        ? `<dl class="a-tx">${rows.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd><pre>${raw(b)}</pre></dd></div>`).join('')}</dl>`
+        : `<dl class="a-ls">${rows.map(([a, b]) => `<div><dt>${rich(a)}</dt><dd>${rich(b)}</dd></div>`).join('')}</dl>`
   return `<h2>${esc(title)}</h2>${body}`
 }
 

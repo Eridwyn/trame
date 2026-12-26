@@ -2,6 +2,67 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.18
+
+### En bref
+
+- **Tout un réseau s'écrit au clavier** : adresses, passerelle, DNS, DHCP, ports, VLAN, routes, passerelle de secours, Wi-Fi. Et par plages : « PC-10..15 192.168.10.10..15/24 > SW1 Fa0/5..10 vlan 10 » pose six postes d'un coup, chacun sur son port.
+- **L'aide est à côté du texte** : cinq règles, des exemples qu'un clic ajoute, cinq réseaux tout prêts, et des mots proposés pendant que tu écris. Une ligne pas comprise est montrée avec la bonne écriture. Tes commentaires restent.
+- **La carte réseau d'un PC est là dès le départ**, avec son adresse, son DNS et « Adresse donnée par le DHCP ». Un routeur a ses routes, une borne a ses réseaux Wi-Fi.
+- **« A joint B ? » suit les routes entre plusieurs routeurs**, comprend le DHCP, les passerelles de secours (HSRP, VRRP), le VLAN natif et les ports éteints.
+- **La configuration Cisco est plus complète** : noms des VLAN, liens réunis (LACP), routage d'un switch de niveau 3, VLAN voix et natif, HSRP et VRRP, routes, réseaux Wi-Fi.
+- **Colle un « ipconfig /all »** : le PC apparaît avec ses cartes, ou se met à jour s'il existe déjà.
+- **L'empreinte marche avec Bitwarden sur Android** (« Coffre et sécurité »).
+- **Rien de ce que tu tapes ne se perd** : une remarque ou une ligne en cours de frappe est gardée au verrouillage, à la fermeture et dans la copie de secours, et « Annuler » ne retire plus que ce que tu viens d'écrire.
+
+### Détails
+
+- Empreinte : l'activation ne s'arrête plus sur un écran qui demande une clé NFC ou USB. Si le gestionnaire de clés ne répond pas pendant l'activation, Trame propose de réessayer sans créer une deuxième clé. S'il ne convient pas, elle le dit et propose un PIN. Une empreinte ou un Windows Hello déjà activé continue de marcher.
+- « Télécharger en PNG », « en SVG » et « Exporter pour draw.io » ne donnaient aucun fichier : c'est réparé.
+- Couper puis coller un équipement garde son nom, son adresse et ses câbles.
+- Glisser un poste dans un VLAN met aussi le port du switch dans ce VLAN, avec la bonne passerelle.
+- « Et si je coupe ? » répond en moins d'une seconde sur 200 postes (il fallait 14 secondes), et « Tout corriger » ne s'arrête plus à 200 corrections.
+- Le dossier technique ne coupe plus ses tableaux : ce qui ne tient pas passe à la page suivante. Il montre aussi les points à regarder, les DNS, les adresses MAC, les routes, les réseaux Wi-Fi et le réglage de chaque port.
+- Les anciens schémas sont mieux relus : une adresse écrite avec son masque ou « DHCP » est comprise, et leurs câbles et zones comptent dans les contrôles. Leur aspect ne change pas.
+- En partageant, le tableau d'adressage de la note perd les mêmes détails que le schéma, et un équipement d'un calque masqué n'est plus cité nulle part.
+- « Coller une configuration » annonce tout ce qui change, y compris une description ou une interface disparue, et dit ce que Trame n'a pas repris. Deux équipements dans le même texte ne sont plus mélangés.
+- Coller une configuration retrouve un port écrit autrement (« s0/0/0 » et « Serial0/0/0 ») ou sans nom sur le schéma, ne retire plus rien quand le texte n'est qu'un extrait, et dit quand un nom de VLAN n'est pas le même.
+- Trame ne dit plus « Tout est bon » quand des postes restent dans l'ancien VLAN après un changement de numéro. Le VLAN oublié sur un port se déduit de celui de la passerelle, et une configuration collée dit quel port est resté dans le VLAN 1.
+- Un serveur Proxmox ou Linux au bout d'un trunk est configuré avec le bon VLAN, et Trame signale une borne dont l'adresse n'est pas dans le VLAN natif de son port.
+- Au clavier, déplacer un poste sur un autre port vide l'ancien, et renommer un équipement garde ses réglages et ses remarques.
+- Le tableau d'adressage reste sous son schéma quand tu en ajoutes un second, tu écris la suite dessous, et il tient dans la largeur de la page au PDF.
+- Ce que tu écris après un tableau d'adressage va dessous, et plus dans son titre. Au PDF, une adresse n'est jamais coupée en deux, que la feuille soit en hauteur ou en largeur, et tes propres tableaux gardent leur taille quand ils tiennent.
+- « Tout corriger » suit un changement d'adressage jusqu'au bout : le DNS des postes, le Wi-Fi des bornes, le VLAN voix et la passerelle de secours. Il laisse isolé un réseau de stockage qui l'est exprès.
+- « A joint Internet ? » dit non quand il manque la route de retour derrière un switch de niveau 3, et Trame signale un VLAN natif mal réglé.
+- La configuration d'un Proxmox à plusieurs cartes donne à chaque pont la sienne, réunit les liens (LACP) et met l'adresse dans le bon VLAN. Pareil pour un Linux et un Windows au bout d'un trunk.
+- Les 24 ports d'un petit switch (« GigabitEthernet10 ») sont tous lus quand tu colles sa configuration.
+- « Télécharger en SVG » et draw.io n'emportent plus tes remarques, tes commentaires ni les calques masqués.
+- Un VLAN sans machine a toujours la place d'écrire son nom et son réseau.
+- Quand le même schéma est modifié sur deux appareils, la version remplacée se retrouve dans les versions de la note.
+- L'IA sur toute la note rend les schémas rangés dans un bloc dépliant.
+- Au téléphone, poser un second doigt pendant un geste ne perd plus rien.
+- Les très grands schémas ne sont plus rognés, et les câbles de deux switchs se posent rarement sur la même ligne.
+- Les touches 1, 2, 3 et 0 marchent sans Maj sur un clavier français.
+- Au clavier, « dhcp » écrit sur un routeur n'efface plus l'adresse de son réseau local, et une ligne recopiée puis corrigée ne vide plus celle d'origine.
+- Un exemple ajouté à ton texte ne change plus un équipement du même nom : il en prend un autre, et Trame te le dit.
+- Trame signale un câble simple là où il faut un trunk, et fait le nécessaire d'un clic. Une route de retour oubliée se voit aussi quand le VLAN est tout en DHCP.
+- « Relier » choisit le port prévu pour l'autre équipement, d'après son adresse ou sa description. La vue « Adresses IP » montre le lien entre un routeur et un switch de niveau 3.
+- Un réglage de VLAN sur un agrégat (LACP) vaut pour tous ses câbles, et Trame signale deux câbles d'un même agrégat réglés différemment.
+- Changer le numéro d'un VLAN sans machine dessinée (invités, administration) se corrige aussi d'un clic sur le routeur, les trunks et le Wi-Fi.
+- Trame signale un port de routeur qui a une adresse mais pas de câble, et un routeur de secours qui ne reçoit pas un VLAN.
+- « A joint B ? » comprend les adresses posées sur un agrégat (« Po1.10 », « bond0.30 ») et la carte étiquetée d'un serveur rangé dans une autre zone.
+- Un serveur DNS qui change de VLAN garde ses clients : leur réglage suit.
+- Un serveur relié à deux switchs par deux agrégats les garde séparés : régler l'un ne touche plus l'autre. Deux agrégats sans numéro vers le même switch donnent un conseil.
+- « BOX », « Livebox » ou « Modem » écrits au clavier posent une box, et « BOX dhcp > Internet » ne lui fait plus perdre son adresse locale.
+- Trame signale aussi un trunk qui oublie le VLAN d'une carte étiquetée (« vmbr0.50 »), et un second switch de niveau 3 qui ne pourrait pas prendre le relais.
+- « fibre » ou « lacp » entre deux switchs garde le trunk, et le port d'une box, d'un routeur ou d'un NAS prend le VLAN de son réseau : la configuration fait ce que dit « A joint B ? ».
+- Mettre un port de trunk en « VLAN 10 » se voit tout de suite dans « Vérifier », et le VLAN natif réglé sur un câble vaut aussi pour le routeur.
+- Trame signale un routeur sans passerelle derrière une box, un trunk qui oublie le VLAN d'administration ou celui du Wi-Fi, et un câble oublié dans un réseau sans VLAN.
+- « type l3 » écrit après les adresses d'un switch les met bien sur ses interfaces de VLAN, et « Relier » ne prend plus un port d'agrégat pour un routeur.
+- Une borne à plusieurs Wi-Fi, ou un hyperviseur dont les machines sont dans plusieurs VLAN, demande un trunk : Trame le dit et le fait d'un clic.
+- Un FortiGate, un OPNsense ou un MikroTik écrits au clavier ne sont plus pris pour un switch, et la passerelle d'une agence se crée sur le routeur de l'agence.
+- Une configuration générée reste un point de départ : relis-la avant de l'envoyer. Le routage dynamique, le NAT, les ACL et le Spanning Tree ne sont ni écrits ni simulés.
+
 ## 0.3.17
 
 ### En bref

@@ -2,6 +2,7 @@
  * Assemblage de la page partagée à partir du HTML déjà prêt de chaque note (sans l'éditeur) :
  * sert à la page complète (render.ts) et à la version allégée d'un lien, reconstruite par la page de lecture.
  */
+import { FIT } from './pages'
 
 /**
  * audit 0.3.8 bis (perfs M1) : la feuille de l'appli en texte (≈ 86 ko, 20 ko gzip) n'est plus dans le morceau
@@ -15,6 +16,18 @@ export function setNoteCss(css: string) { appCss = css; loading = Promise.resolv
 export function loadNoteCss(): Promise<string> {
   return (loading ??= import('../styles.css?raw').then((m) => (appCss = m.default), (e) => { loading = null; throw e }))
 }
+
+/** les réglages de pages.ts, pour une feuille en hauteur puis en largeur */
+const FIT_CSS = ([['fp', 'portrait'], ['fl', 'landscape']] as const).map(([k, o]) => {
+  const t = `.editor table[data-${k}]:not([data-${k}="0"])`, one = (n: number) => `.editor table[data-${k}][data-${k}="${n}"]`
+  return `@media print and (orientation:${o}){
+${t}{width:100%;min-width:0;max-width:100%;table-layout:auto;line-height:1.3}
+${t} :is(td,th){min-width:0;padding:3px 4px;white-space:normal;hyphens:none}
+${t} :is(td,th) :is(p,.nw){white-space:normal;margin:0}
+${t} :is(colgroup,col){display:none}
+${FIT.map(([size, cut], i) => `${one(i + 1)}{font-size:${size}px}${one(i + 1)} :is(td,th){overflow-wrap:${cut === 'rien' ? 'break-word' : 'anywhere'}${cut === 'mots' || cut === 'noms' ? ';min-width:4em!important' : ''}}${cut === 'mots' ? `${one(i + 1)} .nom{white-space:nowrap}` : cut === 'tout' ? `${one(i + 1)} .adr{white-space:normal}` : ''}`).join('\n')}
+}`
+}).join('\n')
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 export const anchor = (id: string) => 'n-' + id.replace(/[^\w-]/g, '_')
@@ -132,9 +145,18 @@ main .editor{min-height:0}
   /* code en foncé sur clair : lisible sur le papier, sans grand aplat d'encre */
   .net>.spot{display:none}
   .editor table.nettab{display:table;font-size:12px}.nettab tr{break-inside:avoid}
+  /* le papier ne défile pas : un tableau d'adressage, ou tout tableau de neuf colonnes et plus, tient dans la largeur de la feuille */
+  .editor table:is(.inkplan,:has(tr>:nth-child(9))):not([data-fp]){width:100%;min-width:0;max-width:100%;table-layout:auto;font-size:10px;line-height:1.3}
+  .editor table:not([data-fp]):has(tr>:nth-child(12)){font-size:8.5px}
+  .editor table:is(.inkplan,:has(tr>:nth-child(9))):not([data-fp]) :is(td,th){min-width:0!important;padding:3px 4px;white-space:normal;overflow-wrap:anywhere;hyphens:none}
+  .editor table:is(.inkplan,:has(tr>:nth-child(9))):not([data-fp]) :is(td,th) :is(p,.nw){white-space:normal;margin:0}
+  .editor table:is(.inkplan,:has(tr>:nth-child(9))):not([data-fp]) :is(colgroup,col){display:none}
+  .editor table.entier :is(td,th){overflow-wrap:normal!important;word-break:normal!important}.adr{white-space:nowrap}
+  .editor table.inkplan tr{break-inside:avoid}
   .editor pre{white-space:pre-wrap;background:#f5f6fa!important;color:#1f2333!important;border:1px solid #d3d7e3;break-inside:avoid;
     --hl-key:#7b2fbe;--hl-fn:#1f55c4;--hl-str:#2f6f1e;--hl-num:#a8401a;--hl-com:#5f6680;--hl-meta:#0b6b86;--hl-title:#875a00;--hl-var:#b3261e}
-}`
+}
+${FIT_CSS}`
 
 export interface PageOpts { title: string; when?: Date; /** bandeau en haut de chaque note (version allégée…) */ banner?: string }
 export interface Body { id: string; title: string; folder: string; updated: number; html: string; back?: { id: string; title: string }[]; cut?: boolean }

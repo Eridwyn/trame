@@ -93,6 +93,7 @@
 .a-cx{display:grid;gap:12px}
 .aide .a-cx a{border-radius:18px;background:var(--t);color:var(--ti);text-decoration:none;padding:15px 46px 15px 18px;position:relative}.a-cx b{display:block;font:700 19px/1.25 "Space Grotesk",Inter,sans-serif;margin-bottom:3px}
 .a-cx .a-k{background:rgba(255,255,255,.35);color:inherit;border-color:transparent;box-shadow:none}.a-cx a::after{content:"→";position:absolute;right:18px;top:50%;transform:translateY(-50%);font-weight:700}
+.a-tx{margin:0}.a-tx>div{padding:10px 0;border-bottom:1px solid var(--a-bd)}.a-tx dt{font-weight:650}.a-tx dd{margin:5px 0 0}.a-tx pre{margin:0;padding:8px 11px;border-radius:8px;border:1px solid var(--a-bd);font:14px/1.55 ui-monospace,Consolas,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all}
 .a-ls{margin:0}.a-ls>div{display:grid;grid-template-columns:minmax(0,15rem) minmax(0,1fr);gap:2px 22px;padding:11px 0;border-bottom:1px solid var(--a-bd)}.a-ls dt{font-weight:650}.a-ls dd{margin:0}
 .a-non{background:var(--a-soft);border-radius:16px;padding:16px 18px;font-size:17px}
 @media (max-width:760px){

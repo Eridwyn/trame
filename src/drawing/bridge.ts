@@ -4,6 +4,7 @@
  */
 import * as media from '../store/media'
 import * as db from '../store/db'
+import type { Twin } from '../editor/place-drawing'
 import { ctx } from '../editor/context'
 import type { Fiche, Keep } from './net/fiche'
 import { inkKey, INK_DRAFT } from './ink-prefs'
@@ -102,13 +103,13 @@ export const drawingReady = (): Promise<void> => ensureFrame()
  * done() n'est appelé que si quelque chose a changé. persist() enregistre la note où done() a versé le dessin
  * (vrai : c'est en base) : la copie de secours n'est effacée qu'ensuite (audit 0.3.8 v6, code-perfs I1).
  */
-export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void | Promise<void>, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null, persist: () => Promise<boolean> = async () => true, /** arriver directement sur « Simuler » ou « Dossier » */ view?: 'way' | 'dossier') {
+export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void | Promise<void>, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null, persist: () => Promise<boolean> = async () => true, /** arriver directement sur « Simuler » ou « Dossier » */ view?: 'way' | 'dossier', /** rang parmi des dessins identiques de la note */ twin?: Twin) {
   if (busy) return
   busy = true
   const back = document.activeElement
   let end = () => {}, deliver = () => {}
   const session: Session = {
-    id: Math.random().toString(36).slice(2, 10), note, orig: src, saved: null, delivered: false, over: false,
+    id: Math.random().toString(36).slice(2, 10), note, orig: src, twin, saved: null, delivered: false, over: false,
     closed: new Promise<void>((r) => { end = r }), delivery: new Promise<void>((r) => { deliver = r }),
   }
   let timer: ReturnType<typeof setInterval> | undefined
@@ -155,7 +156,7 @@ export async function openDrawing(src: string | null, done: (src: string, plan: 
 // est gardée, et proposée à la prochaine ouverture du coffre (offerDrafts).
 
 interface Session {
-  id: string; note: string | null; orig: string | null; saved: string | null
+  id: string; note: string | null; orig: string | null; twin?: Twin; saved: string | null
   /** versé dans la note (done appelé) */
   delivered: boolean
   /** le cadre est refermé : plus de copie de secours pour cette séance */
@@ -166,7 +167,7 @@ interface Session {
   delivery: Promise<void>
 }
 /** Copie de secours d'un dessin : la note où il allait, le dessin qu'il remplaçait (null : nouveau), le dessin (SVG). */
-export interface Draft { id: string; note: string | null; orig: string | null; src: string; at: number }
+export interface Draft extends Partial<Twin> { id: string; note: string | null; orig: string | null; src: string; at: number }
 
 let drawing: Session | null = null
 const DRAFT_EVERY = 30_000
@@ -212,7 +213,7 @@ export async function backupDrawing(): Promise<boolean> {
   try { src = inkWin()?.TrameInk?.snapshot?.() ?? null } catch { src = null }
   if (!src) return !!s.saved
   if (src === s.saved) return true
-  const d: Draft = { id: s.id, note: s.note, orig: s.orig, src, at: Date.now() }
+  const d: Draft = { id: s.id, note: s.note, orig: s.orig, src, at: Date.now(), ...(s.twin && s.twin.of > 1 ? s.twin : {}) }
   try {
     // séance finie pendant la copie (« Terminer ») : rien n'est rangé (l'effacement de la copie peut être déjà passé)
     await editDrafts((l) => s.over ? l : [d, ...l.filter((x) => x.id !== s.id)].slice(0, MAX_DRAFTS))

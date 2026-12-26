@@ -5,7 +5,7 @@
  */
 import { isOutside, isRouter, isSwitch, lookFull, type InkDoc, type InkEl } from './types'
 import { Graph } from './graph'
-import { LANE, cardSize, columnKey, roughMeasure, zoneText, type Measure } from './look'
+import { LANE, cardSize, columnKey, roughMeasure, zoneMinW, zoneText, type Measure } from './look'
 
 export type Places = Map<string, [number, number]>
 const avg = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length
@@ -138,7 +138,7 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
     const side = L1.length === 1 && L0.length === 1 && nbs(L1[0]).includes(L0[0])
     if (side) Q.set(L0[0].id!, [Q.get(L1[0].id!)![0] - W(L0[0]) - 110, 0])
     let y = 0
-    const hh = (R: InkEl[]) => Math.max(0, ...R.map(H)), SR = rows.filter(Boolean), room = 118 + Math.min(80, 8 * new Set([...cols].filter((n) => own.has(n)).map((n) => columnKey(g, n))).size)
+    const hh = (R: InkEl[]) => Math.max(0, ...R.map(H)), SR = rows.filter(Boolean), keys = new Set([...cols].filter((n) => own.has(n)).map((n) => columnKey(g, n))).size, room = 118 + (keys > 10 ? Math.min(560, 80 + (keys - 10) * 13) : 8 * keys)
     const stack: [InkEl[], number][] = [[side ? [] : L0, 84], [L1, 84], ...SR.map((r, i): [InkEl[], number] => [r, i < SR.length - 1 ? 100 : room]), [hosts, 0]]
     for (const [R, gap] of stack) {
       if (!R.length) continue
@@ -173,8 +173,8 @@ export function tidy(doc: InkDoc, kind: (k?: string) => string, me: Measure = ro
     return P
   }
 }
-/** pose les cartes aux places données */
-export function applyPlaces(doc: InkDoc, kind: (k?: string) => string, P: Places, me: Measure = roughMeasure) {
+/** pose les cartes aux places données ; vrai si une zone vide a dû s'écarter */
+export function applyPlaces(doc: InkDoc, kind: (k?: string) => string, P: Places, me: Measure = roughMeasure): boolean {
   const g = new Graph(doc, kind), look = lookFull(doc), u = doc.u || 1, cols = columns(g)
   for (const n of g.nodes) if (cols.has(n)) n.sq = 1; else delete n.sq
   for (const n of g.nodes) {
@@ -184,4 +184,26 @@ export function applyPlaces(doc: InkDoc, kind: (k?: string) => string, P: Places
     n.x = Math.round((p[0] + s.ix + s.is / 2) * u - n.s! / 2)
     n.y = Math.round((p[1] + s.iy) * u)
   }
+  return empties(doc, g, look, me, cols)
+}
+/** une zone sans machine ne se pose ni sur un équipement ni sur une autre : elle s'aligne à droite du schéma */
+function empties(doc: InkDoc, g: Graph, look: ReturnType<typeof lookFull>, me: Measure, cols: Set<InkEl>): boolean {
+  const u = doc.u || 1, used = new Set(doc.els.map((e) => e.zn).filter(Boolean)), E = g.zones.filter((z) => z.ns && !z.lk && !used.has(z.id))
+  if (!E.length) return false
+  type B = { x: number; y: number; X: number; Y: number }
+  const cards = new Map(g.nodes.filter((n) => n.ns).map((n): [InkEl, B] => { const s = cardSize(g, n, look, me, (m) => cols.has(m)), x = n.x! + n.s! / 2 - (s.ix + s.is / 2) * u, y = n.y! - s.iy * u; return [n, { x, y, X: x + s.w * u, Y: y + s.h * u }] }))
+  const wrap = (L: B[], m: number): B => ({ x: Math.min(...L.map((b) => b.x)) - m, y: Math.min(...L.map((b) => b.y)) - m, X: Math.max(...L.map((b) => b.X)) + m, Y: Math.max(...L.map((b) => b.Y)) + m + (m ? 26 * u : 0) })
+  const full: B[] = [...cards.values(), ...[...new Set([...cards.keys()].map((n) => n.zn).filter(Boolean))].map((id) => wrap([...cards].filter(([n]) => n.zn === id).map((q) => q[1]), 16 * u))]
+  let moved = false
+  for (const z of E) {
+    const b: B = { x: Math.min(z.x1!, z.x2!), y: Math.min(z.y1!, z.y2!), X: Math.max(z.x1!, z.x2!, Math.min(z.x1!, z.x2!) + zoneMinW(zoneText(z), me) * u), Y: Math.max(z.y1!, z.y2!) }
+    if (full.some((q) => b.x < q.X && q.x < b.X && b.y < q.Y && q.y < b.Y)) {
+      const a = wrap(full, 0), w = b.X - b.x, h = b.Y - b.y
+      b.x = Math.round(a.X + 40 * u); b.y = Math.round(Math.max(a.y, a.Y - h)); b.X = b.x + w; b.Y = b.y + h
+      z.x1 = b.x; z.y1 = b.y; z.x2 = b.X; z.y2 = b.Y
+      moved = true
+    }
+    full.push(b)
+  }
+  return moved
 }

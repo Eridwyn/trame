@@ -39,12 +39,13 @@ export function legacyPropsOf(el: InkEl): { p: LegacyProps; pv: string[] } {
 }
 
 /** Étiquette de bout de liaison → nom et/ou IP. */
-export function parseEndLabel(s: string): { name?: string; ip?: string; mask?: string } {
+export function parseEndLabel(s: string): { name?: string; ip?: string; mask?: string; /** autres adresses écrites sur le même bout */ more?: { ip: string; mask?: string }[] } {
   const t = s.trim()
   const m = t.match(IP_RE)
   if (!m) return t ? { name: t } : {}
-  const rest = t.replace(m[0], '').replace(/\(\s*\)/g, '').replace(/^[\s\-–—:|,()]+|[\s\-–—:|,()]+$/g, '').trim()
-  return { ...(rest ? { name: rest } : {}), ip: m[1], ...(m[2] ? { mask: m[2] } : {}) }
+  const all = [...t.matchAll(new RegExp(IP_RE, 'g'))], more = all.slice(1).map((x) => ({ ip: x[1], ...(x[2] ? { mask: x[2] } : {}) }))
+  const rest = all.reduce((o, x) => o.replace(x[0], ''), t).replace(/\(\s*\)/g, '').replace(/^[\s\-–—:|,()]+|[\s\-–—:|,()]+$/g, '').trim()
+  return { ...(rest ? { name: rest } : {}), ip: m[1], ...(m[2] ? { mask: m[2] } : {}), ...(more.length ? { more } : {}) }
 }
 
 /**
@@ -53,8 +54,11 @@ export function parseEndLabel(s: string): { name?: string; ip?: string; mask?: s
  * ce câble → une interface IP encore sans nom prend ce nom (cas du PC). Rend undefined si l'étiquette est vide.
  */
 export function ifaceForLabel(ifs: Iface[], label: string, onlyLink: boolean, mkId: () => string = newIfaceId): Iface | undefined {
-  const e = parseEndLabel(label)
+  const { more, ...e } = parseEndLabel(label)
   if (!e.ip && !e.name) return undefined
+  try { return own() } finally { for (const x of more || []) if (!ifs.some((f) => f.ip === x.ip)) ifs.push({ id: mkId(), ...x }) }
+
+  function own(): Iface {
   let f: Iface | undefined
   if (e.ip) f = ifs.find((x) => x.ip === e.ip)
   if (!f && e.name) f = ifs.find((x) => (x.name || '').toLowerCase() === e.name!.toLowerCase() && (!e.ip || !x.ip))
@@ -68,6 +72,7 @@ export function ifaceForLabel(ifs: Iface[], label: string, onlyLink: boolean, mk
   f = { id: mkId(), ...e }
   ifs.push(f)
   return f
+  }
 }
 
 let seq = 0
@@ -88,7 +93,8 @@ export interface MigrationReport {
  */
 export function migrateDoc(doc: InkDoc, mkId: () => string = newIfaceId): MigrationReport {
   const rep: MigrationReport = { equipments: 0, ifaces: 0, fromLinks: 0, attached: 0 }
-  if (!doc || !Array.isArray(doc.els) || (doc.nv || 0) >= NET_VERSION) return rep
+  if (!doc || !Array.isArray(doc.els)) return rep
+  if ((doc.nv || 0) >= NET_VERSION) { tidyUp(doc); return rep }
   const conns = doc.els.filter(isConn)
   for (const el of doc.els) {
     if (!isStamp(el) || el.ifs) continue
@@ -126,7 +132,29 @@ export function migrateDoc(doc: InkDoc, mkId: () => string = newIfaceId): Migrat
     rep.ifaces += ifs.length
   }
   doc.nv = NET_VERSION
+  tidyUp(doc)
   return rep
+}
+
+/**
+ * À chaque ouverture, en mémoire : un identifiant pour les câbles et les zones (avant la 0.3.15 ils n'en avaient pas, et
+ * rien ne pouvait les désigner), et une adresse écrite avec son masque, ou « DHCP » à la place, comprise comme telle.
+ */
+function tidyUp(doc: InkDoc) {
+  const used = new Set(doc.els.map((e) => e.id).filter(Boolean)), S = doc.els.filter(isStamp)
+  const inside = (z: InkEl, n: InkEl) => { const x = n.x! + n.s! / 2, y = n.y! + n.s! / 2; return x > Math.min(z.x1!, z.x2!) && x < Math.max(z.x1!, z.x2!) && y > Math.min(z.y1!, z.y2!) && y < Math.max(z.y1!, z.y2!) }
+  doc.els.forEach((e, i) => {
+    if (!e.id && ((isConn(e) && (e.a1 || e.a2)) || (e.t === 'rect' && e.lb && e.sh !== 'dia' && S.some((n) => inside(e, n))))) {
+      let id = 'e' + i
+      while (used.has(id)) id += 'x'
+      used.add(id)
+      e.id = id
+    }
+    if (isStamp(e)) for (const f of e.ifs || []) {
+      const m = /^\s*((?:\d{1,3}\.){3}\d{1,3})\s*(\/\d{1,2})\s*$/.exec(f.ip || '')
+      if (m) { f.ip = m[1]; f.mask ||= m[2] } else if (/^\s*dhcp\s*$/i.test(f.ip || '')) { delete f.ip; f.dhcp = '1' }
+    }
+  })
 }
 
 /**
@@ -136,7 +164,7 @@ export function migrateDoc(doc: InkDoc, mkId: () => string = newIfaceId): Migrat
 export function lossCheck(before: InkDoc, after: InkDoc): string[] {
   const out: string[] = []
   if (before.els.length !== after.els.length) return ['nombre d\'éléments différent']
-  const strip = (e: InkEl) => { const o: Record<string, unknown> = { ...e }; for (const k of ['p', 'pv', 'ifs', 'i1', 'i2']) delete o[k]; return JSON.stringify(o) }
+  const strip = (e: InkEl) => { const o: Record<string, unknown> = { ...e }; for (const k of ['p', 'pv', 'ifs', 'i1', 'i2', ...(isStamp(e) ? [] : ['id'])]) delete o[k]; return JSON.stringify(o) }
   before.els.forEach((b, i) => {
     const a = after.els[i]
     if (strip(b) !== strip(a)) out.push(`élément ${i} (${b.t}) modifié`)
@@ -158,8 +186,8 @@ export function lossCheck(before: InkDoc, after: InkDoc): string[] {
     const { p: old, pv } = legacyPropsOf(b)
     const p = a.p || {}, ifs = a.ifs || []
     for (const k of ['name', 'gw', 'os', 'role', 'note'] as const) if ((old[k] || '') !== (p[k] || '')) out.push(`icône ${i} : ${k} « ${old[k] || ''} » → « ${p[k] || ''} »`)
-    for (const k of ['ip', 'mask', 'vlan', 'mac'] as const) if (old[k] && !ifs.some((f) => f[k] === old[k])) out.push(`icône ${i} : ${k} « ${old[k]} » perdu`)
-    if (old.ip && ifs[0]?.ip !== old.ip) out.push(`icône ${i} : l'IP de la fiche n'est pas la première interface`)
+    for (const k of ['ip', 'mask', 'vlan', 'mac'] as const) if (old[k] && !ifs.some((f) => f[k] === old[k] || (k === 'ip' && (old.ip!.trim() === f.ip + (f.mask || '') || (/^\s*dhcp\s*$/i.test(old.ip!) && !!f.dhcp))))) out.push(`icône ${i} : ${k} « ${old[k]} » perdu`)
+    if (old.ip && ifs[0]?.ip !== old.ip && !old.ip.trim().startsWith(ifs[0]?.ip || ' ') && !ifs[0]?.dhcp) out.push(`icône ${i} : l'IP de la fiche n'est pas la première interface`)
     if (JSON.stringify(a.pv || PDEF) !== JSON.stringify(b.pv || pv) && (b.p || a.pv)) out.push(`icône ${i} : champs affichés modifiés`)
   })
   return out

@@ -21,7 +21,25 @@ export interface Iface {
   trunk?: string
   mac?: string
   desc?: string
+  /** adresse donnée par un serveur DHCP ('1') ; `ip` est alors la dernière adresse vue, si on la connaît */
+  dhcp?: string
+  /** serveurs DNS, séparés par des virgules */
+  dns?: string
+  /** trunk : VLAN natif (non étiqueté) ; absent = 1 */
+  native?: string
+  /** port d'accès : VLAN voix, pour un téléphone avec un PC derrière */
+  voice?: string
+  /** port éteint ('1') */
+  off?: string
+  /** numéro de groupe LACP lu dans une configuration ; sinon déduit des câbles */
+  lag?: string
+  /** passerelle de secours : protocole (hsrp, vrrp), adresse partagée, groupe (sinon le VLAN), priorité (sinon 100) */
+  vr?: string; vip?: string; vgrp?: string; vprio?: string
 }
+/** route statique : réseau à joindre (« 192.168.20.0/24 ») et routeur suivant */
+export interface Route { net: string; via: string }
+/** réseau Wi-Fi d'une borne */
+export interface Ssid { name: string; vlan?: string }
 
 /** Champs propres à l'équipement (le reste est sur les interfaces). */
 export interface EquipProps {
@@ -57,6 +75,10 @@ export interface InkEl {
   pv?: string[]
   /** interfaces de l'équipement */
   ifs?: Iface[]
+  /** routes statiques (portées par l'élément, comme `ssid` : un Trame plus ancien les garde sans les connaître) */
+  routes?: Route[]
+  /** réseaux Wi-Fi d'une borne */
+  ssid?: Ssid[]
   /** liaison : équipements aux deux bouts */
   a1?: string; a2?: string
   /** liaison : étiquettes d'interface aux deux bouts (texte affiché) */
@@ -108,6 +130,8 @@ export interface InkDoc {
   u?: number
   /** réglages d'affichage du nouveau style (perdus sans dommage par un Trame plus ancien : on reprend ceux par défaut) */
   lk2?: Partial<Look>
+  /** texte tel qu'il a été écrit au clavier (commentaires, plages), avec l'empreinte du schéma qu'il décrit */
+  tx?: { t: string; c: string; /** textes d'avant une ligne en erreur : ce qui en a été effacé reste à effacer */ o?: string[] }
   [k: string]: unknown
 }
 
@@ -131,3 +155,11 @@ export const isOutside = (e?: InkEl) => ['globe', 'cloud', 'isp'].includes(e?.k 
 /** machine : ni switch, ni routeur, ni borne, ni Internet, ni simple personne ou document */
 const NOT_HOST = ['ap', 'rj45', 'globe', 'cloud', 'user', 'users', 'admin', 'support', 'lock', 'shield', 'key', 'rack', 'ups', 'building', 'doc', 'gear', 'backup']
 export const isHost = (e?: InkEl) => !!e && isStamp(e) && !L2.includes(e.k || '') && !ROUTERS.includes(e.k || '') && !NOT_HOST.includes(e.k || '')
+/** ce qui n'est pas sur un calque masqué (un calque masqué ne sort de l'outil sous aucune forme) */
+export const shownIn = (doc: InkDoc) => { const H = (doc as { lh?: string[] }).lh; return (e: InkEl) => !H?.length || !H.includes(String((e as { ly?: string }).ly || 'base')) }
+/** boucle locale (« lo0 », « Loopback1 »), pas une carte appelée LOM1 */
+export const isLoop = (name = '') => /^lo(opback)?\s*[\d./]*$/i.test(name.trim())
+/** agrégat ou pont (« Po1 », « bond0 », « br0 ») : sans prise à lui, il passe par les câbles de ses cartes */
+export const isAggregate = (name = '') => /^(po|port-?channel|eth-?trunk|bond|team|lagg?|ae|trk|br|bridge|vmbr)\s*\d*(\.\d+)?$/i.test(name.trim())
+/** interface sans prise : celle d'un VLAN, ou une boucle locale */
+export const isVirtual = (name = '') => /^vlan/i.test(name) || isLoop(name)

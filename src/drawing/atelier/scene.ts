@@ -103,12 +103,19 @@ export class Scene {
       if (T?.ok && k !== this.ran && this.step == null) { this.ran = k; this.t0 = 0; this.play() } else this.ran = k
     } else if (t === 'cut') {
       this.trace = null
-      const lost = this.off.size ? Sim.impact(this.at.graph(), this.off).hit : [], glow = new Map<string, string>()
+      const lost = this.off.size ? this.impact().hit : [], glow = new Map<string, string>()
       for (const i of this.off) glow.set(i, RED)
       for (const h of lost) glow.set(h.n.id!, h.all ? RED : AMBER)
       E.mark = { glow, dim: (id) => this.off.has(id) }
     } else { this.trace = null; E.mark = t === 'chk' && this.focus ? { sel: undefined, glow: new Map([[this.focus, RED]]) } : {} }
   }
+  /** qui perd quoi, calculé une seule fois par coupure */
+  impact() {
+    const k = [this.E.ver, ...this.off].join('|')
+    if (this.hurt?.k !== k) { const r = Sim.impact(this.at.graph(), this.off); this.hurt = { k, r } }
+    return { hit: [...this.hurt.r.hit], total: this.hurt.r.total }
+  }
+  private hurt?: { k: string; r: ReturnType<typeof Sim.impact> }
   private zoneOf(id: string, on: Set<string>) { return this.at.doc.els.some((n) => n.zn === id && on.has(n.id || '')) }
   /** le trajet, une fois, du départ à l'arrivée */
   private play() {
@@ -227,7 +234,7 @@ export class Scene {
       const n = this.node(x, y)
       if (!n) return this.pan(_e)
       const g = this.at.graph()
-      if (!n.id || !Sim.targets(g).includes(n)) { E.toast(isHost(n) || isSwitch(n) ? `${g.name(n)} n'a pas d'adresse IP.` : 'Choisis un poste, un serveur, un switch ou Internet.'); return true }
+      if (!n.id || !Sim.targets(g).includes(n)) { E.toast(isHost(n) || isSwitch(n) ? `${g.name(n)} n'a pas d'adresse IP.` : 'Choisis un poste, un serveur, un switch, un routeur ou Internet.'); return true }
       if (this.half && n.id !== this.a) { this.b = n.id; this.half = false } else if (!isOutside(n)) { this.a = n.id; this.half = true; if (this.b === this.a) this.b = ''; E.toast(`De ${g.name(n)}. Clique sur la machine à joindre.`) }
       this.step = null
       this.changed()

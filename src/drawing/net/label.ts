@@ -19,7 +19,7 @@ export function stampLabel(p: EquipProps, ifs: Iface[], pv: string[]): string {
     if (!pv.includes(k)) continue
     if (IF_KEYS.includes(k)) {
       if (!one) { if (k === 'ip') o.push(...ifaceLines(ifs, pv)); continue }
-      const v = String(f0[k as keyof Iface] || '').trim()
+      const v = String(f0[k as keyof Iface] || (k === 'ip' && f0.dhcp ? 'DHCP' : '')).trim()
       if (!v) continue
       if (k === 'ip') o.push(v + (isCidr(f0.mask) && pv.includes('mask') ? f0.mask!.trim() : ''))
       else if (k === 'mask') { if (!(isCidr(v) && pv.includes('ip') && f0.ip)) o.push(isCidr(v) ? v : 'Masque ' + v) }
@@ -41,6 +41,7 @@ function ifaceLines(ifs: Iface[], pv: string[]): string[] {
   const out: string[] = []
   for (const f of ifs) {
     const parts: string[] = []
+    if (pv.includes('ip') && !f.ip && f.dhcp) parts.push('DHCP')
     if (pv.includes('ip') && f.ip) parts.push(f.ip + (isCidr(f.mask) && pv.includes('mask') ? f.mask!.trim() : ''))
     if (pv.includes('mask') && f.mask && !(isCidr(f.mask) && pv.includes('ip') && f.ip)) parts.push(isCidr(f.mask) ? f.mask.trim() : 'Masque ' + f.mask.trim())
     if (pv.includes('vlan') && f.vlan) parts.push(vlanTxt(f.vlan.trim()))

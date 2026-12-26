@@ -150,6 +150,9 @@ export class NoteStore {
       if (this.dirty.has(id) || this.isEditing(id)) continue
       const n = await db.get<Note>('notes', id)
       if (this.dirty.has(id) || this.isEditing(id)) continue // modifiée pendant la lecture
+      const had = this.notes.get(id)
+      // venue d'ailleurs : la prochaine modification faite ici en garde d'abord une photo, sans attendre 5 min
+      if (n && had && stampOf(had) !== stampOf(n)) this.lastSnap.delete(id)
       if (n) { this.notes.set(id, n); this.see(n) }
       else { this.notes.delete(id); this.known.delete(id); this.knownMeta.delete(id) }
       changed = true
