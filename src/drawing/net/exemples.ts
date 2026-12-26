@@ -10,6 +10,29 @@ export const RULES: [string, string][] = [
   ['« # » pour un commentaire', 'Le reste de la ligne n\'est pas lu.'],
 ]
 
+/** chaque mot de l'écriture : ce qu'on tape, puis ce que ça règle */
+export const WORDS: [string, string][] = [
+  ['gw 192.168.10.254', 'La passerelle.'],
+  ['dns 192.168.30.11,9.9.9.9', 'Les serveurs DNS, séparés par une virgule.'],
+  ['dhcp', 'Adresse automatique, à la place de l\'adresse.'],
+  ['vlan 10', 'Le VLAN de la machine et de son port.'],
+  ['voix 20', 'Le VLAN des téléphones, sur le même port.'],
+  ['trunk 10,20..25', 'Un trunk et ses VLAN. « trunk » seul les laisse tous passer.'],
+  ['natif 99', 'Le VLAN natif du trunk.'],
+  ['lacp', 'Plusieurs câbles réunis en un seul lien. « lacp 2 » choisit le numéro du groupe.'],
+  ['zone Bureau', 'Range la machine dans une zone sans VLAN.'],
+  ['off', 'Port éteint.'],
+  ['mac 00:15:5d:01:02:03', 'L\'adresse MAC.'],
+  ['role "AD, DNS"', 'Le rôle de la machine.'],
+  ['os "Debian 12"', 'Son système.'],
+  ['type imprimante', 'Ce que c\'est, quand le nom ne le dit pas.'],
+  ['port "Ethernet 2"', 'Un nom de port avec des espaces.'],
+  ['hsrp 192.168.10.254', 'L\'adresse partagée par deux routeurs (ou « vrrp »). « prio 110 » dit lequel répond.'],
+  ['route 10.1.0.0/16 via 10.0.0.2', 'Une route, juste après le nom du routeur.'],
+  ['ssid "Wifi Invités" vlan 30', 'Un réseau Wi-Fi, juste après le nom de la borne.'],
+  ['fibre, wifi, vpn, console, internet', 'Le type de câble.'],
+]
+
 export interface Example { t: string; d: string }
 /** les cas courants, rangés par question */
 export const CASES: { id: string; name: string; list: Example[] }[] = [

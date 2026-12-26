@@ -2,12 +2,35 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
-## Non publié
+## 0.3.17
 
 ### En bref
 
+- **Tout un réseau s'écrit au clavier** : adresses, passerelle, DNS, DHCP, ports, VLAN, routes, passerelle de secours, Wi-Fi. Et par plages : « PC-10..15 192.168.10.10..15/24 > SW1 Fa0/5..10 vlan 10 » pose six postes d'un coup, chacun sur son port.
+- **L'aide est à côté du texte** : cinq règles, des exemples qu'un clic ajoute, cinq réseaux tout prêts, et des mots proposés pendant que tu écris. Une ligne pas comprise est montrée avec la bonne écriture. Tes commentaires restent.
+- **La carte réseau d'un PC est là dès le départ**, avec son adresse, son DNS et « Adresse donnée par le DHCP ». Un routeur a ses routes, une borne a ses réseaux Wi-Fi.
+- **« A joint B ? » suit les routes entre plusieurs routeurs**, comprend le DHCP, les passerelles de secours (HSRP, VRRP), le VLAN natif et les ports éteints.
+- **La configuration Cisco est plus complète** : noms des VLAN, liens réunis (LACP), routage d'un switch de niveau 3, VLAN voix et natif, HSRP et VRRP, routes, réseaux Wi-Fi.
+- **Colle un « ipconfig /all »** : le PC apparaît avec ses cartes, ou se met à jour s'il existe déjà.
 - **Un schéma neuf ne disparaît plus quand tu ajoutes son tableau d'adressage** : le tableau prenait la place du schéma dans la note. Il vient maintenant dessous.
 - **« Terminer » garde toujours ton dessin**, même si la note a changé sur un autre appareil pendant que tu dessinais. Il reprend sa place ; s'il a été retiré entre-temps, il est ajouté à la fin de la note et Trame te le dit. Pareil pour une photo annotée.
+- **Rien de ce que tu tapes ne se perd** : une remarque ou une ligne en cours de frappe est gardée au verrouillage, à la fermeture et dans la copie de secours, et « Annuler » ne retire plus que ce que tu viens d'écrire.
+
+### Détails
+
+- « Télécharger en PNG », « en SVG » et « Exporter pour draw.io » ne donnaient aucun fichier : c'est réparé.
+- Couper puis coller un équipement garde son nom, son adresse et ses câbles.
+- Glisser un poste dans un VLAN met aussi le port du switch dans ce VLAN, avec la bonne passerelle.
+- « Et si je coupe ? » répond en moins d'une seconde sur 200 postes (il fallait 14 secondes), et « Tout corriger » ne s'arrête plus à 200 corrections.
+- Le dossier technique ne coupe plus ses tableaux : ce qui ne tient pas passe à la page suivante. Il montre aussi les points à regarder, les DNS, les adresses MAC, les routes, les réseaux Wi-Fi et le réglage de chaque port.
+- Les anciens schémas sont mieux relus : une adresse écrite avec son masque ou « DHCP » est comprise, et leurs câbles et zones comptent dans les contrôles. Leur aspect ne change pas.
+- En partageant, le tableau d'adressage de la note perd les mêmes détails que le schéma, et un équipement d'un calque masqué n'est plus cité nulle part.
+- Quand le même schéma est modifié sur deux appareils, la version remplacée se retrouve dans les versions de la note.
+- L'IA sur toute la note rend les schémas rangés dans un bloc dépliant.
+- Au téléphone, poser un second doigt pendant un geste ne perd plus rien.
+- Les très grands schémas ne sont plus rognés, et les câbles de deux switchs se posent rarement sur la même ligne.
+- Les touches 1, 2, 3 et 0 marchent sans Maj sur un clavier français.
+- Une configuration générée reste un point de départ : relis-la avant de l'envoyer. Le routage dynamique, le NAT, les ACL et le Spanning Tree ne sont ni écrits ni simulés.
 
 ## 0.3.16
 

@@ -4,11 +4,13 @@
  * Images et films : site/aide/img/<fiche>-<pc|tel>-<étape>.webp et site/aide/m/<fiche>-<pc|tel>.mp4 (étape 0 : l'affiche du film).
  */
 
+import { CASES, NETS, RULES, WORDS } from '../drawing/net/exemples'
+
 /** Une étape : son texte et, si elle a une image, ce que l'image montre. Les images se suivent dans l'ordre des étapes. */
 export type Step = [text: string, alt?: string]
 export type Device = { where: string; steps: Step[] } | { none: string }
-/** table : la première ligne est l'en-tête. choice : [ce qu'on veut, réponse, fiche à ouvrir]. */
-export interface Section { title: string; kind: 'table' | 'choice' | 'list'; rows: string[][] }
+/** table : la première ligne est l'en-tête. choice : [ce qu'on veut, réponse, fiche à ouvrir]. code : [ce que ça fait, le texte à taper]. */
+export interface Section { title: string; kind: 'table' | 'choice' | 'list' | 'code'; rows: string[][] }
 export interface Topic {
   id: string
   theme: Theme
@@ -39,6 +41,9 @@ export const THEMES: [Theme, string][] = [
 
 /** Fiches mises en avant sur la page d'accueil de l'aide (avec leur film). */
 export const FEATURED = ['aide', 'lien-drive', 'commenter', 'couleur-tableau', 'schema', 'chercher', 'autre-appareil']
+
+/** un texte de l'outil, repris tel quel dans une fiche */
+const typo = (s: string) => s.replace(/'/g, '’')
 
 export const TOPICS: Topic[] = [
   // ---------- Débuter
@@ -1561,7 +1566,7 @@ export const TOPICS: Topic[] = [
       { title: 'Aller plus vite', kind: 'list', rows: [
         ['Écrire au clavier', '{Clavier}, à gauche, puis une ligne par câble : {PC-01..03 > SW1 vlan 10}. Ports et adresses se remplissent seuls.'],
         ['Mettre dans une zone', 'Glisse un équipement dans un VLAN : il en prend l’adresse, et le port du switch suit.'],
-        ['Coller une configuration', '{Plus} › «Coller une configuration» : un {show running-config} Cisco devient un équipement.'],
+        ['Coller une configuration', '{Plus} › «Coller une configuration» : un {show running-config} Cisco ou un {ipconfig /all} Windows devient un équipement.'],
         ['Chercher', '{Ctrl+K} dans l’outil trouve une action, un équipement ou une adresse.'],
       ] },
       { title: 'Une fois dans la note', kind: 'list', rows: [
@@ -1612,13 +1617,14 @@ export const TOPICS: Topic[] = [
         ['Les doublons', 'Même IP, même nom ou même adresse MAC sur deux équipements.'],
         ['Les adresses interdites', 'L’adresse du réseau ou celle de diffusion donnée à une machine.'],
         ['Les voisins qui ne se parlent pas', 'Deux équipements reliés, dans des réseaux différents.'],
-        ['Les passerelles', 'Hors du réseau de la machine, ou absentes du schéma.'],
-        ['Les VLAN', 'Un trunk d’un côté et un accès de l’autre.'],
+        ['Les passerelles', 'Hors du réseau de la machine, ou absentes du schéma. L’adresse partagée de deux routeurs (HSRP, VRRP) doit être la même des deux côtés.'],
+        ['Les VLAN', 'Un trunk d’un côté et un accès de l’autre, un VLAN natif différent, un port dans le mauvais VLAN.'],
+        ['Les routes', 'Un routeur suivant injoignable, ou une route inutile.'],
       ] },
       { title: 'Essayer sans rien casser', kind: 'list', rows: [
         ['« A joint B ? »', 'Choisis deux machines : Trame suit le trajet pas à pas, et dit où ça bloque.'],
         ['« Et si je coupe ? »', 'Clique sur un câble ou un équipement : les machines touchées s’allument en rouge.'],
-        ['Ce qui n’est pas calculé', 'Pare-feu et ACL, routes entre plusieurs routeurs, NAT, DHCP et Spanning Tree.'],
+        ['Ce qui n’est pas calculé', 'Pare-feu et ACL, routage dynamique (OSPF, BGP…), NAT et Spanning Tree.'],
       ] },
     ],
     tips: [
@@ -1635,8 +1641,8 @@ export const TOPICS: Topic[] = [
   {
     id: 'clavier-schema', theme: 'schemas',
     title: 'Écrire un réseau au clavier',
-    summary: 'Une ligne par câble : Trame pose les équipements, choisit les ports et les adresses, et range.',
-    words: 'texte taper écrire vite rapide ligne câble vlan plage plusieurs pc saisie générer',
+    summary: 'Une ligne par chose : Trame pose les équipements, choisit les ports et les adresses, et range.',
+    words: 'texte taper écrire vite rapide ligne câble vlan plage plusieurs pc saisie générer convention syntaxe règle exemple dhcp dns passerelle route trunk natif voix lacp hsrp vrrp ssid wifi off',
     pc: {
       where: 'dans l’outil schéma, bouton {Clavier}, à gauche',
       steps: [
@@ -1654,25 +1660,25 @@ export const TOPICS: Topic[] = [
       ],
     },
     sections: [
-      { title: 'Ce que tu peux écrire', kind: 'table', rows: [
-        ['Ligne', 'Ce qu’elle fait'],
-        ['{PC-01 > SW1}', 'Relie un PC à un switch'],
-        ['{PC-01..12 > SW1 vlan 10}', 'Douze postes d’un coup, dans le VLAN 10'],
-        ['{SW1 > SW2 trunk 10,20}', 'Un trunk entre deux switchs'],
-        ['{vlan 10 Compta 192.168.10.0/24}', 'Une zone, son nom et son réseau'],
-        ['{R1 Gi0/1.10 192.168.10.254/24}', 'L’adresse d’une interface'],
-        ['{Internet > R1}', 'La sortie vers Internet'],
-      ] },
+      { title: 'Les cinq règles', kind: 'list', rows: RULES.map(([a, b]) => [typo(a), typo(b)]) },
+      ...CASES.map((c): Section => ({ title: typo(c.name), kind: 'code', rows: c.list.map((x) => [typo(x.d), x.t]) })),
+      { title: 'Tous les mots', kind: 'code', rows: WORDS.map(([a, b]) => [typo(b), a]) },
+      { title: 'Des réseaux tout prêts', kind: 'code', rows: NETS.map((n) => [`${typo(n.name)}. ${typo(n.d)}`, n.t]) },
     ],
     tips: [
+      ['L’aide-mémoire est à côté', 'Sous le texte : des réseaux tout prêts, et des exemples qu’un clic ajoute à ce que tu écris.'],
+      ['Des mots proposés', 'Pendant la frappe, Trame propose la suite : équipement, port, VLAN, option. {Tab} prend le premier.'],
+      ['Ce que tu n’écris pas', 'Le port et l’adresse sont choisis pour toi : le premier port libre, la prochaine adresse du réseau.'],
       ['Le type vient du nom', '{SW} donne un switch, {R1} un routeur, {SRV} un serveur, {FW} un pare-feu. Un nom libre qui porte un trunk est un switch.'],
-      ['Dans les deux sens', 'Le texte suit ce que tu fais à la souris : passe de l’un à l’autre quand tu veux.'],
+      ['Dans les deux sens', 'Le texte suit ce que tu fais à la souris, et tes commentaires restent. Passe de l’un à l’autre quand tu veux.'],
       ['Beaucoup de machines', 'À partir de 30, elles se rangent en colonnes sous leur switch, pour rester lisibles.'],
     ],
     trouble: [
-      ['Une ligne est signalée', 'Le message dit ce qui n’est pas compris. Le reste est dessiné quand même.'],
+      ['Une ligne est signalée', 'Le message dit ce qui n’est pas compris et montre la bonne écriture. Clique dessus pour aller à la ligne. Le reste est dessiné quand même.'],
       ['Un équipement a disparu', 'Sa ligne a été effacée du texte. {Ctrl+Z} le rend.'],
-      ['Ce n’est pas la bonne icône', 'Commence son nom par le type : {SW-ETAGE}, {SRV-WEB}, {NAS-01}.'],
+      ['Ce n’est pas la bonne icône', 'Commence son nom par le type : {SW-ETAGE}, {SRV-WEB}, {NAS-01}. Ou dis-le : {HP-Compta type imprimante}.'],
+      ['« Il en faut autant »', 'Dans une plage, il faut le même nombre de noms, d’adresses et de ports : {PC-10..15} va avec {Fa0/5..10}, six de chaque.'],
+      ['Un ancien texte', 'Tout ce qui marchait avant marche encore.'],
     ],
     see: ['schema', 'simuler'],
   },
@@ -1699,8 +1705,8 @@ export const TOPICS: Topic[] = [
     },
     sections: [
       { title: 'Ce que la simulation regarde', kind: 'list', rows: [
-        ['Compté', 'Les câbles, les VLAN, les trunks, les adresses, les masques et les passerelles.'],
-        ['Pas compté', 'Pare-feu et ACL, routes entre plusieurs routeurs, NAT, DHCP et Spanning Tree.'],
+        ['Compté', 'Les câbles, les VLAN, les trunks et leur VLAN natif, les adresses, les passerelles, les routes écrites sur les routeurs, les passerelles de secours et les ports éteints.'],
+        ['Pas compté', 'Pare-feu et ACL, routage dynamique (OSPF, BGP…), NAT et Spanning Tree.'],
       ] },
     ],
     tips: [
@@ -1709,7 +1715,8 @@ export const TOPICS: Topic[] = [
       ['Rien n’est modifié', 'Couper un câble ici ne change pas ton schéma.'],
     ],
     trouble: [
-      ['Il manque une machine dans la liste', 'Il lui faut une adresse IP.'],
+      ['Il manque une machine dans la liste', 'Il lui faut une adresse IP, ou l’adresse automatique (DHCP).'],
+      ['Entre deux routeurs, ça bloque', 'Écris la route de chaque côté, à l’aller et au retour : {R1 route 192.168.20.0/24 via 10.0.0.2}.'],
       ['La réponse n’est pas celle du vrai réseau', 'Seul le schéma est regardé : vérifie qu’il est à jour, et la liste de ce qui n’est pas compté.'],
     ],
     see: ['verifier-ip', 'schema'],
@@ -1738,8 +1745,9 @@ export const TOPICS: Topic[] = [
     sections: [
       { title: 'Ce qu’il contient', kind: 'list', rows: [
         ['Schéma et réseaux', 'Le schéma, la vue logique et la liste des réseaux.'],
-        ['Adressage', 'Une ligne par interface.'],
-        ['Câblage', 'Qui est branché où, port par port.'],
+        ['Points à regarder', 'Ce que Trame a trouvé en relisant le schéma.'],
+        ['Adressage', 'Une ligne par interface : adresse, passerelle, DNS, MAC. Puis les routes et les réseaux Wi-Fi.'],
+        ['Câblage', 'Qui est branché où, port par port, avec le réglage de chaque port.'],
         ['Configurations', 'Le début de la configuration de chaque équipement.'],
       ] },
     ],
@@ -2007,9 +2015,9 @@ export const TOPICS: Topic[] = [
     sections: [
       { title: 'Pour quels systèmes ?', kind: 'table', rows: [
         ['Système', 'Ce que tu obtiens'],
-        ['Cisco IOS', 'Les interfaces d’un routeur ou d’un switch'],
+        ['Cisco IOS', 'Les interfaces, les VLAN et leurs noms, les trunks, les liens réunis (LACP), les routes, HSRP ou VRRP, les réseaux Wi-Fi d’une borne'],
         ['Linux Debian', 'Le fichier {/etc/network/interfaces}'],
-        ['Windows', 'Les commandes PowerShell'],
+        ['Windows', 'Les commandes PowerShell : adresse ou DHCP, passerelle, DNS, routes'],
       ] },
     ],
     tips: [
@@ -2018,7 +2026,7 @@ export const TOPICS: Topic[] = [
       ['Garde-la avec la note', 'Colle la configuration dans un bloc de code, sous le schéma.'],
     ],
     trouble: [
-      ['Il manque des lignes', 'C’est un point de départ, pas une configuration prête à envoyer. Relis-la et complète le routage, les mots de passe et la sécurité.'],
+      ['Il manque des lignes', 'C’est un point de départ, pas une configuration prête à envoyer. Relis-la et complète le routage dynamique, les mots de passe et la sécurité.'],
     ],
     see: ['schema', 'verifier-ip', 'bloc-code'],
   },

@@ -1,6 +1,6 @@
 /** Écrire le réseau au clavier : le texte et le schéma restent d'accord. */
 import { fromText, toText } from '../net/saisie'
-import { CASES, NETS, RULES } from '../net/exemples'
+import { CASES, NETS, RULES, WORDS } from '../net/exemples'
 import { propose, type Tip } from '../net/propose'
 import { parse, type TextError } from '../net/texte'
 import { isStamp, type InkEl } from '../net/types'
@@ -29,6 +29,7 @@ export class Clavier {
     el.innerHTML = `<div class="sug" role="group" aria-label="Mots proposés"></div><textarea id="kbT" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Description du réseau"></textarea><div class="err" role="status"></div>
       <details class="memo"><summary>Aide-mémoire</summary><div class="lab">Réseaux tout prêts</div><div class="nets">${NETS.map((n) => `<button type="button" data-net="${n.id}" title="${esc(n.d)}">${esc(n.name)}</button>`).join('')}</div>
       <div class="lab">Exemples : un clic les ajoute à ton texte</div>${CASES.map((c, i) => `<details class="cas"${i ? '' : ' open'}><summary>${esc(c.name)}</summary><div class="ex">${c.list.map((x, j) => `<button type="button" data-x="${i}.${j}"><small>${esc(x.d)}</small>${esc(x.t)}</button>`).join('')}</div></details>`).join('')}
+      <details class="cas"><summary>Tous les mots</summary><dl>${WORDS.map(([a, b]) => `<dt><code>${esc(a)}</code></dt><dd>${esc(b)}</dd>`).join('')}</dl></details>
       <details class="cas"><summary>Les cinq règles</summary><dl>${RULES.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl></details>
       <p>Le port et l'adresse se remplissent seuls si tu ne les écris pas.</p></details>`
     const ta = this.ta
