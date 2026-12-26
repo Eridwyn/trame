@@ -79,6 +79,64 @@ export interface CheckResult {
 }
 export interface Finding { at: InkEl; code: string; msg: string; f?: Iface; z?: Zone; e2?: InkEl; f2?: Iface }
 
+type Add = (e: InkEl, m: string, code?: string, x?: Partial<Finding>) => void
+/** un routeur a une interface par réseau ; passerelles de secours ; routes */
+function checkRouter(e: InkEl, SS: InkEl[], g0: Graph, allIps: Set<number>, nm: (e: InkEl) => string, add: Add) {
+  const F = (e.ifs || []).filter((f) => ipNum(f.ip) != null && !/^lo/i.test(f.name || ''))
+  F.forEach((f, i) => {
+    const a = ipNum(f.ip)!, b = maskBits(f.mask), q = b == null ? undefined : F.slice(0, i).find((x) => { const c = maskBits(x.mask); return c != null && ipNum(x.ip) !== a && netOf(ipNum(x.ip)!, Math.min(b, c)) === netOf(a, Math.min(b, c)) })
+    if (q) add(e, `${q.name || q.ip} et ${f.name || f.ip} sont dans le même réseau (${cidr(a, b!)})`, 'net-twice', { f })
+  })
+  for (const f of vipsOf(e)) {
+    const vip = ipNum(f.vip)!, a = ipNum(f.ip), b = maskBits(f.mask) ?? 24, P = VR_NAME[f.vr!], w = f.name ? f.name + ' : ' : ''
+    if (a == null) { add(e, `${w}il faut une adresse propre en plus de l'adresse ${P} ${f.vip}`, 'vip-alone', { f }); continue }
+    if (netOf(a, b) !== netOf(vip, b)) add(e, `${w}l'adresse ${P} ${f.vip} est hors de son réseau (${cidr(a, b)})`, 'vip-out', { f })
+    const own = SS.flatMap((x) => (x.ifs || []).filter((y) => ipNum(y.ip) === vip).map((y) => ({ x, y })))[0]
+    if (own && (f.vr === 'hsrp' || own.y !== f) && !g0.apart(own.x, e)) add(e, `${w}l'adresse ${P} ${f.vip} est déjà celle de ${nm(own.x)}`, 'vip-used', { f, e2: own.x })
+    const mates = SS.filter((x) => x !== e && !g0.apart(x, e)).flatMap((x) => vipsOf(x).filter((y) => { const c = ipNum(y.ip); return c != null && netOf(c, b) === netOf(a, b) }).map((y) => ({ x, y })))
+    const near = mates.filter(({ y }) => groupOf(y) === groupOf(f) || ipNum(y.vip) === vip), odd = near.find(({ y }) => y.vr !== f.vr || ipNum(y.vip) !== vip || groupOf(y) !== groupOf(f))
+    if (odd) add(e, `${w}${nm(odd.x)} n'a pas le même réglage de secours : ${VR_NAME[odd.y.vr!]} ${odd.y.vip} groupe ${groupOf(odd.y)}, ici ${P} ${f.vip} groupe ${groupOf(f)}`, SS.indexOf(odd.x) < SS.indexOf(e) ? 'vip-diff' : undefined, { f, e2: odd.x, f2: odd.y })
+    else if (!mates.length) add(e, `${w}aucun autre routeur ne partage l'adresse ${P} ${f.vip}`, 'vip-lone', { f })
+  }
+  for (const r of e.routes || []) {
+    const via = ipNum(r.via)
+    if (!netParse(r.net) || via == null) { add(e, `Route mal écrite « ${r.net || '?'} via ${r.via || '?'} »`, 'route-bad'); continue }
+    const nets = F.map((f) => [ipNum(f.ip)!, maskBits(f.mask) ?? 24] as const)
+    if (nets.length && !nets.some(([a, b]) => netOf(a, b) === netOf(via, b))) add(e, `La route vers ${r.net} passe par ${r.via}, hors de ses réseaux`, 'route-out')
+    else if (nets.some(([a]) => a === via)) add(e, `La route vers ${r.net} passe par sa propre adresse, ${r.via}`, 'route-self')
+    else if (!allIps.has(via)) add(e, `La route vers ${r.net} passe par ${r.via}, absent du schéma`, 'route-absent')
+  }
+  for (const r of routesOf(e)) if (F.some((f) => maskBits(f.mask) === r.bits && netOf(ipNum(f.ip)!, r.bits) === r.net)) add(e, `La route vers ${r.r.net} est inutile : il y est déjà branché`, 'route-self')
+}
+
+/** passerelle par défaut */
+function checkGateway(e: InkEl, rt: boolean, routed: boolean, allIps: Set<number>, bitsOf: (e: InkEl, f: Iface) => number | null, add: Add) {
+  const gwS = e.p?.gw, ifs = e.ifs || []
+  if (!gwS) return
+  const gw = ipNum(gwS)
+  if (gw == null) add(e, `Passerelle invalide « ${gwS} »`, 'gw-bad')
+  else {
+    const auto = ifs.some((f) => f.dhcp && ipNum(f.ip) == null), nets = ifs.map((f) => { const ip = ipNum(f.ip), b = bitsOf(e, f); return ip != null && b != null ? { ip, b } : null }).filter((x): x is { ip: number; b: number } => !!x)
+    if (ifs.some((f) => ipNum(f.ip) === gw) && !rt) add(e, `La passerelle ${gwS} est l'adresse de l'équipement lui-même`, 'gw-self')
+    else if (nets.length && !auto && !nets.some((x) => netOf(gw, x.b) === netOf(x.ip, x.b))) add(e, `Passerelle ${gwS} hors des réseaux de l'équipement (${nets.map((x) => cidr(x.ip, x.b)).join(', ')})`, 'gw-out')
+    else if (!allIps.has(gw) && routed) add(e, `Aucun équipement du schéma n'a l'adresse de la passerelle ${gwS}`, 'gw-absent')
+  }
+}
+
+/** liaison directe : VLAN, trunk / accès */
+function checkCable(c: InkEl, byId: Map<string, InkEl>, nm: (e: InkEl) => string, addL: Add) {
+  const ifn = (e: InkEl, f: Iface) => nm(e) + (f.name ? ' ' + f.name : '')
+  const A = c.a1 ? byId.get(c.a1) : undefined, B = c.a2 ? byId.get(c.a2) : undefined
+  if (!A || !B) return
+  const fa = c.i1 ? endIface(A, c.i1) : undefined, fb = c.i2 ? endIface(B, c.i2) : undefined
+  if (c.i1 && !fa) addL(c, `Interface rattachée introuvable côté ${nm(A)}`, 'if-lost')
+  if (c.i2 && !fb) addL(c, `Interface rattachée introuvable côté ${nm(B)}`, 'if-lost')
+  if (fa && fb && L2.includes(A.k || '') && L2.includes(B.k || '')) {
+    if (!!fa.trunk !== !!fb.trunk) addL(c, `${ifn(A, fa)} est en ${fa.trunk ? 'trunk' : 'accès'} mais ${ifn(B, fb)} en ${fb.trunk ? 'trunk' : 'accès'}`, 'trunk-one', { f: fa, f2: fb })
+    else if (!fa.trunk && vlanNum(fa.vlan) && vlanNum(fb.vlan) && vlanNum(fa.vlan) !== vlanNum(fb.vlan)) addL(c, `VLAN ${vlanNum(fa.vlan)} d'un côté, VLAN ${vlanNum(fb.vlan)} de l'autre`, 'vlan-diff', { f: fa, f2: fb })
+  }
+}
+
 export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => k || '?'): CheckResult {
   const byEl = new Map<InkEl, string[]>(), byLink = new Map<InkEl, string[]>()
   const list: Finding[] = []
@@ -151,62 +209,12 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
         if (zv && fv && zv !== fv) add(e, `${w}VLAN ${fv} alors que la zone est en VLAN ${zv}`, 'vlan-zone', { f, z: zs.find((q) => q.vlan) })
       }
     }
-    // passerelle par défaut
-    const gwS = e.p?.gw
-    if (gwS) {
-      const gw = ipNum(gwS)
-      if (gw == null) add(e, `Passerelle invalide « ${gwS} »`, 'gw-bad')
-      else {
-        const auto = ifs.some((f) => f.dhcp && ipNum(f.ip) == null), nets = ifs.map((f) => { const ip = ipNum(f.ip), b = bitsOf(e, f); return ip != null && b != null ? { ip, b } : null }).filter((x): x is { ip: number; b: number } => !!x)
-        if (ifs.some((f) => ipNum(f.ip) === gw) && !rt) add(e, `La passerelle ${gwS} est l'adresse de l'équipement lui-même`, 'gw-self')
-        else if (nets.length && !auto && !nets.some((x) => netOf(gw, x.b) === netOf(x.ip, x.b))) add(e, `Passerelle ${gwS} hors des réseaux de l'équipement (${nets.map((x) => cidr(x.ip, x.b)).join(', ')})`, 'gw-out')
-        else if (!allIps.has(gw) && SS.some(isRt)) add(e, `Aucun équipement du schéma n'a l'adresse de la passerelle ${gwS}`, 'gw-absent')
-      }
-    }
+    checkGateway(e, rt, SS.some(isRt), allIps, bitsOf, add)
   }
 
-  // un routeur a une interface par réseau ; passerelles de secours ; routes
-  for (const e of SS) {
-    if (!isRt(e)) continue
-    const F = (e.ifs || []).filter((f) => ipNum(f.ip) != null && !/^lo/i.test(f.name || ''))
-    F.forEach((f, i) => {
-      const a = ipNum(f.ip)!, b = maskBits(f.mask), q = b == null ? undefined : F.slice(0, i).find((x) => { const c = maskBits(x.mask); return c != null && ipNum(x.ip) !== a && netOf(ipNum(x.ip)!, Math.min(b, c)) === netOf(a, Math.min(b, c)) })
-      if (q) add(e, `${q.name || q.ip} et ${f.name || f.ip} sont dans le même réseau (${cidr(a, b!)})`, 'net-twice', { f })
-    })
-    for (const f of vipsOf(e)) {
-      const vip = ipNum(f.vip)!, a = ipNum(f.ip), b = maskBits(f.mask) ?? 24, P = VR_NAME[f.vr!], w = f.name ? f.name + ' : ' : ''
-      if (a == null) { add(e, `${w}il faut une adresse propre en plus de l'adresse ${P} ${f.vip}`, 'vip-alone', { f }); continue }
-      if (netOf(a, b) !== netOf(vip, b)) add(e, `${w}l'adresse ${P} ${f.vip} est hors de son réseau (${cidr(a, b)})`, 'vip-out', { f })
-      const own = SS.flatMap((x) => (x.ifs || []).filter((y) => ipNum(y.ip) === vip).map((y) => ({ x, y })))[0]
-      if (own && (f.vr === 'hsrp' || own.y !== f) && !g0.apart(own.x, e)) add(e, `${w}l'adresse ${P} ${f.vip} est déjà celle de ${nm(own.x)}`, 'vip-used', { f, e2: own.x })
-      const mates = SS.filter((x) => x !== e && !g0.apart(x, e)).flatMap((x) => vipsOf(x).filter((y) => { const c = ipNum(y.ip); return c != null && netOf(c, b) === netOf(a, b) }).map((y) => ({ x, y })))
-      const near = mates.filter(({ y }) => groupOf(y) === groupOf(f) || ipNum(y.vip) === vip), odd = near.find(({ y }) => y.vr !== f.vr || ipNum(y.vip) !== vip || groupOf(y) !== groupOf(f))
-      if (odd) add(e, `${w}${nm(odd.x)} n'a pas le même réglage de secours : ${VR_NAME[odd.y.vr!]} ${odd.y.vip} groupe ${groupOf(odd.y)}, ici ${P} ${f.vip} groupe ${groupOf(f)}`, SS.indexOf(odd.x) < SS.indexOf(e) ? 'vip-diff' : undefined, { f, e2: odd.x, f2: odd.y })
-      else if (!mates.length) add(e, `${w}aucun autre routeur ne partage l'adresse ${P} ${f.vip}`, 'vip-lone', { f })
-    }
-    for (const r of e.routes || []) {
-      const via = ipNum(r.via)
-      if (!netParse(r.net) || via == null) { add(e, `Route mal écrite « ${r.net || '?'} via ${r.via || '?'} »`, 'route-bad'); continue }
-      const nets = F.map((f) => [ipNum(f.ip)!, maskBits(f.mask) ?? 24] as const)
-      if (nets.length && !nets.some(([a, b]) => netOf(a, b) === netOf(via, b))) add(e, `La route vers ${r.net} passe par ${r.via}, hors de ses réseaux`, 'route-out')
-      else if (nets.some(([a]) => a === via)) add(e, `La route vers ${r.net} passe par sa propre adresse, ${r.via}`, 'route-self')
-      else if (!allIps.has(via)) add(e, `La route vers ${r.net} passe par ${r.via}, absent du schéma`, 'route-absent')
-    }
-    for (const r of routesOf(e)) if (F.some((f) => maskBits(f.mask) === r.bits && netOf(ipNum(f.ip)!, r.bits) === r.net)) add(e, `La route vers ${r.r.net} est inutile : il y est déjà branché`, 'route-self')
-  }
+  for (const e of SS) if (isRt(e)) checkRouter(e, SS, g0, allIps, nm, add)
 
-  // liaisons directes : VLAN, trunk / accès
-  for (const c of CC) {
-    const A = c.a1 ? byId.get(c.a1) : undefined, B = c.a2 ? byId.get(c.a2) : undefined
-    if (!A || !B) continue
-    const fa = c.i1 ? endIface(A, c.i1) : undefined, fb = c.i2 ? endIface(B, c.i2) : undefined
-    if (c.i1 && !fa) addL(c, `Interface rattachée introuvable côté ${nm(A)}`, 'if-lost')
-    if (c.i2 && !fb) addL(c, `Interface rattachée introuvable côté ${nm(B)}`, 'if-lost')
-    if (fa && fb && L2.includes(A.k || '') && L2.includes(B.k || '')) {
-      if (!!fa.trunk !== !!fb.trunk) addL(c, `${fnm(A, fa)} est en ${fa.trunk ? 'trunk' : 'accès'} mais ${fnm(B, fb)} en ${fb.trunk ? 'trunk' : 'accès'}`, 'trunk-one', { f: fa, f2: fb })
-      else if (!fa.trunk && vlanNum(fa.vlan) && vlanNum(fb.vlan) && vlanNum(fa.vlan) !== vlanNum(fb.vlan)) addL(c, `VLAN ${vlanNum(fa.vlan)} d'un côté, VLAN ${vlanNum(fb.vlan)} de l'autre`, 'vlan-diff', { f: fa, f2: fb })
-    }
-  }
+  for (const c of CC) checkCable(c, byId, nm, addL)
 
   // même réseau local : on suit les câbles à travers les équipements de niveau 2 (en respectant les VLAN)
   const linksOf = new Map<string, { c: InkEl; side: 1 | 2 }[]>()

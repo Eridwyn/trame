@@ -205,6 +205,7 @@ function renamed(before: Item[], now: Item[], hurt: Set<string>): Map<string, st
  * Applique le texte au schéma ; rend les lignes pas comprises (elles sont ignorées, le reste est fait).
  * `shown` : le texte qui décrivait le schéma juste avant (celui qu'on vient de modifier) ; ce qui y était et n'y est plus est effacé.
  */
+// eslint-disable-next-line max-lines-per-function -- une seule passe : chaque étape se sert de ce que la précédente a noté
 export function fromText(doc: InkDoc, kind: Kind, text: string, shown?: string): { errors: TextError[]; fresh: Set<string> } {
   const g0 = new Graph(doc, kind), fresh = new Set<string>(), u = doc.u || 1
   const { items, errors, hurt } = parse(text), was = parse(shown ?? toText(doc, kind)).items

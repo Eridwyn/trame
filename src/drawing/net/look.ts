@@ -453,7 +453,7 @@ function head(P: Pt[], c: string): Piece {
 }
 
 /** sans les caractères qu'une image SVG ne sait pas lire, ni les émojis coupés en deux */
-const xe = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, ' ').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&apos;')
+const xe = (s: string) => s.replace(/(?![\t\n\r])\p{Cc}|[\uFFFE\uFFFF]/gu, ' ').replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&apos;')
 const FONT = 'Segoe UI, system-ui, sans-serif'
 /** même rendu en SVG ; chaque équipement est repérable (data-n), pour la fiche au survol dans une page web */
 export function svgOf(G: Group[], icon: (el: InkEl) => string, u = 1): string {

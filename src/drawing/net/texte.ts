@@ -127,7 +127,7 @@ function expand(sd: Tok[][]): Tok[][][] {
     const p = i && !T[i - 1].q ? fold(T[i - 1].s) : '', val = i > 1 && (p in OPT || p === 'trunk')
     if (val) { if (p === 'mac') lone.push({ s, txt: t.s, k: 'mac' }); return }
     if (!t.s.includes('..')) { if (i && AD.test(t.s)) lone.push({ s, txt: t.s, k: 'adresse' }); else if (i && PORT.test(t.s)) lone.push({ s, txt: t.s, k: 'port' }); return }
-    let m: RegExpExecArray | null, a = 0, b = 0, at: (k: number) => string, k: 'nom' | 'adresse' | 'port'
+    let m: RegExpExecArray | null, a: number, b: number, at: (k: number) => string, k: 'nom' | 'adresse' | 'port'
     if (!i && (m = /^(.*?)(\d+)\.\.(.*?)(\d+)$/.exec(t.s)) && (!m[3] || fold(m[3]) === fold(m[1]))) { const [, pre, x] = m; a = +x; b = +m[4]; k = 'nom'; at = (n) => pre + String(a + n).padStart(x.length, '0') } else if (i && (m = /^(\d+\.\d+\.\d+\.)(\d+)\.\.(\d+\.\d+\.\d+\.)?(\d+)(\/\d+)?$/.exec(t.s))) {
       const [, pre, , , , end] = m
       if (m[3] && m[3] !== pre) throw new Bad(`la plage « ${t.s} » change de réseau en route`, `${pre}10..15/24`)
