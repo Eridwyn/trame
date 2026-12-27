@@ -155,6 +155,40 @@ STO type switch`
   })
 })
 
+describe('câbles d’un schéma chargé', () => {
+  const NET = `vlan 10 "Compta site A" 172.16.10.0/24
+vlan 20 Ventes 172.16.20.0/24
+vlan 30 "Serveurs site A" 172.16.30.0/24
+Internet > R1 Gi0/0
+R1 Gi0/1.10 172.16.10.254/24
+R1 Gi0/1.20 172.16.20.254/24
+R1 Gi0/1.30 172.16.30.254/24
+R1 Gi0/1 > SW1 Gi0/24 trunk 10,20,30
+SW1 Gi1/4 > SW2 Gi1/1 trunk 10,20,30
+SW1 Gi1/6..7 > SW3 Gi1/1..2 lacp trunk 10,20,30
+SW3 Gi1/8 > SW4 Gi1/1 trunk 10,20,30
+PC-01..03 172.16.10.20..22/24 gw 172.16.10.254 > SW1 Fa0/1..3 vlan 10
+PC-04..07 172.16.10.30..33/24 gw 172.16.10.254 > SW2 Fa0/1..4 vlan 10
+PC-08..11 172.16.10.40..43/24 gw 172.16.10.254 > SW3 Fa0/1..4 vlan 10
+PC-12..15 172.16.20.20..23/24 gw 172.16.20.254 > SW1 Fa0/4..7 vlan 20
+PC-16..17 172.16.20.40..41/24 gw 172.16.20.254 > SW3 Fa0/5..6 vlan 20
+PC-18..19 172.16.20.50..51/24 gw 172.16.20.254 > SW4 Fa0/1..2 vlan 20
+PC-20..22 172.16.30.30..32/24 gw 172.16.30.254 > SW2 Fa0/5..7 vlan 30
+PC-23 172.16.30.40/24 gw 172.16.30.254 > SW3 Fa0/7 vlan 30
+PC-24..26 172.16.30.50..52/24 gw 172.16.30.254 > SW4 Fa0/3..5 vlan 30
+SRV-01 172.16.30.11/24 gw 172.16.30.254 dns 172.16.30.11,9.9.9.9 role "AD, DNS" os "Windows Server 2022" > SW3 vlan 30
+NAS-01 bond0 172.16.30.60/24 gw 172.16.30.254
+NAS-01 eth0..1 > SW1 Gi0/22..23 lacp vlan 30`
+  it('aucun câble ne passe sur la carte d’un autre équipement', () => {
+    const { L } = tidied(NET), bad: string[] = []
+    for (const e of L.E) for (const [id, b] of L.B) if (id !== e.l.a.id && id !== e.l.b.id) for (let i = 1; i < e.P.length; i++) {
+      const [p, q] = [e.P[i - 1], e.P[i]]
+      if (Math.max(p[0], q[0]) > b.x && Math.min(p[0], q[0]) < b.x + b.w && Math.max(p[1], q[1]) > b.y && Math.min(p[1], q[1]) < b.y + b.h) bad.push(`${L.g.name(e.l.a)}-${L.g.name(e.l.b)} sur ${L.g.name(L.g.byId.get(id))}`)
+    }
+    expect(bad).toEqual([])
+  })
+})
+
 describe('adresse au bout de son câble', () => {
   const tags = (d: InkDoc) => layout(d, kind).T.map((t) => t.s)
   it('écrite quand la machine a plusieurs cartes sans nom', () => {

@@ -335,7 +335,8 @@ function around(p: Pt, q: Pt, v: boolean, best: { P: Pt[]; c: number }, cost: (P
   if (Math.abs(q[k] - p[k]) < 60) return best
   const lanes = boxes.flatMap(([, b]) => (v ? [b.x - 14, b.x + b.w + 14] : [b.y - 14, b.y + b.h + 14]))
     .sort((a, b) => Math.abs(a - p[1 - k]) + Math.abs(a - q[1 - k]) - Math.abs(b - p[1 - k]) - Math.abs(b - q[1 - k]))
-  for (const t of lanes.slice(0, 24)) {
+  // toutes les places comptent : sur un schéma chargé, les plus proches sont souvent entre deux machines, sous la carte à éviter
+  for (const t of new Set(lanes)) {
     const P: Pt[] = v ? [p, [p[0], m1], [t, m1], [t, m2], [q[0], m2], q] : [p, [m1, p[1]], [m1, t], [m2, t], [m2, q[1]], q], c = cost(P)
     if (c < best.c) best = { P, c }
     if (!c) break
