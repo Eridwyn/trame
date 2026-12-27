@@ -4,6 +4,7 @@
 //   node e2e/windows.mjs <dossier contenant Trame.exe>      (machine Windows seulement ; données fabriquées)
 import { chromium } from '@playwright/test'
 import { spawn, execFileSync, execFile } from 'node:child_process'
+import { createServer } from 'node:http'
 import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, statSync, rmSync, readdirSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { randomBytes } from 'node:crypto'
@@ -319,6 +320,20 @@ try {
   const again = join(tmp, 'sauvegarde-du-coffre-restaure.zip')
   await settled(B)
   await step(B, '« Sauvegarder » le coffre restauré', () => save(B, again))
+  // un second Trame.exe rend la main au premier, et un lien part dans le navigateur (jamais un fichier)
+  const twin = spawn(join(B.dir, 'Trame.exe'), [], { cwd: B.dir, stdio: 'ignore' })
+  const code = await Promise.race([new Promise((r) => twin.once('exit', r)), wait(30000).then(() => 'toujours ouvert')])
+  if (code !== 0) twin.kill()
+  ok(code === 0 && B.proc.exitCode === null, `second Trame.exe : il se ferme de lui-même, le premier reste (${code})`)
+  const link = (url) => B.p.evaluate((url) => window.__TAURI_INTERNALS__.invoke('lien_ouvrir', { url }).then(() => 'ouvert', (e) => String(e)), url)
+  ok(/refusée/.test(await link('file:///C:/Windows/System32/calc.exe')), 'un lien vers un programme est refusé')
+  let seen = () => undefined
+  const visit = new Promise((r) => { seen = r }), web = createServer((_, res) => { res.end('ok'); seen(true) })
+  await new Promise((r) => web.listen(9340, '127.0.0.1', r))
+  const said = await link('http://127.0.0.1:9340/lien')
+  ok(said === 'ouvert', `un lien web part vers le navigateur (${said})`)
+  console.log('     page demandée par le navigateur :', await Promise.race([visit, wait(20000).then(() => false)]) ? 'oui' : 'non, pas de navigateur prêt sur cette machine')
+  web.close()
   await close(B)
   ok(!errors.length, 'aucune erreur ' + errors.join(' | '))
 
