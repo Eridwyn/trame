@@ -162,7 +162,6 @@ export async function openP2P(hash: string) {
   print.onclick = async () => { const f = current; if (f?.contentDocument) await numberPages(f.contentDocument); f?.contentWindow?.print() }
 
   let noThumbs = ''
-  let liteFrame: () => HTMLIFrameElement = () => { throw new Error('pas de version allégée') }
   if (liteDoc) {
     document.title = liteDoc.meta.title
     // décodeur d'images qui ne répond jamais (certains navigateurs intégrés) : on n'attend pas plus de 8 s
@@ -175,8 +174,7 @@ export async function openP2P(hash: string) {
     try {
       html = litePage(liteDoc.meta, thumbs, '')
     } catch { message('Lien abîmé', 'La version rangée dans ce lien est illisible. Demande un nouveau lien à la personne qui te l’a envoyé.'); return }
-    liteFrame = () => frame(html, pdf)
-    show(liteFrame())
+    show(frame(html, pdf))
   } else message('Connexion…', 'Ce lien court ne contient pas de version allégée : il faut que l’appareil de l’auteur soit allumé.')
 
   const steps: Record<Step, string> = { pow: 'Préparation…', rdv: 'Recherche de l’appareil de l’auteur…', connect: 'Connexion directe…', auth: 'Vérification…', download: 'Réception…' }

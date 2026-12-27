@@ -39,7 +39,7 @@ export class DesktopGoogleAuth extends GoogleAuth {
     let j: Jetons
     try { j = await invoke<Jetons>('google_rafraichir', { refreshToken: refresh }) } catch (e) {
       if (String(e) === 'invalid_grant') { this.saved = null; await db.del('meta', [this.access.key]).catch(() => {}); throw new NeedsLogin() }
-      throw new Error(String(e))
+      throw new Error(String(e), { cause: e })
     }
     this.saved = { access_token: j.access_token, exp: Date.now() + j.expires_in * 1000, refresh: j.refresh_token ?? refresh }
     await db.put('meta', this.saved, this.access.key)
@@ -60,7 +60,7 @@ export class DesktopGoogleAuth extends GoogleAuth {
   /** Ouvre la page Google dans le navigateur de Windows ; Trame reprend la main toute seule. */
   override async login(): Promise<void> {
     await this.load()
-    const j = await invoke<Jetons>('google_connexion', { quoi: this.access.quoi }).catch((e) => { throw new Error(String(e)) })
+    const j = await invoke<Jetons>('google_connexion', { quoi: this.access.quoi }).catch((e) => { throw new Error(String(e), { cause: e }) })
     this.saved = { access_token: j.access_token, exp: Date.now() + j.expires_in * 1000, refresh: j.refresh_token ?? this.saved?.refresh }
     await db.put('meta', this.saved, this.access.key)
   }

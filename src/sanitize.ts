@@ -17,6 +17,7 @@ export const SAFE_URL = /^(?:(?:https?|mailto|tel|blob|asset):|data:(?:image\/(?
 export function safeUrl(u: unknown): string | null {
   if (typeof u !== 'string') return null
   // le navigateur ignore espaces, tabulations et retours à la ligne dans le schéma : on fait pareil avant de tester
+  // eslint-disable-next-line no-control-regex -- ces caractères invisibles sont justement ceux à retirer
   const v = u.replace(/[\u0000-\u0020\u00a0\u1680\u180e\u2000-\u2029\u205f\u3000]/g, '')
   return SAFE_URL.test(v) ? u : null
 }

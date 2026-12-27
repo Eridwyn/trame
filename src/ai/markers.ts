@@ -170,9 +170,9 @@ export function markersIn(content: JSONContent[]): Set<number> {
 // ------------------------------------------------------------------ comparaison bloc par bloc
 
 const plain = (n: JSONContent): string => n.type === 'text' ? n.text || '' : (n.content ?? []).map(plain).join(' ')
-const isBlank = (n: JSONContent) => !plain(n).replace(/[\s​]+/g, '') && n.type !== 'horizontalRule' && n.type !== 'table'
+const isBlank = (n: JSONContent) => !plain(n).replace(/[\s\u200b]+/g, '') && n.type !== 'horizontalRule' && n.type !== 'table'
 const keyOf = (n: JSONContent) => {
-  const t = plain(n).replace(/[\s​]+/g, ' ').trim()
+  const t = plain(n).replace(/[\s\u200b]+/g, ' ').trim()
   return (/^(\[(?:img|obj|video|pj|lien):\d+\] ?)+$/.test(t) ? '' : n.type) + '|' + t
 }
 

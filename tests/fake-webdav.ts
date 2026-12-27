@@ -51,7 +51,7 @@ export class FakeDav {
         const depth = headers.depth ?? 'infinity'
         const dm = (href: string) => { const m = this.dirMeta.get(href); return m ? `<D:getetag>${m.etag}</D:getetag><D:getlastmodified>${m.mtime.toUTCString()}</D:getlastmodified>` : '' }
         const resp = (href: string, f?: { data: Uint8Array; etag: string; mtime: Date }) => `<D:response><D:href>${encodeURI(href)}</D:href><D:propstat><D:prop>${f ? `<D:getetag>${f.etag}</D:getetag><D:getlastmodified>${f.mtime.toUTCString()}</D:getlastmodified><D:getcontentlength>${f.data.length}</D:getcontentlength><D:resourcetype/>` : `${dm(href)}<D:resourcetype><D:collection/></D:resourcetype>`}</D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`
-        let xml = ''
+        let xml: string
         if (this.files.has(path)) xml = resp(path, this.files.get(path))
         else if (this.dirs.has(dirKey)) {
           xml = resp(dirKey)

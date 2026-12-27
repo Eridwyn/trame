@@ -276,10 +276,10 @@ function build(app: App): Panel {
     const title = app.current.title || '(sans titre)'
     let p = `Note : « ${title} »\n\nDemande : ${act.prompt || extra.value.trim()}`
     if (act.prompt && extra.value.trim()) p += `\nPrécisions : ${extra.value.trim()}`
-    let selObjs: Objs | null = null, selSlim: JSONContent[] = []
+    let selObjs: Objs | null = null
     if (sc === 'sel') {
       selObjs = { list: [] }
-      selSlim = slimNodes(snap.slice(from, to).content.toJSON() as JSONContent[] ?? [], selObjs)
+      const selSlim = slimNodes(snap.slice(from, to).content.toJSON() as JSONContent[] ?? [], selObjs)
       const sh = toHtml(selSlim.some((n) => n.type === 'text') ? [{ type: 'paragraph', content: selSlim }] : selSlim)
       p += `\n\nContexte (note complète, pour information) :\n${html.slice(0, 20000)}\n\nTEXTE À TRAITER (sélection ; renvoie seulement sa nouvelle version) :\n${sh}`
     } else if (sc === 'note') {

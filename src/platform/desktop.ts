@@ -52,14 +52,14 @@ export class NativeFolderStorage implements Storage {
   async read(name: string): Promise<Uint8Array | null> {
     try { return new Uint8Array(await invoke<ArrayBuffer>('coffre_lire', { racine: this.root, nom: name })) } catch (e) {
       if (e === 'absent') return null
-      throw new Error(String(e))
+      throw new Error(String(e), { cause: e })
     }
   }
   async write(name: string, data: Uint8Array): Promise<string> {
-    try { return await invoke<string>('coffre_ecrire', data, { 'x-racine': encodeURIComponent(this.root), 'x-nom': encodeURIComponent(name) }) } catch (e) { throw new Error(String(e)) }
+    try { return await invoke<string>('coffre_ecrire', data, { 'x-racine': encodeURIComponent(this.root), 'x-nom': encodeURIComponent(name) }) } catch (e) { throw new Error(String(e), { cause: e }) }
   }
   async remove(name: string): Promise<void> {
-    try { await invoke('coffre_supprimer', { racine: this.root, nom: name }) } catch (e) { throw new Error(String(e)) }
+    try { await invoke('coffre_supprimer', { racine: this.root, nom: name }) } catch (e) { throw new Error(String(e), { cause: e }) }
   }
 }
 
@@ -116,7 +116,7 @@ export async function openBackupFile(name: string): Promise<SaveTarget | null> {
   const r = await invoke<{ id: number; chemin: string } | null>('sauvegarde_ouvrir', { nom: name, ...lastDir(DIR) })
   if (!r) return null
   keepDir(DIR, r.chemin)
-  const say = (e: unknown) => { throw new Error(String(e)) }
+  const say = (e: unknown) => { throw new Error(String(e), { cause: e }) }
   return {
     where: r.chemin,
     write: (b) => invoke<void>('sauvegarde_ecrire', b, { 'x-id': String(r.id) }).catch(say),
