@@ -22,7 +22,8 @@ url = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 futures-util = "0.3"
 tauri-plugin-single-instance = "2"
-tauri-plugin-opener = "2"
+# ouvrir un lien dans le navigateur par défaut (ce que fait tauri-plugin-opener, sans le reste)
+open = { version = "5", features = ["shellexecute-on-windows"] }
 zip = { version = "9.9", default-features = false, features = ["deflate"] }
 sha2 = "0.11"
 # vérification ed25519 des mises à jour (ring est déjà compilé pour rustls : aucune crate en plus)
@@ -35,6 +36,10 @@ igd-next = { version = "0.18", default-features = false, features = ["aio_tokio"
 [dev-dependencies]
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "net"] }
+
+# zbus 5 a une faille (RUSTSEC-2026-0724) : copie du module de Tauri avec zbus 6, voir son LISEZMOI.md
+[patch.crates-io]
+tauri-plugin-single-instance = { path = "vendor/tauri-plugin-single-instance" }
 
 [profile.release]
 codegen-units = 1

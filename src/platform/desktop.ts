@@ -200,8 +200,8 @@ export async function setupDesktopRelay() {
 const EXTERNAL = /^(https?:|mailto:|tel:)/i
 
 async function openExternal(url: string) {
-  const { openUrl } = await import('@tauri-apps/plugin-opener')
-  try { await openUrl(url) } catch (e) {
+  const { invoke } = await import('@tauri-apps/api/core')
+  try { await invoke('lien_ouvrir', { url }) } catch (e) {
     console.error('lien non ouvert', url, e)
     const { toast } = await import('../ui/dom')
     toast('Impossible d’ouvrir le lien dans le navigateur')

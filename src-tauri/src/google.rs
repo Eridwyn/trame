@@ -19,8 +19,6 @@ use std::time::Duration;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tauri::AppHandle;
-use tauri_plugin_opener::OpenerExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -125,7 +123,7 @@ pub fn google_bureau_dispo() -> bool {
 
 /// Ouvre la connexion Google dans le navigateur de Windows et attend le retour (5 min max).
 #[tauri::command]
-pub async fn google_connexion(app: AppHandle, quoi: Option<String>) -> Result<Jetons, String> {
+pub async fn google_connexion(quoi: Option<String>) -> Result<Jetons, String> {
     let (scope, besoin, refus, nom) = acces(quoi.as_deref())?;
     let (id, secret) = identifiants().ok_or("Connexion Google non incluse dans cette version de Trame.exe")?;
     let ecoute = TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
@@ -136,7 +134,7 @@ pub async fn google_connexion(app: AppHandle, quoi: Option<String>) -> Result<Je
         "{AUTH}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=consent",
         encoder(&id), encoder(&redirect), encoder(scope), defi_pkce(&verifier), state
     );
-    app.opener().open_url(&url, None::<&str>).map_err(|e| format!("navigateur introuvable : {e}"))?;
+    open::that_detached(&url).map_err(|e| format!("navigateur introuvable : {e}"))?;
 
     let attente = async {
         loop {

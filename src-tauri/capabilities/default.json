@@ -11,8 +11,6 @@
     "core:window:allow-destroy",
     "core:window:allow-hide",
     "core:window:allow-close",
-    "dialog:allow-open",
-    "opener:allow-open-url",
-    "opener:allow-default-urls"
+    "dialog:allow-open"
   ]
 }

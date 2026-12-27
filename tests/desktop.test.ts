@@ -114,7 +114,7 @@ describe('Trame.exe : coffre à côté de l’exe', () => {
 
   it('les liens web partent dans le navigateur de Windows, pas dans la fenêtre de Trame', async () => {
     const opened: string[] = []
-    ;(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke: async (cmd: string, a: { url: string }) => { if (cmd === 'plugin:opener|open_url') opened.push(a.url) }, transformCallback: () => 0 }
+    ;(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke: async (cmd: string, a: { url: string }) => { if (cmd === 'lien_ouvrir') opened.push(a.url) }, transformCallback: () => 0 }
     const before = window.open
     routeExternalLinks(window)
     expect(window.open('https://exemple.fr/doc')).toBeNull()
