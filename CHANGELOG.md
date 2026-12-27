@@ -2,6 +2,22 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.20
+
+### En bref
+
+- **« Changer toutes les clés » ne peut plus perdre une note.** Une note écrite pendant ce temps, dans une autre fenêtre ou avec un raccourci, est enregistrée avec les nouvelles clés. Avant, elle pouvait empêcher Trame de s'ouvrir.
+- **Une note illisible ne bloque plus tout le coffre** : les autres s'ouvrent, et un bandeau te dit quoi faire.
+- **« Ranger » ne pose plus un cadre de VLAN sur des machines qui n'en font pas partie**, quand le schéma a un switch de chaque côté.
+
+### Détails
+
+- Rejoindre un coffre sur un autre appareil profite de la même protection que le changement des clés.
+- Une sauvegarde restaurée remplace une note abîmée.
+- Le switch de stockage d'un cluster ne prend plus le VLAN des serveurs, ni dans sa configuration, ni dans la couleur de ses câbles.
+- Un portable relié à une borne qui diffuse plusieurs réseaux Wi-Fi n'est plus signalé à tort : son adresse dit lequel il a choisi.
+- Des clics répétés sur « Page web » ne téléchargent plus la même page plusieurs fois.
+
 ## 0.3.19
 
 ### En bref

@@ -1,8 +1,9 @@
 // Câbles entre des équipements posés à la main : ils partent du côté où est l'autre, et les ports manquants se remplissent d'un clic.
 import { describe, it, expect } from 'vitest'
 import { fromText } from '../src/drawing/net/saisie'
-import { layout, type Layout } from '../src/drawing/net/look'
+import { cableStyle, layout, type Layout } from '../src/drawing/net/look'
 import { Graph, portLabel } from '../src/drawing/net/graph'
+import { genConfig } from '../src/drawing/net/config'
 import { namePorts, unnamed } from '../src/drawing/net/fix'
 import { applyPlaces, spaced, tidy } from '../src/drawing/net/tidy'
 import { follow, framesOf, reframe } from '../src/drawing/net/cadres'
@@ -111,6 +112,46 @@ describe('ranger des machines reliées à deux réseaux', () => {
     const { at } = tidied(PVE + '\nSWA > SWB')
     expect(at('pve-01').y).toBeGreaterThan(at('SWA').y + at('SWA').h)
     expect(Math.abs(at('pve-01').y - at('pve-03').y)).toBeLessThan(2)
+  })
+})
+
+describe('deux réseaux et des cadres de VLAN', () => {
+  /** équipements recouverts par un cadre qui n'est pas le leur */
+  const covered = (L: Layout) => L.Z.flatMap((z) => L.g.nodes.filter((n) => { const b = L.B.get(n.id!)!; return n.zn !== z.z.id && z.x < b.x + b.w && b.x < z.x + z.w && z.y < b.y + b.h && b.y < z.y + z.h }).map((n) => `${L.g.name(n)} dans ${z.name}`))
+  const BASE = `vlan 10 Compta 192.168.10.0/24
+vlan 20 Serveurs 192.168.20.0/24
+Internet > R1 Gi0/0
+R1 Gi0/1.10 192.168.10.254/24
+R1 Gi0/1.20 192.168.20.254/24
+R1 Gi0/1 > SW1 Gi0/24 trunk 10,20
+PC-1 192.168.10.20/24 gw 192.168.10.254 > SW1 vlan 10
+PVE-1 vmbr0 192.168.20.71/24 gw 192.168.20.254 > SW1 vlan 20
+PVE-2 vmbr0 192.168.20.72/24 gw 192.168.20.254 > SW1 vlan 20
+PVE-1 eth1 10.99.0.1/24 > STO
+PVE-2 eth1 10.99.0.2/24 > STO
+STO type switch`
+  const facing = (at: (n: string) => { cx: number }) => at('SW1').cx < at('PVE-1').cx && at('PVE-1').cx < at('STO').cx
+  it('un serveur du même VLAN de l’autre côté du switch : aucun cadre ne passe sur les autres, et le stockage reste hors du VLAN', () => {
+    const { d, L } = tidied(BASE + '\nSRV-1 192.168.20.11/24 gw 192.168.20.254 > SW1 vlan 20')
+    expect(covered(L)).toEqual([])
+    for (const q of L.Z) Object.assign(q.z, { x1: q.x, y1: q.y, x2: q.x + q.w, y2: q.y + q.h })
+    const g = new Graph(d, kind)
+    expect(g.zone(node(d, 'STO'))).toBeUndefined()
+    // ses ports ne prennent pas le VLAN des serveurs, ni ses câbles leur couleur
+    expect(genConfig(d, node(d, 'STO'))).not.toMatch(/vlan 20/i)
+    expect(genConfig(d, node(d, 'SW1'))).toMatch(/vlan 20/i)
+    const sto = L.E.filter((e) => [e.l.a, e.l.b].some((n) => n === node(d, 'STO')))
+    expect(sto.map((e) => cableStyle(L.g, e, L.look, L.g.zones).zone)).toEqual([undefined, undefined])
+  })
+  it('voisin : le VLAN des machines du milieu n’est qu’au milieu, un switch reste de chaque côté', () => {
+    const { L, at } = tidied(BASE)
+    expect(facing(at)).toBe(true)
+    expect(covered(L)).toEqual([])
+  })
+  it('des machines d’un même VLAN du côté du routeur : leur cadre ne le prend pas avec elles', () => {
+    const { L, at } = tidied(BASE + '\nPC-2 192.168.10.21/24 gw 192.168.10.254 > SW1 vlan 10\nPC-3 192.168.10.22/24 gw 192.168.10.254 > SW1 vlan 10')
+    expect(facing(at)).toBe(true)
+    expect(covered(L)).toEqual([])
   })
 })
 

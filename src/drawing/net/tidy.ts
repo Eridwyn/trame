@@ -5,7 +5,7 @@
  */
 import { isOutside, isRouter, isSwitch, lookFull, type InkDoc, type InkEl } from './types'
 import { Graph } from './graph'
-import { twoSides, type Two } from './deux'
+import { columnsOf, twoSides, type Two } from './deux'
 import { framesOf } from './cadres'
 import { LANE, cardSize, columnKey, roughMeasure, zoneMinW, zoneText, type Measure } from './look'
 
@@ -22,10 +22,7 @@ export function columns(g: Graph): Set<InkEl> {
 
 /** un switch de chaque côté, les machines communes empilées au milieu, le reste derrière son switch */
 function facing(t: Two, g: Graph, size: (n: InkEl) => { w: number; h: number }): Places {
-  const Q: Places = new Map(), ord = (n: InkEl) => { const l = g.linksOf(n)[0]; return l ? g.links.indexOf(l) : 1e6 }
-  // la sortie vers Internet en face de son switch, les autres autour
-  const center = (c: InkEl[]) => { const r = c.filter((n) => isRouter(n) || isOutside(n)), o = c.filter((n) => !r.includes(n)).sort((a, b) => ord(a) - ord(b)); o.splice(Math.ceil(o.length / 2), 0, ...r); return o }
-  const cols = [...t.L.map(center).reverse(), [t.left], [...t.mid].sort((a, b) => (a.zn || '').localeCompare(b.zn || '') || ord(a) - ord(b)), [t.right], ...t.R.map(center)]
+  const Q: Places = new Map(), cols = columnsOf(t, g)
   const wide = (c: InkEl[]) => Math.max(...c.map((n) => size(n).w)), mid = t.L.length + 1
   let x = 0
   cols.forEach((c, i) => {

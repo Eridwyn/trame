@@ -176,7 +176,9 @@ export function openShare(app: App, id?: string) {
 
   const busy = async (b: HTMLButtonElement, f: () => Promise<void>) => {
     b.disabled = true; b.classList.add('busy')
-    try { await f() } catch (e) { await dialog({ title: 'Partage impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) } finally {
+    // une petite note part en un clin d'œil : le bouton attend quand même que les clics rapprochés soient passés
+    const calm = new Promise((r) => setTimeout(r, 800))
+    try { await f(); await calm } catch (e) { await dialog({ title: 'Partage impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) } finally {
       b.disabled = false; b.classList.remove('busy')
       // bouton désactivé pendant l'action : le focus rendu par la fenêtre fille s'est perdu, on le reprend
       if ((document.activeElement === document.body || !document.activeElement) && b.isConnected) b.focus()

@@ -174,6 +174,24 @@ function checkNames(e: InkEl, add: (e: InkEl, m: string, code?: string, x?: Part
   for (const [n, c] of names) if (c > 1) add(e, `Deux interfaces s'appellent « ${ifs.find((f) => f.name?.toLowerCase() === n)!.name} »`, 'if-name')
 }
 
+/** machines reliées en Wi-Fi : dans quel VLAN les range leur borne */
+function wifi(g: Graph, SS: InkEl[], zones: (e: InkEl) => Zone[]) {
+  /** la borne à l'autre bout du câble de cette machine */
+  const apOf = (e: InkEl, c: InkEl) => { const o = g.byId.get((c.a1 === e.id ? c.a2 : c.a1) || ''); return o?.k === 'ap' && isHost(e) ? o : undefined }
+  /** VLAN d'une machine reliée en Wi-Fi : la borne ne l'écrit pas sur un port, c'est sa zone, l'unique SSID ou celui de son adresse qui le dit */
+  const air = (e: InkEl, c: InkEl) => {
+    const o = apOf(e, c), V = (o?.ssid || []).map((s) => vlanNum(s.vlan))
+    if (!o) return ''
+    const byIp = () => (e.ifs || []).filter((f) => ipNum(f.ip) != null).map((f) => g.netVlan(e, f)).find((v) => v && V.includes(v)) || ''
+    return zones(e).find((z) => z.vlan)?.vlan || (V.length === 1 ? V[0] : byIp())
+  }
+  /** le réseau de ce VLAN est-il écrit quelque part (cadre ou adresse de routeur) ? */
+  const known = (v: string) => g.zones.some((z) => g.zoneVlan(z) === v && g.zoneNet(z)) || SS.some((r) => ROUTERS.includes(r.k || '') && (r.ifs || []).some((f) => ipNum(f.ip) != null && g.ifVlan(f) === v))
+  /** borne à plusieurs réseaux Wi-Fi, sans rien qui dise lequel cette machine a choisi : on ne peut pas la comparer */
+  const unsure = (e: InkEl, c: InkEl) => { const V = (apOf(e, c)?.ssid || []).map((s) => vlanNum(s.vlan)); return new Set(V).size > 1 && !air(e, c) && !V.every((v) => v && known(v)) }
+  return { air, unsure }
+}
+
 export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => k || '?'): CheckResult {
   const byEl = new Map<InkEl, string[]>(), byLink = new Map<InkEl, string[]>()
   const list: Finding[] = []
@@ -188,7 +206,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
 
   // bits connus d'une interface : son masque, sinon celui de la zone (sauf routeurs, qui en traversent plusieurs)
   const zc = new Map<InkEl, Zone[]>()
-  const zones = (e: InkEl) => { if (!zc.has(e)) zc.set(e, zonesOf(doc, e)); return zc.get(e)! }
+  const zones = (e: InkEl) => { if (!zc.has(e)) zc.set(e, zonesOf(doc, e)); return zc.get(e)! }, { air, unsure } = wifi(g0, SS, (e) => zones(e))
   const bitsOf = (e: InkEl, f: Iface) => {
     const b = maskBits(f.mask)
     if (b != null || isRt(e)) return b
@@ -259,8 +277,6 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
   }
   const portOf = (e: InkEl, c: InkEl, side: 1 | 2) => (side === 1 ? (c.i1 ? endIface(e, c.i1) : L2.includes(e.k || '') ? undefined : endIface(e, undefined)) : (c.i2 ? endIface(e, c.i2) : L2.includes(e.k || '') ? undefined : endIface(e, undefined)))
   type Hit = { e: InkEl; f: Iface; via: InkEl }
-  /** VLAN d'une machine reliée en Wi-Fi : la borne ne l'écrit pas sur un port, c'est sa zone (ou l'unique SSID) qui le dit */
-  const air = (e: InkEl, c: InkEl) => { const o = byId.get((c.a1 === e.id ? c.a2 : c.a1) || ''); return o?.k === 'ap' && isHost(e) ? zones(e).find((z) => z.vlan)?.vlan || (o.ssid?.length === 1 ? vlanNum(o.ssid[0].vlan) : '') : '' }
   const reach = (e: InkEl, f: Iface): Hit[] => {
     const hits: Hit[] = [], seen = new Set<string>()
     const walk = (c: InkEl, side: 1 | 2, tag: string | null, first: InkEl) => {
@@ -268,6 +284,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
       if (!O || O === e || !carriesData({ c })) return
       // derrière un hyperviseur ou un téléphone, chacun son VLAN : on ne compare que s'il est le même
       if (first === c && isHost(e) && isHost(O) && (BEHIND.includes(e.k || '') || BEHIND.includes(O.k || ''))) { const [p, q] = [e, O].map((x) => zones(x).find((z) => z.vlan)?.vlan || (x.ifs || []).map((y) => g0.addrVlan(y.ip)).find(Boolean) || ''); if (p !== q) return }
+      if (unsure(O, c)) return
       const oa = air(O, c)
       if (oa && ((tag && oa !== tag) || (!tag && first !== c))) return
       const g = portOf(O, c, other)
@@ -311,7 +328,7 @@ export function checkDoc(doc: InkDoc, kindName: (k?: string) => string = (k) => 
     }
     for (const { c, side } of linksOf.get(e.id || '') || []) {
       const p = portOf(e, c, side)
-      if (p !== f) continue
+      if (p !== f || unsure(e, c)) continue
       // l'adresse du port même d'un routeur, au bout d'un trunk, part sans étiquette : dans le VLAN natif
       const far = byId.get((side === 1 ? c.a2 : c.a1) || ''), q = isRt(e) && !isSwitch(e) && isSwitch(far) ? portOf(far!, c, side === 1 ? 2 : 1) : undefined
       walk(c, side, f.trunk ? null : vlanNum(f.vlan) || air(e, c) || (q?.trunk ? nativeOf(q) : null), c)
