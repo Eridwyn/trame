@@ -25,7 +25,7 @@ npm ci
 npm run dev          # appli en développement (http://localhost:5173)
 npm run typecheck    # TypeScript
 npm test             # tests unitaires
-npm run lint         # ESLint : aucune erreur et pas plus d'avertissements qu'aujourd'hui (--max-warnings, bloquant en CI)
+npm run lint         # ESLint : aucune erreur ni avertissement (bloquant en CI)
 npm run format:check # Prettier (seulement sur les fichiers déjà au format, voir .prettierignore)
 ```
 
@@ -38,8 +38,8 @@ seul : `VITE_E2E=1 npx vite build` puis `node e2e/coffre.mjs`. Variables utiles 
 `E2E_PORT` (port du serveur, 5317 par défaut), `CHROME=1` (Chrome du système).
 
 ESLint et Prettier sont installés à part, dans `tools/lint/` (typescript-eslint ne fonctionne pas encore avec
-TypeScript 7) : `npm run lint` les installe la première fois. Le lint est un cliquet : quand tu corriges des
-avertissements, baisse le nombre de `--max-warnings` dans `package.json` d'autant.
+TypeScript 7) : `npm run lint` les installe la première fois. Il n'y a plus aucun
+avertissement, et le plafond est à zéro (`--max-warnings 0` dans `package.json`) : il ne doit pas remonter.
 
 ## Conventions
 

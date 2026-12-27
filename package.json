@@ -8,7 +8,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "node tools/lint/run.mjs eslint . --max-warnings 1",
+    "lint": "node tools/lint/run.mjs eslint . --max-warnings 0",
     "format:check": "node tools/lint/run.mjs prettier --check .",
     "kit": "npm run build && node scripts/kit.mjs",
     "e2e": "node e2e/run.mjs",
