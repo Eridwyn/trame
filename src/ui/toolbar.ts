@@ -229,13 +229,13 @@ function selectedMedia(editor: Editor) {
   return null
 }
 
-export function buildToolbar(root: HTMLElement, editor: Editor) {
-  const bs = blockSelect(editor)
-  const main: Item[] = [
+/** Barre principale : mise en forme, listes, insertions, outils. */
+function mainItems(editor: Editor, blocks: HTMLElement): Item[] {
+  return [
     { label: '↶', title: 'Annuler (Ctrl+Z)', run: (e) => c(e).undo().run(), enabled: (e) => e.can().undo() },
     { label: '↷', title: 'Rétablir (Ctrl+Y)', run: (e) => c(e).redo().run(), enabled: (e) => e.can().redo() },
     '|',
-    bs.el,
+    blocks,
     '|',
     { label: '<b>B</b>', title: 'Gras (Ctrl+B)', run: (e) => c(e).toggleBold().run(), active: (e) => e.isActive('bold') },
     { label: '<i>I</i>', title: 'Italique (Ctrl+I)', run: (e) => c(e).toggleItalic().run(), active: (e) => e.isActive('italic') },
@@ -282,8 +282,11 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { mod: 'commandes', label: '🧩', title: 'Commandes à variables : tes modèles de commandes et de configs (Alt+M)', run: (e) => openCommandes(e) },
     { mod: 'ia', label: '✨', title: 'Assistant IA : rédiger, résumer, schéma, tuto depuis les captures, questions à tes notes (Alt+I)', run: () => ctx.openAI() },
   ]
+}
 
-  const table: Item[] = [
+/** Outils du tableau où se trouve le curseur. */
+function tableItems(editor: Editor): Item[] {
+  return [
     h('span', { class: 'ctx-label', textContent: 'Tableau' }),
     { label: '↑＋', title: 'Ligne au-dessus', run: (e) => c(e).addRowBefore().run() },
     { label: '↓＋', title: 'Ligne en dessous', run: (e) => c(e).addRowAfter().run() },
@@ -312,7 +315,10 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     '|',
     { label: '🗑 Tableau', title: 'Supprimer tout le tableau', run: (e) => c(e).deleteTable().run(), cls: 'warn' },
   ]
+}
 
+/** Outils de l'image, du dessin ou de la vidéo sélectionnés. */
+function mediaItems(editor: Editor): Item[] {
   const setMedia = (attrs: Record<string, unknown>) => editor.chain().focus().command(({ tr, state }) => {
     const s = state.selection
     if (!(s instanceof NodeSelection)) return false
@@ -320,7 +326,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     tr.setSelection(NodeSelection.create(tr.doc, s.from))
     return true
   }).run()
-  const media: Item[] = [
+  return [
     h('span', { class: 'ctx-label', textContent: 'Image' }),
     { label: '25 %', title: 'Largeur 25 %', run: () => setMedia({ width: '25%', small: false }) },
     { label: '50 %', title: 'Largeur 50 %', run: () => setMedia({ width: '50%', small: false }) },
@@ -336,7 +342,10 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     { label: '💬 Légende', title: 'Ajouter / modifier la légende', run: async () => { const n = selectedMedia(editor); if (!n) return; const t = await dialog({ title: 'Légende', input: n.attrs.caption || '', ok: 'OK' }); if (t !== null) setMedia({ caption: t.trim() || null }) } },
     { mod: 'dessin', label: '✏️ Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
   ]
+}
 
+export function buildToolbar(root: HTMLElement, editor: Editor) {
+  const bs = blockSelect(editor)
   const mainBar = h('div', { class: 'tb-row' })
   const tableBar = h('div', { class: 'tb-row' })
   const mediaBar = h('div', { class: 'tb-row' })
@@ -363,9 +372,9 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
       })
     }
   }
-  fill(mainBar, main)
-  fill(tableBar, table)
-  fill(mediaBar, media)
+  fill(mainBar, mainItems(editor, bs.el))
+  fill(tableBar, tableItems(editor))
+  fill(mediaBar, mediaItems(editor))
   root.append(mainBar, ctxRow)
 
   // modules coupés : leurs boutons disparaissent, et un séparateur qui n'isole plus rien aussi
