@@ -278,7 +278,7 @@ function mainItems(editor: Editor, blocks: HTMLElement): Item[] {
     { label: '📝', title: 'Lien vers une note (ou tape [[ )', run: (e) => c(e).insertContent('[[').run() },
     { label: '📑', title: 'Sommaire dans la note : la liste numérotée des titres, cliquable et toujours à jour (aussi dans le PDF et les partages)', run: (e) => c(e).insertSommaire().run() },
     '|',
-    { mod: 'reseau', label: '🧰', title: 'Outils réseau : calcul IP, VLSM, ports, OSI, masques (Alt+O)', run: (e) => openTools(e) },
+    { mod: 'reseau', label: '🧰', title: 'Outils réseau : calcul IP, VLSM, ports, OSI, masques, mémos (Alt+O)', run: (e) => openTools(e) },
     { mod: 'commandes', label: '🧩', title: 'Commandes à variables : tes modèles de commandes et de configs (Alt+M)', run: (e) => openCommandes(e) },
     { mod: 'ia', label: '✨', title: 'Assistant IA : rédiger, résumer, schéma, tuto depuis les captures, questions à tes notes (Alt+I)', run: () => ctx.openAI() },
   ]

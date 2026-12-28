@@ -10,7 +10,7 @@ import { usedAssets } from '../src/store/cleanup'
 import { dataKey } from '../src/crypto/keys'
 import { fromUtf8 } from '../src/crypto/bytes'
 import { makeBackup, restoreBackup } from '../src/store/backup'
-import { KEY, parsePort, mergePorts, portRows, loadPorts, savePort, deletePort, type MyPort } from '../src/tools/ports'
+import { KEY, parsePort, findPorts, mergePorts, portRows, loadPorts, savePort, deletePort, type MyPort } from '../src/tools/ports'
 import { PORTS } from '../src/tools/reseau'
 
 beforeEach(() => localStorage.clear())
@@ -54,6 +54,19 @@ describe('saisie et liste', () => {
     expect(n).toEqual([...n].sort((a, b) => a - b))
     expect(portRows(mine, ' PROXMOX ').map((r) => r.mine?.id)).toEqual(['a'])
     expect(portRows([], '443').some((r) => r.service === 'HTTPS')).toBe(true)
+  })
+  it('réponse de Ctrl+K : numéro exact ou plage, service, sans bruit', () => {
+    const mine = [{ id: 'a', updated: 1, ...f('8006', 'Proxmox') }, { id: 'b', updated: 1, ...f('5000-5010', 'Caméras') }, { id: 'c', updated: 1, ...f('4443', 'HTTPS interne') }]
+    const names = (q: string) => findPorts(mine, q).map((r) => r.service)
+    expect(names('3389')).toEqual(['RDP'])
+    expect(names('RDP')).toEqual(['RDP'])
+    expect(names('5005')).toEqual(['Caméras'])
+    expect(names('camera')).toEqual(['Caméras'])
+    expect(names('443/udp')).toEqual([])
+    expect(names('port 443')).toEqual(['HTTPS'])
+    expect(names('https')).toEqual(['HTTPS interne', 'HTTPS'])
+    expect(names('sftp')).toEqual(['SSH / SFTP / SCP'])
+    for (const q of ['338', 'serveur', 'client', 's', '', 'mes notes', '192.168.1.1']) expect(names(q)).toEqual([])
   })
   it('fusion : le plus récent gagne, suppressions comprises, même résultat dans les deux sens', () => {
     const p = (id: string, updated: number, extra: Partial<MyPort> = {}): MyPort => ({ id, updated, ...f('1'), ...extra })

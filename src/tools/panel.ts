@@ -2,9 +2,10 @@
 import type { Editor } from '@tiptap/core'
 import { h, esc, toast, modal, dialog } from '../ui/dom'
 import { parseIp, calcNet, i2ip, ipClass, ipType, binTxt, maskOf, splitEqual, vlsm, parseNeeds, OSI, type SubnetRow } from './reseau'
+import { memoTab } from './memo-ui'
 import { loadPorts, savePort, deletePort, parsePort, portRows, PROTOS, type MyPort } from './ports'
 
-type Tab = 'ip' | 'vlsm' | 'ports' | 'osi' | 'cidr'
+type Tab = 'ip' | 'vlsm' | 'ports' | 'osi' | 'cidr' | 'memos'
 let last: Tab = 'ip'
 const mem = { ip: '192.168.1.10/24', n: '4', mode: 's', vnet: '192.168.10.0/24', needs: 'Admin 50\nCompta 20\nWAN 2', q: '' }
 
@@ -52,7 +53,9 @@ function portForm(old: MyPort | undefined, cancel: () => void, saved: (list: MyP
   return form
 }
 
-export function openTools(editor: Editor, start?: Tab) {
+/** `q` : filtre de départ de l'onglet Ports. */
+export function openTools(editor: Editor, start?: Tab, q?: string) {
+  if (q !== undefined) mem.q = q
   let tab: Tab = start ?? last
   let ports: MyPort[] = []
   let result: { title: string; html: string } | null = null
@@ -63,12 +66,13 @@ export function openTools(editor: Editor, start?: Tab) {
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const box = h('div', { class: 'dlg wide tools' }, h('h3', { textContent: '🧰 Outils réseau' }), tabs, body, out, h('div', { class: 'dlg-btns' }, close, ins))
   const ov = h('div', { class: 'overlay' }, box)
-  const labels: [Tab, string][] = [['ip', '🧮 Calcul IP'], ['vlsm', '📐 VLSM'], ['ports', '🔌 Ports'], ['osi', '🧱 OSI / TCP-IP'], ['cidr', '🎭 Masques CIDR']]
+  const labels: [Tab, string][] = [['ip', '🧮 Calcul IP'], ['vlsm', '📐 VLSM'], ['ports', '🔌 Ports'], ['osi', '🧱 OSI / TCP-IP'], ['cidr', '🎭 Masques CIDR'], ['memos', '📋 Mémos']]
   for (const [k, l] of labels) {
     const b = h('button', { type: 'button', textContent: l, data: { t: k } })
-    b.onclick = () => { tab = k; last = k; build() }
+    b.onclick = async () => { if (await memos.leave()) { tab = k; last = k; build() } }
     tabs.append(b)
   }
+  const memos = memoTab({ body, out, result: (r) => { result = r } })
   const input = (key: keyof typeof mem, ph: string, area = false) => {
     const e = area ? h('textarea', { class: 'dlg-in', rows: 4, placeholder: ph }) : h('input', { class: 'dlg-in', placeholder: ph, spellcheck: false })
     e.value = mem[key]
@@ -79,6 +83,8 @@ export function openTools(editor: Editor, start?: Tab) {
   function build() {
     tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab))
     body.innerHTML = ''
+    out.classList.toggle('ports', tab === 'ports')
+    if (tab === 'memos') { memos.build(); return }
     if (tab === 'ip') {
       const n = input('n', '4'); n.setAttribute('type', 'number'); n.className = 'dlg-in small'
       const mode = h('select', { class: 'dlg-in small' }, h('option', { value: 's', textContent: 'sous-réseaux' }), h('option', { value: 'h', textContent: 'hôtes min. par sous-réseau' }))
@@ -121,7 +127,6 @@ export function openTools(editor: Editor, start?: Tab) {
 
   function render() {
     result = null
-    out.classList.toggle('ports', tab === 'ports')
     if (tab === 'ip') {
       const r = parseIp(mem.ip)
       if (!mem.ip.trim()) { out.innerHTML = '<p class="muted">Tape une adresse avec son masque…</p>'; return }
@@ -185,8 +190,9 @@ export function openTools(editor: Editor, start?: Tab) {
     done()
     toast('Inséré dans la note ✅')
   }
-  const done: () => void = modal(ov, box, () => done())
-  close.onclick = () => done()
+  const done: () => void = modal(ov, box, () => void quit())
+  const quit = async () => { if (await memos.leave()) done() }
+  close.onclick = () => void quit()
   build()
   loadPorts().then((l) => { ports = l; if (tab === 'ports') render() }).catch((x) => { console.warn('Trame : ports ajoutés illisibles', x); toast('Tes ports ajoutés n’ont pas pu être lus') })
   body.querySelector<HTMLElement>('input,select,textarea')?.focus()

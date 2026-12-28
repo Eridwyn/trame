@@ -7,6 +7,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### En bref
 
 - **Ajoute tes propres ports** dans 🧰 Outils réseau, onglet Ports : numéro ou plage, protocole, service et usage. Ils se mêlent à la liste, se filtrent et s'insèrent dans la note avec les autres, et suivent ton coffre sur tous tes appareils.
+- **Un port en deux secondes** : Ctrl+K, puis « 3389 » ou « rdp », et la réponse est là. Tes propres ports aussi.
+- **Tes propres tableaux mémo** : VLAN, codes d'erreur, adresses habituelles. Nouvel onglet Mémos dans 🧰 Outils réseau, à remplir à la main ou en collant un tableau d'Excel, et à insérer dans une note.
 
 ## 0.3.20
 

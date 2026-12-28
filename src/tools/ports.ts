@@ -4,14 +4,14 @@
  */
 import * as db from '../store/db'
 import { uid } from '../model'
+import { fold } from '../ui/dom'
+import { mergeById, type Dated } from './merge'
 import { PORTS } from './reseau'
 
-export interface MyPort {
-  id: string
+export interface MyPort extends Dated {
   /** « 8006 » ou une plage « 5000-5010 » */
   port: string
   proto: string; service: string; usage: string
-  updated: number; deleted?: boolean
 }
 export interface PortStore { list: MyPort[] }
 export type PortFields = Pick<MyPort, 'port' | 'proto' | 'service' | 'usage'>
@@ -29,15 +29,7 @@ export function parsePort(s: string): string | null {
 }
 
 /** Synchro et sauvegarde : port par port, la modification la plus récente l'emporte (suppressions comprises). */
-export function mergePorts(mine: PortStore | undefined, theirs: PortStore | undefined): PortStore {
-  const m = new Map<string, MyPort>()
-  for (const p of [...(mine?.list ?? []), ...(theirs?.list ?? [])]) {
-    const o = m.get(p.id)
-    // même heure des deux côtés : choix identique sur chaque appareil, sinon ils se renverraient la liste sans fin
-    if (!o || p.updated > o.updated || (p.updated === o.updated && JSON.stringify(p) > JSON.stringify(o))) m.set(p.id, p)
-  }
-  return { list: [...m.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) }
-}
+export const mergePorts = (mine: PortStore | undefined, theirs: PortStore | undefined): PortStore => ({ list: mergeById(mine?.list ?? [], theirs?.list ?? []) })
 
 const read = async (): Promise<PortStore> => (await db.get<PortStore>('meta', KEY)) ?? { list: [] }
 
@@ -69,4 +61,26 @@ export function portRows(mine: MyPort[], q = ''): PortRow[] {
   return all
     .filter((r) => !s || `${r.port} ${r.proto} ${r.service} ${r.usage}`.toLowerCase().includes(s))
     .sort((a, b) => parseInt(a.port) - parseInt(b.port))
+}
+
+/**
+ * Réponse directe dans Ctrl+K : « 3389 », « 443/tcp », « port 22 », ou un service (« rdp », « proxmox »).
+ * Un numéro doit être exact (ou dans une plage) ; un service, commencer pareil ou contenir le mot. Les siens d'abord.
+ */
+export function findPorts(mine: MyPort[], text: string, limit = 3): PortRow[] {
+  const q = fold(text.trim()).replace(/^ports? +/, '')
+  const num = /^:?(\d{1,5})(?:\/(tcp|udp))?$/.exec(q)
+  const rank = (r: PortRow): number => {
+    if (num) {
+      const [a, b = a] = r.port.split('-').map(Number)
+      return +num[1] >= a && +num[1] <= b && (!num[2] || fold(r.proto).includes(num[2])) ? 1 : 0
+    }
+    const name = fold(r.service)
+    // « DHCP (serveur) » : le mot entre parenthèses ne suffit pas, « serveur » cherche une note
+    const words = name.replace(/\(.*?\)/g, ' ').split(/[\s/]+/)
+    if (q.length < 2) return 0
+    return name === q || words[0] === q ? 3 : words.includes(q) ? 2 : q.length > 2 && name.startsWith(q) ? 1 : 0
+  }
+  return portRows(mine).map((r) => ({ r, n: rank(r) })).filter((x) => x.n)
+    .sort((a, b) => b.n - a.n || +!!b.r.mine - +!!a.r.mine).slice(0, limit).map((x) => x.r)
 }

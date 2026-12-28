@@ -116,6 +116,8 @@ export function appCommands(): Command[] {
       run: (a) => { if (!noteToWrite(a)) return; ctx.editDrawing(null, (src, plan) => insertNewDrawing(a.editor, src, plan)) },
     },
     { name: 'calcul-ip', icon: '🧮', label: 'Outils réseau : calcul IP, VLSM, ports, OSI (Alt+O)', also: ['ip', 'vlsm', 'reseau', 'masque'], mod: 'reseau', run: (a) => openTools(a.editor) },
+    { name: 'ports', icon: '🔌', label: 'Ports : la liste, et les tiens', also: ['port', 'service'], mod: 'reseau', run: (a, arg) => openTools(a.editor, 'ports', arg) },
+    { name: 'memo', icon: '📋', label: 'Mémos : tes propres tableaux', also: ['memos', 'tableau-memo'], mod: 'reseau', run: (a) => openTools(a.editor, 'memos') },
     { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
     { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
     { name: 'ranger', icon: '✨', label: 'Ranger mes notes avec l’IA (plan de dossiers à cocher)', also: ['organiser', 'trier', 'classer'], mod: 'ia', when: (a) => !a.readOnly, run: (a) => void openOrganize(a) },
