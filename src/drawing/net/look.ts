@@ -268,7 +268,7 @@ function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]
   for (const c of cols.values()) column(c, boxes, hit, segs)
   for (const e of E) {
     if (e.side) continue
-    const v = vert(e.sa), k = v ? 1 : 0, w = v ? 1 : 0, o = 1 - w, skip = [e.l.a.id, e.l.b.id]
+    const v = vert(e.sa), k = v ? 1 : 0, skip = [e.l.a.id, e.l.b.id]
     const at = (m: Box, s: Side, t: number): Pt => (s === 'b' ? [t, m.y + m.h] : s === 't' ? [t, m.y] : s === 'r' ? [m.x + m.w, t] : [m.x, t])
     const p = at(e.a, e.sa, e.ap), q = at(e.b, e.sb, e.bp), d = Math.sign(q[k] - p[k]) || 1, gap = Math.abs(q[k] - p[k])
     // rang du couloir, compté depuis le côté qui porte le plus de câbles : pas de croisement entre voisins
@@ -283,17 +283,7 @@ function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]
       if (!c) break
     }
     if (best!.c) best = around(p, q, v, best!, cost, boxes) // une carte barre la route : on passe à côté
-    const taken = (P: Pt[]) => segs.some((s) => Math.abs(s[0][w] - s[1][w]) < 1 && Math.abs(s[0][w] - P[1][w]) < 9
-      && Math.max(Math.min(s[0][o], s[1][o]), Math.min(P[1][o], P[2][o])) < Math.min(Math.max(s[0][o], s[1][o]), Math.max(P[1][o], P[2][o])) + 6)
-    if (best!.P.length === 4 && taken(best!.P)) for (const s of SHIFTS) {
-      const P = best!.P.map((r) => [...r] as Pt)
-      P[1][w] += s; P[2][w] += s
-      const t = P[1][w]
-      if (Math.min(Math.abs(t - p[w]), Math.abs(t - q[w])) < 18 || (t - p[w]) * (q[w] - t) < 0 || taken(P) || cost(P) > best!.c) continue
-      best = { P, c: best!.c }
-      break
-    }
-    e.P = best!.P
+    e.P = apart(best!, cost, segs)
     for (let i = 1; i < e.P.length; i++) segs.push([e.P[i - 1], e.P[i]])
   }
   return E
@@ -329,6 +319,31 @@ function column(c: { w: { ap: number; ai: number; na: number }; sw: NodeBox; id:
     for (let i = 1; i < P.length; i++) segs.push([P[i - 1], P[i]])
   }
 }
+/** deux câbles ne se superposent pas : chaque tronçon du milieu glisse dans le premier couloir libre à côté du sien */
+function apart(best: { P: Pt[]; c: number }, cost: (P: Pt[]) => number, segs: [Pt, Pt][]): Pt[] {
+  let P = best.P
+  const last = P.length - 1
+  for (let i = 1; i < last - 1; i++) {
+    // w : l'axe sur lequel ce tronçon glisse ; o : celui qu'il suit
+    const w = Math.abs(P[i][0] - P[i + 1][0]) < 1 ? 0 : 1, o = 1 - w
+    const taken = (R: Pt[]) => segs.some((s) => Math.abs(s[0][w] - s[1][w]) < 1 && Math.abs(s[0][w] - R[i][w]) < 9
+      && Math.max(Math.min(s[0][o], s[1][o]), Math.min(R[i][o], R[i + 1][o])) < Math.min(Math.max(s[0][o], s[1][o]), Math.max(R[i][o], R[i + 1][o])) + 6)
+    if (!taken(P)) continue
+    // le tronçon d'avant et celui d'après gardent leur sens ; le départ et l'arrivée, au moins 18 de long
+    const keeps = (t: number) => [[P[i - 1][w], P[i][w], i === 1], [P[i + 2][w], P[i + 1][w], i + 2 === last]].every(([from, was, end]) => {
+      const d = (t - (from as number)) * Math.sign((was as number) - (from as number))
+      return end ? d >= 18 : last > 3 || d >= 0
+    })
+    for (const s of SHIFTS) {
+      const R = P.map((r) => [...r] as Pt)
+      R[i][w] += s; R[i + 1][w] += s
+      if (!keeps(R[i][w]) || taken(R) || cost(R) > best.c) continue
+      P = R
+      break
+    }
+  }
+  return P
+}
 /** cinq tronçons : on sort, on longe l'obstacle, on rentre */
 function around(p: Pt, q: Pt, v: boolean, best: { P: Pt[]; c: number }, cost: (P: Pt[]) => number, boxes: [string, NodeBox][]) {
   const k = v ? 1 : 0, d = Math.sign(q[k] - p[k]) || 1, m1 = p[k] + d * 24, m2 = q[k] - d * 24
@@ -360,10 +375,17 @@ function tags(E: Edge[], boxes: [string, NodeBox][], Z: ZoneBox[], look: Look, l
     if (!s || /^(eth0?|e0|ens?\d+|nic)$/i.test(s) && one(s === e.pa && P === e.P ? e.l.a : e.l.b)) continue // une seule carte : son nom n'apprend rien
     const w = me(s, 11.5, 500) + 10, h = 17, [p, q] = P, L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L, s0 = uy ? 14 : w / 2 + 6
     let best: (Tag & { k: number }) | undefined
-    for (let d = s0; d <= Math.max(s0, Math.min(L - 6, 130)); d += 9) {
-      const c = { x: p[0] + ux * d - w / 2, y: p[1] + uy * d - h / 2, w, h, s, e }, k = cost(c, e)
+    const at = (x: number, y: number) => {
+      const c = { x: x - w / 2, y: y - h / 2, w, h, s, e }, k = cost(c, e)
       if (!best || k < best.k) best = { ...c, k }
-      if (!k) break
+      return !k
+    }
+    for (let d = s0; d <= Math.max(s0, Math.min(L - 6, 130)); d += 9) if (at(p[0] + ux * d, p[1] + uy * d)) break
+    // deux textes se toucheraient (switch très chargé) : plus loin sur le même câble, après le premier coude
+    const touch = () => T.some((t) => ov({ x: best!.x + 7, y: best!.y, w: w - 14, h }, t)) || boxes.some(([, b]) => ov(best!, b))
+    for (let i = 2; i < P.length && touch(); i++) {
+      const [a, b] = [P[i - 1], P[i]], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, m = a[1] === b[1] ? w / 2 + 4 : h / 2 + 4
+      for (let d = m; d <= Math.min(n - m, 260); d += 9) if (at(a[0] + (b[0] - a[0]) * d / n, a[1] + (b[1] - a[1]) * d / n)) break
     }
     if (best) T.push(best)
   }

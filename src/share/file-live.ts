@@ -16,6 +16,12 @@ import { cleanForShare } from './collect'
 export const GAP = 30_000
 const last = new Map<string, number>()
 
+/** Page déposée à la place des notes quand elles sont toutes à la corbeille : le lien reste, elles y reviennent si on les restaure. */
+const withdrawn = (title: string): Note => ({
+  id: 'retiree', title, folder: '', created: 0, updated: 0, pinned: false,
+  doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Le contenu de ce lien a été retiré par la personne qui l’a partagé.' }] }] },
+})
+
 /** Empreinte de ce qui est déposé : notes (identifiant, date, titre), titre du lien, échéance, PDF. */
 export async function fileSig(notes: Note[], title: string, expires: number | null, pdf: boolean): Promise<string> {
   const raw = JSON.stringify([title, expires, pdf, notes.map((n) => [n.id, n.updated, n.title])])
@@ -34,8 +40,10 @@ export async function maintainFileLinks(getNote: (id: string) => Note | undefine
     if (!l.file?.live || !l.src || !isActive(l)) continue
     const host = hosts.find((h) => h.id === l.host)
     if (!host?.ready() || !host.update) { await setFileErr(l.id, 'Google Drive n’est pas connecté sur cet appareil'); continue }
-    const notes = l.file.noteIds.map(getNote).filter((n): n is Note => !!n && !n.trashed)
-    if (!notes.length) continue
+    const known = l.file.noteIds.map(getNote).filter((n): n is Note => !!n), active = known.filter((n) => !n.trashed)
+    // aucune connue ici (pas encore reçue sur cet appareil, illisible) : on ne touche à rien
+    if (!known.length) continue
+    const notes = active.length ? active : [withdrawn(l.title)]
     const sig = await fileSig(notes, l.title, l.expires, l.file.pdf)
     if (sig === l.file.sig && opts.force !== l.id) continue
     const wait = opts.now ? 0 : GAP - (Date.now() - (last.get(l.id) ?? 0))

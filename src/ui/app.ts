@@ -983,6 +983,10 @@ export class App {
       await loadModules()
       await loadGraphPrefsFromVault().catch((e) => console.warn('Trame : réglages du graphe', e))
     }
+    if (!this.store.damaged.length && document.getElementById('damagedNotes')) {
+      document.getElementById('damagedNotes')!.remove()
+      toast('Les notes illisibles ont été retrouvées')
+    }
     this.renderSide()
     const cur = this.current
     if (!cur) return

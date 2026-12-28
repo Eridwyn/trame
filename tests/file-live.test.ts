@@ -58,6 +58,33 @@ describe('liens Drive « toujours à jour » et PDF', () => {
     await maintainFileLinks(get, [host], { now: true })
     expect(drive.files.has(id)).toBe(false)
   })
+  it('toutes les notes à la corbeille : le contenu est retiré, et revient si on restaure', async () => {
+    const drive = new FakeDrive()
+    const host = new DriveLinkHost({ fetch: drive.fetch, auth: { token: async () => drive.token, invalidate() {} } })
+    const N = new Map([['c', note('c', 'Secret C', 1)], ['d', note('d', 'Secret D', 1)]])
+    const get = (i: string) => N.get(i)
+    const sealed = await sealPage('<p>Secret C Secret D</p>')
+    const src = await host.upload(sealed.data, 'z')
+    const l = await addLink({ title: 'Deux notes', notes: 2, host: 'drive', src, url: 'u', expires: null, file: { key: sealed.key, live: true, pdf: true, noteIds: ['c', 'd'], sig: '' } })
+    const page = async () => { await maintainFileLinks(get, [host], { now: true }); return (await read(drive, (src as { id: string }).id, sealed.key)).html }
+    N.set('c', { ...N.get('c')!, trashed: 5 })
+    let html = await page()
+    expect(html).not.toContain('Secret C')
+    expect(html).toContain('Secret D')
+    N.set('d', { ...N.get('d')!, trashed: 6 })
+    html = await page()
+    expect(html).not.toContain('Secret')
+    expect(html).toContain('a été retiré')
+    const calls = drive.calls.length
+    await page()
+    expect(drive.calls.slice(calls).filter((c) => JSON.stringify(c).includes('PATCH')).length).toBe(0)
+    N.set('d', { ...N.get('d')!, trashed: undefined })
+    expect(await page()).toContain('Secret D')
+    // notes inconnues ici (appareil pas encore synchronisé) : la page reste
+    N.clear()
+    expect(await page()).toContain('Secret D')
+    await revoke(l.id, [host])
+  })
   it('lien figé : jamais redéposé', async () => {
     const drive = new FakeDrive()
     const host = new DriveLinkHost({ fetch: drive.fetch, auth: { token: async () => drive.token, invalidate() {} } })

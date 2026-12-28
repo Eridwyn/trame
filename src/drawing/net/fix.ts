@@ -91,7 +91,9 @@ export function sameNetGateway(g: Graph, n: InkEl) {
   return ''
 }
 export function fixMask(g: Graph, n: InkEl, f?: Iface): Fix | undefined {
-  const z = g.zoneNet(g.zone(n)), i = f || n.ifs?.[0], a = ipNum(i?.ip)
+  const i = f || n.ifs?.[0], a = ipNum(i?.ip)
+  // hors de toute zone (un portable en Wi-Fi) : la zone dont son adresse fait partie
+  const z = g.zoneNet(g.zone(n) || g.zones.find((x) => { const w = g.zoneNet(x); return !!w && a != null && netOf(a, w.bits) === netOf(w.net, w.bits) }))
   if (!z || !i || a == null || maskBits(i.mask) === z.bits || netOf(a, z.bits) !== netOf(z.net, z.bits)) return undefined
   return { t: `Mettre le masque /${z.bits}`, lone: true, run: () => { i.mask = '/' + z.bits } }
 }

@@ -1,7 +1,7 @@
 /** « Vérifier » et les machines reliées à une borne qui diffuse plusieurs réseaux Wi-Fi. */
 import { describe, it, expect } from 'vitest'
 import { fromText } from '../src/drawing/net/saisie'
-import { issuesOf } from '../src/drawing/net/issues'
+import { issuesOf, fixAll } from '../src/drawing/net/issues'
 import { applyPlaces, tidy } from '../src/drawing/net/tidy'
 import { layout } from '../src/drawing/net/look'
 import type { InkDoc } from '../src/drawing/net/types'
@@ -37,5 +37,23 @@ describe('un portable sur une borne à plusieurs réseaux Wi-Fi', () => {
   })
   it('réseaux des SSID écrits nulle part : on ne sait pas, on n’accuse pas', () => {
     expect(alerts('PC-1 192.168.20.20/24 > SW1 Fa0/1 vlan 20\nAP1 > SW1 Gi0/20 trunk 10,20\nAP1 ssid Bureau vlan 10\nAP1 ssid Ventes vlan 20\nPortable 192.168.10.90/24 > AP1 wifi')).toEqual([])
+  })
+})
+
+describe('le masque d’un portable en Wi-Fi', () => {
+  const fixed = (line: string) => {
+    const d: InkDoc = { els: [], u: 1 }
+    expect(fromText(d, kind, ZONES + NET + line).errors).toEqual([])
+    applyPlaces(d, kind, tidy(d, kind))
+    fixAll(d, kind)
+    return { mask: d.els.find((e) => e.p?.name === 'Portable')!.ifs![0].mask, left: issuesOf(d, kind).filter((i) => !i.tip) }
+  }
+  it('« Tout corriger » remet celui de son réseau, même hors de tout cadre', () => {
+    const r = fixed('Portable 192.168.10.90/16 gw 192.168.10.254 > AP1 wifi')
+    expect(r.mask).toBe('/24')
+    expect(r.left).toEqual([])
+  })
+  it('voisin : une adresse qui n’est dans aucun réseau du schéma garde le sien', () => {
+    expect(fixed('Portable 10.7.0.90/16 > AP1 wifi').mask).toBe('/16')
   })
 })

@@ -13,6 +13,8 @@ import { VersionSlots } from './versions'
 import { LOG_KEY, mergeLogs, type FolderLog } from './folder-log'
 import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modules'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
+import { KEY as MEMOS_KEY, mergeMemos, type MemoStore } from '../tools/memos'
+import { KEY as PORTS_KEY, mergePorts, type PortStore } from '../tools/ports'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 import { KEY as GRAPH_KEY, mergeGraphPrefs, type GraphPrefs } from '../graph/prefs'
 
@@ -21,6 +23,8 @@ const MERGED_META: Record<string, (mine: never, theirs: never) => unknown> = {
   [LINKS_KEY]: (m: LinkStore | undefined, t: LinkStore) => mergeLinks(m, t),
   [MOD_KEY]: (m: ModuleState | undefined, t: ModuleState) => mergeModules(m, t),
   [TPL_KEY]: (m: TemplateStore | undefined, t: TemplateStore) => mergeTemplates(m, t),
+  [PORTS_KEY]: (m: PortStore | undefined, t: PortStore) => mergePorts(m, t),
+  [MEMOS_KEY]: (m: MemoStore | undefined, t: MemoStore) => mergeMemos(m, t),
   [LOG_KEY]: (m: FolderLog | undefined, t: FolderLog) => mergeLogs(m, t),
   [GRAPH_KEY]: (m: GraphPrefs | undefined, t: GraphPrefs) => mergeGraphPrefs(m, t),
   // audit 0.3.8 v4 (données I1) : icônes et schémas du dessin réunis par id (la sauvegarde ne remplace plus)

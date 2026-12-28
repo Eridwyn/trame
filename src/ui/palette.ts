@@ -10,6 +10,7 @@ import type { App } from './app'
 import { h, fold, fmtDate, modal } from './dom'
 import { isOn, type ModuleId } from '../modules/modules'
 import { isDesktop } from '../platform/desktop'
+import { findPorts, loadPorts, type MyPort } from '../tools/ports'
 import { helpTopics, openHelp } from './lazy'
 
 export interface Command {
@@ -31,7 +32,7 @@ let commands: Command[] = []
 export function setCommands(list: Command[]) { commands = list }
 export const available = (app: App) => commands.filter((c) => (!c.mod || isOn(c.mod)) && (!c.when || c.when(app)) && !(c.name === 'version-bureau' && isDesktop()))
 
-interface Item { kind: 'cmd' | 'arg' | 'note' | 'help' | 'new'; label: string; sub?: string; icon: string; complete?: string; run: () => void }
+interface Item { kind: 'cmd' | 'arg' | 'note' | 'help' | 'port' | 'new'; label: string; sub?: string; icon: string; complete?: string; run: () => void }
 
 /** Commandes qui correspondent à ce qui suit le « / » : début du nom d'abord, puis n'importe où (nom, libellé, synonymes). */
 export function matchCommands(list: Command[], q: string): Command[] {
@@ -58,6 +59,8 @@ export function cmdMode(app: App, v: string): boolean {
 export function attachPalette(app: App, input: HTMLInputElement, list: HTMLElement, opts: { notes: boolean; done?: () => void; limit?: number; recent?: boolean }): { refresh: () => void; active: () => boolean; destroy: () => void } {
   let items: Item[] = []
   let sel = 0
+  let myPorts: MyPort[] = []
+  const readPorts = () => { if (opts.notes && isOn('reseau')) loadPorts().then((l) => { myPorts = l; if (l.length && !timer && input.isConnected && input.value.trim()) refresh() }).catch((e) => console.warn('Trame : ports ajoutés illisibles', e)) }
   const id = (list.id ||= 'pal-' + Math.random().toString(36).slice(2, 8))
   list.setAttribute('role', 'listbox')
   input.setAttribute('aria-controls', id)
@@ -102,9 +105,15 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
     // « comment faire… » : deux fiches de l'aide au plus, après les notes (dans une fenêtre séparée, l'aide n'y est pas)
     if (q.length > 2 && !app.solo) for (const t of helpTopics(q, () => { if (input.value === v && input.isConnected) refresh(true) }).slice(0, 2)) out.push({ kind: 'help', icon: '❔', label: t.title, sub: 'Aide', run: () => void openHelp(app, t.id) })
     if (!app.readOnly && !/^[-"#]|:/.test(q)) out.push({ kind: 'new', icon: '＋', label: `Créer la note « ${q} »`, run: () => app.newNote(q) })
+    // « 3389 », « rdp » : la réponse en haut, lisible sans rien ouvrir (Entrée garde la première note, voir firstSel)
+    const ports = available(app).find((c) => c.name === 'ports')
+    if (ports) out.unshift(...findPorts(myPorts, q).map((r) => ({ kind: 'port' as const, icon: '🔌', label: `${r.port} ${r.proto} · ${r.service}`, sub: r.usage, run: () => ports.run(app, r.port) })))
     if (!hits.length && 'commande'.startsWith(fold(q))) out.unshift({ kind: 'cmd', icon: '/', label: 'Tape / pour les commandes', run: () => { input.value = '/'; refresh() } })
     return out
   }
+
+  /** Un port affiché en haut ne prend pas la place de la première note : Entrée l'ouvre toujours. */
+  const firstSel = () => (items[0]?.kind === 'port' ? Math.max(0, items.findIndex((x) => x.kind === 'note')) : 0)
 
   const render = () => {
     list.replaceChildren()
@@ -124,7 +133,7 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
     list.querySelector('.pal-item.on')?.scrollIntoView({ block: 'nearest' })
   }
   let timer: ReturnType<typeof setTimeout> | null = null
-  const refresh = (keep = false) => { if (timer) { clearTimeout(timer); timer = null } items = compute(); sel = keep ? Math.min(sel, Math.max(0, items.length - 1)) : 0; render() }
+  const refresh = (keep = false) => { if (timer) { clearTimeout(timer); timer = null } items = compute(); sel = keep ? Math.min(sel, Math.max(0, items.length - 1)) : firstSel(); render() }
   const go = () => {
     const it = items[sel]
     if (!it) return
@@ -166,10 +175,11 @@ export function attachPalette(app: App, input: HTMLInputElement, list: HTMLEleme
   input.addEventListener('input', onInput)
   input.addEventListener('keydown', onKey)
   const blur = () => { if (!opts.done && isCmd()) setTimeout(() => { if (document.activeElement !== input) { items = []; render() } }, 150) }
-  const focus = () => { if (isCmd()) refresh() }
+  const focus = () => { readPorts(); if (isCmd()) refresh() }
   input.addEventListener('blur', blur)
   input.addEventListener('focus', focus)
   list.hidden = true
+  readPorts()
   return {
     refresh: () => refresh(),
     active: isCmd,
