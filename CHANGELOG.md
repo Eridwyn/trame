@@ -17,6 +17,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Le switch de stockage d'un cluster ne prend plus le VLAN des serveurs, ni dans sa configuration, ni dans la couleur de ses câbles.
 - Un portable relié à une borne qui diffuse plusieurs réseaux Wi-Fi n'est plus signalé à tort : son adresse dit lequel il a choisi.
 - Des clics répétés sur « Page web » ne téléchargent plus la même page plusieurs fois.
+- Sur un schéma très rempli, un câble ne passe plus sur la carte d'un autre équipement.
+- L'assistant, le partage, la barre d'outils, les réglages d'apparence et la synchro ont été remis en ordre à l'intérieur, sans rien changer à leur fonctionnement.
 
 ## 0.3.19
 
