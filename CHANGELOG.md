@@ -2,13 +2,23 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
-## Non publié
+## 0.3.21
 
 ### En bref
 
 - **Ajoute tes propres ports** dans 🧰 Outils réseau, onglet Ports : numéro ou plage, protocole, service et usage. Ils se mêlent à la liste, se filtrent et s'insèrent dans la note avec les autres, et suivent ton coffre sur tous tes appareils.
 - **Un port en deux secondes** : Ctrl+K, puis « 3389 » ou « rdp », et la réponse est là. Tes propres ports aussi.
 - **Tes propres tableaux mémo** : VLAN, codes d'erreur, adresses habituelles. Nouvel onglet Mémos dans 🧰 Outils réseau, à remplir à la main ou en collant un tableau d'Excel, et à insérer dans une note.
+- **Une note abîmée sur un appareil ne remplace plus la bonne** qui est sur ton stockage. Trame va la rechercher, la remet en place et te le dit.
+- **Calcul IPv6** dans 🧰 Outils réseau : forme abrégée ou développée, préfixe, type d'adresse, et découpage en /64. Ctrl+K le comprend aussi.
+- **Plus d'adresse en bas des PDF** : seulement le numéro de page.
+
+### Détails
+
+- Tant qu'une note illisible n'a pas été retrouvée, la synchro ne supprime plus aucune image du stockage, et le reste des notes continue de se synchroniser.
+- Assistant : « Insérer après » sur une sélection ne recopie plus une deuxième fois les images ou les schémas que la réponse avait oubliés.
+- Schéma : « Tout corriger » remet aussi le masque d'un portable relié en Wi-Fi, même hors de tout cadre.
+- Mises à jour de sécurité et d'entretien des composants de Trame.
 
 ## 0.3.20
 

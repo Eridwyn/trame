@@ -8,7 +8,7 @@ import * as db from '../src/store/db'
 import { NoteStore } from '../src/store/notes'
 import { Vault, masterOf } from '../src/store/vault'
 import { MemoryStorage } from '../src/sync/storage'
-import { syncOnce, VaultMismatch } from '../src/sync/engine'
+import { forgetMemory, forgetState, syncOnce, VaultMismatch } from '../src/sync/engine'
 import { usedAssets } from '../src/store/cleanup'
 import { dataKey, type VaultHeader } from '../src/crypto/keys'
 import { fromUtf8 } from '../src/crypto/bytes'
@@ -243,6 +243,68 @@ describe('Note illisible (0.3.20)', () => {
     A.store.create('Général', 'Une'); await A.store.flush()
     db.setKey(await dataKey(new Uint8Array(32)))
     await expect(new NoteStore().load()).rejects.toThrow('illisibles')
+  })
+
+  /** Deux appareils à jour ; sur A, un bit de la note change sur le disque (l'enregistrement garde sa forme), puis Trame est relancée. */
+  async function damagedOnA() {
+    const st = new MemoryStorage()
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    const n = A.store.create('Général', 'Précieuse', para('contenu précieux')); A.store.create('Général', 'Saine', para('saine')); await A.store.flush(); await A.store.snapshot(n.id, 'essai')
+    await A.sync(st)
+    const B = await new Device().use(); await B.vault.init()
+    expect(await B.vault.join(await header(st), 'pw')).toBe(true); await B.store.load(); await B.sync(st)
+    await A.use()
+    const flip = async (store: 'notes' | 'versions', key: IDBValidKey) => {
+      const raw = (await db.rawGet(store, key)) as Record<string, unknown>
+      const env = (raw[db.ENC] as Uint8Array).slice(); env[env.length >> 1] ^= 1
+      await db.putRaw(store, [{ key, rec: { ...raw, [db.ENC]: env } }])
+    }
+    await flip('notes', n.id)
+    await flip('versions', (await db.rawKeys('versions'))[0])
+    forgetMemory(); await A.store.load()
+    expect(A.store.damaged).toEqual([n.id])
+    return { st, A, B, n }
+  }
+
+  it('la bonne copie du stockage la répare, au lieu d’être écrasée', async () => {
+    const { st, A, B, n } = await damagedOnA()
+    const before = new Map([...st.files].map(([k, f]) => [k, f.data.slice()]))
+    const r = await A.sync(st)
+    expect(r.up).toBe(0)
+    expect(r.rejected).toEqual([])
+    for (const [k, d] of before) expect(st.files.get(k)!.data).toEqual(d)
+    expect(A.store.damaged).toEqual([])
+    expect(text(A.store.get(n.id))).toContain('contenu précieux')
+    expect((await A.store.versions(n.id)).length).toBe(1)
+    expect((await B.sync(st)).rejected).toEqual([])
+    const again = await A.sync(st)
+    expect(again.up + again.down + again.deleted).toBe(0)
+  })
+
+  it('modifiée ailleurs entre-temps : c’est la nouvelle qui arrive, sans conflit', async () => {
+    const { st, A, B, n } = await damagedOnA()
+    await B.use(); B.store.update(n.id, { doc: para('suite écrite sur B') }); await B.store.flush(); await B.sync(st)
+    const r = await A.sync(st)
+    expect(r.conflicts).toEqual([])
+    expect(text(A.store.get(n.id))).toContain('suite écrite sur B')
+  })
+
+  it('base de synchro perdue (endroit reconnecté) : réparée aussi', async () => {
+    const { st, A, n } = await damagedOnA()
+    await forgetState()
+    await A.sync(st)
+    expect(text(A.store.get(n.id))).toContain('contenu précieux')
+  })
+
+  it('absente du stockage : jamais envoyée, gardée telle quelle, et le reste se synchronise', async () => {
+    const { st, A, n } = await damagedOnA()
+    for (const k of [...st.files.keys()]) if (/^[nv]\//.test(k)) st.files.delete(k)
+    const files = new Set(st.files.keys())
+    const other = A.store.create('Général', 'Nouvelle', para('suite')); await A.store.flush()
+    await A.sync(st)
+    expect([...st.files.keys()].filter((k) => !files.has(k) && /^n\//.test(k)).length).toBe(1)
+    expect(A.store.damaged).toEqual([n.id])
+    expect(A.store.get(other.id)).toBeDefined()
   })
 
   it('jamais prise pour une suppression par la synchro', async () => {

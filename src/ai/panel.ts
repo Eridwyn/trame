@@ -259,10 +259,12 @@ function showInsert(app: App, out: HTMLElement, answer: JSONContent[], objs: Obj
   out.append(h('div', { class: 'ai-new ai-prev' }, answerFragment(previewHtml(answer, objs)))) // audit 0.3.8 : nettoyé, sans média
   const used = new Set<number>()
   const nodes = restore(answer, objs, used)
-  // sélection : les objets oubliés sont remis à la fin
+  // « Insérer après » laisse la sélection en place, avec ses objets : les oubliés n'y sont pas remis (ils seraient en double)
+  const alone = [...nodes]
+  // sélection remplacée : les objets oubliés sont remis à la fin
   let lost = 0
   if (sc === 'sel') objs.list.forEach((o, i) => { if (!used.has(i + 1) && !replaced.has(i + 1)) { lost++; nodes.push(o.type === 'pdfAttachment' || o.type === 'noteLink' ? { type: 'paragraph', content: [o] } : o) } })
-  if (lost) out.append(h('p', { class: 'muted', textContent: `${lost} image(s) ou objet(s) oubliés par l’IA : remis à la fin.` }))
+  if (lost) out.append(h('p', { class: 'muted', textContent: `${lost} image(s) ou objet(s) oubliés par l’IA : remis à la fin si tu remplaces la sélection.` }))
   const ed = app.editor
   const inlineOnly = () => {
     const $f = ed.state.doc.resolve(from), $t = ed.state.doc.resolve(to)
@@ -287,7 +289,7 @@ function showInsert(app: App, out: HTMLElement, answer: JSONContent[], objs: Obj
     if (sc === 'sel' && !stillThere()) { toast('La note a changé entre-temps : relance la demande'); return }
     const $t = ed.state.doc.resolve(Math.min(to, ed.state.doc.content.size))
     const at = sc === 'sel' ? ($t.depth >= 1 ? $t.after(1) : to) : ed.state.selection.to
-    ed.chain().focus().insertContentAt(Math.min(at, ed.state.doc.content.size), nodes).run()
+    ed.chain().focus().insertContentAt(Math.min(at, ed.state.doc.content.size), sc === 'sel' ? alone : nodes).run()
     toast('Inséré (Ctrl+Z pour annuler)'); out.innerHTML = ''
   }
   btns.push(ins)

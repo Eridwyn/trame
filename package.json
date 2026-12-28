@@ -1,6 +1,6 @@
 {
   "name": "trame",
-  "version": "0.3.20",
+  "version": "0.3.21",
   "description": "Trame : carnet de notes local-first",
   "scripts": {
     "dev": "vite",

@@ -71,7 +71,7 @@ export async function expectedDeletions(x: ExpectedInput): Promise<Set<string>> 
     let normal = ok.has(file) || (!here && purgedNames.has(file) && notesOk)
     if (!normal) {
       const going = new Set(list.map((e) => e.v.t))
-      const rest = (await db.getAllByIndex<Version>('versions', 'byNote', id)).filter((v) => !going.has(v.t))
+      const rest = ((await db.unlessDamaged(db.getAllByIndex<Version>('versions', 'byNote', id))) ?? []).filter((v) => !going.has(v.t))
       const drop = new Set(versionsToDrop([...rest, ...list.map((e) => e.v)]).map((v) => v.t))
       normal = list.every((e) => drop.has(e.v.t))
     }
@@ -82,7 +82,10 @@ export async function expectedDeletions(x: ExpectedInput): Promise<Set<string>> 
   // ---------- fichiers joints (leur nom suffit : rien n'est lu)
   const assets = of('a/')
   if (assets.length && notesOk && versionsOk) {
-    const used = new Set(await Promise.all([...(await x.usedAssets(gone))].map((id) => x.assetName(id))))
+    // une note illisible ici : on ne sait pas quels fichiers elle utilise, aucun départ n'est tenu pour normal
+    const ids = await db.unlessDamaged(x.usedAssets(gone))
+    if (!ids) return ok
+    const used = new Set(await Promise.all([...ids].map((id) => x.assetName(id))))
     for (const n of assets) if (!used.has(n)) ok.add(n)
   }
   return ok

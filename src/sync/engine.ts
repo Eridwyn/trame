@@ -19,6 +19,7 @@
  *    leur contenu va dans l'historique de la note, puis elles sont effacées.
  *  - Un enregistrement d'ici n'est remplacé ou effacé que s'il est encore celui examiné en début de
  *    passage (relu juste avant) : modifié entre-temps, il attend le tour suivant.
+ *  - Un enregistrement ILLISIBLE ici (abîmé) n'est jamais envoyé : la bonne copie du stockage le remplace.
  *  - Un stockage incomplet (sous-dossier absent, famille de fichiers vidée) arrête la synchro.
  *  - Une version « retirée ici seulement » (Alléger l'historique, store/trimmed.ts) n'est ni effacée du
  *    stockage ni retéléchargée, pas plus que les fichiers joints qu'elle utilise.
@@ -428,6 +429,8 @@ interface Round {
   used: Set<string> | null
   /** fichiers joints utilisés ici : relevé gardé d'un passage à l'autre, qui ne sert qu'à retélécharger (voir keptUsed) */
   keptIds: Set<string> | null
+  /** enregistrements illisibles ici que le stockage n'a pas pu remplacer : ni envoyés, ni effacés (voir healDamaged) */
+  readonly damaged: Set<string>
   /** un tour de plus est nécessaire */
   again: boolean
 }
@@ -616,6 +619,45 @@ const storeRaw = (store: db.StoreName, k: string, env: Uint8Array, rec: unknown)
   return db.putRaw(store, [{ key, rec: raw }])
 }
 
+/** L'enregistrement d'ici se déchiffre-t-il ? (effacé entre-temps : vrai, vu au prochain passage) */
+async function readable(run: Round, L: Local): Promise<boolean> {
+  const got = await envOf(L)
+  if (!got || partsMemo.has(got.hash)) return true
+  try { await envelope.open(run.dataKey, got.env); return true } catch (e) {
+    if (e instanceof envelope.CorruptError) return false
+    throw e
+  }
+}
+
+/** Illisible ici : repris du stockage si sa copie est bonne (vérifiée avant d'être rangée), sinon laissé tel quel. */
+async function heal(run: Round, name: string, L: Local): Promise<void> {
+  console.warn('Trame : enregistrement illisible ici, jamais envoyé', name)
+  if (run.remote.has(name) && (await download(run, name, L))) {
+    L.hash = run.state.files[name].l // le relevé de début de passage suit : sinon l'ancien repartirait
+    delete L.env
+    return
+  }
+  run.damaged.add(name)
+}
+
+/**
+ * Enregistrements illisibles ici (disque abîmé, ancienne clé). Leur empreinte a changé : sans ce contrôle ils
+ * passaient pour une modification et ÉCRASAIENT la bonne copie du stockage, perdue pour tous les appareils.
+ * Seuls ceux qui vont être envoyés ou comparés sont relus. Fait avant tout le reste : la suite lit les notes
+ * d'ici (fichiers joints utilisés, conflits) et s'arrêterait sur eux.
+ * Pas ici : les fichiers joints (jamais renvoyés) et les versions sans base, présentes des deux côtés (versionClash).
+ */
+async function healDamaged(run: Round): Promise<void> {
+  const { state, remote, local } = run
+  const check = [...local].filter(([name, L]) => {
+    const R = remote.get(name), B = state.files[name]
+    if (L.store === 'assets') return false
+    return B ? L.hash !== B.l || (R !== undefined && R !== B.r) : R === undefined || L.store !== 'versions'
+  })
+  const worker = async () => { for (let c = check.shift(); c; c = check.shift()) if (!(await readable(run, c[1]))) await heal(run, c[0], c[1]) }
+  await Promise.all(Array.from({ length: PARALLEL }, worker))
+}
+
 /**
  * Nouvelle base d'un fichier ; pour une note, l'ancienne empreinte rejoint celles déjà vues, et `note`
  * (son contenu à cette synchro) donne l'empreinte de ses parties.
@@ -677,12 +719,23 @@ async function download(run: Round, name: string, L?: Local): Promise<boolean> {
 }
 
 /**
+ * Fichiers joints utilisés ici, relevés une fois par passage. null : une note ou une version est illisible, on
+ * ne sait pas quels fichiers elle utilise → aucun n'est supprimé, et la synchro du reste continue.
+ */
+async function usedHere(run: Round): Promise<Set<string> | null> {
+  try { return (run.used ??= await run.hooks.usedAssets()) } catch (e) {
+    if (e instanceof envelope.CorruptError) return null
+    throw e
+  }
+}
+
+/**
  * audit 0.3.8 quater (I1) : fichiers joints retirés d'ici gardés dans le stockage. Les revoir à chaque
  * passage déchiffrerait tout le coffre (usedAssets) : le résultat est gardé tant que rien d'autre que
  * les fichiers joints n'a changé ici (empreintes des notes, versions, réglages).
  */
 async function keptUsed(run: Round): Promise<Set<string>> {
-  const { hooks, stateKey, local } = run
+  const { stateKey, local } = run
   // le relevé gardé ne sert qu'à retélécharger, jamais à supprimer (il ignore les notes en mémoire
   // pas encore écrites) : il reste à part de `used`, celui des branches qui suppriment
   if (run.used) return run.used
@@ -691,15 +744,20 @@ async function keptUsed(run: Round): Promise<Set<string>> {
   for (const [n, l] of local) if (l.store !== 'assets') sig += n + ':' + l.hash + ';'
   const c = keptCache.get(stateKey)
   if (c && c.sig === sig) return (run.keptIds = c.ids)
-  run.used ??= await hooks.usedAssets()
-  keptCache.set(stateKey, { sig, ids: run.used })
-  return run.used
+  const used = await usedHere(run)
+  if (!used) return new Set()
+  keptCache.set(stateKey, { sig, ids: used })
+  return used
 }
+
+/** Heures déjà prises par les versions de cette note : lues dans les clés, une version illisible compte aussi. */
+const takenTimes = async (noteId: string) =>
+  new Set((await db.rawKeys('versions') as [string, number][]).filter((k) => k[0] === noteId).map((k) => k[1]))
 
 /** Une heure de version libre ici ET dans le stockage (une version d'un autre appareil n'est jamais écrasée). */
 async function freeVersionT(run: Round, noteId: string, t: number): Promise<number> {
   const { vault, names, remote } = run
-  const taken = new Set((await db.getAllByIndex<Version>('versions', 'byNote', noteId)).map((v) => v.t))
+  const taken = await takenTimes(noteId)
   while (taken.has(t) || remote.has(await memoName(vault.header.id, names, 'versions', `${noteId}\u0000${t}`))) t++
   return t
 }
@@ -710,6 +768,7 @@ async function freeVersionT(run: Round, noteId: string, t: number): Promise<numb
  */
 async function versionClash(run: Round, name: string, L: Local): Promise<void> {
   const { hooks, rep, state, remote } = run
+  if (!(await readable(run, L))) { await heal(run, name, L); return }
   const got = await fetchRemote(run, name)
   if (!got) return
   const mineV = await db.get<Version>('versions', L.key)
@@ -774,14 +833,16 @@ async function guardDeletions(run: Round, sorted: string[]): Promise<void> {
 /** Un fichier : compare base, ici et là-bas, et recopie, supprime ou fusionne (voir l'en-tête de ce module). */
 async function step(run: Round, name: string): Promise<void> {
   const { st, hooks, rep, state, rinfo, remote, local, kept, keptAssets, keptUnused } = run
+  if (run.damaged.has(name)) return
   const L = local.get(name), R = remote.get(name), B = state.files[name]
   if (!L && !R) { delete state.files[name]; return }
   if (L && !R) {
     if (B && L.hash === B.l) {
       // supprimé là-bas, inchangé ici → on supprime ici… sauf un fichier joint encore utilisé
       if (L.store === 'assets') {
-        run.used ??= await hooks.usedAssets()
-        if (run.used.has(String(L.key))) { await upload(run, name, L); return }
+        const used = await usedHere(run)
+        if (!used) { rep.postponed++; return }
+        if (used.has(String(L.key))) { await upload(run, name, L); return }
       }
       if (L.store === 'notes' && hooks.isDirty(String(L.key))) { rep.postponed++; return }
       // modifié ici pendant la synchro : la modification gagnera au tour suivant (renvoyée)
@@ -811,9 +872,10 @@ async function step(run: Round, name: string): Promise<void> {
       if ((name.startsWith('v/') || name.startsWith('a/')) && (await keptLater(run, name))) { state.files[name] = { l: B.l, r: R }; return }
       // supprimé ici, inchangé là-bas → supprimé là-bas… sauf un fichier joint qu'une note d'ici utilise encore
       if (name.startsWith('a/')) {
-        run.used ??= await hooks.usedAssets()
+        const used = await usedHere(run)
+        if (!used) { rep.postponed++; return }
         const got = await fetchRemote(run, name)
-        if (got && run.used.has(got.rec.k)) { await download(run, name); return }
+        if (got && used.has(got.rec.k)) { await download(run, name); return }
       }
       hooks.busy?.(); await st.remove(name); delete state.files[name]; rep.deleted++
     }
@@ -878,7 +940,8 @@ async function transfer(run: Round, sorted: string[]): Promise<void> {
   // restaurée ailleurs, image recollée) peut utiliser de nouveau un fichier joint retiré d'ici : il revient
   // maintenant, sans attendre le passage suivant (seulement ceux-là, revus une fois)
   if (keptUnused.length && rep.changedNotes.length > changedBefore) {
-    const now = await hooks.usedAssets()
+    run.used = null
+    const now = (await usedHere(run)) ?? new Set<string>()
     for (const name of keptUnused) if (now.has(keptAssets.get(name)!)) await download(run, name)
   }
 }
@@ -1081,11 +1144,12 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     for (const d of st.missing ?? []) if (Object.keys(state.files).some((n) => n.startsWith(d + '/'))) throw new StorageEmptied(d)
     const run: Round = {
       vault: vault as OpenVault, st, hooks, rep, stateKey, state, dataKey, names, remoteList, rinfo, remote, local: new Map(),
-      kept: new Set(), keptAssets: new Map(), keptNow: null, keptUnused: [], used: null, keptIds: null, again: false,
+      kept: new Set(), keptAssets: new Map(), keptNow: null, keptUnused: [], used: null, keptIds: null, damaged: new Set(), again: false,
     }
     if (await syncHeader(run)) return true
     await scanLocal(run)
     run.kept = await trimmedNames(run) // après le relevé de l'état d'ici, jamais avant
+    await healDamaged(run)
 
     const all = new Set([...run.local.keys(), ...[...remote.keys()].filter((n) => n !== HEADER_FILE), ...Object.keys(state.files).filter((n) => n !== HEADER_FILE)])
     const sorted = [...all].sort((a, b) => ORDER.indexOf(STORE[a[0]]) - ORDER.indexOf(STORE[b[0]]))
@@ -1103,7 +1167,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
 
 /** Une heure de version libre pour cette note (deux versions ne peuvent pas avoir la même). */
 export async function freeT(noteId: string, t: number): Promise<number> {
-  const taken = new Set((await db.getAllByIndex<Version>('versions', 'byNote', noteId)).map((v) => v.t))
+  const taken = await takenTimes(noteId)
   while (taken.has(t)) t++
   return t
 }
