@@ -202,6 +202,20 @@ try {
   if (gone.length) failures.push(`PDF : texte absent : ${gone.join(', ')}`)
   else console.log(`ok : PDF (${file.numPages} pages) : les ${Object.keys(light).length} textes y sont`)
 
+  // ---------- en haut et en bas du papier : le numéro de page seul, même quand « En-têtes et pieds de page » est coché (le cas par défaut).
+  // Le modèle d'origine du navigateur (date, titre, adresse) : un modèle fourni ici s'afficherait toujours, sans rien prouver
+  const edges = await view.pdf({ path: 'e2e/out-exports-bords.pdf', displayHeaderFooter: true, margin: { top: '15mm', bottom: '15mm', left: '15mm', right: '15mm' } })
+  const paper = await getDocument({ data: new Uint8Array(edges), verbosity: 0 }).promise
+  const paperHeight = (await paper.getPage(1)).view[3]
+  for (let i = 1; i <= paper.numPages; i++) {
+    const items = (await (await paper.getPage(i)).getTextContent()).items.filter((x) => x.str.trim())
+    const high = items.filter((x) => x.transform[5] > paperHeight - 42).map((x) => x.str).join(' ')
+    if (high) failures.push(`PDF, page ${i} : en haut « ${high} » ajouté par le navigateur`)
+    const low = items.filter((x) => x.transform[5] < 42).map((x) => x.str).join('')
+    if (low !== String(i)) failures.push(`PDF, page ${i} : en bas « ${low} » au lieu du numéro de page`)
+  }
+  console.log(`bords du papier vérifiés sur ${paper.numPages} pages`)
+
   if (failures.length) { console.log(`\n${failures.length} écart(s) entre la note et ses exports :`); for (const f of failures) console.log('  - ' + f); throw new Error('ÉCHEC : un bloc sort autrement que dans la note') }
   ok(!errors.length, 'aucune erreur ' + errors.join(' | '))
 } catch (e) { console.log(e.message); process.exitCode = 1 } finally { await browser.close(); await srv.close() }
