@@ -36,6 +36,7 @@ export function calcNet(ipN: number, p: number): Net {
 export type Parsed = { ipN: number; p: number; note: string } | { err: string }
 export function parseIp(s: string): Parsed {
   s = s.trim().replace(/\s+/g, ' ')
+  if (s.includes(':')) return { err: 'C’est une adresse IPv6 : elle se calcule dans l’onglet « IPv6 » des Outils réseau.' }
   const m = s.match(/^([\d.]+)\s*(?:\/\s*(\d{1,2})|\s([\d.]+))?$/)
   if (!m || !validIp(m[1])) return { err: 'Adresse IP invalide.' }
   const ipN = ip2i(m[1])

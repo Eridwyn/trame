@@ -537,6 +537,9 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .tools .tl-out th,.tools .tl-out td{border:1px solid var(--border);padding:5px 8px;text-align:left}
 .tools .tl-out th{background:var(--side)}
 .tools .tl-out code{font-family:Consolas,monospace;font-size:12.5px}
+.tools .tl-out .v6 td{overflow-wrap:anywhere}
+.tools .tl-split{flex-wrap:wrap}
+.tools .tl-split input.dlg-in{width:72px}
 .merr{color:var(--danger);font-size:14px}
 /* barre contextuelle : une seule ligne (défile si l'écran est étroit) pour ne pas décaler la note */
 .tb-ctx .tb-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}

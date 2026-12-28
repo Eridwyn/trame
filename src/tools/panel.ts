@@ -1,11 +1,12 @@
 /** Fenêtre « Outils réseau » : calcul IP + découpage, VLSM, mémo (ports, OSI, CIDR). Insère le résultat dans la note. */
+import { ipv6Fields, ipv6Result } from './ipv6-panel'
 import type { Editor } from '@tiptap/core'
 import { h, esc, toast, modal, dialog } from '../ui/dom'
 import { parseIp, calcNet, i2ip, ipClass, ipType, binTxt, maskOf, splitEqual, vlsm, parseNeeds, OSI, type SubnetRow } from './reseau'
 import { memoTab } from './memo-ui'
 import { loadPorts, savePort, deletePort, parsePort, portRows, PROTOS, type MyPort } from './ports'
 
-type Tab = 'ip' | 'vlsm' | 'ports' | 'osi' | 'cidr' | 'memos'
+type Tab = 'ip' | 'ipv6' | 'vlsm' | 'ports' | 'osi' | 'cidr' | 'memos'
 let last: Tab = 'ip'
 const mem = { ip: '192.168.1.10/24', n: '4', mode: 's', vnet: '192.168.10.0/24', needs: 'Admin 50\nCompta 20\nWAN 2', q: '' }
 
@@ -66,7 +67,7 @@ export function openTools(editor: Editor, start?: Tab, q?: string) {
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const box = h('div', { class: 'dlg wide tools' }, h('h3', { textContent: '🧰 Outils réseau' }), tabs, body, out, h('div', { class: 'dlg-btns' }, close, ins))
   const ov = h('div', { class: 'overlay' }, box)
-  const labels: [Tab, string][] = [['ip', '🧮 Calcul IP'], ['vlsm', '📐 VLSM'], ['ports', '🔌 Ports'], ['osi', '🧱 OSI / TCP-IP'], ['cidr', '🎭 Masques CIDR'], ['memos', '📋 Mémos']]
+  const labels: [Tab, string][] = [['ip', '🧮 Calcul IP'], ['ipv6', '🌐 IPv6'], ['vlsm', '📐 VLSM'], ['ports', '🔌 Ports'], ['osi', '🧱 OSI / TCP-IP'], ['cidr', '🎭 Masques CIDR'], ['memos', '📋 Mémos']]
   for (const [k, l] of labels) {
     const b = h('button', { type: 'button', textContent: l, data: { t: k } })
     b.onclick = async () => { if (await memos.leave()) { tab = k; last = k; build() } }
@@ -90,6 +91,8 @@ export function openTools(editor: Editor, start?: Tab, q?: string) {
       const mode = h('select', { class: 'dlg-in small' }, h('option', { value: 's', textContent: 'sous-réseaux' }), h('option', { value: 'h', textContent: 'hôtes min. par sous-réseau' }))
       mode.value = mem.mode; mode.onchange = () => { mem.mode = mode.value; render() }
       body.append(input('ip', 'ex : 192.168.1.10/26  ou  10.0.0.5 255.255.255.0'), h('div', { class: 'tl-split' }, '✂ Découper en ', n, mode))
+    } else if (tab === 'ipv6') {
+      body.append(...ipv6Fields(render))
     } else if (tab === 'vlsm') {
       body.append(input('vnet', 'Réseau à découper, ex : 192.168.10.0/24'), h('p', { class: 'muted', textContent: 'Besoins : un par ligne (ou séparés par des virgules), nom puis nombre d’hôtes.' }), input('needs', 'Admin 50\nCompta 20\nWAN 2', true))
     } else if (tab === 'ports') {
@@ -143,6 +146,10 @@ export function openTools(editor: Editor, start?: Tab, q?: string) {
       else if (s.count > 1) split = `<p>Découpage en <b>${s.count}</b> sous-réseaux /${s.np} — masque ${i2ip(maskOf(s.np))} (${s.rows[0].hosts} hôtes chacun)${s.count > s.rows.length ? ` — ${s.rows.length} premiers affichés` : ''} :</p>` + subnetTable(s.rows)
       out.innerHTML = (r.note ? `<p class="merr">⚠️ ${r.note}</p>` : '') + html + split
       result = { title: `🧮 Calcul IP — ${i2ip(r.ipN)}/${r.p}`, html: html + ('err' in s ? '' : split) }
+    } else if (tab === 'ipv6') {
+      const r = ipv6Result()
+      out.innerHTML = r.html
+      result = r.result
     } else if (tab === 'vlsm') {
       const r = parseIp(mem.vnet)
       if ('err' in r) { out.innerHTML = `<p class="merr">${r.err}</p>`; return }

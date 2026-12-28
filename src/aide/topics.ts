@@ -1913,6 +1913,7 @@ export const TOPICS: Topic[] = [
     sections: [
       { title: 'Les onglets', kind: 'list', rows: [
         ['Calcul IP', 'Une adresse et son masque, plus un découpage en sous-réseaux égaux.'],
+        ['IPv6', 'Une adresse abrégée ou développée, son préfixe, son type, et le découpage en /64.'],
         ['VLSM', 'Un plan d’adressage avec des tailles différentes.'],
         ['Ports', 'Le numéro d’un service, ou le service d’un numéro. {＋ Ajouter un port} y met les tiens.'],
         ['OSI / TCP-IP', 'Les couches et leurs protocoles.'],
@@ -1927,6 +1928,7 @@ export const TOPICS: Topic[] = [
       ['Remplir un mémo d’un coup', 'Copie un tableau dans Excel ou sur une page web, puis colle-le dans une case. {Entrée} passe à la ligne suivante.'],
     ],
     trouble: [
+      ['Un découpage IPv6 s’arrête à 256 lignes', 'Un /48 contient 65 536 réseaux /64. Pour voir la suite, pars d’un préfixe plus petit, par exemple un /56.'],
       ['Le réseau est trop petit', 'La somme des besoins dépasse la place. Pars d’un réseau plus grand, par exemple un /23.'],
     ],
     see: ['schema', 'verifier-ip', 'bibliotheque'],
