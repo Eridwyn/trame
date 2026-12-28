@@ -18,6 +18,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Tant qu'une note illisible n'a pas été retrouvée, la synchro ne supprime plus aucune image du stockage, et le reste des notes continue de se synchroniser.
 - Assistant : « Insérer après » sur une sélection ne recopie plus une deuxième fois les images ou les schémas que la réponse avait oubliés.
 - Schéma : « Tout corriger » remet aussi le masque d'un portable relié en Wi-Fi, même hors de tout cadre.
+- Schéma : sur un switch très chargé, les noms de ports ne se chevauchent plus, et moins de câbles passent l'un sur l'autre.
+- Lien Drive « toujours à jour » : quand toutes ses notes sont à la corbeille, il ne montre plus leur contenu. Restaure une note et elle y revient.
 - Mises à jour de sécurité et d'entretien des composants de Trame.
 
 ## 0.3.20

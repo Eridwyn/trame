@@ -48,6 +48,7 @@ async function renderLinks(app: App, mine: HTMLElement) {
     : null
   mine.append(h('div', { class: 'section-label', textContent: `Mes liens de partage (${active.length} actif${active.length > 1 ? 's' : ''})` }), svc ?? '')
   const ul = h('div', { class: 'sh-linklist' })
+  const trashed = (ids: string[]) => { const N = ids.map((id) => app.store.get(id)).filter((n) => !!n); return N.length > 0 && N.every((n) => n.trashed) }
   for (const l of all) {
     const on = isActive(l)
     const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}` + (l.p2p && waiting.has(l.p2p.share) ? ' (révocation en attente de connexion)' : ''))
@@ -57,7 +58,8 @@ async function renderLinks(app: App, mine: HTMLElement) {
       : 'Drive, figé (créé avant 0.3.9)'
     const row = h('div', { class: 'sh-link' + (on ? '' : ' off') },
       h('span', { class: 'sh-link-txt' }, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · ${kind} · créé le ${fmt(l.created)} · ${state}` }),
-        on && l.file?.live && l.file.err ? h('small', { class: 'warn', textContent: ` · ⚠ Mise à jour pas déposée : ${l.file.err}` }) : ''))
+        on && l.file?.live && l.file.err ? h('small', { class: 'warn', textContent: ` · ⚠ Mise à jour pas déposée : ${l.file.err}` }) : '',
+        on && l.file?.live && trashed(l.file.noteIds) ? h('small', { class: 'warn', textContent: ' · Notes à la corbeille : le lien dit que le contenu a été retiré' }) : ''))
     if (on) {
       const cp = h('button', { class: 'btn small', textContent: '📋', title: 'Copier le lien' })
       cp.setAttribute('aria-label', 'Copier le lien') // audit 0.3.8 : nom lu clair, pas l'emoji

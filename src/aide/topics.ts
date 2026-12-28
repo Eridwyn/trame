@@ -419,6 +419,7 @@ export const TOPICS: Topic[] = [
       { title: 'Comment le lien reste à jour', kind: 'list', rows: [
         ['Tu modifies la note', 'Avec «Toujours à jour», Trame redépose le fichier quelques secondes après, au plus toutes les 30 secondes. Le lien ne change pas.'],
         ['Il faut que Trame soit ouverte', 'Sur un de tes appareils, connecté à ton Drive. Fermée, le lien montre la dernière version déposée.'],
+        ['Tu mets la note à la corbeille', 'Si le lien n’a plus aucune note, il affiche que le contenu a été retiré. Restaure la note et elle y revient.'],
         ['La personne actualise', 'Elle recharge la page ou clique sur {↻ Actualiser}.'],
         ['Tu veux être sûr', 'Dans «Mes liens de partage», le bouton {↻} dépose la dernière version tout de suite.'],
       ] },
