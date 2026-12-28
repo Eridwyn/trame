@@ -126,7 +126,7 @@ export class Dossier {
     document.body.append(f)
     const d = f.contentDocument!
     d.open()
-    d.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${E.esc(this.w!.querySelector<HTMLInputElement>('#doT')!.value || 'Dossier technique')}</title><style>@page{size:A4;margin:0}html,body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.a4{break-after:page}.a4:last-child{break-after:auto}${CSS}</style></head><body>${body}</body></html>`)
+    d.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${E.esc(this.w!.querySelector<HTMLInputElement>('#doT')!.value || 'Dossier technique')}</title><style>@page{size:A4;margin:0;@top-center{content:""}@bottom-center{content:""}}html,body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.a4{break-after:page}.a4:last-child{break-after:auto}${CSS}</style></head><body>${body}</body></html>`)
     d.close()
     ;(window as unknown as { __lastPrint?: string }).__lastPrint = body
     setTimeout(() => { try { f.contentWindow!.focus(); f.contentWindow!.print() } catch { E.toast('Impression impossible') } setTimeout(() => f.remove(), 60000) }, 300)

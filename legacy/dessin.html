@@ -1063,7 +1063,7 @@ async function printSheet(){
   if(!a||(a.btn!=='A4'&&a.btn!=='A3'))return;const [ti,au,da,ve]=a.values.map(v=>v.trim()),fmt=a.btn;try{localStorage.setItem('tssr_author',au)}catch(_){}
   const {svg}=exportSVG(),url=svgUrl(svg),W=fmt==='A3'?420:297,H=fmt==='A3'?297:210;
   const html=`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(ti)}</title><style>
-@page{size:${fmt} landscape;margin:8mm}html,body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;color:#1d2033}
+@page{size:${fmt} landscape;margin:8mm;@top-center{content:""}@bottom-center{content:""}}html,body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;color:#1d2033}
 .pg{display:flex;flex-direction:column;width:${W-16}mm;height:${H-16.5}mm;border:1.4px solid #1d2033;box-sizing:border-box}
 .dr{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:5mm}.dr img{max-width:100%;max-height:100%;object-fit:contain}
 table{border-collapse:collapse;width:100%;border-top:1.4px solid #1d2033;font-size:9.5pt}td{border-left:1px solid #1d2033;padding:1.6mm 3mm;vertical-align:top}td:first-child{border-left:0;width:50%}

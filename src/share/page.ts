@@ -128,6 +128,10 @@ main .editor{min-height:0}
   /* audit 0.3.8 : comme dans l'appli, colonnes moins écrasées et ombre au bord du tableau qui défile */
   .editor table{table-layout:auto;width:auto;min-width:100%}
   .editor td,.editor th{overflow-wrap:normal;min-width:7em}}
+/* le navigateur (et Trame.exe) ajoute de lui-même la date et le titre en haut du papier, l'adresse de la page en bas
+   (« tauri.localhost ») : une case écrite ici sur un bord remplace tout ce qu’il y mettrait.
+   Marge fixée : sans elle, la première page pouvait garder « 1/5 » en plus, et les grands tableaux sont réglés pour 15 mm (pages.ts) */
+@page{margin:15mm;@top-center{content:""}@bottom-center{content:counter(page);font:12px "Segoe UI",system-ui,sans-serif;color:#5d6283}}
 @media print{
   nav{position:static;height:auto;width:auto;border:none;background:none;break-after:page}
   .wrap{display:block} main{padding:0} .foot{display:none}
