@@ -79,8 +79,8 @@ const SECTIONS: [string, Row[]][] = [
 const kbd = (s: string) => {
   const span = h('span', { class: 'sc-keys' })
   // découpe « Ctrl+Maj+F · F1 » en touches
-  s.split(/( · |  ou  |  puis |  )/).forEach((part) => {
-    if (/^( · |  ou  |  puis |  )$/.test(part)) span.append(h('span', { class: 'sc-sep', textContent: part.trim() === '·' ? ' ou ' : ' ' + part.trim() + ' ' }))
+  s.split(/( · | {2}ou {2}| {2}puis | {2})/).forEach((part) => {
+    if (/^( · | {2}ou {2}| {2}puis | {2})$/.test(part)) span.append(h('span', { class: 'sc-sep', textContent: part.trim() === '·' ? ' ou ' : ' ' + part.trim() + ' ' }))
     else if (part) span.append(h('kbd', { textContent: part }))
   })
   return span

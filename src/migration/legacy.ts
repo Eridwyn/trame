@@ -138,7 +138,7 @@ export async function prepareHtml(html: string, assets: Map<string, Asset>): Pro
 }
 
 // ------------------------------------------------------------------ statistiques de contrôle
-const squash = (s: string) => s.replace(/[\s ​]+/g, '')
+const squash = (s: string) => s.replace(/[\s\u200b]+/g, '')
 
 export function statsOfHtml(body: HTMLElement): Stats {
   const c = body.cloneNode(true) as HTMLElement

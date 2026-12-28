@@ -18,6 +18,7 @@
  */
 import type { JSONContent } from '@tiptap/core'
 import * as db from './db'
+import { CorruptError } from '../crypto/envelope'
 import { EMPTY_DOC, uid, type Note, type Version } from '../model'
 import { externalizeDoc, type Sink } from './externalize'
 import { LOG_KEY, record, type FolderLog } from './folder-log'
@@ -58,6 +59,8 @@ export const GONE = 'Note supprimée entre-temps'
 
 export class NoteStore {
   notes = new Map<string, Note>()
+  /** notes illisibles, laissées telles quelles dans la base (identifiants) */
+  damaged: string[] = []
   folders: string[] = []
   state: SaveState = { kind: 'idle' }
   crypt: TextCrypt | null = null
@@ -117,7 +120,9 @@ export class NoteStore {
   protected setState(s: SaveState) { this.state = s; this.stateListeners.forEach((f) => f()) }
 
   async load() {
-    const all = await db.getAll<Note>('notes')
+    // 0.3.20 : une note illisible n'empêche plus d'ouvrir les autres ; elle reste telle quelle dans la base
+    const { all, bad } = await db.getAllReadable<Note>('notes')
+    this.damaged = bad.map(String)
     const fresh = new Map(all.map((n) => [n.id, n]))
     // garantie 2 : une note non enregistrée garde sa version mémoire, de même que la note en cours de frappe
     // (pas encore copiée dans la mémoire) : ni remplacée ni marquée « vue » ; son enregistrement verra que
@@ -126,7 +131,7 @@ export class NoteStore {
     for (const [id, m] of this.notes) if (keep(id)) fresh.set(id, m)
     for (const n of all) if (!keep(n.id)) this.see(n)
     this.notes = fresh
-    this.folders = (await db.get<string[]>('meta', 'folders')) ?? ['Général']
+    this.folders = (await this.readFolders()) ?? ['Général']
     // le journal de secours appartient à l'onglet qui écrit : l'onglet en lecture seule ne le rejoue pas
     if (!this.readOnly) await this.replayJournal()
     this.emit()
@@ -141,14 +146,22 @@ export class NoteStore {
     const want = new Set(ids)
     let changed = false
     if (want.delete('')) {
-      this.folders = (await db.get<string[]>('meta', 'folders')) ?? ['Général']
+      this.folders = (await this.readFolders()) ?? ['Général']
       changed = true
     }
     for (const id of want) {
       // garantie 2, et note en cours de frappe : elle n'est ni remplacée ni marquée « vue ». Son
       // enregistrement verra que la base a changé et versera l'autre version dans l'historique.
       if (this.dirty.has(id) || this.isEditing(id)) continue
-      const n = await db.get<Note>('notes', id)
+      let n: Note | undefined
+      try { n = await db.get<Note>('notes', id) } catch (e) {
+        // illisible : jamais prise pour une note supprimée
+        if (!(e instanceof CorruptError)) throw e
+        if (!this.damaged.includes(id)) this.damaged.push(id)
+        changed = true
+        continue
+      }
+      this.damaged = this.damaged.filter((x) => x !== id)
       if (this.dirty.has(id) || this.isEditing(id)) continue // modifiée pendant la lecture
       const had = this.notes.get(id)
       // venue d'ailleurs : la prochaine modification faite ici en garde d'abord une photo, sans attendre 5 min
@@ -158,6 +171,17 @@ export class NoteStore {
       changed = true
     }
     if (changed) this.emit()
+  }
+
+  /** Liste des dossiers rangée ; si elle est illisible, refaite avec les dossiers des notes. */
+  private async readFolders(): Promise<string[] | undefined> {
+    try { return await db.get<string[]>('meta', 'folders') } catch (e) {
+      if (!(e instanceof CorruptError)) throw e
+      console.warn('Trame : liste des dossiers illisible, refaite avec ceux des notes', e)
+      const list = [...new Set(['Général', ...[...this.notes.values()].map((n) => n.folder)])]
+      if (!this.readOnly) await db.put('meta', list, 'folders')
+      return list
+    }
   }
 
   protected see(n: Note) {

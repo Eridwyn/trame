@@ -139,7 +139,7 @@ describe('mXSS : les nœuds nettoyés sont insérés tels quels', () => {
 describe('liens dans un bloc « HTML brut » (shadow DOM)', () => {
   it('composedPath : le lien est vu et part dans le navigateur, jamais dans la fenêtre', async () => {
     const opened: string[] = []
-    ;(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke: async (cmd: string, a: { url: string }) => { if (cmd === 'plugin:opener|open_url') opened.push(a.url) }, transformCallback: () => 0 }
+    ;(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = { invoke: async (cmd: string, a: { url: string }) => { if (cmd === 'lien_ouvrir') opened.push(a.url) }, transformCallback: () => 0 }
     const before = window.open
     routeExternalLinks(window)
     const host = document.createElement('div'); document.body.append(host)

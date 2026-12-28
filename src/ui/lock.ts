@@ -2,7 +2,7 @@
  * Écrans du coffre : création (mot de passe + clé de secours + PIN), ouverture, verrouillage
  * automatique, réglages.
  */
-import { h, dialog, toast, $ } from './dom'
+import { h, dialog, modal, toast, $ } from './dom'
 import { setCritical, working } from './critical'
 import { printHtml, printTarget } from './print'
 import type { Vault } from '../store/vault'
@@ -500,7 +500,15 @@ function rotateProgress(places: string[]) {
     h('p', { textContent: 'Laisse Trame ouverte jusqu’à la fin : ta nouvelle clé de secours s’affichera ici. Si ça coupe quand même, rien n’est perdu : tout reprend à la prochaine ouverture.' }),
     h('ol', { class: 'rk-steps' }, ...items), bar, detail)
   const ov = h('div', { class: 'overlay' }, box)
-  document.body.append(ov)
+  // 0.3.20 : la page derrière ne répond plus (ni clic, ni frappe, ni raccourci), et rien ne ferme cette fenêtre
+  const release = modal(ov, box, () => {})
+  box.setAttribute('role', 'alertdialog')
+  const noKeys = (e: KeyboardEvent) => {
+    const copy = (e.ctrlKey || e.metaKey) && !e.altKey && /^[ca]$/i.test(e.key)
+    if (copy || !(e.ctrlKey || e.metaKey || e.altKey || /^F\d+$/.test(e.key))) return
+    e.preventDefault(); e.stopImmediatePropagation()
+  }
+  window.addEventListener('keydown', noKeys, true)
   let start = Date.now()
   const fmt = (n: number) => n.toLocaleString('fr-FR')
   return {
@@ -525,7 +533,7 @@ function rotateProgress(places: string[]) {
         h('p', { textContent: 'Les clés sont changées sur cet appareil. Voici déjà ta nouvelle clé de secours (elle sera remontrée à la fin) :' }),
         recoveryBox(code)))
     },
-    close() { ov.remove() },
+    close() { window.removeEventListener('keydown', noKeys, true); release() },
   }
 }
 

@@ -50,7 +50,7 @@ export function installDesktopRelay(invoke: Invoke, win: { fetch: typeof fetch; 
     try {
       return unpack(await invoke('relais', body, { headers: { 'x-demande': encodeURIComponent(JSON.stringify(demande)) } }))
     } catch (e) {
-      throw new TypeError('Relais de Trame : ' + String(e))
+      throw new TypeError('Relais de Trame : ' + String(e), { cause: e })
     }
   }
 }

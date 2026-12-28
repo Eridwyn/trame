@@ -23,6 +23,84 @@ import { pendingRevokes } from './p2p/served'
 type Mode = 'note' | 'cited' | 'linked' | 'folder'
 const fileName = (s: string) => (s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'partage').slice(0, 80)
 
+/** Bouton occupé pendant l'action : pas de second départ, focus rendu à la fin. */
+const busy = async (b: HTMLButtonElement, f: () => Promise<void>) => {
+  b.disabled = true; b.classList.add('busy')
+  // une petite note part en un clin d'œil : le bouton attend quand même que les clics rapprochés soient passés
+  const calm = new Promise((r) => setTimeout(r, 800))
+  try { await f(); await calm } catch (e) { await dialog({ title: 'Partage impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) } finally {
+    b.disabled = false; b.classList.remove('busy')
+    // bouton désactivé pendant l'action : le focus rendu par la fenêtre fille s'est perdu, on le reprend
+    if ((document.activeElement === document.body || !document.activeElement) && b.isConnected) b.focus()
+  }
+}
+
+/** « Mes liens de partage » : état, copie, QR code, révocation. */
+async function renderLinks(app: App, mine: HTMLElement) {
+  const all = (await loadLinks()).list.filter((l) => !l.hidden).sort((a, b) => b.created - a.created)
+  const waiting = new Set((await pendingRevokes().catch(() => [])).map((r) => r.share))
+  mine.innerHTML = ''
+  if (!all.length) return
+  const active = all.filter((l) => isActive(l))
+  const st = sharingStatus()
+  const svc = active.some((l) => l.p2p)
+    ? h('p', { class: 'muted small sh-svc', textContent: st.elsewhere ? '✅ Un autre onglet Trame ouvert dans ce navigateur sert tes liens en direct.' : st.state === 'online' ? `✅ Cet appareil sert tes liens en direct${st.served ? ` (${st.served} ouverture${st.served > 1 ? 's' : ''} depuis le lancement)` : ''}.` : st.state === 'connecting' ? '⏳ Connexion au point de rendez-vous…' : '⚠ Point de rendez-vous injoignable : tes liens n’affichent que leur version allégée pour l’instant.' })
+    : null
+  mine.append(h('div', { class: 'section-label', textContent: `Mes liens de partage (${active.length} actif${active.length > 1 ? 's' : ''})` }), svc ?? '')
+  const ul = h('div', { class: 'sh-linklist' })
+  for (const l of all) {
+    const on = isActive(l)
+    const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}` + (l.p2p && waiting.has(l.p2p.share) ? ' (révocation en attente de connexion)' : ''))
+      : !on ? 'expiré, en attente de purge' : l.expires ? `jusqu’au ${fmt(l.expires)}` : 'sans limite'
+    const kind = l.p2p ? (l.p2p.live ? 'direct, à jour' : 'direct, figé') + (l.p2p.password ? ', 🔒' : '') + (l.p2p.pdf ? ', PDF' : '')
+      : l.file ? (l.file.live ? 'Drive, à jour' : 'Drive, figé') + (l.file.pdf ? ', PDF' : '') + (l.file.live && l.file.at ? `, redéposé le ${fmt(l.file.at)}` : '')
+      : 'Drive, figé (créé avant 0.3.9)'
+    const row = h('div', { class: 'sh-link' + (on ? '' : ' off') },
+      h('span', { class: 'sh-link-txt' }, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · ${kind} · créé le ${fmt(l.created)} · ${state}` }),
+        on && l.file?.live && l.file.err ? h('small', { class: 'warn', textContent: ` · ⚠ Mise à jour pas déposée : ${l.file.err}` }) : ''))
+    if (on) {
+      const cp = h('button', { class: 'btn small', textContent: '📋', title: 'Copier le lien' })
+      cp.setAttribute('aria-label', 'Copier le lien') // audit 0.3.8 : nom lu clair, pas l'emoji
+      cp.onclick = async () => { await navigator.clipboard.writeText(l.url); toast('Lien copié') }
+      row.append(cp)
+      if (l.file?.live) {
+        // redépose tout de suite (et refait la connexion Google si elle a expiré : c'est un clic, la fenêtre peut s'ouvrir)
+        const up = h('button', { class: 'btn small', textContent: '↻', title: 'Redéposer maintenant la dernière version sur le Drive' })
+        up.setAttribute('aria-label', 'Redéposer maintenant')
+        up.onclick = () => busy(up, async () => {
+          const host = linkHosts.find((x) => x.id === l.host)
+          await host?.prepare?.()
+          await setFileErr(l.id, null)
+          await maintainFileLinks((id) => app.store.get(id), linkHosts, { now: true, force: l.id })
+          const after = (await loadLinks()).list.find((x) => x.id === l.id)
+          toast(after?.file?.err ? 'Pas déposé : ' + after.file.err : 'Dernière version déposée sur le Drive', 5000)
+          void renderLinks(app, mine)
+        })
+        row.append(up)
+      }
+      if (l.p2p) {
+        const qr = h('button', { class: 'btn small', textContent: '▦', title: 'QR code (lien court)' })
+        qr.setAttribute('aria-label', 'QR code (lien court)')
+        qr.onclick = async () => void dialog({ title: '▦ ' + l.title, cancel: false, ok: 'Fermer', body: h('div', {}, h('div', { class: 'p2p-qr', innerHTML: (await linkUi()).qrSvg(l.p2p!.short) }), h('p', { class: 'muted small', textContent: 'Lien court : il ne s’ouvre que si ton appareil est allumé (pas de version allégée dedans).' })) })
+        row.append(qr)
+      }
+      const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: l.p2p ? 'Le lien ne s’ouvrira plus, version allégée comprise' : 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
+      rv.onclick = async () => {
+        if (!(await dialog({ title: 'Révoquer ce lien ?', body: l.p2p ? (l.p2p.half ? `« ${l.title} » ne s’ouvrira plus pour personne, version allégée comprise, et aucun de tes appareils ne le servira plus (même Trame.exe resté ouvert et verrouillé ailleurs). Une page déjà ouverte chez quelqu’un garde ce qu’elle affiche jusqu’à ce qu’elle soit rechargée.` : `« ${l.title} » : la version complète ne sera plus servie, par aucun de tes appareils. Ce lien d’essai est d’avant la clé coupée en deux : sa version allégée reste lisible.`) : `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
+        try { toast(await revoke(l.id, linkHosts) ? 'Lien révoqué' : 'Lien révoqué ici. Pas de connexion : la révocation partira dès que possible (tant qu’elle n’est pas partie, le lien s’ouvre encore).', 7000) } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
+        void renderLinks(app, mine)
+      }
+      row.append(rv)
+    } else {
+      const del = h('button', { class: 'btn small', textContent: '✕', title: 'Retirer de la liste', ariaLabel: `Retirer « ${l.title} » de la liste` })
+      del.onclick = async () => { await forget(l.id); void renderLinks(app, mine) }
+      row.append(del)
+    }
+    ul.append(row)
+  }
+  mine.append(ul)
+}
+
 export function openShare(app: App, id?: string) {
   // fenêtre séparée : le partage (liens, synchro) se fait dans la fenêtre principale
   if (app.solo) { const { solo } = app; void solo.saveAll().then(() => solo.ask('share', solo.note)); return }
@@ -106,82 +184,10 @@ export function openShare(app: App, id?: string) {
   render()
   ;(modes.querySelector<HTMLInputElement>('input:checked') ?? title).focus()
 
-  async function renderLinks() {
-    const all = (await loadLinks()).list.filter((l) => !l.hidden).sort((a, b) => b.created - a.created)
-    const waiting = new Set((await pendingRevokes().catch(() => [])).map((r) => r.share))
-    mine.innerHTML = ''
-    if (!all.length) return
-    const active = all.filter((l) => isActive(l))
-    const st = sharingStatus()
-    const svc = active.some((l) => l.p2p)
-      ? h('p', { class: 'muted small sh-svc', textContent: st.elsewhere ? '✅ Un autre onglet Trame ouvert dans ce navigateur sert tes liens en direct.' : st.state === 'online' ? `✅ Cet appareil sert tes liens en direct${st.served ? ` (${st.served} ouverture${st.served > 1 ? 's' : ''} depuis le lancement)` : ''}.` : st.state === 'connecting' ? '⏳ Connexion au point de rendez-vous…' : '⚠ Point de rendez-vous injoignable : tes liens n’affichent que leur version allégée pour l’instant.' })
-      : null
-    mine.append(h('div', { class: 'section-label', textContent: `Mes liens de partage (${active.length} actif${active.length > 1 ? 's' : ''})` }), svc ?? '')
-    const ul = h('div', { class: 'sh-linklist' })
-    for (const l of all) {
-      const on = isActive(l)
-      const state = l.removed ? (l.expires && l.removed >= l.expires ? `expiré le ${fmt(l.removed)}` : `révoqué le ${fmt(l.removed)}` + (l.p2p && waiting.has(l.p2p.share) ? ' (révocation en attente de connexion)' : ''))
-        : !on ? 'expiré, en attente de purge' : l.expires ? `jusqu’au ${fmt(l.expires)}` : 'sans limite'
-      const kind = l.p2p ? (l.p2p.live ? 'direct, à jour' : 'direct, figé') + (l.p2p.password ? ', 🔒' : '') + (l.p2p.pdf ? ', PDF' : '')
-        : l.file ? (l.file.live ? 'Drive, à jour' : 'Drive, figé') + (l.file.pdf ? ', PDF' : '') + (l.file.live && l.file.at ? `, redéposé le ${fmt(l.file.at)}` : '')
-        : 'Drive, figé (créé avant 0.3.9)'
-      const row = h('div', { class: 'sh-link' + (on ? '' : ' off') },
-        h('span', { class: 'sh-link-txt' }, h('b', { textContent: l.title }), h('small', { textContent: ` · ${l.notes} note${l.notes > 1 ? 's' : ''} · ${kind} · créé le ${fmt(l.created)} · ${state}` }),
-          on && l.file?.live && l.file.err ? h('small', { class: 'warn', textContent: ` · ⚠ Mise à jour pas déposée : ${l.file.err}` }) : ''))
-      if (on) {
-        const cp = h('button', { class: 'btn small', textContent: '📋', title: 'Copier le lien' })
-        cp.setAttribute('aria-label', 'Copier le lien') // audit 0.3.8 : nom lu clair, pas l'emoji
-        cp.onclick = async () => { await navigator.clipboard.writeText(l.url); toast('Lien copié') }
-        row.append(cp)
-        if (l.file?.live) {
-          // redépose tout de suite (et refait la connexion Google si elle a expiré : c'est un clic, la fenêtre peut s'ouvrir)
-          const up = h('button', { class: 'btn small', textContent: '↻', title: 'Redéposer maintenant la dernière version sur le Drive' })
-          up.setAttribute('aria-label', 'Redéposer maintenant')
-          up.onclick = () => busy(up, async () => {
-            const host = linkHosts.find((x) => x.id === l.host)
-            await host?.prepare?.()
-            await setFileErr(l.id, null)
-            await maintainFileLinks((id) => app.store.get(id), linkHosts, { now: true, force: l.id })
-            const after = (await loadLinks()).list.find((x) => x.id === l.id)
-            toast(after?.file?.err ? 'Pas déposé : ' + after.file.err : 'Dernière version déposée sur le Drive', 5000)
-            void renderLinks()
-          })
-          row.append(up)
-        }
-        if (l.p2p) {
-          const qr = h('button', { class: 'btn small', textContent: '▦', title: 'QR code (lien court)' })
-          qr.setAttribute('aria-label', 'QR code (lien court)')
-          qr.onclick = async () => void dialog({ title: '▦ ' + l.title, cancel: false, ok: 'Fermer', body: h('div', {}, h('div', { class: 'p2p-qr', innerHTML: (await linkUi()).qrSvg(l.p2p!.short) }), h('p', { class: 'muted small', textContent: 'Lien court : il ne s’ouvre que si ton appareil est allumé (pas de version allégée dedans).' })) })
-          row.append(qr)
-        }
-        const rv = h('button', { class: 'btn small', textContent: 'Révoquer', title: l.p2p ? 'Le lien ne s’ouvrira plus, version allégée comprise' : 'Le lien ne s’ouvrira plus : le fichier est supprimé de ton stockage' })
-        rv.onclick = async () => {
-          if (!(await dialog({ title: 'Révoquer ce lien ?', body: l.p2p ? (l.p2p.half ? `« ${l.title} » ne s’ouvrira plus pour personne, version allégée comprise, et aucun de tes appareils ne le servira plus (même Trame.exe resté ouvert et verrouillé ailleurs). Une page déjà ouverte chez quelqu’un garde ce qu’elle affiche jusqu’à ce qu’elle soit rechargée.` : `« ${l.title} » : la version complète ne sera plus servie, par aucun de tes appareils. Ce lien d’essai est d’avant la clé coupée en deux : sa version allégée reste lisible.`) : `« ${l.title} » ne s’ouvrira plus pour personne.`, ok: 'Révoquer', danger: true }))) return
-          try { toast(await revoke(l.id, linkHosts) ? 'Lien révoqué' : 'Lien révoqué ici. Pas de connexion : la révocation partira dès que possible (tant qu’elle n’est pas partie, le lien s’ouvre encore).', 7000) } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
-          void renderLinks()
-        }
-        row.append(rv)
-      } else {
-        const del = h('button', { class: 'btn small', textContent: '✕', title: 'Retirer de la liste', ariaLabel: `Retirer « ${l.title} » de la liste` })
-        del.onclick = async () => { await forget(l.id); void renderLinks() }
-        row.append(del)
-      }
-      ul.append(row)
-    }
-    mine.append(ul)
-  }
   // fenêtre fermée : on ne suit plus l'état du service
-  const offSharing = onSharing(() => { if (!mine.isConnected) offSharing(); else void renderLinks() })
-  void renderLinks()
+  const offSharing = onSharing(() => { if (!mine.isConnected) offSharing(); else void renderLinks(app, mine) })
+  void renderLinks(app, mine)
 
-  const busy = async (b: HTMLButtonElement, f: () => Promise<void>) => {
-    b.disabled = true; b.classList.add('busy')
-    try { await f() } catch (e) { await dialog({ title: 'Partage impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) } finally {
-      b.disabled = false; b.classList.remove('busy')
-      // bouton désactivé pendant l'action : le focus rendu par la fenêtre fille s'est perdu, on le reprend
-      if ((document.activeElement === document.body || !document.activeElement) && b.isConnected) b.focus()
-    }
-  }
   // audit 0.3.8 bis (M11) : « 30 Ko » plutôt que « 0.0 Mo », virgule décimale
   const taille = (n: number) => n < 1048576 ? `${Math.max(1, Math.ceil(n / 1024))} Ko` : `${(n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Mo`
   bHtml.onclick = () => busy(bHtml, async () => {
@@ -200,7 +206,7 @@ export function openShare(app: App, id?: string) {
     const choice = await askLinkOptions(drive ? drive.name : null)
     if (!choice) return
     const t = title.value.trim() || 'Partage'
-    if (choice.via === 'p2p' || !drive) { await createAndShow(chosen(), t, base, { ...choice, net }); void renderLinks(); return }
+    if (choice.via === 'p2p' || !drive) { await createAndShow(chosen(), t, base, { ...choice, net }); void renderLinks(app, mine); return }
     // ancien mode : fichier chiffré déposé sur le Drive
     const host = drive
     await host.prepare?.() // tout de suite après le clic : la fenêtre Google n'est pas bloquée
@@ -213,7 +219,7 @@ export function openShare(app: App, id?: string) {
     const src = await host.upload(data, `Trame-partage-${crypto.getRandomValues(new Uint32Array(2)).reduce((s, x) => s + x.toString(16).padStart(8, '0'), '')}.trame-lien`)
     const url = makeLink(base, src, key)
     await addLink({ title: t, notes: notes.length, host: host.id, src, url, expires, file: { key, live: choice.live, pdf: choice.pdf, noteIds: notes.map((n) => n.id), net, sig } })
-    void renderLinks()
+    void renderLinks(app, mine)
     const input = h('input', { class: 'dlg-in', value: url, readOnly: true })
     const copy = h('button', { class: 'btn small', textContent: '📋 Copier le lien' })
     copy.onclick = async () => { await navigator.clipboard.writeText(url); toast('Lien copié') }

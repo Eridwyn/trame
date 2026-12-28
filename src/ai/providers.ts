@@ -166,7 +166,7 @@ async function askClaude(c: AiConfig, o: AskOpts): Promise<string> {
 }
 
 async function failed(r: Response): Promise<never> {
-  let m = ''
+  let m: string
   try { const j = await r.json(); m = j.error?.message || j.error || JSON.stringify(j) } catch { m = r.statusText }
   throw Object.assign(new Error(`${r.status} ${m}`), { status: r.status })
 }

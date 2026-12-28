@@ -13,6 +13,7 @@ import { usedAssets } from '../src/store/cleanup'
 import { dataKey, type VaultHeader } from '../src/crypto/keys'
 import { fromUtf8 } from '../src/crypto/bytes'
 import { readVaultFiles } from '../src/store/vault-files'
+import { makeBackup, restoreBackup } from '../src/store/backup'
 
 const para = (t: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] }) as never
 const FAST = { m: 256, t: 1, p: 1 }
@@ -149,5 +150,113 @@ describe('Changer toutes les clés', () => {
     await A.vault.rotate('pw')
     await expect(A.sync(st)).rejects.toBeInstanceOf(VaultMismatch)
     expect(st.files.size).toBe(before)
+  })
+})
+
+describe('Écrire pendant un changement de clé (0.3.20)', () => {
+  /** enregistre sans arrêt pendant `during`, puis rouvre le coffre et compare tout à ce qui était à l'écran */
+  async function writeDuring(A: Device, during: () => Promise<unknown>) {
+    const notes = Array.from({ length: 120 }, (_, i) => A.store.create('Général', `Note ${i}`, para(`texte ${i}`)))
+    await A.store.flush()
+    let stop = false, n = 0
+    const writer = (async () => {
+      while (!stop) {
+        if (n % 5 === 0) A.store.create('Général', `Nouvelle ${n}`, para('née pendant le changement'))
+        A.store.update(notes[n % notes.length].id, { title: `modifiée ${n++}` })
+        await A.store.flush()
+        await new Promise((r) => setTimeout(r, 0))
+      }
+    })()
+    await new Promise((r) => setTimeout(r, 5))
+    await during()
+    stop = true; await writer
+    expect(n).toBeGreaterThan(1)
+    const shown = [...A.store.notes.values()].map((x) => [x.id, x.title]).sort()
+    const again = new NoteStore()
+    await again.load()
+    expect(again.damaged).toEqual([])
+    expect([...again.notes.values()].map((x) => [x.id, x.title]).sort()).toEqual(shown)
+  }
+
+  it('« Changer toutes les clés » : rien n’est perdu ni illisible', async () => {
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    await writeDuring(A, () => A.vault.rotate('pw'))
+  })
+
+  it('« Rejoindre » un autre coffre : rien n’est perdu ni illisible', async () => {
+    const B = await new Device().use(); await B.vault.init(); await B.vault.create('pw-b')
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    await writeDuring(A, async () => expect(await A.vault.join(B.vault.header!, 'pw-b')).toBe(true))
+  })
+
+  it('le changement échoue : l’ancienne clé reste, les écritures en attente aussi', async () => {
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    const n = A.store.create('Général', 'Avant', para('x')); await A.store.flush()
+    const failing = db.rekey(await dataKey(new Uint8Array(32)), async () => { await new Promise((r) => setTimeout(r, 20)); throw new Error('panne') })
+    A.store.update(n.id, { title: 'Après' })
+    const saved = A.store.flush()
+    await expect(failing).rejects.toThrow('panne')
+    await saved
+    expect((await db.get<{ title: string }>('notes', n.id))!.title).toBe('Après')
+  })
+
+  it('un enregistrement préparé avec l’ancienne clé n’est pas rangé après le changement', async () => {
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    const rec = await db.sealRecord('meta', { a: 1 }, 'essai')
+    const turning = db.rekey(await dataKey(new Uint8Array(32)), async () => { await new Promise((r) => setTimeout(r, 20)); return { puts: [], dels: [] } })
+    await expect(db.putRaw('meta', [{ key: 'essai', rec }])).rejects.toThrow('clés du coffre')
+    await turning
+    expect(await db.rawGet('meta', 'essai')).toBeUndefined()
+  })
+})
+
+describe('Note illisible (0.3.20)', () => {
+  const damage = async (id: string) => db.putRaw('notes', [{ key: id, rec: { id, [db.ENC]: new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]) } }])
+
+  it('les autres notes s’ouvrent, et l’enregistrement abîmé est gardé', async () => {
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    const good = A.store.create('Général', 'Bonne'), bad = A.store.create('Général', 'Abîmée'); await A.store.flush()
+    await damage(bad.id)
+    const again = new NoteStore(); await again.load()
+    expect([...again.notes.keys()]).toEqual([good.id])
+    expect(again.damaged).toEqual([bad.id])
+    expect(await db.rawGet('notes', bad.id)).toBeDefined()
+  })
+
+  it('restaurer une sauvegarde la remplace, même si une version et la liste des dossiers sont illisibles aussi', async () => {
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    const bad = A.store.create('Projets', 'Abîmée', para('retrouvée')); await A.store.flush(); await A.store.snapshot(bad.id, 'essai')
+    const file = await makeBackup()
+    await damage(bad.id)
+    const junk = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), t = file.versions[0].t
+    await db.putRaw('versions', [{ key: [bad.id, t], rec: { noteId: bad.id, t, [db.ENC]: junk } }])
+    await db.putRaw('meta', [{ key: 'folders', rec: { [db.ENC]: junk } }])
+    await restoreBackup(file)
+    const again = new NoteStore(); await again.load()
+    expect(again.damaged).toEqual([])
+    expect(text(again.get(bad.id))).toContain('retrouvée')
+    expect((await again.versions(bad.id)).length).toBe(1)
+  })
+
+  it('tout est illisible (mauvaise clé) : l’erreur remonte, comme avant', async () => {
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    A.store.create('Général', 'Une'); await A.store.flush()
+    db.setKey(await dataKey(new Uint8Array(32)))
+    await expect(new NoteStore().load()).rejects.toThrow('illisibles')
+  })
+
+  it('jamais prise pour une suppression par la synchro', async () => {
+    const st = new MemoryStorage()
+    const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
+    const good = A.store.create('Général', 'Bonne', para('un')), bad = A.store.create('Général', 'Abîmée', para('deux'))
+    await A.sync(st)
+    const B = await new Device().use(); await B.vault.init()
+    expect(await B.vault.join(await header(st), 'pw')).toBe(true); await B.store.load(); await B.sync(st)
+    expect(text(B.store.get(bad.id))).toContain('deux')
+    await A.use(); await damage(bad.id); await A.store.load()
+    await A.sync(st).catch(() => undefined)
+    await B.sync(st).catch(() => undefined)
+    expect(text(B.store.get(good.id))).toContain('un')
+    expect(text(B.store.get(bad.id))).toContain('deux')
   })
 })

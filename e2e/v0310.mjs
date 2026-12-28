@@ -148,9 +148,26 @@ try {
   await p.waitForSelector('.dlg:has-text("rechiffre tout ton coffre")')
   await p.fill('.dlg .rotate-keys input[type=password]', MDP)
   await p.screenshot({ path: `${SHOTS}/out-v0310-5-cles.png` })
-  await p.evaluate(() => { window.__rk = 0; new MutationObserver(() => { if (document.querySelector('.rk-prog .rk-step')) window.__rk++ }).observe(document.body, { childList: true, subtree: true }) })
+  // 0.3.20 : pendant ce temps, aucun raccourci ne crée ni ne modifie de note. Le raccourci part de la page dès que la
+  // fenêtre d'avancement apparaît : envoyé d'ici, il arrivait parfois après la fin (petit coffre), où il est permis
+  await p.evaluate(() => {
+    window.__rk = 0; window.__touche = null
+    new MutationObserver(() => {
+      if (!document.querySelector('.rk-prog .rk-step')) return
+      if (!window.__rk++) {
+        const e = new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true, altKey: true, bubbles: true, cancelable: true })
+        const avant = window.trame.store.notes.size
+        document.activeElement.dispatchEvent(e)
+        window.__touche = { retenue: e.defaultPrevented, creees: window.trame.store.notes.size - avant }
+      }
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  const count = await p.evaluate(() => window.trame.store.notes.size)
   await p.click('.dlg .dlg-btns .primary')
   await p.waitForSelector('.dlg code.recovery', { timeout: 60000 })
+  const touche = await p.evaluate(() => window.__touche)
+  ok(touche?.retenue && touche.creees === 0, 'le raccourci est parti pendant le changement des clés, et il est retenu')
+  ok((await p.evaluate(() => window.trame.store.notes.size)) === count, 'Ctrl+Alt+N ne fait rien pendant le changement des clés')
   ok(await p.evaluate(() => window.__rk > 0), 'fenêtre d’avancement pendant le changement des clés')
   await p.screenshot({ path: `${SHOTS}/out-v0310-6-cles-ok.png` })
   ok(await p.$eval('.dlg .dlg-btns .primary', (b) => b.disabled), '« Je l’ai rangée » inactif tant que la case n’est pas cochée')

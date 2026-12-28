@@ -49,10 +49,25 @@ fn pour_le_navigateur(url: &Url) -> bool {
 
 fn ouvrir_dehors(url: &Url) {
     if pour_le_navigateur(url) {
-        if let Err(e) = tauri_plugin_opener::open_url(url.as_str(), None::<&str>) {
+        if let Err(e) = open::that_detached(url.as_str()) {
             eprintln!("Trame : lien non ouvert dans le navigateur ({e})");
         }
     }
+}
+
+/// Un lien cliqué dans une note : seulement une adresse web, un mail ou un téléphone, jamais un fichier ni un programme.
+fn lien_permis(url: &str) -> Result<Url, String> {
+    let url = Url::parse(url).map_err(|e| format!("adresse illisible : {e}"))?;
+    if pour_le_navigateur(&url) {
+        Ok(url)
+    } else {
+        Err(format!("adresse refusée : {}", url.scheme()))
+    }
+}
+
+#[tauri::command]
+async fn lien_ouvrir(url: String) -> Result<(), String> {
+    open::that_detached(lien_permis(&url)?.as_str()).map_err(|e| e.to_string())
 }
 
 /// Une fenêtre de Trame (la principale, ou une note ouverte à part) : mêmes données, mêmes garde-fous. Les options du
@@ -115,7 +130,6 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
         .manage(lieux)
         .manage(choisis)
         .manage(au_lancement)
@@ -154,6 +168,7 @@ pub fn run() {
             fenetres::fenetre_fermer,
             fenetres::fenetres_ouvertes,
             fenetres::fenetre_principale,
+            lien_ouvrir,
             essai_rapport,
         ])
         .on_window_event(fenetres::evenement)
@@ -217,5 +232,15 @@ mod tests {
         assert!(!ok("javascript:alert(1)"));
         assert!(pour_le_navigateur(&Url::parse("https://evil.test/").unwrap()));
         assert!(!pour_le_navigateur(&Url::parse("file:///C:/x").unwrap()));
+    }
+
+    #[test]
+    fn un_lien_clique_n_ouvre_qu_une_adresse() {
+        for u in ["https://trame.markcha.fr/aide?x=1#a", "http://192.168.1.2:5000/", "mailto:a@b.fr", "tel:+33102030405"] {
+            assert_eq!(lien_permis(u).unwrap().as_str(), u);
+        }
+        for u in ["file:///C:/Windows/System32/calc.exe", "C:\\Windows\\System32\\calc.exe", "calc.exe", "ms-settings:about", "javascript:alert(1)", "\\\\serveur\\partage", ""] {
+            assert!(lien_permis(u).is_err(), "{u}");
+        }
     }
 }

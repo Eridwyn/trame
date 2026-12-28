@@ -301,6 +301,82 @@ export function zoneAt(el: Element | null): ZoneId | null {
   return null
 }
 
+/** Pastille de couleur (ou de dégradé). */
+const sw = (hex: string, label: string, on: boolean, run: () => void) => {
+  const d = h('button', { type: 'button', class: 'ze-sw' + (on ? ' on' : ''), title: label })
+  d.style.background = hex
+  d.setAttribute('aria-label', label); d.setAttribute('aria-pressed', String(on))
+  d.onclick = run
+  return d
+}
+/** Couleur libre : suivie pendant le choix (`on`), écran refait à la fin (`end`). */
+const own = (value: string, label: string, on: (v: string) => void, end: () => void) => {
+  const i = h('input', { type: 'color', class: 'ze-own', value, title: label })
+  i.setAttribute('aria-label', label)
+  i.oninput = () => on(i.value.toLowerCase())
+  i.onchange = () => end()
+  return i
+}
+/** Curseur avec son nom devant. */
+const slider = (label: string, title: string, min: number, max: number, value: number, on: (v: number) => void) => {
+  const r = h('input', { type: 'range', min: String(min), max: String(max), step: '5', value: String(value), title })
+  r.setAttribute('aria-label', title)
+  r.oninput = () => on(Number(r.value))
+  return h('label', { class: 'ze-slider' }, h('span', { textContent: label }), r)
+}
+
+/** Réglages propres au genre de fond choisi : couleurs, dégradé, texture, image. */
+function backPart(panel: HTMLElement, zone: ZoneId, z: Zone, set: (p: Partial<Zone>) => void, render: () => void) {
+  if (z.kind === 'color') {
+    const row = h('div', { class: 'ze-row' })
+    for (const [l, hex] of COLORS) row.append(sw(hex, l, hex === z.color, () => set({ color: hex })))
+    row.append(own(z.color, 'Autre couleur…', (v) => saveZone(zone, { color: v }), render))
+    panel.append(row)
+  } else if (z.kind === 'gradient') {
+    const row = h('div', { class: 'ze-row' })
+    for (const [l, c1, c2, a] of BACK_GRADIENTS) row.append(sw(`linear-gradient(${a}deg, ${c1}, ${c2})`, 'Dégradé ' + l, z.color === c1 && z.color2 === c2, () => set({ color: c1, color2: c2, angle: a })))
+    const angle = h('select', { class: 'ze-sel', title: 'Sens du dégradé' },
+      ...[[180, '↓ Haut en bas'], [90, '→ Gauche à droite'], [135, '↘ Diagonale'], [45, '↗ Montante']].map(([v, l]) => h('option', { value: String(v), textContent: String(l), selected: z.angle === v })))
+    angle.setAttribute('aria-label', 'Sens du dégradé')
+    angle.onchange = () => set({ angle: Number(angle.value) })
+    panel.append(row, h('div', { class: 'ze-row' }, own(z.color, 'Première couleur', (v) => saveZone(zone, { color: v }), render), own(z.color2, 'Seconde couleur', (v) => saveZone(zone, { color2: v }), render), angle))
+  } else if (z.kind === 'texture') {
+    const row = h('div', { class: 'ze-row ze-tex' })
+    for (const [tid, l, css] of TEXTURES) {
+      const b = h('button', { type: 'button', class: 'ze-t' + (z.texture === tid ? ' on' : ''), title: 'Texture : ' + l })
+      const chip = h('span'); chip.style.background = `${css({ s: 0.5, k: 1.4 })}, var(--t-bg)`
+      b.append(chip, h('span', { textContent: l }))
+      b.onclick = () => set({ texture: tid })
+      row.append(b)
+    }
+    panel.append(row,
+      slider('Intensité', 'Intensité de la texture (moins : plus discrète)', 30, 200, z.force, (v) => saveZone(zone, { force: v })),
+      slider('Taille', 'Taille du motif', 50, 200, z.size, (v) => saveZone(zone, { size: v })))
+  } else if (z.kind === 'image') {
+    const img = zoneImage(zone)
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true })
+    const choose = h('button', { type: 'button', class: 'btn small', textContent: img ? 'Changer d’image…' : 'Choisir une image…', title: 'Choisir une image sur cet appareil' })
+    choose.onclick = () => file.click()
+    file.onchange = async () => {
+      const f = file.files?.[0]
+      if (!f) return
+      try { if (setZoneImage(zone, await shrinkImage(f))) applyLook() } catch { toast('Image illisible : essaie un JPEG ou un PNG.') }
+      render()
+    }
+    const row = h('div', { class: 'ze-row' }, choose, file)
+    if (img) {
+      const del = h('button', { type: 'button', class: 'btn small', textContent: 'Retirer', title: 'Retirer l’image' })
+      del.onclick = () => { setZoneImage(zone, null); set({ kind: 'none' }) }
+      row.append(del)
+    }
+    panel.append(row)
+    if (img) panel.append(slider('Voile', 'Voile sur l’image (plus fort : texte plus lisible)', 0, 85, z.veil, (v) => saveZone(zone, { veil: v })))
+    panel.append(h('p', { class: 'tp-hint', textContent: 'L’image reste sur cet appareil, réduite pour ne pas l’alourdir.' }))
+  } else if (z.kind === 'same') {
+    panel.append(h('p', { class: 'tp-hint', textContent: 'La barre du haut prend le fond et le texte de la barre de gauche.' }))
+  }
+}
+
 /** Écran « Régler zone par zone » : un panneau à droite, on clique la partie de Trame à régler. */
 export function openZoneEditor(start: ZoneId = 'side') {
   if (document.querySelector('.ze')) return
@@ -352,68 +428,7 @@ export function openZoneEditor(start: ZoneId = 'side') {
 
     // fond
     panel.append(h('div', { class: 'tp-label', textContent: 'Fond' }), seg('Fond', kinds.map((k) => [k, k === 'none' ? 'Thème' : k === 'image' ? 'Image' : KIND_LABEL[k]] as [string, string]), z.kind, (v) => set({ kind: v as Zone['kind'] })))
-    const sw = (hex: string, label: string, on: boolean, run: () => void) => {
-      const d = h('button', { type: 'button', class: 'ze-sw' + (on ? ' on' : ''), title: label })
-      d.style.background = hex
-      d.setAttribute('aria-label', label); d.setAttribute('aria-pressed', String(on))
-      d.onclick = run
-      return d
-    }
-    const own = (value: string, label: string, on: (v: string) => void) => {
-      const i = h('input', { type: 'color', class: 'ze-own', value, title: label })
-      i.setAttribute('aria-label', label)
-      i.oninput = () => on(i.value.toLowerCase())
-      i.onchange = () => render()
-      return i
-    }
-    if (z.kind === 'color') {
-      const row = h('div', { class: 'ze-row' })
-      for (const [l, hex] of COLORS) row.append(sw(hex, l, hex === z.color, () => set({ color: hex })))
-      row.append(own(z.color, 'Autre couleur…', (v) => saveZone(zone, { color: v })))
-      panel.append(row)
-    } else if (z.kind === 'gradient') {
-      const row = h('div', { class: 'ze-row' })
-      for (const [l, c1, c2, a] of BACK_GRADIENTS) row.append(sw(`linear-gradient(${a}deg, ${c1}, ${c2})`, 'Dégradé ' + l, z.color === c1 && z.color2 === c2, () => set({ color: c1, color2: c2, angle: a })))
-      const angle = h('select', { class: 'ze-sel', title: 'Sens du dégradé' },
-        ...[[180, '↓ Haut en bas'], [90, '→ Gauche à droite'], [135, '↘ Diagonale'], [45, '↗ Montante']].map(([v, l]) => h('option', { value: String(v), textContent: String(l), selected: z.angle === v })))
-      angle.setAttribute('aria-label', 'Sens du dégradé')
-      angle.onchange = () => set({ angle: Number(angle.value) })
-      panel.append(row, h('div', { class: 'ze-row' }, own(z.color, 'Première couleur', (v) => saveZone(zone, { color: v })), own(z.color2, 'Seconde couleur', (v) => saveZone(zone, { color2: v })), angle))
-    } else if (z.kind === 'texture') {
-      const row = h('div', { class: 'ze-row ze-tex' })
-      for (const [tid, l, css] of TEXTURES) {
-        const b = h('button', { type: 'button', class: 'ze-t' + (z.texture === tid ? ' on' : ''), title: 'Texture : ' + l })
-        const chip = h('span'); chip.style.background = `${css({ s: 0.5, k: 1.4 })}, var(--t-bg)`
-        b.append(chip, h('span', { textContent: l }))
-        b.onclick = () => set({ texture: tid })
-        row.append(b)
-      }
-      panel.append(row,
-        slider('Intensité', 'Intensité de la texture (moins : plus discrète)', 30, 200, z.force, (v) => saveZone(zone, { force: v })),
-        slider('Taille', 'Taille du motif', 50, 200, z.size, (v) => saveZone(zone, { size: v })))
-    } else if (z.kind === 'image') {
-      const img = zoneImage(zone)
-      const file = h('input', { type: 'file', accept: 'image/*', hidden: true })
-      const choose = h('button', { type: 'button', class: 'btn small', textContent: img ? 'Changer d’image…' : 'Choisir une image…', title: 'Choisir une image sur cet appareil' })
-      choose.onclick = () => file.click()
-      file.onchange = async () => {
-        const f = file.files?.[0]
-        if (!f) return
-        try { if (setZoneImage(zone, await shrinkImage(f))) applyLook() } catch { toast('Image illisible : essaie un JPEG ou un PNG.') }
-        render()
-      }
-      const row = h('div', { class: 'ze-row' }, choose, file)
-      if (img) {
-        const del = h('button', { type: 'button', class: 'btn small', textContent: 'Retirer', title: 'Retirer l’image' })
-        del.onclick = () => { setZoneImage(zone, null); set({ kind: 'none' }) }
-        row.append(del)
-      }
-      panel.append(row)
-      if (img) panel.append(slider('Voile', 'Voile sur l’image (plus fort : texte plus lisible)', 0, 85, z.veil, (v) => saveZone(zone, { veil: v })))
-      panel.append(h('p', { class: 'tp-hint', textContent: 'L’image reste sur cet appareil, réduite pour ne pas l’alourdir.' }))
-    } else if (z.kind === 'same') {
-      panel.append(h('p', { class: 'tp-hint', textContent: 'La barre du haut prend le fond et le texte de la barre de gauche.' }))
-    }
+    backPart(panel, zone, z, set, render)
     if (zone === 'cards') panel.append(slider('Opacité', 'Opacité des cartes (moins : le fond du tableau de bord se voit à travers)', 30, 100, z.alpha, (v) => saveZone('cards', { alpha: v })))
     if (zone === 'dlg') panel.append(h('p', { class: 'tp-hint', textContent: 'Se voit dans les fenêtres (comme « Apparence ») et les menus.' }))
 
@@ -425,7 +440,7 @@ export function openZoneEditor(start: ZoneId = 'side') {
       if (choose) {
         const row = h('div', { class: 'ze-row' })
         for (const [l, hex] of TEXTS) row.append(sw(hex, l, hex === z.text, () => set({ text: hex })))
-        row.append(own(z.text, 'Autre couleur de texte…', (v) => saveZone(zone, { text: v })))
+        row.append(own(z.text, 'Autre couleur de texte…', (v) => saveZone(zone, { text: v }), render))
         panel.append(row)
       }
       const bgs = backColors(effective(look, zone)), text = zoneText(effective(look, zone))
@@ -444,12 +459,6 @@ export function openZoneEditor(start: ZoneId = 'side') {
     doneB.onclick = () => done()
     panel.append(h('div', { class: 'ze-foot' }, saveB, resetB, doneB))
     if (had) [...panel.querySelectorAll<HTMLElement>('[title]')].find((x) => x.title === had)?.focus()
-  }
-  const slider = (label: string, title: string, min: number, max: number, value: number, on: (v: number) => void) => {
-    const r = h('input', { type: 'range', min: String(min), max: String(max), step: '5', value: String(value), title })
-    r.setAttribute('aria-label', title)
-    r.oninput = () => on(Number(r.value))
-    return h('label', { class: 'ze-slider' }, h('span', { textContent: label }), r)
   }
 
   // les clics dans Trame choisissent la zone au lieu d'agir

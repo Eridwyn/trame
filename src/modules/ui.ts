@@ -199,7 +199,7 @@ export const fillBlock = (code: string, values: Record<string, string>, prefs: V
  * cocher ou décocher (choix gardé dans la note par `save`).
  */
 export async function openGenerate(code: string, prefs0: VarPrefs = NO_PREFS, save?: (p: VarPrefs) => void) {
-  let prefs: VarPrefs = { off: [...prefs0.off], pick: prefs0.pick.map((p) => ({ ...p })) }
+  const prefs: VarPrefs = { off: [...prefs0.off], pick: prefs0.pick.map((p) => ({ ...p })) }
   let vars = blockVars(code, prefs)
   const values: Record<string, string> = {}
   const out = h('pre', { class: 'cm-out' })

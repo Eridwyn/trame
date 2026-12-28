@@ -83,7 +83,7 @@ class Merger {
 
   static async start(): Promise<Merger> {
     const slots = new VersionSlots()
-    await db.scan<Version>('versions', (v) => slots.seen(v))
+    await db.scan<Version>('versions', (v) => slots.seen(v), true)
     return new Merger(slots)
   }
 
@@ -111,7 +111,8 @@ class Merger {
   async notes(list: Note[]) {
     const { list: ns, assets: items } = await this.outside(this.ids.notes(list))
     for (const n of ns) {
-      const cur = await db.get<Note>('notes', n.id)
+      // illisible ici : celle du fichier la remplace
+      const cur = await db.unlessDamaged(db.get<Note>('notes', n.id))
       if (cur && cur.updated >= n.updated) {
         // la version déjà présente est plus récente : on la garde, celle du fichier va dans l'historique
         const differs = cur.updated !== n.updated || cur.title !== n.title || JSON.stringify(cur.doc) !== JSON.stringify(n.doc)
@@ -129,9 +130,9 @@ class Merger {
   }
 
   async meta(meta: Record<string, unknown>, folders: string[]) {
-    const items: Item[] = [{ store: 'meta', value: [...new Set([...((await db.get<string[]>('meta', 'folders')) ?? []), ...folders])], key: 'folders' }]
+    const items: Item[] = [{ store: 'meta', value: [...new Set([...((await db.unlessDamaged(db.get<string[]>('meta', 'folders'))) ?? []), ...folders])], key: 'folders' }]
     for (const [k, v] of Object.entries(meta)) {
-      if (MERGED_META[k] && v) items.push({ store: 'meta', value: MERGED_META[k]((await db.get('meta', k)) as never, v as never), key: k })
+      if (MERGED_META[k] && v) items.push({ store: 'meta', value: MERGED_META[k]((await db.unlessDamaged(db.get('meta', k))) as never, v as never), key: k })
       else if (k.startsWith('ink:') && (await db.get('meta', k).catch(() => null)) === undefined) items.push({ store: 'meta', value: v, key: k })
     }
     await db.putMany(items)

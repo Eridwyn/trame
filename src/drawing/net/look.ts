@@ -335,7 +335,8 @@ function around(p: Pt, q: Pt, v: boolean, best: { P: Pt[]; c: number }, cost: (P
   if (Math.abs(q[k] - p[k]) < 60) return best
   const lanes = boxes.flatMap(([, b]) => (v ? [b.x - 14, b.x + b.w + 14] : [b.y - 14, b.y + b.h + 14]))
     .sort((a, b) => Math.abs(a - p[1 - k]) + Math.abs(a - q[1 - k]) - Math.abs(b - p[1 - k]) - Math.abs(b - q[1 - k]))
-  for (const t of lanes.slice(0, 24)) {
+  // toutes les places comptent : sur un schéma chargé, les plus proches sont souvent entre deux machines, sous la carte à éviter
+  for (const t of new Set(lanes)) {
     const P: Pt[] = v ? [p, [p[0], m1], [t, m1], [t, m2], [q[0], m2], q] : [p, [m1, p[1]], [m1, t], [m2, t], [m2, q[1]], q], c = cost(P)
     if (c < best.c) best = { P, c }
     if (!c) break
@@ -392,7 +393,7 @@ export function cableStyle(g: Graph, e: Edge, look: Look, zones: InkEl[]): { c: 
   const cb = e.el.cb || (e.l.trunk ? 'trunk' : 'eth'), s = CABLE_LOOK[cb] || CABLE_LOOK.eth
   if (g.dead(e.l)) return { c: '#9aa1bb', w: s.w, d: [3, 6] }
   if (look.byV && cb === 'eth' && !e.l.trunk) {
-    const hz = [e.l.a, e.l.b].filter((n) => !isSwitch(n) && !isRouter(n)).map((n) => g.zone(n)).find(Boolean)
+    const hz = [e.l.a, e.l.b].filter((n) => !isSwitch(n) && !isRouter(n) && !g.aside(e.l, n)).map((n) => g.zone(n)).find(Boolean)
     const v = [e.l.fa, e.l.fb].map((f) => (f && !f.trunk ? vlanNum(f.vlan) : '')).find(Boolean)
     const z = (v && zones.find((q) => g.zoneVlan(q) === v)) || hz
     if (z?.c) return { c: z.c, w: s.w, zone: z }

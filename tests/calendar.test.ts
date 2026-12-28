@@ -207,7 +207,7 @@ describe('calendrier : clavier, ARIA, réponses périmées (audit 0.3.0)', () =>
     }
     key('PageDown')
     const now = (document.activeElement as HTMLElement).dataset.day!
-    expect(parseDay(now)!.getMonth()).toBe((k0.getMonth() + 1) % 12)
+    expect(parseDay(now)!.getMonth()).toBe((exp.getMonth() + 1) % 12)
     const label = body.querySelector('.cal-month')!.textContent
     const next = body.querySelector<HTMLButtonElement>('[aria-label="Mois suivant"]')!
     next.focus(); next.click(); await tick()

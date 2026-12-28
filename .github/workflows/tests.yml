@@ -49,8 +49,7 @@ jobs:
       # l'appli (coffre compris) n'est exposée sur window que dans la fabrication e2e (VITE_E2E=1)
       - name: Pas de window.trame dans la version publiée
         run: "! grep -rlF 'window.trame=' dist/assets"
-      # Lint en cliquet : aucune erreur, et pas plus d'avertissements qu'aujourd'hui (--max-warnings
-      # dans package.json, à baisser au fil des corrections). Bloquant.
+      # Lint : aucune erreur ni avertissement (--max-warnings 0 dans package.json). Bloquant.
       - name: Lint
         run: npm run lint
       - name: Format (non bloquant, fichiers déjà au format seulement)

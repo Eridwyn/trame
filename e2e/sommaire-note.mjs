@@ -18,7 +18,7 @@ const paste = (html) => p.evaluate((html) => {
   document.querySelector('.editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
 }, html)
 const lines = (pg = p, sel = '.editor .sommaire') => pg.$$eval(sel + ' .som-a', (a) => a.map((x) => x.textContent))
-const types = () => p.evaluate(() => trame.editor.getJSON().content.map((n) => n.type))
+const types = () => p.evaluate(() => window.trame.editor.getJSON().content.map((n) => n.type))
 /** Le titre est-il en haut de la zone de lecture ? */
 const atTop = (text) => p.waitForFunction((text) => {
   const h = [...document.querySelectorAll('.paper .editor :is(h1,h2,h3)')].find((x) => x.textContent.includes(text))
@@ -50,13 +50,13 @@ try {
   // clics, titre plié compris
   await p.click('.editor .som-a:has-text("Vérifier")')
   ok(await atTop('Vérifier'), 'clic → le titre arrive en haut')
-  await p.evaluate(() => { document.querySelector('#scroll').scrollTop = 0; const e = trame.editor; e.state.doc.descendants((n, pos) => { if (n.type.name === 'heading' && n.textContent === 'Configurer') e.view.dispatch(e.state.tr.setNodeAttribute(pos, 'folded', true)) }) })
+  await p.evaluate(() => { document.querySelector('#scroll').scrollTop = 0; const e = window.trame.editor; e.state.doc.descendants((n, pos) => { if (n.type.name === 'heading' && n.textContent === 'Configurer') e.view.dispatch(e.state.tr.setNodeAttribute(pos, 'folded', true)) }) })
   ok(await p.isHidden('.editor h2:has-text("Vérifier")'), 'partie pliée : « Vérifier » est caché')
   await p.click('.editor .som-a:has-text("Vérifier")')
   ok(await atTop('Vérifier'), 'clic vers un titre caché → la partie se déplie')
 
   // /sommaire au milieu d'une phrase : la phrase reste entière
-  await p.evaluate(() => { const e = trame.editor; let at = 0; e.state.doc.forEach((n, pos) => { if (!at && n.type.name === 'paragraph') at = pos + 8 }); e.chain().focus().setTextSelection(at).run() })
+  await p.evaluate(() => { const e = window.trame.editor; let at = 0; e.state.doc.forEach((n, pos) => { if (!at && n.type.name === 'paragraph') at = pos + 8 }); e.chain().focus().setTextSelection(at).run() })
   const before = await types()
   await p.keyboard.press('Control+p'); await p.keyboard.type('/sommaire'); await p.waitForTimeout(200); await p.keyboard.press('Enter')
   await p.waitForTimeout(200)
