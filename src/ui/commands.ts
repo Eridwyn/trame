@@ -116,6 +116,7 @@ export function appCommands(): Command[] {
       run: (a) => { if (!noteToWrite(a)) return; ctx.editDrawing(null, (src, plan) => insertNewDrawing(a.editor, src, plan)) },
     },
     { name: 'calcul-ip', icon: '🧮', label: 'Outils réseau : calcul IP, VLSM, ports, OSI (Alt+O)', also: ['ip', 'vlsm', 'reseau', 'masque'], mod: 'reseau', run: (a) => openTools(a.editor) },
+    { name: 'ipv6', icon: '🌐', label: 'Calcul IPv6 : abréger, développer, découper un préfixe', also: ['ip', 'prefixe', 'slaac'], mod: 'reseau', run: (a) => openTools(a.editor, 'ipv6') },
     { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
     { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
     { name: 'ranger', icon: '✨', label: 'Ranger mes notes avec l’IA (plan de dossiers à cocher)', also: ['organiser', 'trier', 'classer'], mod: 'ia', when: (a) => !a.readOnly, run: (a) => void openOrganize(a) },
@@ -141,7 +142,7 @@ export function appCommands(): Command[] {
 }
 
 /** Commandes qui se font sur la note, donc dans sa fenêtre séparée ; les autres partent dans la fenêtre principale. */
-const HERE = new Set(['theme', 'largeur', 'taille', 'tout-replier', 'tout-deplier', 'bloc-depliant', 'sommaire', 'dessin', 'calcul-ip', 'commandes', 'ia', 'epingler', 'versions', 'partager', 'corbeille', 'chercher', 'verrouiller', 'raccourcis'])
+const HERE = new Set(['theme', 'largeur', 'taille', 'tout-replier', 'tout-deplier', 'bloc-depliant', 'sommaire', 'dessin', 'calcul-ip', 'ipv6', 'commandes', 'ia', 'epingler', 'versions', 'partager', 'corbeille', 'chercher', 'verrouiller', 'raccourcis'])
 export const soloCommands = (solo: { ask(op: string, ...args: unknown[]): void }): Command[] =>
   appCommands().map((c) => (HERE.has(c.name) ? c : { ...c, run: (_a, arg) => solo.ask('command', c.name, arg) }))
 
