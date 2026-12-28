@@ -1886,7 +1886,7 @@ export const TOPICS: Topic[] = [
     id: 'outils-reseau', theme: 'schemas',
     title: 'Calculer des sous-réseaux',
     summary: 'Masque, plage, découpage et VLSM, puis le résultat dans la note.',
-    words: 'calcul ip masque cidr vlsm sous-reseau ports osi tcp broadcast plage hotes wildcard decouper',
+    words: 'calcul ip masque cidr vlsm sous-reseau ports osi ajouter port perso memo tableau vlan tcp broadcast plage hotes wildcard decouper',
     pc: {
       where: 'bouton {🧰} de la barre, ou {Alt+O}',
       steps: [
@@ -1911,16 +1911,20 @@ export const TOPICS: Topic[] = [
       ],
     },
     sections: [
-      { title: 'Les cinq onglets', kind: 'list', rows: [
+      { title: 'Les onglets', kind: 'list', rows: [
         ['Calcul IP', 'Une adresse et son masque, plus un découpage en sous-réseaux égaux.'],
         ['VLSM', 'Un plan d’adressage avec des tailles différentes.'],
-        ['Ports', 'Le numéro d’un service, ou le service d’un numéro.'],
+        ['Ports', 'Le numéro d’un service, ou le service d’un numéro. {＋ Ajouter un port} y met les tiens.'],
         ['OSI / TCP-IP', 'Les couches et leurs protocoles.'],
         ['Masques CIDR', 'Le tableau des masques et du nombre d’hôtes.'],
+        ['Mémos', 'Tes propres tableaux : VLAN, codes d’erreur, adresses habituelles. {＋ Nouveau mémo} en crée un.'],
       ] },
     ],
     tips: [
       ['Toujours sous la main', 'Ajoute le widget {🧮 Calcul IP} à ton tableau de bord.'],
+      ['Tes propres ports', 'Dans {🔌 Ports}, ceux que tu ajoutes sont en couleur. {✎} les modifie, {🗑} les supprime. Ils suivent ton coffre sur tous tes appareils.'],
+      ['Un port sans rien ouvrir', '{Ctrl+K}, puis {3389} ou {rdp} : la réponse est en haut. {Entrée} ouvre toujours ta première note.'],
+      ['Remplir un mémo d’un coup', 'Copie un tableau dans Excel ou sur une page web, puis colle-le dans une case. {Entrée} passe à la ligne suivante.'],
     ],
     trouble: [
       ['Le réseau est trop petit', 'La somme des besoins dépasse la place. Pars d’un réseau plus grand, par exemple un /23.'],

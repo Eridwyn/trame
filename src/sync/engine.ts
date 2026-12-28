@@ -36,6 +36,8 @@ import type { Note, Version } from '../model'
 import { KEY as MOD_KEY, mergeModules, type ModuleState } from '../modules/modules'
 import { KEY as GRAPH_KEY, mergeGraphPrefs, type GraphPrefs } from '../graph/prefs'
 import { INK_LISTS, mergeInkList } from '../drawing/ink-prefs'
+import { KEY as MEMOS_KEY, mergeMemos, type MemoStore } from '../tools/memos'
+import { KEY as PORTS_KEY, mergePorts, type PortStore } from '../tools/ports'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
@@ -946,11 +948,13 @@ async function resolveMeta(run: Round, name: string, L: Local, { rec, data }: Re
     await upload(run, name, L)
     return false
   }
-  if (rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === LINKS_KEY || rec.k === GRAPH_KEY || INK_LISTS.has(rec.k)) {
+  if (rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === PORTS_KEY || rec.k === MEMOS_KEY || rec.k === LINKS_KEY || rec.k === GRAPH_KEY || INK_LISTS.has(rec.k)) {
     // réglages modifiés des deux côtés : fusion (le plus récent gagne, modèle par modèle ; icônes et
     // schémas du dessin réunis par id, audit 0.3.8 v4 données I1)
     const mine = await db.get<never>('meta', rec.k)
     const merged = rec.k === MOD_KEY ? mergeModules(mine, rec.v as ModuleState) : rec.k === TPL_KEY ? mergeTemplates(mine, rec.v as TemplateStore)
+      : rec.k === PORTS_KEY ? mergePorts(mine, rec.v as PortStore)
+      : rec.k === MEMOS_KEY ? mergeMemos(mine, rec.v as MemoStore)
       : rec.k === GRAPH_KEY ? mergeGraphPrefs(mine, rec.v as GraphPrefs) : INK_LISTS.has(rec.k) ? mergeInkList(mine, rec.v) : mergeLinks(mine, rec.v as LinkStore)
     if (JSON.stringify(merged) === JSON.stringify(rec.v)) {
       if ((await stillHere(L)) !== true) { rep.postponed++; return false }
