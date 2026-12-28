@@ -499,6 +499,19 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .tools .tl-tabs button.on{color:var(--accent);border-color:var(--accent);font-weight:600}
 .tools .tl-body{display:flex;flex-direction:column;gap:8px}
 .tools .tl-split{font-size:14px;display:flex;align-items:center;gap:6px}
+.tools .tl-row{display:flex;gap:8px;flex-wrap:wrap}
+.tools .tl-row .dlg-in{flex:1;min-width:180px;width:auto}
+.tools .tl-row .btn{white-space:nowrap}
+.tools .tl-port{display:grid;grid-template-columns:1fr 1fr 2fr 2fr;gap:8px 10px}
+.tools .tl-port label{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted);font-weight:600;min-width:0}
+.tools .tl-port .merr,.tools .tl-port .dlg-btns{grid-column:1/-1;margin:0}
+.tools .tl-port .merr:empty{display:none}
+@media (max-width:760px){.tools .tl-port{grid-template-columns:1fr 1fr}.tools .tl-out.ports :is(th,td){padding:5px 6px;overflow-wrap:anywhere}.tools .tl-out.ports table{table-layout:fixed;font-size:13px}.tools .tl-out.ports th:nth-child(1){width:17%}.tools .tl-out.ports th:nth-child(2){width:23%}.tools .tl-out.ports th:nth-child(3){width:30%}}
+.tools .tl-out tr.mine td{background:var(--accent-soft)}
+.tools .tl-acts{float:right;display:inline-flex;gap:2px;margin-left:8px}
+.tools .tl-acts button{border:none;background:none;border-radius:6px;padding:2px 7px;color:var(--text)}
+.tools .tl-acts button:hover{background:var(--hover)}
+@media (pointer:coarse){.tools .tl-acts button{min-width:44px;min-height:44px}}
 .tools .dlg-in.small{width:auto;padding:5px 8px}
 .tools textarea.dlg-in{resize:vertical;font-family:Consolas,monospace}
 .tools .tl-out{margin-top:12px;max-height:46vh;overflow:auto}

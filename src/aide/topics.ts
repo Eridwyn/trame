@@ -1886,7 +1886,7 @@ export const TOPICS: Topic[] = [
     id: 'outils-reseau', theme: 'schemas',
     title: 'Calculer des sous-réseaux',
     summary: 'Masque, plage, découpage et VLSM, puis le résultat dans la note.',
-    words: 'calcul ip masque cidr vlsm sous-reseau ports osi tcp broadcast plage hotes wildcard decouper',
+    words: 'calcul ip masque cidr vlsm sous-reseau ports osi ajouter port perso tcp broadcast plage hotes wildcard decouper',
     pc: {
       where: 'bouton {🧰} de la barre, ou {Alt+O}',
       steps: [
@@ -1914,13 +1914,14 @@ export const TOPICS: Topic[] = [
       { title: 'Les cinq onglets', kind: 'list', rows: [
         ['Calcul IP', 'Une adresse et son masque, plus un découpage en sous-réseaux égaux.'],
         ['VLSM', 'Un plan d’adressage avec des tailles différentes.'],
-        ['Ports', 'Le numéro d’un service, ou le service d’un numéro.'],
+        ['Ports', 'Le numéro d’un service, ou le service d’un numéro. {＋ Ajouter un port} y met les tiens.'],
         ['OSI / TCP-IP', 'Les couches et leurs protocoles.'],
         ['Masques CIDR', 'Le tableau des masques et du nombre d’hôtes.'],
       ] },
     ],
     tips: [
       ['Toujours sous la main', 'Ajoute le widget {🧮 Calcul IP} à ton tableau de bord.'],
+      ['Tes propres ports', 'Dans {🔌 Ports}, ceux que tu ajoutes sont en couleur. {✎} les modifie, {🗑} les supprime. Ils suivent ton coffre sur tous tes appareils.'],
     ],
     trouble: [
       ['Le réseau est trop petit', 'La somme des besoins dépasse la place. Pars d’un réseau plus grand, par exemple un /23.'],

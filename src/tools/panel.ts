@@ -1,7 +1,8 @@
 /** Fenêtre « Outils réseau » : calcul IP + découpage, VLSM, mémo (ports, OSI, CIDR). Insère le résultat dans la note. */
 import type { Editor } from '@tiptap/core'
-import { h, esc, toast, modal } from '../ui/dom'
-import { parseIp, calcNet, i2ip, ipClass, ipType, binTxt, maskOf, splitEqual, vlsm, parseNeeds, PORTS, OSI, type SubnetRow } from './reseau'
+import { h, esc, toast, modal, dialog } from '../ui/dom'
+import { parseIp, calcNet, i2ip, ipClass, ipType, binTxt, maskOf, splitEqual, vlsm, parseNeeds, OSI, type SubnetRow } from './reseau'
+import { loadPorts, savePort, deletePort, parsePort, portRows, PROTOS, type MyPort } from './ports'
 
 type Tab = 'ip' | 'vlsm' | 'ports' | 'osi' | 'cidr'
 let last: Tab = 'ip'
@@ -13,8 +14,47 @@ const subnetTable = (rows: SubnetRow[], named = false) =>
   table([...(named ? ['Nom', 'Besoin'] : ['#']), 'Réseau', 'Masque', '1ʳᵉ adresse', 'Dernière', 'Broadcast', 'Hôtes'],
     rows.map((r) => [...(named ? [esc(r.name || ''), String(r.need ?? '')] : [String(r.n)]), `<b>${r.net}</b>`, r.mask, r.first, r.last, r.bc, r.hosts.toLocaleString('fr-FR')]))
 
+/** Formulaire « ajouter un port à sa liste », ou modifier un des siens (`old`). */
+function portForm(old: MyPort | undefined, cancel: () => void, saved: (list: MyPort[], port: string) => void): HTMLFormElement {
+  const port = h('input', { class: 'dlg-in', placeholder: 'ex : 8006', value: old?.port ?? '', spellcheck: false })
+  const proto = h('select', { class: 'dlg-in' }, ...PROTOS.map((p) => h('option', { value: p, textContent: p })))
+  proto.value = old?.proto ?? 'TCP'
+  const service = h('input', { class: 'dlg-in', placeholder: 'ex : Proxmox', value: old?.service ?? '', maxLength: 80, spellcheck: false })
+  const usage = h('input', { class: 'dlg-in', placeholder: 'ex : Interface web', value: old?.usage ?? '', maxLength: 200 })
+  const err = h('p', { class: 'merr', role: 'alert' })
+  const ok = h('button', { type: 'submit', class: 'btn primary', textContent: old ? 'Enregistrer' : 'Ajouter' })
+  const no = h('button', { type: 'button', class: 'btn', textContent: 'Annuler' })
+  const field = (label: string, e: HTMLElement) => h('label', {}, h('span', { textContent: label }), e)
+  const form = h('form', { class: 'tl-port' }, field('Port', port), field('Protocole', proto), field('Service', service), field('Usage', usage), err, h('div', { class: 'dlg-btns' }, no, ok))
+  const fail = (msg: string, e: HTMLElement) => { err.textContent = msg; e.focus() }
+  no.onclick = cancel
+  // Échap ferme le formulaire, pas toute la fenêtre
+  form.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); cancel() } }
+  form.onsubmit = async (e) => {
+    e.preventDefault()
+    if (ok.disabled) return
+    const n = parsePort(port.value)
+    if (!n) { fail('Le port va de 1 à 65535. Pour une plage : 5000-5010.', port); return }
+    if (!service.value.trim()) { fail('Donne un nom au service.', service); return }
+    ok.disabled = true
+    let list: MyPort[]
+    try {
+      list = await savePort({ port: n, proto: proto.value, service: service.value.trim(), usage: usage.value.trim() }, old)
+    } catch (x) {
+      console.warn('Trame : port non enregistré', x)
+      ok.disabled = false
+      fail('Le port n’a pas pu être enregistré : ' + (x instanceof Error ? x.message : String(x)), port)
+      return
+    }
+    toast(old ? `Port ${n} modifié` : `Port ${n} ajouté à ta liste`)
+    saved(list, n)
+  }
+  return form
+}
+
 export function openTools(editor: Editor, start?: Tab) {
   let tab: Tab = start ?? last
+  let ports: MyPort[] = []
   let result: { title: string; html: string } | null = null
   const tabs = h('div', { class: 'tl-tabs' })
   const body = h('div', { class: 'tl-body' })
@@ -47,14 +87,41 @@ export function openTools(editor: Editor, start?: Tab) {
     } else if (tab === 'vlsm') {
       body.append(input('vnet', 'Réseau à découper, ex : 192.168.10.0/24'), h('p', { class: 'muted', textContent: 'Besoins : un par ligne (ou séparés par des virgules), nom puis nombre d’hôtes.' }), input('needs', 'Admin 50\nCompta 20\nWAN 2', true))
     } else if (tab === 'ports') {
-      body.append(input('q', 'Filtrer : dns, 443, mail, udp…'))
+      const add = h('button', { type: 'button', class: 'btn', textContent: '＋ Ajouter un port' })
+      add.onclick = () => editPort()
+      body.append(h('div', { class: 'tl-row' }, input('q', 'Filtrer : dns, 443, mail, udp…'), add))
     }
     render()
     ;(body.querySelector('input,textarea') as HTMLElement | null)?.focus()
   }
 
+  /** Le formulaire prend la place du filtre, le temps d'ajouter ou de modifier un port. */
+  function editPort(old?: MyPort) {
+    const form = portForm(old, build, (list, n) => {
+      ports = list
+      if (tab !== 'ports' || !form.isConnected) return
+      const at = () => portRows(ports, mem.q).findIndex((r) => r.mine?.port === n)
+      if (at() < 0) mem.q = '' // sinon le filtre le cacherait
+      build()
+      out.querySelectorAll('tbody tr')[at()]?.scrollIntoView({ block: 'center' })
+    })
+    body.replaceChildren(form)
+    form.querySelector('input')!.focus()
+  }
+
+  async function removePort(p: MyPort) {
+    if (!(await dialog({ title: 'Supprimer ce port ?', body: `« ${p.port} ${p.service} » sera supprimé (sur tous tes appareils).`, ok: 'Supprimer', danger: true }))) return
+    try { ports = await deletePort(p) } catch (x) {
+      console.warn('Trame : port non supprimé', x)
+      toast('Le port n’a pas pu être supprimé : ' + (x instanceof Error ? x.message : String(x)))
+      return
+    }
+    if (tab === 'ports') build()
+  }
+
   function render() {
     result = null
+    out.classList.toggle('ports', tab === 'ports')
     if (tab === 'ip') {
       const r = parseIp(mem.ip)
       if (!mem.ip.trim()) { out.innerHTML = '<p class="muted">Tape une adresse avec son masque…</p>'; return }
@@ -81,10 +148,20 @@ export function openTools(editor: Editor, start?: Tab) {
       out.innerHTML = html
       result = { title: `📐 Plan VLSM — ${i2ip(net)}/${r.p}`, html }
     } else if (tab === 'ports') {
-      const q = mem.q.trim().toLowerCase()
-      const list = PORTS.filter((p) => !q || p.join(' ').toLowerCase().includes(q))
-      const html = table(['Port', 'Protocole', 'Service', 'Usage'], list.map((p) => [`<b>${p[0]}</b>`, p[1], p[2], p[3]]))
-      out.innerHTML = list.length ? html : '<p class="muted">Aucun résultat</p>'
+      const list = portRows(ports, mem.q)
+      const html = table(['Port', 'Protocole', 'Service', 'Usage'], list.map((p) => [`<b>${esc(p.port)}</b>`, esc(p.proto), esc(p.service), esc(p.usage)]))
+      out.innerHTML = list.length ? html : '<p class="muted">Aucun résultat. « ＋ Ajouter un port » le met dans ta liste.</p>'
+      // les boutons ne sont que dans la fenêtre : `html`, inséré dans la note, n'en a pas
+      out.querySelectorAll('tbody tr').forEach((tr, i) => {
+        const mine = list[i].mine
+        if (!mine) return
+        tr.classList.add('mine')
+        const ed = h('button', { type: 'button', textContent: '✎', title: 'Modifier ce port', ariaLabel: `Modifier le port ${mine.port}` })
+        const del = h('button', { type: 'button', textContent: '🗑', title: 'Supprimer ce port', ariaLabel: `Supprimer le port ${mine.port}` })
+        ed.onclick = () => editPort(mine)
+        del.onclick = () => void removePort(mine)
+        tr.lastElementChild!.append(h('span', { class: 'tl-acts' }, ed, del))
+      })
       result = list.length ? { title: '🔌 Ports courants', html } : null
     } else if (tab === 'osi') {
       const html = table(['#', 'Couche OSI', 'TCP/IP', 'PDU', 'Protocoles / adressage', 'Matériel'], OSI.map((r) => r.map((x, i) => (i < 2 ? `<b>${x}</b>` : String(x)))))
@@ -111,5 +188,6 @@ export function openTools(editor: Editor, start?: Tab) {
   const done: () => void = modal(ov, box, () => done())
   close.onclick = () => done()
   build()
+  loadPorts().then((l) => { ports = l; if (tab === 'ports') render() }).catch((x) => { console.warn('Trame : ports ajoutés illisibles', x); toast('Tes ports ajoutés n’ont pas pu être lus') })
   body.querySelector<HTMLElement>('input,select,textarea')?.focus()
 }

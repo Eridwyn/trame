@@ -2,6 +2,12 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## Non publié
+
+### En bref
+
+- **Ajoute tes propres ports** dans 🧰 Outils réseau, onglet Ports : numéro ou plage, protocole, service et usage. Ils se mêlent à la liste, se filtrent et s'insèrent dans la note avec les autres, et suivent ton coffre sur tous tes appareils.
+
 ## 0.3.20
 
 ### En bref
