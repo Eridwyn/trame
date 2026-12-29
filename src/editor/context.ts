@@ -12,6 +12,8 @@ export const ctx = {
   /** Aller au titre n° i de la note ouverte (comme un clic dans le panneau Sommaire). */
   goToHeading: (_i: number): boolean => false,
   editDrawing: (_src: string | null, _done: (newSrc: string, plan: string | null) => void | Promise<void>, _view?: 'way' | 'dossier'): void => {},
+  /** Le fil : cette case (position) contenait `old`, un geste de Trame vient de la changer */
+  valueChanged: null as ((at: number, old: string) => void) | null,
   toast: (_msg: string, _ms?: number, _action?: { label: string; run: () => void; anywhere?: boolean; valid?: () => boolean; keys?: boolean }): void => {},
   openAI: (): void => {},
   /** Rend le focus à l'éditeur, curseur où il était (après la fermeture du dessin). */

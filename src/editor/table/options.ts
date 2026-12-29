@@ -7,12 +7,18 @@
  *   is-texte.etat          la colonne « État » reste en texte : Trame ne la devine plus
  *   cache.site.WyJMeW9uIl0 valeurs masquées par le filtre de la colonne « Site »
  *   tot-avg                calcul affiché sous le tableau
+ *   vue-etat               montré autrement qu'en tableau (shapes.ts) ; un ancien Trame montre le tableau
+ *   graph.xy.prix.note     graphique croisé, et les deux colonnes choisies
  */
 import { fold } from './values'
 
 export const ROLES = ['texte', 'prix', 'qte', 'date', 'fait', 'qui', 'etat', 'ip', 'port', 'vlan', 'nom'] as const
 export type Role = (typeof ROLES)[number]
 export type Total = 'sum' | 'avg' | 'min' | 'no'
+export const VIEWS = ['fic', 'etat', 'gr', 'cal', 'org'] as const
+export type View = (typeof VIEWS)[number]
+/** `kind` choisi à la main (null : Trame choisit) ; `axes` : colonnes en largeur et en hauteur */
+export interface ChartChoice { kind: 'bar' | 'xy' | null; axes: [string, string] | null }
 export interface TableOptions {
   modern: boolean
   /** colonne (clé de son titre) → rôle choisi à la main */
@@ -22,6 +28,8 @@ export interface TableOptions {
   total: Total
   /** lignes montrées et lignes en tout, quand celles qu'un filtre cache ont été retirées avant un partage */
   seen: [number, number] | null
+  view: View | null
+  chart: ChartChoice
   /** les autres mots de la classe, gardés tels quels (« inkplan », ou d'une version plus récente) */
   rest: string[]
 }
@@ -47,13 +55,15 @@ export function columnKeys(titles: string[]): string[] {
 }
 
 export function readOptions(cls: unknown): TableOptions {
-  const o: TableOptions = { modern: false, roles: new Map(), hidden: new Map(), total: 'sum', seen: null, rest: [] }
+  const o: TableOptions = { modern: false, roles: new Map(), hidden: new Map(), total: 'sum', seen: null, view: null, chart: { kind: null, axes: null }, rest: [] }
   for (const w of typeof cls === 'string' ? cls.split(/\s+/) : []) {
-    const role = /^is-([a-z]+)\.(.+)$/.exec(w), hidden = /^cache\.([^.]+)\.([\w-]+)$/.exec(w), total = /^tot-(sum|avg|min|no)$/.exec(w)
+    const role = /^is-([a-z]+)\.(.+)$/.exec(w), hidden = /^cache\.([^.]+)\.([\w-]+)$/.exec(w), total = /^tot-(sum|avg|min|no)$/.exec(w), view = /^vue-([a-z]+)$/.exec(w), chart = /^graph\.(auto|bar|xy)(?:\.([^.]+)\.([^.]+))?$/.exec(w)
     if (w === 'tr2') o.modern = true
     else if (role && (ROLES as readonly string[]).includes(role[1])) o.roles.set(unslug(role[2]), role[1] as Role)
     else if (hidden) { const v = unpack(hidden[2]); if (v.length) o.hidden.set(unslug(hidden[1]), v) }
     else if (/^vu\.\d+\.\d+$/.test(w)) o.seen = w.split('.').slice(1).map(Number) as [number, number]
+    else if (view && (VIEWS as readonly string[]).includes(view[1])) o.view = view[1] as View
+    else if (chart) o.chart = { kind: chart[1] === 'auto' ? null : chart[1] as 'bar' | 'xy', axes: chart[2] ? [unslug(chart[2]), unslug(chart[3])] : null }
     else if (total) o.total = total[1] as Total
     else if (w) o.rest.push(w)
   }
@@ -67,11 +77,13 @@ export function writeOptions(o: TableOptions): string | null {
   for (const [k, v] of o.hidden) if (v.length) w.push(`cache.${slug(k)}.${pack(v)}`)
   if (o.seen) w.push(`vu.${o.seen.join('.')}`)
   if (o.total !== 'sum') w.push('tot-' + o.total)
+  if (o.view) w.push('vue-' + o.view)
+  if (o.chart.kind || o.chart.axes) w.push(['graph', o.chart.kind ?? 'auto', ...(o.chart.axes ?? []).map(slug)].join('.'))
   return w.join(' ') || null
 }
 
 /** classe pour une page partagée ou un PDF : l'aspect seulement, jamais les valeurs masquées par un filtre */
-export const publicClass = (cls: string) => { const o = readOptions(cls); return [...o.rest.filter((w) => !/^(cache|is|tot|vu)[.-]/.test(w)), ...(o.modern ? ['tr2'] : [])].join(' ') }
+export const publicClass = (cls: string) => { const o = readOptions(cls); return [...o.rest.filter((w) => !/^(cache|is|tot|vu|vue|graph)[.-]/.test(w)), ...(o.modern ? ['tr2'] : [])].join(' ') }
 
 /** les réglages suivent leur colonne quand son titre change ou qu'elle bouge ; `to(i)` = nouvelle clé de l'ancienne colonne i, null si elle n'est plus là */
 export function followKeys(o: TableOptions, before: string[], to: (i: number) => string | null): boolean {
@@ -82,5 +94,6 @@ export function followKeys(o: TableOptions, before: string[], to: (i: number) =>
     return out
   }
   o.roles = move(o.roles); o.hidden = move(o.hidden)
+  if (o.chart.axes) { const m = move(new Map(o.chart.axes.map((k) => [k, k]))), L = [...m.keys()]; o.chart.axes = L.length === 2 ? L as [string, string] : null }
   return changed
 }

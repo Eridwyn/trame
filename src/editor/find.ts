@@ -2,6 +2,7 @@
  * Chercher / remplacer dans la note ouverte, et surlignage des mots d'une recherche.
  * Les correspondances sont des décorations (rien n'est ajouté au contenu de la note).
  */
+import { flash, shownPlace } from './table/shown'
 import { Extension, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -113,7 +114,7 @@ export function goTo(editor: Editor, i: number) {
 }
 
 export function revealCurrent(editor: Editor) {
-  requestAnimationFrame(() => { if (!editor.isDestroyed) editor.view.dom.querySelector('.find-hit.cur')?.scrollIntoView({ block: 'center', behavior: 'smooth' }) })
+  requestAnimationFrame(() => { if (editor.isDestroyed) return; const el = shownPlace(editor.view.dom.querySelector('.find-hit.cur')); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); flash(el) })
 }
 
 /** Remplace la correspondance en cours puis passe à la suivante. */

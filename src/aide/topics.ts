@@ -1055,7 +1055,9 @@ export const TOPICS: Topic[] = [
       { title: 'Dans un tableau de réseau', kind: 'list', rows: [
         ['Les machines', 'Une icône selon le nom : {SRV-1} est un serveur, {SW-1} un switch, {PC-1} un ordinateur.'],
         ['Les VLAN', 'Une couleur par VLAN, la même dans toutes tes notes.'],
-        ['Remplir vite', 'Choisis une ligne, puis tire le petit carré de son coin : {PC-02}, {192.168.10.12} et {Gi0/2} suivent tout seuls.'],
+        ['La valeur suivante', 'Dans une case vide, elle s’affiche en gris : {Tab} l’écrit. Au téléphone, touche la case une deuxième fois.'],
+        ['Remplir plusieurs lignes', 'Tire vers le bas le coin de la case, ou choisis {Remplir en dessous} dans le menu du titre.'],
+        ['À vérifier', 'Adresse en double, port pris deux fois, mauvais VLAN : c’est dit sous le tableau, avec la correction.'],
       ] },
     ],
     tips: [
@@ -1068,7 +1070,63 @@ export const TOPICS: Topic[] = [
       ['Ma colonne reste en texte', 'Trame attend que le contenu suive. Tu peux choisir toi-même : flèche du titre, puis {Type de la colonne…}.'],
       ['Rien ne se passe dans un ancien tableau', 'Clique dedans, {⋯}, puis {Passer au nouvel aspect}.'],
     ],
-    see: ['trier-tableau', 'lignes-colonnes', 'couleur-tableau'],
+    see: ['fil', 'trier-tableau', 'lignes-colonnes', 'couleur-tableau'],
+  },
+  {
+    id: 'fil', theme: 'tableaux',
+    title: 'Changer une valeur partout',
+    summary: 'Une adresse change ? Trame te montre où elle vit dans tes autres notes.',
+    words: 'fil remplacer partout adresse ip nom prix autres notes commandes endroits mettre à jour propager',
+    sections: [
+      { title: 'Suivre le fil', kind: 'list', rows: [
+        ['Change la valeur dans son tableau', 'Si elle vit ailleurs, Trame ouvre le fil et montre chaque endroit, avant et après.'],
+        ['Vérifie', '«Voir» ouvre la note sans fermer le fil. Décoche ce qui ne doit pas changer.'],
+        ['{Changer ces endroits}', 'Rien ne change avant ce bouton.'],
+      ] },
+      { title: 'Sans rien changer d’abord', kind: 'list', rows: [
+        ['Le petit brin sous la case', 'Il apparaît quand tu touches une valeur qui vit aussi ailleurs, avec le nombre d’endroits. Clique dessus pour les voir.'],
+      ] },
+    ],
+    tips: [
+      ['Ce qui est suivi', 'Les adresses, les noms de machines, les prix, les téléphones, les références. Pas un simple «10», ni une date.'],
+      ['Décochés d’avance', 'Une ligne datée, ou qui parle d’une autre machine : Trame dit pourquoi, et te laisse choisir.'],
+      ['Revenir en arrière', '{Tout annuler} remet toutes les notes comme avant. Une version de chacune est aussi gardée.'],
+    ],
+    trouble: [
+      ['Le fil ne s’ouvre pas', 'Il part d’un tableau au nouvel aspect. Pour un ancien : {⋯}, puis {Passer au nouvel aspect}.'],
+      ['Un schéma n’est pas cochable', 'Le fil te montre où il est. L’adresse se change dans le schéma lui-même.'],
+    ],
+    see: ['colonnes-tableau', 'ancienne-version'],
+  },
+  {
+    id: 'formes-tableau', theme: 'tableaux',
+    title: 'Voir un tableau en fiches ou en graphique',
+    summary: 'Le même tableau en fiches, par état, en calendrier, en graphique ou en organigramme.',
+    words: 'graphique courbe barres croisé nuage points fiches cartes kanban par état calendrier agenda organigramme comparer prix meilleur rapport',
+    sections: [
+      { title: 'Sous le tableau', kind: 'table', rows: [
+        ['{Fiches}', 'Dès trois colonnes : une fiche par ligne.'],
+        ['{Par état}', 'Avec une colonne «État» : tire une carte d’une colonne à l’autre, ou touche {⋮}.'],
+        ['{Calendrier}', 'Avec une colonne «Date» : tire une ligne sur un autre jour pour changer sa date.'],
+        ['{Graphique}', 'Avec une colonne de nombres : des barres, ou une courbe si chaque ligne a sa date.'],
+        ['{Organigramme}', 'Si une colonne cite les autres lignes, comme «Rattaché à» : tire quelqu’un sur son responsable.'],
+      ] },
+      { title: 'Croiser deux colonnes', kind: 'list', rows: [
+        ['{Croisé}', 'Prix et luminosité, prix et note… Chaque ligne devient un point, et Trame dit où est le meilleur rapport.'],
+        ['Les points en creux', 'Un autre fait au moins aussi bien partout : ils sont dépassés.'],
+        ['Choisir les colonnes', 'Dès trois colonnes de nombres, deux listes en haut du graphique.'],
+      ] },
+    ],
+    tips: [
+      ['Ce sont les mêmes données', 'Change une valeur dans une fiche : la case du tableau change aussi. Reviens au tableau quand tu veux.'],
+      ['Pareil au PDF', 'Le PDF et la page partagée montrent la forme choisie.'],
+      ['Au téléphone', 'Reste appuyé sur une carte pour la soulever.'],
+    ],
+    trouble: [
+      ['Pas de choix sous mon tableau', 'Trame ne propose que ce qui lui va. Il faut une ligne de titres, et pas de case fusionnée.'],
+      ['Ma colonne n’a pas de graphique', 'Toutes ses cases doivent être des nombres, avec la même unité.'],
+    ],
+    see: ['colonnes-tableau', 'trier-tableau', 'fil'],
   },
   {
     id: 'trier-tableau', theme: 'tableaux',

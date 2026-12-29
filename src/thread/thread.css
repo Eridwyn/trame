@@ -1,0 +1,64 @@
+/* Le fil (panel.ts) : couleur d'accent de Trame, jamais d'orange ni de pointillé (on dirait une erreur) */
+.fil-panel{position:fixed;top:var(--fil-top,0);right:0;bottom:0;width:384px;max-width:100vw;z-index:60;display:flex;flex-direction:column;background:var(--panel);color:var(--text);border-left:1px solid var(--border);box-shadow:-6px 0 24px rgba(0,0,0,.08)}
+body.fil-open .main>:not(#banners):not(.topbar){margin-right:384px}
+.fil-panel header{display:flex;align-items:center;gap:8px;padding:12px 10px 8px 36px;font-size:15.5px;line-height:1.3}
+.fil-panel header b{flex:1}
+.fil-ic{display:none}
+.fil-x,.fil-step{border:none;background:none;color:var(--muted);border-radius:8px;width:36px;height:36px;display:grid;place-items:center;flex:none;padding:0}
+.fil-panel svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.fil-x:hover,.fil-step:hover,.fil-home:hover,.fil-view:hover{background:var(--hover);color:var(--text)}
+.fil-step.prev svg{transform:scaleX(-1)}
+.fil-nav{display:flex;align-items:center;gap:2px;padding:0 10px 6px 36px;color:var(--muted)}
+.fil-nav[hidden]{display:none}
+.fil-gap{flex:1}
+.fil-home{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:8px;padding:6px 12px;font-weight:600;font-size:13.5px}
+.fil-field,.fil-change{margin:0;padding:0 14px 10px 36px;font-size:15px;display:block}
+.fil-input{width:100%;box-sizing:border-box;border:1.5px solid var(--accent);border-radius:9px;padding:9px 11px;background:var(--bg);color:var(--text);font:inherit;font-size:16px;font-weight:600}
+.fil-field small{display:block;color:var(--muted);font-size:12.5px;line-height:1.4;margin-top:6px}
+.fil-panel del,.ProseMirror .fil-old{color:var(--muted);text-decoration:line-through;text-decoration-thickness:1.5px}
+.fil-panel ins,.ProseMirror .fil-new{text-decoration:none;color:var(--accent);font-weight:700;background:var(--accent-soft);border-radius:5px;padding:0 4px;margin-left:3px}
+.fil-panel mark,.ProseMirror .fil-here{background:var(--accent-soft);color:inherit;border-radius:4px;box-shadow:0 0 0 2px var(--accent-soft)}
+/* sur le fond sombre d'un bloc de code, l'accent d'un thème clair ne se lirait pas */
+.ProseMirror pre .fil-new,.ProseMirror pre .fil-here{background:#fff;color:#1d2033;box-shadow:none}
+.ProseMirror pre .fil-old{color:#a9b0ca}
+.fil-list{flex:1;overflow:auto;overscroll-behavior:contain;padding:0 0 12px;border-top:1px solid var(--border)}
+.fil-list h3{margin:14px 14px 2px 36px;font-size:12.5px;font-weight:650;color:var(--muted)}
+.fil-row{position:relative;display:flex;align-items:flex-start;gap:9px;padding:9px 8px 9px 36px;cursor:pointer}
+.fil-row:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.fil-row.cur{background:var(--accent-soft)}
+.fil-row.fixed{cursor:default}
+.fil-dot{position:absolute;left:23px;top:17px;width:10px;height:10px;margin:-5px;border-radius:50%}
+.fil-row input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--accent-fill)}
+.fil-txt{flex:1;min-width:0;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.fil-line{display:block}
+.fil-row.cmd .fil-line{font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.fil-row small{display:block;color:var(--muted);font-size:12.5px;margin-top:1px}
+.fil-row.off .fil-line{opacity:.72}
+.fil-row.off del{text-decoration:none;color:inherit}
+.fil-row.off ins{display:none}
+.fil-view{display:flex;align-items:center;gap:2px;border:none;background:none;color:var(--muted);border-radius:8px;padding:5px 6px 5px 9px;font-size:13px;font-weight:600;flex:none}
+.fil-view svg{width:13px;height:13px}
+.fil-panel footer{display:flex;gap:8px;padding:11px 14px calc(11px + env(safe-area-inset-bottom)) 36px;border-top:1px solid var(--border)}
+.fil-panel footer .btn:disabled{opacity:.55}
+.fil-row.ok .fil-dot{width:18px;height:18px;margin:-9px;background:var(--accent-fill);color:#fff;display:grid;place-items:center;z-index:2}
+.fil-row.ok .fil-dot svg{width:12px;height:12px;stroke-width:2.6}
+.fil-row.ok del{display:none}
+.fil-panel.done{pointer-events:none}
+/* le dessin, par-dessus la note et le panneau */
+.fil-svg{position:fixed;inset:0;width:100%;height:100%;z-index:61;pointer-events:none;overflow:hidden}
+.fil-svg path{fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1}
+.fil-svg path.halo{stroke:var(--bg);stroke-width:6;opacity:.85}
+.fil-svg circle{fill:var(--panel);stroke:var(--accent);stroke-width:2;transform-box:fill-box;transform-origin:center}
+.fil-svg .off{opacity:.35}
+.fil-svg .fil-bead{fill:var(--accent);stroke:var(--panel)}
+@media (max-width:760px){
+  body.fil-open .main>:not(#banners):not(.topbar){margin-right:0}
+  .fil-panel{top:auto;left:0;width:100vw;max-height:58dvh;border-left:none;border-top:1px solid var(--border);border-radius:16px 16px 0 0;box-shadow:0 -8px 28px rgba(0,0,0,.16)}
+  .fil-panel.peek{max-height:44dvh}
+  .fil-x,.fil-step{width:44px;height:44px}
+  .fil-home,.fil-view{min-height:44px}
+  .fil-row{padding-block:11px}
+  .fil-row input{width:22px;height:22px}
+  .fil-panel footer .btn{min-height:46px;flex:1}
+  body.fil-open .main .scroll{padding-bottom:58dvh}
+}

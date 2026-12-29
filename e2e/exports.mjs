@@ -56,6 +56,10 @@ const NOTE = (autre) => n('doc', null,
   n('youtube', { href: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
   p('Pièce jointe : ', n('pdfAttachment', { href: 'data:application/pdf;base64,JVBERi0xLjQK', name: '§pièce§.pdf', size: '12 Ko' }), ' et note : ', n('noteLink', { id: autre, title: '§lien de note§' })),
   n('rawHtml', { html: '<dl><dt>§terme§</dt><dd style="background:#ffe8a3;padding:6px">§définition§</dd></dl>' }),
+  // le même tableau montré autrement
+  ...[['fic', '§fiche§'], ['etat', '§carte§'], ['cal', '§jour§'], ['gr', '§barre§'], ['org', '§chef§']].map(([v, name]) => n('table', { cls: `tr2 vue-${v} graph.bar` }, ...[
+    ['Nom', 'Prix', 'Note', 'Pour le', 'État', 'Sous'], [name, '12', '3', '14/01/2031', 'Fait', ''], ['Baie', '1150', '8', '20/01/2031', 'À faire', name], ['Local', '99', '7', '', 'En panne', name], ['Toit', '30', '7', '', 'En panne', name],
+  ].map((r, i) => n('tableRow', null, ...r.map((x) => cell(i ? 'tableCell' : 'tableHeader', x)))))),
   p('§fin§'))
 
 /** Dans l'éditeur, ces textes sont montrés autrement (accepté) : l'export garde le texte, pas le même habillage. */
@@ -120,6 +124,14 @@ function medias(root) {
   const cells = [...base.querySelectorAll('table.tr2 td, table.tr2 th')].filter((e) => e.getClientRects().length)
   cells.forEach((e, i) => { out[`case ${i + 1} du nouveau tableau`] = { montre: seen(e.querySelector('p')), alignée: getComputedStyle(e).textAlign.replace('start', 'left') } })
   out['nouveau tableau'] = { cases: cells.length, dessous: [...base.querySelectorAll('.tr-foot :is(.tr-sum,.tr-seen,.tr-done)')].map((e) => e.textContent).join(' | '), coins: getComputedStyle(base.querySelector('table.tr2')).borderRadius }
+  // tableaux montrés autrement : mêmes valeurs, mêmes couleurs, mêmes longueurs de barres
+  for (const v of base.querySelectorAll('.tr-view')) {
+    const all = (sel, f) => [...v.querySelectorAll(sel)].map(f).join(' | '), look = (e, ...k) => k.map((x) => getComputedStyle(e)[x]).join(' ')
+    out[`tableau en ${v.className.match(/tv-(\w+)/)[1]}`] = {
+      valeurs: all('.tv-val:not(:empty)', (e) => seen(e.firstElementChild ?? e)), titres: all('dt:not(:has(+dd>:empty)),small,.tv-title b,.tv-day,.tv-caption', (e) => e.textContent), cadres: all('.tv-card,.tv-lane,.tv-item,.tv-event,.tv-node,.tv-chart', (e) => look(e, 'backgroundColor', 'borderColor', 'borderRadius')),
+      barres: all('.tv-bar', (e) => `${Math.round(33 * e.firstChild.getBoundingClientRect().width / Math.max(...[...e.parentElement.querySelectorAll('i')].map((i) => i.getBoundingClientRect().width)))} ${e.textContent} ${look(e.firstChild, 'backgroundColor')}`),
+    }
+  }
   const row = pick('.imgrow img').map((e) => Math.round(e.getBoundingClientRect().top))
   out['images côte à côte'] = { alignées: row.length === 2 && row[0] === row[1] }
   const yt = base.querySelector('.yt')

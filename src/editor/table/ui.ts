@@ -9,8 +9,12 @@ import { CellSelection } from '@tiptap/pm/tables'
 import { h } from '../../ui/dom'
 import type { Dress } from './dress'
 import { followPointer } from './drag'
+import { checkLabel, openChecks } from './checks-ui'
 import { footDom } from './foot'
 import { apply, canPick, choose, fill, fresh, insertLine, lineMenu, pickMenu, roleOf, showAll, titleMenu, totalMenu, under } from './menus'
+import { shapesOf, viewOf, type Seen } from './shapes'
+import { shapeSwitch } from './view-live'
+import { seenOf } from './extension'
 import { moveBlock, pick, planFill, hiddenOf } from './edit'
 import { cellAround, currentCell, gridFrom, isOwn, zoneOf, type CellSpot, type Spot, type Zone } from './model'
 
@@ -18,15 +22,18 @@ const DOTS = '<svg viewBox="0 0 12 16" aria-hidden="true"><path d="M3 3h2v2H3zM7
 const PLUS = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3h2v4h4v2H9v4H7V9H3V7h4z"/></svg>'
 const DOWN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 6 8 10.5 12.5 6l-1.2-1.2L8 8.1 4.7 4.8z"/></svg>'
 
+/** le tableau dont cette ligne, ou cette forme, dépend */
+export function spotBefore(editor: Editor, box: Element): Spot | null {
+  let e: Element | null = box
+  while (e && !e.matches('.tableWrapper')) e = e.previousElementSibling
+  const cell = e?.querySelector('td,th'), c = cell && cellAround(editor.state.doc.resolve(editor.view.posAtDOM(cell, 0)))
+  return c ? { table: c.table, pos: c.pos } : null
+}
 /** ligne sous le tableau, avec ses boutons dans la note modifiable */
-export function footNode(f: Dress['foot'], editor: Editor): HTMLElement {
-  const box = footDom(document, f)
+export function footNode(f: Dress['foot'], editor: Editor, checks: number, seen: Seen): HTMLElement {
+  const box = footDom(document, f), shapes = shapesOf(seen)
   box.contentEditable = 'false'
-  const here = (): Spot | null => {
-    const cell = box.previousElementSibling?.querySelector('td,th')
-    const c = cell && cellAround(editor.state.doc.resolve(editor.view.posAtDOM(cell, 0)))
-    return c ? { table: c.table, pos: c.pos } : null
-  }
+  const here = () => spotBefore(editor, box)
   const act = (el: Element | null, title: string, run: (s: Spot, el: Element) => void) => {
     if (!el) return
     const b = h('button', { type: 'button', class: el.className, title, onclick: () => { const s = here(); if (s && editor.isEditable) run(s, b) } }, ...el.childNodes)
@@ -34,13 +41,20 @@ export function footNode(f: Dress['foot'], editor: Editor): HTMLElement {
     el.replaceWith(b)
   }
   act(box.querySelector('.tr-sum'), 'Changer ce calcul', (s, b) => totalMenu(editor, s, b))
-  const seen = box.querySelector('.tr-seen')
-  if (seen) {
+  if (checks) {
+    const n = document.createElement('span')
+    n.className = 'tr-check'; n.textContent = checkLabel(checks)
+    box.prepend(n)
+    act(n, 'Voir ce qui ne va pas', (s, b) => openChecks(editor, s, b))
+  }
+  const count = box.querySelector('.tr-seen')
+  if (count) {
     const all = document.createElement('span')
     all.className = 'tr-all'; all.textContent = 'Tout afficher'
-    seen.after(all)
+    count.after(all)
     act(all, 'Retirer le filtre', (s) => showAll(editor, s))
   }
+  if (shapes.length) box.prepend(shapeSwitch(editor, box, () => { const s = here(); return s && { spot: s, seen: seenOf(s.table) } }, shapes, viewOf(seen)))
   return box
 }
 
@@ -89,7 +103,15 @@ function wireCorner(k: Corner) {
       const f = planFill(z, to[0], to[1]), last = f.cells.find((k) => k.row === to![0] && k.col === to![1])
       tag.textContent = last ? last.text || 'Réseau plein' : ''
       if (tag.textContent) putTag(tag, x + 14, y + 12); else tag.hidden = true
-    }, (done) => { if (done && to && fresh(editor, z)) fill(editor, z, to[0], to[1]) })
+    }, (done) => {
+      if (!done) return
+      if (!grow) { if (to && fresh(editor, z)) fill(editor, z, to[0], to[1]); return }
+      // au doigt, tirer le coin vers le bas sur des cases vides les remplit, comme à la souris
+      const now = zoneOf(view.state)
+      if (!now || now.table !== z.table || now.r1 <= z.r1 || now.c0 !== z.c0 || now.c1 !== z.c1) return
+      for (let r = z.r1 + 1; r <= now.r1; r++) for (let c = z.c0; c <= z.c1; c++) if (g.cells[r][c]?.text.trim() || !g.cells[r][c]?.plain) return
+      fill(editor, z, now.r1, z.c1)
+    })
   })
   corner.addEventListener('dblclick', () => { const z = zoneOf(view.state); if (z && z.r1 < gridFrom(z.table).height - 1) fill(editor, z, gridFrom(z.table).height - 1, z.c1) })
 }

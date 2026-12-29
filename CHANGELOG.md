@@ -11,12 +11,18 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Continuer une suite** en tirant le coin d'une case : adresses, noms, ports, VLAN et dates suivent.
 - **Colle depuis Excel ou une console** : le texte devient un vrai tableau, avec les couleurs de ses cases.
 - **Entrée passe à la case du dessous**, Maj+Entrée va à la ligne dans la case.
+- **Le fil : change une valeur, Trame la suit.** Une adresse, un nom de machine ou un prix change dans un tableau ? Trame montre où il vit ailleurs dans tes notes, avant et après. Tu coches, tu vérifies dans la note, et tout s'annule d'un coup.
+- **La valeur suivante s'affiche en gris** dans une case vide d'un tableau de réseau : Tab l'écrit, ou un deuxième toucher au téléphone.
+- **« À vérifier » sous un tableau de réseau** : adresse en double, port pris deux fois, mauvais VLAN, avec la correction en un clic.
+- **Le même tableau en fiches, par état, en calendrier, en graphique ou en organigramme**, d'un clic sous le tableau et seulement quand il s'y prête. Tire une carte d'un état ou d'un jour à l'autre : la case du tableau change.
+- **Croise deux colonnes de nombres**, comme le prix et la luminosité : Trame montre qui est dépassé et où est le meilleur rapport.
 - **Tes anciens tableaux ne changent pas** : tu choisis pour chacun, avec ⋯ dans la barre du tableau.
 
 ### Détails
 
 - Tirer un trait entre deux colonnes ne bouge plus les autres, et la dernière colonne se règle aussi.
 - ▦ propose la taille du tableau.
+- Au téléphone, tirer vers le bas le coin d'une case remplit les cases vides, et le menu d'un titre propose « Remplir en dessous ».
 - Une case colorée copiée puis collée ne surligne plus son texte.
 - Dans un long tableau qui tient en largeur, les titres restent en haut de l'écran ; ils reviennent aussi en haut de chaque page du PDF. Dans un tableau plus large que l'écran, c'est la première colonne qui reste visible.
 - Les lignes cachées par un filtre ne partent ni au PDF ni dans une page partagée.

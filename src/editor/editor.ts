@@ -6,6 +6,7 @@ import { schemaExtensions } from './schema'
 import { NoteLinkSuggest } from './notelink-suggest'
 import { FindHighlight } from './find'
 import { TocFlash } from './toc'
+import { ThreadMark } from '../thread/mark'
 import { FoldView } from './fold'
 import { FreshCaret } from './caret'
 import { TrameTables } from './table/extension'
@@ -29,6 +30,7 @@ export function createEditor(el: HTMLElement, onChange: () => void): Editor {
       FindHighlight,
       MarkdownExtras,
       TocFlash,
+      ThreadMark,
       FoldView,
       FreshCaret,
     ],

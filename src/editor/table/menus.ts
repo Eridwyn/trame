@@ -9,6 +9,7 @@ import type { Role } from './options'
 import { EMPTY_LABEL, rolesOf, statesOf, titlesOf, valuesOf } from './dress'
 import { applyFill, clearSeen, duplicateRows, hiddenOf, keyOf, moveBlock, optionsOf, pick, planFill, setOptions, sortBy, writeCell } from './edit'
 import { cellPos, gridFrom, isOwn, zoneOf, type Spot, type Zone } from './model'
+import { fillBelow } from './network'
 import { widen } from './widths'
 import { fullDate, today, writeDate, sayDate, toDate } from './values'
 
@@ -16,6 +17,7 @@ type Items = Parameters<typeof popMenu>[2]
 export type Anchor = { x: number; y: number }
 export const under = (el: Element): Anchor => { const q = el.getBoundingClientRect(); return { x: q.left, y: q.bottom + 4 } }
 export const ROLE_NAMES: Record<Role, string> = { texte: 'Texte simple', prix: 'Prix', qte: 'Nombre', date: 'Date', fait: 'Case à cocher', qui: 'Personne', etat: 'État', ip: 'Adresse IP', port: 'Port', vlan: 'VLAN', nom: 'Équipement' }
+const lower = (r: Role) => ROLE_NAMES[r].replace(/^[A-ZÉ](?=[a-zé])/, (x) => x.toLowerCase())
 /** proposés à la main ; les autres se reconnaissent au contenu */
 const CHOICES: Role[] = ['prix', 'qte', 'date', 'fait', 'qui', 'etat', 'texte']
 
@@ -103,7 +105,7 @@ export function roleMenu(editor: Editor, s: Spot, col: number, at: Anchor) {
   o.roles.delete(keyOf(s.table, col))
   const guess = rolesOf(gridFrom(s.table), o)[col], tick = (on: boolean) => (on ? '✓ ' : '')
   menu(editor, s, at, [
-    { label: `${tick(!set)}D’après le titre (${guess ? ROLE_NAMES[guess].toLowerCase() : 'texte'})`, act: () => setRole(editor, s, col, null) }, null,
+    { label: `${tick(!set)}D’après le titre (${guess ? lower(guess) : 'texte'})`, act: () => setRole(editor, s, col, null) }, null,
     ...CHOICES.map((r) => ({ label: tick(set === r) + ROLE_NAMES[r], act: () => setRole(editor, s, col, r) })),
   ])
 }
@@ -111,7 +113,20 @@ export function roleMenu(editor: Editor, s: Spot, col: number, at: Anchor) {
 const sortItems = (editor: Editor, s: Spot, col: number): Items => {
   const role = roleOf(s, col), n = role === 'prix' || role === 'qte' || role === 'ip' || role === 'vlan'
   const [up, down] = n ? ['du plus petit au plus grand', 'du plus grand au plus petit'] : role === 'date' ? ['de la plus proche à la plus lointaine', 'de la plus lointaine à la plus proche'] : ['de A à Z', 'de Z à A']
-  return [{ label: `Trier ${up}`, act: () => sort(editor, s, col, 1) }, { label: `Trier ${down}`, act: () => sort(editor, s, col, -1) }]
+  return [{ label: `Trier les lignes ${up}`, act: () => sort(editor, s, col, 1) }, { label: `Trier les lignes ${down}`, act: () => sort(editor, s, col, -1) }]
+}
+/** « Remplir en dessous » : les cases vides qui suivent, avec les valeurs qu'elles auront */
+const fillItems = (editor: Editor, s: Spot, col: number): Items => {
+  if (!optionsOf(s.table).modern) return []
+  const cells = fillBelow(gridFrom(s.table), rolesOf(gridFrom(s.table), optionsOf(s.table)), hiddenOf(s.table), col), last = cells.at(-1)
+  if (!last) return []
+  const show = cells.slice(0, 2).map((c) => c.text).join(', ')
+  return [{ label: `Remplir en dessous : ${show}${cells.length > 2 ? '…' : ''}`, act: () => {
+    const z: Zone = { ...s, r0: cells[0].row, r1: last.row, c0: col, c1: col }
+    send(editor, pick(applyFill(editor.state.tr, z, { cells: cells.map((c) => ({ ...c, col, from: null })), full: false, smart: true }), s.pos, z.r0, col, z.r1, col))
+    editor.view.focus()
+    toast(plural(cells.length, 'Case remplie.', '# cases remplies.'), 5000, undo(editor))
+  } }, null]
 }
 const typeItems = (editor: Editor, s: Spot, col: number, at: Anchor): Items => {
   if (!optionsOf(s.table).modern) return []
@@ -119,12 +134,12 @@ const typeItems = (editor: Editor, s: Spot, col: number, at: Anchor): Items => {
   return [
     { label: on ? '✓ Filtrer…' : 'Filtrer…', act: () => void filter(editor, s, col) },
     ...(on ? [{ label: 'Tout afficher', act: () => showAll(editor, s) }] : []), null,
-    ...(role && role !== 'texte' ? [{ label: `Laisser en texte (${ROLE_NAMES[role].toLowerCase()} reconnu)`, act: () => setRole(editor, s, col, 'texte') }] : []),
+    ...(role && role !== 'texte' ? [{ label: `Laisser en texte (${lower(role)} reconnu)`, act: () => setRole(editor, s, col, 'texte') }] : []),
     { label: 'Type de la colonne…', act: () => roleMenu(editor, s, col, at) },
   ]
 }
 /** la petite flèche d'un titre de colonne */
-export const titleMenu = (editor: Editor, s: Spot, col: number, at: Anchor) => menu(editor, s, at, [...sortItems(editor, s, col), ...typeItems(editor, s, col, at)])
+export const titleMenu = (editor: Editor, s: Spot, col: number, at: Anchor) => menu(editor, s, at, [...fillItems(editor, s, col), ...sortItems(editor, s, col), ...typeItems(editor, s, col, at)])
 
 export function lineMenu(editor: Editor, z: Zone, row: boolean, at: Anchor) {
   const g = gridFrom(z.table), [a, b] = row ? [z.r0, z.r1] : [z.c0, z.c1], n = b - a + 1, last = (row ? g.height : g.width) - 1, first = row && g.header ? 1 : 0
@@ -137,7 +152,7 @@ export function lineMenu(editor: Editor, z: Zone, row: boolean, at: Anchor) {
     ...(a > first ? [{ label: 'Monter', act: move(a - 1) }] : []), ...(a >= first && b < last ? [{ label: 'Descendre', act: move(b + 2) }] : []), null,
     clear, { label: plural(n, 'Supprimer la ligne', 'Supprimer les # lignes'), danger: true, act: () => { editor.chain().focus().deleteRow().run(); toast(plural(n, 'Ligne supprimée.', 'Lignes supprimées.'), 5000, undo(editor)) } },
   ] : [
-    ...(n === 1 ? [...sortItems(editor, z, a), ...typeItems(editor, z, a, at), null] : []),
+    ...(n === 1 ? [...fillItems(editor, z, a), ...sortItems(editor, z, a), ...typeItems(editor, z, a, at), null] : []),
     { label: 'Insérer une colonne à gauche', act: () => insertLine(editor, z, false, a) }, { label: 'Insérer une colonne à droite', act: () => insertLine(editor, z, false, b + 1) }, null,
     ...(n === 1 && matchMedia('(pointer:coarse)').matches ? [{ label: 'Plus large', act: () => widen(editor, z, a, 48) }, { label: 'Moins large', act: () => widen(editor, z, a, -48) }, null] : []),
     ...(a > 0 ? [{ label: 'Vers la gauche', act: move(a - 1) }] : []), ...(b < last ? [{ label: 'Vers la droite', act: move(b + 2) }] : []), null,
@@ -149,10 +164,10 @@ export function lineMenu(editor: Editor, z: Zone, row: boolean, at: Anchor) {
 // ---------------------------------------------------------------- valeurs proposées
 export const canPick = (role: Role | null) => role === 'etat' || role === 'qui' || role === 'date'
 const g0 = (s: Spot, row: number, col: number) => gridFrom(s.table).cells[row][col]
-export function pickMenu(editor: Editor, s: Spot, row: number, col: number, by: Element) {
+export function pickMenu(editor: Editor, s: Spot, row: number, col: number, by: Element, write?: (v: string) => void) {
   if (g0(s, row, col)?.plain === false) { ctx.toast('Cette case contient autre chose que du texte : écris dedans directement.'); return }
   const g = gridFrom(s.table), role = roleOf(s, col), cur = g.cells[row][col]?.text.trim() ?? '', at = under(by)
-  const set = (v: string) => () => { send(editor, writeCell(editor.state.tr, cellPos(s, row, col), v)); editor.view.focus() }
+  const set = (v: string) => () => { if (write) { write(v); return } send(editor, writeCell(editor.state.tr, cellPos(s, row, col), v)); editor.view.focus() }
   const clear: Items = cur ? [null, { label: 'Effacer', act: set('') }] : []
   if (role === 'date') {
     const t = today(), monday = toDate('lundi')!

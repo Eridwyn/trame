@@ -8,6 +8,7 @@ import { migrateInlineFiles } from '../store/migrate-assets'
 import { canRead, createEditor, loadDoc, onDocLoaded } from '../editor/editor'
 import { Toc } from './toc'
 import { watchTables, refitAfter } from './tablefit'
+import { closeThread, wireThread } from '../thread/watch'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { hasDrawing, leaveDrawing, twinOf, type Placer } from '../editor/place-drawing'
 import { commitCaption } from '../editor/views'
@@ -183,6 +184,7 @@ export class App {
     this.editor.on('update', ({ transaction }) => refitAfter(this.editor.view, transaction, fit))
     onDocLoaded.add((ed) => { if (ed === this.editor) fit() })
     this.toolbar = buildToolbar($('#toolbar'), this.editor)
+    if (!solo) wireThread(this)
     wireComments(this.editor, () => askComment(this.editor))
     this.find = new FindBar(() => this.editor, () => this.canEdit())
     $('#findHost').append(this.find.el)
@@ -407,7 +409,7 @@ export class App {
     ctx.displayUrl = (src) => media.displayUrl(src)
     ctx.toast = toast
     ctx.ask = (title, value) => dialog({ title: 'Nouvelle variable', body: title, input: value, ok: 'Créer la variable' })
-    ctx.openAI = () => openAI(this)
+    ctx.openAI = () => { closeThread(); openAI(this) }
     // tout de suite : la commande de l'éditeur attend l'image suivante, et les lettres tapées entre-temps se perdraient
     ctx.focusEditor = () => { if (this.current) this.editor.view.focus() }
     ctx.readOnly = () => this.store.readOnly
@@ -857,6 +859,7 @@ export class App {
     if (this.solo) { this.solo.ask('command', 'accueil'); return }
     if (!this.editor) return // démarrage pas fini (clic sur « Trame » pendant le chargement)
     if (!isOn('tableau')) { if (!this.current) this.showEmpty(); return }
+    closeThread()
     this.commitEditor()
     if (this.current && !this.current.trashed) {
       if (this.history[this.history.length - 1] !== this.current.id) this.history.push(this.current.id)

@@ -3,7 +3,7 @@
  * cocher, collage. Les poignées et les menus sont dans ui.ts.
  */
 import { Extension, type Editor } from '@tiptap/core'
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import { addRowAfter, CellSelection, TableMap } from '@tiptap/pm/tables'
@@ -13,24 +13,34 @@ import { dress, rolesOf, titlesOf, type Dress } from './dress'
 import { hasFoot } from './foot'
 import { clearSeen, crossesHidden, FILTERED, hiddenOf, moveBlock, optionsOf, writeCell } from './edit'
 import { cellAround, cellPos, currentCell, gridFrom, isOwn, tableAround, zoneOf, type CellSpot, type Zone } from './model'
-import { footNode, tableTools } from './ui'
+import { footNode, spotBefore, tableTools } from './ui'
+import { shapesOf, viewOf, type Seen } from './shapes'
+import { viewNode } from './view-live'
 import { whileSame } from './menus'
 import { fullDate, isTick, isUntick, toDate, today, writeDate } from './values'
 import { readTable, writeTabs, type Read } from './text'
 import { modernPaste } from './paste'
 import { freezeWidths } from './widths'
+import { checksOf, nextValue, type Check } from './network'
 import { columnKeys, followKeys, writeOptions } from './options'
 
 // ---------------------------------------------------------------- habit
-const dressed = new WeakMap<PMNode, { day: number; d: Dress }>()
+type Dressed = Dress & { checks: Check[] }
+const dressed = new WeakMap<PMNode, { day: number; d: Dressed }>()
 /** habit d'un tableau, gardé tant que le tableau et le jour ne changent pas */
-export function dressOf(table: PMNode): Dress {
+export function dressOf(table: PMNode): Dressed {
   const day = today(), had = dressed.get(table)
   if (had?.day === day) return had.d
-  const d = dress(gridFrom(table), table.attrs.cls, day)
+  const g = gridFrom(table), d: Dressed = { ...dress(g, table.attrs.cls, day), checks: [] }
+  d.checks = checksOf(g, d.roles, d.off)
+  for (const c of d.checks) { const x = g.cells[c.row][c.col]!, cell = d.cells[x.row][x.index]; if (!cell.cls.includes('tr-bad')) cell.cls.push('tr-bad') }
   dressed.set(table, { day, d })
   return d
 }
+
+export const seenOf = (table: PMNode): Seen => ({ g: gridFrom(table), d: dressOf(table), o: optionsOf(table) })
+/** ce tableau est montré autrement (fiches, graphique…) : ses cases ne se voient pas */
+export const viewIn = (table: PMNode) => (isOwn(table) && optionsOf(table).view ? viewOf(seenOf(table)) : null)
 
 /** habit d'une rangée ; `key` : ce qui, changé, oblige à la redessiner */
 const rowKeys = new WeakMap<Dress, string[]>()
@@ -57,6 +67,11 @@ interface Known { pos: number; table: PMNode; day: number }
 interface TableState { deco: DecorationSet; known: Known[]; here: DecorationSet; all: DecorationSet; /** case où l'on vient d'écrire */ typed: number | null }
 export const tableKey = new PluginKey<TableState>('trame-tables')
 
+/** une forme se redessine dès que le contenu du tableau, ses réglages ou le jour changent */
+const versions = new WeakMap<PMNode, number>()
+let version = 0
+const viewKey = (n: PMNode, day: number) => { if (!versions.has(n)) versions.set(n, ++version); return `vue ${versions.get(n)} ${day}` }
+
 /** ne refait que les rangées qui ont changé : écrire dans une longue note ne relit pas les autres tableaux */
 function dressAll(doc: PMNode, old: DecorationSet, before: Known[], editor: Editor): { deco: DecorationSet; known: Known[] } {
   const drop: Decoration[] = [], add: Decoration[] = [], known: Known[] = [], left = new Map(before.map((k) => [k.pos, k])), day = today()
@@ -67,8 +82,8 @@ function dressAll(doc: PMNode, old: DecorationSet, before: Known[], editor: Edit
     known.push({ pos, table: n, day })
     left.delete(pos)
     if (had?.table === n && had.day === day) return false
-    const was = had && had.table.childCount === n.childCount ? dressOf(had.table) : null
-    if (!was) { drop.push(...old.find(pos, end).filter((x) => x.from >= pos && x.to <= end)); add.push(Decoration.node(pos, end, { class: 'tr-modern' })) }
+    const view = viewIn(n), was = had && had.table.childCount === n.childCount && had.table.sameMarkup(n) && viewIn(had.table) === view ? dressOf(had.table) : null
+    if (!was) { drop.push(...old.find(pos, end).filter((x) => x.from >= pos && x.to <= end)); add.push(Decoration.node(pos, end, { class: view ? 'tr-modern tr-away' : 'tr-modern' })) }
     let at = pos + 1
     n.forEach((row, _o, r) => {
       const to = at + row.nodeSize
@@ -80,7 +95,9 @@ function dressAll(doc: PMNode, old: DecorationSet, before: Known[], editor: Edit
     })
     const f = d.foot
     if (was) drop.push(...old.find(end, end, (s) => s.foot === true))
-    if (hasFoot(f)) add.push(Decoration.widget(end, () => footNode(f, editor), { side: -1, foot: true, key: JSON.stringify([f.total, f.progress, f.filtered && [f.shown, f.count], pos]), ignoreSelection: true, stopEvent: () => true }))
+    const seen = seenOf(n), shapes = shapesOf(seen), still = { foot: true, ignoreSelection: true, stopEvent: () => true }
+    if (view) add.push(Decoration.widget(end, () => viewNode(editor, seen, view, (box) => { const spot = spotBefore(editor, box); return spot && { spot, seen: seenOf(spot.table) } }), { ...still, side: -2, key: viewKey(n, day) }))
+    if (hasFoot(f) || d.checks.length || shapes.length) add.push(Decoration.widget(end, () => footNode(f, editor, d.checks.length, seen), { ...still, side: -1, key: JSON.stringify([d.checks.length, f.total, f.progress, f.filtered && [f.shown, f.count], pos, view, shapes]) }))
     return false
   })
   // un tableau parti ou revenu à l'ancien aspect
@@ -90,13 +107,23 @@ function dressAll(doc: PMNode, old: DecorationSet, before: Known[], editor: Edit
 }
 const both = (doc: PMNode, deco: DecorationSet, here: DecorationSet) => (here === DecorationSet.empty ? deco : deco.add(doc, here.find()))
 
+/** la valeur suivante, en gris dans la case vide où est le curseur : Tab, ou un second toucher, l'écrit */
+const proposed = (c: CellSpot): string | null => { if (!isOwn(c.table) || !optionsOf(c.table).modern) return null; const d = dressOf(c.table); return nextValue(gridFrom(c.table), d.roles, d.off, c.row, c.col) }
+function takeNext(view: EditorView): boolean {
+  const c = view.state.selection.empty ? currentCell(view.state) : null, next = c && proposed(c)
+  if (!next) return false
+  view.dispatch(writeCell(closeHistory(view.state.tr), c.at, next))
+  return true
+}
+
 /** la case où est le curseur montre ce qui est VRAIMENT écrit */
 function hereDeco(state: EditorState): DecorationSet {
   if (!(state.selection instanceof TextSelection)) return DecorationSet.empty
   const c = currentCell(state)
   if (!c || !optionsOf(c.table).modern) return DecorationSet.empty
-  const cell = state.doc.nodeAt(c.at)!, $c = state.doc.resolve(c.at)
+  const cell = state.doc.nodeAt(c.at)!, $c = state.doc.resolve(c.at), next = state.selection.empty ? proposed(c) : null
   return DecorationSet.create(state.doc, [
+    ...(next ? [Decoration.node(c.at, c.at + cell.nodeSize, { class: 'tr-next' }), Decoration.node(c.at + 1, c.at + 1 + cell.firstChild!.nodeSize, { 'data-next': next })] : []),
     Decoration.node(c.at, c.at + cell.nodeSize, { class: 'tr-here' }),
     Decoration.node($c.before(), $c.after(), { class: 'tr-here-row' }),
   ])
@@ -175,6 +202,7 @@ function onKey(editor: Editor, view: EditorView, e: KeyboardEvent): boolean {
   const { state } = view, mod = e.ctrlKey || e.metaKey, cells = state.selection instanceof CellSelection
   if (!tableAround(state.selection.$from) && !cells) return false
   if (e.key === 'Enter' && !mod && !e.altKey) return cells ? false : e.shiftKey ? newLine(editor) : enter(view)
+  if (e.key === 'Tab' && !e.shiftKey && !mod && !e.altKey && !cells && takeNext(view)) return onKey(editor, view, e)
   const z = zoneOf(state), dir = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key]
   if (!z || !isOwn(z.table)) return false
   // Alt+Maj+flèches : déplacer la ligne ou la colonne
@@ -293,12 +321,26 @@ function keepTitles(trs: readonly Transaction[], old: EditorState, state: Editor
   return tr
 }
 
+/** un tableau montré en fiches ou en graphique garde ses cases cachées : le curseur passe à côté, il n'y entre jamais */
+function stepOut(old: EditorState, state: EditorState): Transaction | null {
+  const { selection: sel } = state, whole = sel instanceof NodeSelection && sel.node.type.name === 'table' ? { table: sel.node, pos: sel.from } : null
+  const t = whole ?? tableAround(sel.$from), end = t && t.pos + t.table.nodeSize
+  if (!t || !end || sel.to > end || !viewIn(t.table)) return null
+  const back = old.selection.from >= end, near = (dir: 1 | -1) => Selection.findFrom(state.doc.resolve(dir > 0 ? end : t.pos), dir, true)
+  const to = near(back ? -1 : 1) ?? near(back ? 1 : -1)
+  if (to) return state.tr.setSelection(to)
+  const tr = state.tr.insert(end, state.schema.nodes.paragraph.create())
+  return tr.setSelection(TextSelection.create(tr.doc, end + 1))
+}
+
 export const TrameTables = Extension.create({
   name: 'trameTables',
   addProseMirrorPlugins() {
     const editor = this.editor
     /** couper ou déplacer : tout part, lignes cachées comprises, sinon elles seraient perdues */
     let whole = false, trimmed = false
+    /** case où était déjà le curseur quand le doigt s'est posé */
+    let held: number | null = null
     return [new Plugin<TableState>({
       key: tableKey,
       state: {
@@ -324,7 +366,7 @@ export const TrameTables = Extension.create({
         },
       },
       appendTransaction(trs, old, state) {
-        const keys = keepTitles(trs, old, state)
+        const keys = keepTitles(trs, old, state) ?? stepOut(old, state)
         if (keys) return keys
         const at = tableKey.getState(state)?.typed ?? null
         if (at === null || currentCell(state)?.at === at) return null
@@ -346,6 +388,16 @@ export const TrameTables = Extension.create({
             if (!z || !crossesHidden(z)) return false
             e.preventDefault()
             if (/^delete/.test(e.inputType) && view.editable) view.dispatch(closeHistory(clearSeen(view.state.tr, z))); else ctx.toast(FILTERED)
+            return true
+          },
+          pointerdown: (view, e) => { held = e.pointerType !== 'mouse' && view.editable && view.hasFocus() ? currentCell(view.state)?.at ?? null : null; return false },
+          click: (view, e) => {
+            const cell = held !== null && view.nodeDOM(held), at = held
+            held = null
+            if (!(cell instanceof HTMLElement) || !cell.contains(e.target as Node) || currentCell(view.state)?.at !== at || !takeNext(view)) return false
+            // la case du dessous, si elle est vide : toucher encore continue la suite
+            const c = currentCell(view.state)!, row = visibleBelow(c, 1)
+            if (row !== null && !gridFrom(c.table).cells[row][c.col]?.text.trim()) goTo(view, c, row, c.col)
             return true
           },
           mousedown: (view, e) => {
