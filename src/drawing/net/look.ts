@@ -286,6 +286,7 @@ function routes(raw: Omit<Edge, 'P' | 'sa' | 'sb'>[], boxes: [string, NodeBox][]
     e.P = apart(best!, cost, segs)
     for (let i = 1; i < e.P.length; i++) segs.push([e.P[i - 1], e.P[i]])
   }
+  settle(E, (e, P) => { let c = 0; for (let i = 1; i < P.length; i++) c += hit(P[i - 1], P[i], [e.l.a.id, e.l.b.id]); return c })
   return E
 }
 /** les câbles d'une colonne : un tronc commun, puis chacun entre par le côté de sa machine */
@@ -343,6 +344,62 @@ function apart(best: { P: Pt[]; c: number }, cost: (P: Pt[]) => number, segs: [P
     }
   }
   return P
+}
+/** écart voulu entre deux câbles qui se suivent : confortable, puis de plus en plus serré quand il n'y a plus de place */
+const TIGHT = [9, 6, 4]
+/**
+ * Près d'un switch chargé, `apart` ne trouve pas toujours de couloir. Une fois tous les câbles posés, ceux qui se
+ * recouvrent encore glissent à côté, tronçon par tronçon : le départ et l'arrivée le long de leur carte, le reste dans
+ * un couloir plus étroit. Un câble qui ne gêne personne ne bouge pas.
+ */
+function settle(E: Edge[], cost: (e: Edge, P: Pt[]) => number) {
+  type Seg = { e: Edge; o0: number; o1: number }
+  const at: Map<number, Seg[]>[] = [new Map(), new Map()], axis = (p: Pt, q: Pt) => (Math.abs(p[0] - q[0]) < 1 ? 0 : 1)
+  const each = (e: Edge, P: Pt[], f: (L: Map<number, Seg[]>, key: number, s: Seg) => void) => {
+    for (let i = 1; i < P.length; i++) { const w = axis(P[i - 1], P[i]), o = 1 - w, a = P[i - 1][o], b = P[i][o]; f(at[w], Math.round(P[i][w]), { e, o0: Math.min(a, b), o1: Math.max(a, b) }) }
+  }
+  const put = (e: Edge) => each(e, e.P, (L, k, s) => { const q = L.get(k); if (q) q.push(s); else L.set(k, [s]) })
+  const drop = (e: Edge) => each(e, e.P, (L, k) => { L.set(k, (L.get(k) ?? []).filter((s) => s.e !== e)) })
+  /** longueur partagée avec d'autres câbles à moins de `near` */
+  const shared = (P: Pt[], i: number, near: number) => {
+    const w = axis(P[i], P[i + 1]), o = 1 - w, a = Math.min(P[i][o], P[i + 1][o]), b = Math.max(P[i][o], P[i + 1][o]), k = Math.round(P[i][w])
+    let n = 0
+    for (let d = 1 - near; d < near; d++) for (const s of at[w].get(k + d) ?? []) n += Math.max(0, Math.min(b, s.o1) - Math.max(a, s.o0) - 1)
+    return n
+  }
+  const total = (P: Pt[], near: number) => { let n = 0; for (let i = 0; i < P.length - 1; i++) n += shared(P, i, near); return n }
+  /** place laissée sur le côté d'une carte pour un départ ou une arrivée */
+  const onCard = (b: NodeBox, w: 0 | 1, t: number) => { const lo = w ? b.y : b.x, len = w ? b.h : b.w; return t >= lo + 10 && t <= lo + len - 10 }
+  const slide = (e: Edge, i: number) => {
+    const P = e.P, last = P.length - 1, w = axis(P[i], P[i + 1]) as 0 | 1, base = cost(e, P)
+    let left = total(P, TIGHT[2]), best: Pt[] | null = null
+    for (const near of TIGHT) {
+      for (let j = 0; j < 60; j++) {
+        const R = P.map((r) => [...r] as Pt), t = P[i][w] + (j % 2 ? -1 : 1) * near * (1 + (j >> 1))
+        R[i][w] = R[i + 1][w] = t
+        if ((!i && !onCard(e.a, w, t)) || (i + 1 === last && !onCard(e.b, w, t))) continue
+        // la sortie d'une carte garde au moins 14 de long, dans le même sens
+        if ((i === 1 && (t - P[0][w]) * Math.sign(P[1][w] - P[0][w]) < 14) || (i + 2 === last && (t - P[last][w]) * Math.sign(P[last - 1][w] - P[last][w]) < 14)) continue
+        if (cost(e, R) > base) continue
+        const n = total(R, near)
+        if (n < left) { left = n; best = R; if (!n) return best }
+      }
+      if (best) return best
+    }
+    return best
+  }
+  const L = E.filter((e) => !e.side)
+  E.forEach(put)
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false
+    for (const e of L) for (let i = 0; i < e.P.length - 1; i++) {
+      drop(e)
+      const R = shared(e.P, i, TIGHT[2]) ? slide(e, i) : null
+      if (R) { e.P = R; moved = true }
+      put(e)
+    }
+    if (!moved) break
+  }
 }
 /** cinq tronçons : on sort, on longe l'obstacle, on rentre */
 function around(p: Pt, q: Pt, v: boolean, best: { P: Pt[]; c: number }, cost: (P: Pt[]) => number, boxes: [string, NodeBox][]) {
