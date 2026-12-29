@@ -31,8 +31,10 @@ const undoIt = (k: NetKit) => whileSame(k.editor, { label: 'Annuler', anywhere: 
 const start = (k: NetKit) => closeHistory(k.editor.state.tr)
 /** écrit plusieurs cases en une étape : de la dernière à la première, les places du début restent justes */
 function writeAll(k: NetKit, at: Here, cells: { row: number; col: number; text: string }[]) {
-  const tr = start(k)
-  for (const c of [...cells].map((c) => ({ ...c, pos: cellPos(at.spot, c.row, c.col) })).sort((a, b) => b.pos - a.pos)) writeCell(tr, c.pos, c.text)
+  const tr = start(k), kept = cells.filter((c) => at.seen.g.cells[c.row][c.col]?.plain)
+  // une image ou un lien vers une note dans la case : on n'écrit jamais par-dessus
+  if (kept.length < cells.length) ctx.toast('Une case contient autre chose que du texte : elle n’a pas été changée.')
+  for (const c of kept.map((c) => ({ ...c, pos: cellPos(at.spot, c.row, c.col) })).sort((a, b) => b.pos - a.pos)) writeCell(tr, c.pos, c.text)
   k.apply(tr)
 }
 const rowAt = (table: Spot, row: number) => { let pos = table.pos + 1; for (let i = 0; i < row; i++) pos += table.table.child(i).nodeSize; return pos }
@@ -114,6 +116,7 @@ let card: HTMLElement | null = null
 const hideCard = () => { if (card) card.hidden = true }
 /** pose les gestes sur le schéma qu'on vient de dessiner */
 export function wireNet(k: NetKit) {
+  hideCard() // l'équipement survolé vient d'être redessiné
   const box = k.box.querySelector<HTMLElement>('.tv-schema'), f = box && figures.get(box), svg = box?.querySelector('svg')
   if (!box || !f || !svg) return
   const parts = [...svg.children], zones = f.parts.flatMap((p, i) => (p.kind === 'zone' ? [{ id: p.id, el: parts[i] }] : []))

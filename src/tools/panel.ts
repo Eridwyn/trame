@@ -196,7 +196,7 @@ export function openTools(editor: Editor, start?: Tab, q?: string) {
   const sel = editor.state.selection
   ins.onclick = () => {
     if (!result) { toast('Rien à insérer'); return }
-    editor.chain().focus().setTextSelection(sel.from).insertContent(`${result.title ? `<h3>${result.title}</h3>` : ''}${result.html}<p></p>`).run()
+    editor.chain().focus().setTextSelection(tab === 'texte' && !sel.empty && sel.$to.depth ? sel.$to.end() : sel.from).insertContent(`${result.title ? `<h3>${result.title}</h3>` : ''}${result.html}<p></p>`).run()
     done()
     toast('Inséré dans la note ✅')
   }

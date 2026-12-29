@@ -61,13 +61,14 @@ export interface Chosen { from: number; to: number; text: string; /** seulement 
 export function chosen(editor: Editor): Chosen | null {
   const { doc, selection: s } = editor.state
   if (s.empty || tableAround(s.$from) || tableAround(s.$to) || !s.$from.depth || !s.$to.depth) return null
-  const from = s.$from.before(1), to = s.$to.after(1)
-  let plain = true
+  const from = s.$from.before(1), to = s.$to.after(1), a = s.$from.before(), z = s.$to.after()
+  // une partie seulement d'une liste : la remplacer en entier emporterait les lignes qui n'ont pas été choisies
+  let plain = !doc.textBetween(from, a, '\n') && !doc.textBetween(z, to, '\n')
   doc.nodesBetween(from, to, (n) => {
     if (n.isText ? n.marks.some((m) => /link|comment/i.test(m.type.name)) : n.type.name !== 'hardBreak' && (n.isLeaf ? !n.isTextblock : !/^(paragraph|bulletList|orderedList|listItem)$/.test(n.type.name))) plain = false
     return true
   })
-  return { from, to, plain, text: doc.textBetween(from, to, '\n', (n) => (n.type.name === 'hardBreak' ? '\n' : '')) }
+  return { from, to, plain, text: doc.textBetween(a, z, '\n', (n) => (n.type.name === 'hardBreak' ? '\n' : '')) }
 }
 /** « Ranger le texte choisi en tableau » : à la même place. Rend faux s'il faut passer par la fenêtre */
 export function turnChosen(editor: Editor): boolean {
