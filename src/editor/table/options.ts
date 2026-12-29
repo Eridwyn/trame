@@ -15,7 +15,7 @@ import { fold } from './values'
 export const ROLES = ['texte', 'prix', 'qte', 'date', 'fait', 'qui', 'etat', 'ip', 'port', 'vlan', 'nom'] as const
 export type Role = (typeof ROLES)[number]
 export type Total = 'sum' | 'avg' | 'min' | 'no'
-export const VIEWS = ['fic', 'etat', 'gr', 'cal', 'org'] as const
+export const VIEWS = ['deux', 'sch', 'cfg', 'fic', 'etat', 'gr', 'cal', 'org'] as const
 export type View = (typeof VIEWS)[number]
 /** `kind` choisi à la main (null : Trame choisit) ; `axes` : colonnes en largeur et en hauteur */
 export interface ChartChoice { kind: 'bar' | 'xy' | null; axes: [string, string] | null }

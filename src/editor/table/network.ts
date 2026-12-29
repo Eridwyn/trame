@@ -18,7 +18,7 @@ export function address(x: string): Address | null {
 }
 const possible = (x: string) => { const [ip, m] = x.trim().split('/'); return ip.split('.').every((k) => +k <= 255) && (m === undefined || +m <= 32) }
 /** la colonne des adresses de la ligne elle-même : ni la passerelle, ni le DNS, que plusieurs lignes partagent */
-const ipColumn = (g: Grid, roles: Roles) => { const t = titlesOf(g).map(fold); return roles.findIndex((k, c) => k === 'ip' && !/passerelle|gateway|gw|dns|masque|reseau|serveur|dhcp|destination|source/.test(t[c])) }
+export const ipColumn = (g: Grid, roles: Roles) => { const t = titlesOf(g).map(fold); return roles.findIndex((k, c) => k === 'ip' && !/passerelle|gateway|gw|dns|masque|reseau|serveur|dhcp|destination|source/.test(t[c])) }
 const isNet = (a: Address) => a.mask !== null && a.mask < 31 && a.n === a.base
 
 /** première adresse libre du même réseau, après celle-ci */

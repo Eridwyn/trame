@@ -45,7 +45,7 @@ try {
   await show(p, table(TASKS, null), P)
   same(await shapes(p), [], 'ancien tableau : rien de plus')
   await show(p, table([['Équipement', 'Adresse IP', 'Date'], ['PC-1', '192.168.1.1/24', day(3)], ['PC-2', '192.168.1.2/24', day(4)]]), P)
-  same(await shapes(p), [], 'tableau de réseau : ni fiches, ni calendrier')
+  same(await shapes(p), ['Tableau', 'Les deux', 'Schéma'], 'tableau de réseau : ni fiches, ni calendrier')
   await show(p, table(TASKS), P)
   same(await shapes(p), ['Tableau', 'Fiches', 'Par état', 'Calendrier'], 'liste de tâches : fiches, par état, calendrier')
 
@@ -148,7 +148,7 @@ try {
   await p.locator('.tv-card').first().locator('.tv-price .tv-val').click()
   await p.keyboard.press('Control+A'); await p.keyboard.type('479'); await p.keyboard.press('Enter')
   await p.waitForSelector('.fil-panel', { timeout: 8000 })
-  ok((await p.locator('.fil-panel').textContent()).includes('Devis'), 'un prix changé dans une fiche : le fil montre l’autre note')
+  ok((await p.locator('.fil-panel').last().textContent()).includes('Devis'), 'un prix changé dans une fiche : le fil montre l’autre note')
   await p.keyboard.press('Escape'); await p.waitForTimeout(400)
 
   // ---------- note en lecture seule

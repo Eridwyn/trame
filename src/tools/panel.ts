@@ -4,9 +4,10 @@ import type { Editor } from '@tiptap/core'
 import { h, esc, toast, modal, dialog } from '../ui/dom'
 import { parseIp, calcNet, i2ip, ipClass, ipType, binTxt, maskOf, splitEqual, vlsm, parseNeeds, OSI, type SubnetRow } from './reseau'
 import { memoTab } from './memo-ui'
+import { setText, textTab } from './text-tab'
 import { loadPorts, savePort, deletePort, parsePort, portRows, PROTOS, type MyPort } from './ports'
 
-type Tab = 'ip' | 'ipv6' | 'vlsm' | 'ports' | 'osi' | 'cidr' | 'memos'
+type Tab = 'ip' | 'ipv6' | 'vlsm' | 'ports' | 'osi' | 'cidr' | 'memos' | 'texte'
 let last: Tab = 'ip'
 const mem = { ip: '192.168.1.10/24', n: '4', mode: 's', vnet: '192.168.10.0/24', needs: 'Admin 50\nCompta 20\nWAN 2', q: '' }
 
@@ -54,9 +55,9 @@ function portForm(old: MyPort | undefined, cancel: () => void, saved: (list: MyP
   return form
 }
 
-/** `q` : filtre de départ de l'onglet Ports. */
+/** `q` : filtre de départ de l'onglet Ports, ou texte de départ de « Texte en tableau ». */
 export function openTools(editor: Editor, start?: Tab, q?: string) {
-  if (q !== undefined) mem.q = q
+  if (q !== undefined) { if (start === 'texte') setText(q); else mem.q = q }
   let tab: Tab = start ?? last
   let ports: MyPort[] = []
   let result: { title: string; html: string } | null = null
@@ -67,13 +68,14 @@ export function openTools(editor: Editor, start?: Tab, q?: string) {
   const close = h('button', { class: 'btn', textContent: 'Fermer' })
   const box = h('div', { class: 'dlg wide tools' }, h('h3', { textContent: '🧰 Outils réseau' }), tabs, body, out, h('div', { class: 'dlg-btns' }, close, ins))
   const ov = h('div', { class: 'overlay' }, box)
-  const labels: [Tab, string][] = [['ip', '🧮 Calcul IP'], ['ipv6', '🌐 IPv6'], ['vlsm', '📐 VLSM'], ['ports', '🔌 Ports'], ['osi', '🧱 OSI / TCP-IP'], ['cidr', '🎭 Masques CIDR'], ['memos', '📋 Mémos']]
+  const labels: [Tab, string][] = [['ip', '🧮 Calcul IP'], ['ipv6', '🌐 IPv6'], ['vlsm', '📐 VLSM'], ['ports', '🔌 Ports'], ['osi', '🧱 OSI / TCP-IP'], ['cidr', '🎭 Masques CIDR'], ['memos', '📋 Mémos'], ['texte', '▦ Texte en tableau']]
   for (const [k, l] of labels) {
     const b = h('button', { type: 'button', textContent: l, data: { t: k } })
     b.onclick = async () => { if (await memos.leave()) { tab = k; last = k; build() } }
     tabs.append(b)
   }
   const memos = memoTab({ body, out, result: (r) => { result = r } })
+  const raw = textTab({ body, out, result: (r) => { result = r } })
   const input = (key: keyof typeof mem, ph: string, area = false) => {
     const e = area ? h('textarea', { class: 'dlg-in', rows: 4, placeholder: ph }) : h('input', { class: 'dlg-in', placeholder: ph, spellcheck: false })
     e.value = mem[key]
@@ -86,6 +88,7 @@ export function openTools(editor: Editor, start?: Tab, q?: string) {
     body.innerHTML = ''
     out.classList.toggle('ports', tab === 'ports')
     if (tab === 'memos') { memos.build(); return }
+    if (tab === 'texte') { raw.build(); return }
     if (tab === 'ip') {
       const n = input('n', '4'); n.setAttribute('type', 'number'); n.className = 'dlg-in small'
       const mode = h('select', { class: 'dlg-in small' }, h('option', { value: 's', textContent: 'sous-réseaux' }), h('option', { value: 'h', textContent: 'hôtes min. par sous-réseau' }))
@@ -193,7 +196,7 @@ export function openTools(editor: Editor, start?: Tab, q?: string) {
   const sel = editor.state.selection
   ins.onclick = () => {
     if (!result) { toast('Rien à insérer'); return }
-    editor.chain().focus().setTextSelection(sel.from).insertContent(`<h3>${result.title}</h3>${result.html}<p></p>`).run()
+    editor.chain().focus().setTextSelection(sel.from).insertContent(`${result.title ? `<h3>${result.title}</h3>` : ''}${result.html}<p></p>`).run()
     done()
     toast('Inséré dans la note ✅')
   }

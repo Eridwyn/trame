@@ -3,6 +3,7 @@
  * ce que Trame comprend du tableau (fonctions pures) ; le dessin est dans view.ts et chart.ts. Une forme n'est
  * proposée que si le contenu s'y prête : un tableau de texte tout simple n'en propose aucune.
  */
+import { canConfigure, canDraw } from './net-rows'
 import { statesOf, type Dress, type Grid } from './dress'
 import { columnKeys, type TableOptions, type View } from './options'
 import { titlesOf } from './dress'
@@ -115,12 +116,13 @@ export function parentColumn(s: Seen): number {
 }
 
 // ---------------------------------------------------------------- formes possibles
-const NAMES: Record<View, string> = { fic: 'Fiches', etat: 'Par état', gr: 'Graphique', cal: 'Calendrier', org: 'Organigramme' }
+const NAMES: Record<View, string> = { deux: 'Les deux', sch: 'Schéma', cfg: 'Config', fic: 'Fiches', etat: 'Par état', gr: 'Graphique', cal: 'Calendrier', org: 'Organigramme' }
 export function shapesOf(s: Seen): { view: View; label: string }[] {
   const { g, d } = s, out: View[] = []
   if (!s.o.modern || !g.header || merged(g)) return []
   const all: Seen = { ...s, d: { ...d, off: g.cells.map(() => false) } }, rows = lines(all), net = isNetwork(d), state = d.roles.indexOf('etat'), date = d.roles.indexOf('date')
   if (rows.length < 2) return []
+  if (net && canDraw(all)) { out.push('deux', 'sch'); if (canConfigure(all)) out.push('cfg') }
   if (!net && g.width > 2) out.push('fic')
   if (state >= 0 && /^(etat|statut|status|avancement)/.test(fold(columnTitle(s, state))) && statesOf(g, state).length < 8) out.push('etat')
   if (chartOf(all)) out.push('gr')
@@ -129,4 +131,6 @@ export function shapesOf(s: Seen): { view: View; label: string }[] {
   return out.map((view) => ({ view, label: NAMES[view] }))
 }
 /** la forme à montrer : celle qui a été choisie, si le tableau s'y prête encore ; sinon le tableau */
+/** le tableau se voit encore (« Les deux » le garde, avec son schéma dessous) */
+export const keepsTable = (v: View | null) => !v || v === 'deux'
 export const viewOf = (s: Seen): View | null => (s.o.view && shapesOf(s).some((x) => x.view === s.o.view) && (s.o.view !== 'gr' || chartOf(s)) ? s.o.view : null)

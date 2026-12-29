@@ -160,6 +160,7 @@ main .editor{min-height:0}
   /* nouveau tableau : dates, noms et prix d'un seul tenant à l'écran, coupés aux espaces sur une feuille trop étroite */
   .editor table.tr2:not([data-fp]) :is(td,th){white-space:normal}
   .editor table.tr2 tr{break-inside:avoid}
+  .editor .tv-config pre{background:none!important;border:0;break-inside:auto}.editor .tv-config>.tv-head{break-after:avoid}
   .editor table.entier :is(td,th){overflow-wrap:normal!important;word-break:normal!important}.adr{white-space:nowrap}
   .editor table.inkplan tr{break-inside:avoid}
   .editor pre{white-space:pre-wrap;background:#f5f6fa!important;color:#1f2333!important;border:1px solid #d3d7e3;break-inside:avoid;

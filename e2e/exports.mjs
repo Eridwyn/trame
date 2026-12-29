@@ -60,6 +60,8 @@ const NOTE = (autre) => n('doc', null,
   ...[['fic', '§fiche§'], ['etat', '§carte§'], ['cal', '§jour§'], ['gr', '§barre§'], ['org', '§chef§']].map(([v, name]) => n('table', { cls: `tr2 vue-${v} graph.bar` }, ...[
     ['Nom', 'Prix', 'Note', 'Pour le', 'État', 'Sous'], [name, '12', '3', '14/01/2031', 'Fait', ''], ['Baie', '1150', '8', '20/01/2031', 'À faire', name], ['Local', '99', '7', '', 'En panne', name], ['Toit', '30', '7', '', 'En panne', name],
   ].map((r, i) => n('tableRow', null, ...r.map((x) => cell(i ? 'tableCell' : 'tableHeader', x)))))),
+  // un tableau de réseau avec son schéma, le schéma seul, puis la configuration
+  ...['deux', 'sch', 'cfg'].map((v) => n('table', { cls: `tr2 vue-${v}` }, ...[['Équipement', 'Adresse IP', 'Port SW-01', 'VLAN', 'Notes'], ['PC-01', '10.1.10.11/24', 'Gi0/1', '10', v === 'deux' ? '§réseau§' : ''], ['SRV-01', '10.1.20.10/24', 'Gi0/2', '20', '']].map((r, i) => n('tableRow', null, ...r.map((x) => cell(i ? 'tableCell' : 'tableHeader', x)))))),
   p('§fin§'))
 
 /** Dans l'éditeur, ces textes sont montrés autrement (accepté) : l'export garde le texte, pas le même habillage. */
@@ -125,9 +127,11 @@ function medias(root) {
   cells.forEach((e, i) => { out[`case ${i + 1} du nouveau tableau`] = { montre: seen(e.querySelector('p')), alignée: getComputedStyle(e).textAlign.replace('start', 'left') } })
   out['nouveau tableau'] = { cases: cells.length, dessous: [...base.querySelectorAll('.tr-foot :is(.tr-sum,.tr-seen,.tr-done)')].map((e) => e.textContent).join(' | '), coins: getComputedStyle(base.querySelector('table.tr2')).borderRadius }
   // tableaux montrés autrement : mêmes valeurs, mêmes couleurs, mêmes longueurs de barres
-  for (const v of base.querySelectorAll('.tr-view')) {
+  for (const [i, v] of [...base.querySelectorAll('.tr-view')].entries()) {
     const all = (sel, f) => [...v.querySelectorAll(sel)].map(f).join(' | '), look = (e, ...k) => k.map((x) => getComputedStyle(e)[x]).join(' ')
-    out[`tableau en ${v.className.match(/tv-(\w+)/)[1]}`] = {
+    const net = v.matches('.tv-net') ? { schéma: all('.tv-schema :is(svg,img)', (e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.width)} × ${Math.round(r.height)}` }), config: all('.tv-config :is(b,pre)', (e) => `${e.textContent} ${look(e, 'color', 'fontSize')}`) } : {}
+    out[`tableau en ${v.className.match(/tv-(\w+)/)[1]} (${i + 1})`] = {
+      ...net,
       valeurs: all('.tv-val:not(:empty)', (e) => seen(e.firstElementChild ?? e)), titres: all('dt:not(:has(+dd>:empty)),small,.tv-title b,.tv-day,.tv-caption', (e) => e.textContent), cadres: all('.tv-card,.tv-lane,.tv-item,.tv-event,.tv-node,.tv-chart', (e) => look(e, 'backgroundColor', 'borderColor', 'borderRadius')),
       barres: all('.tv-bar', (e) => `${Math.round(33 * e.firstChild.getBoundingClientRect().width / Math.max(...[...e.parentElement.querySelectorAll('i')].map((i) => i.getBoundingClientRect().width)))} ${e.textContent} ${look(e.firstChild, 'backgroundColor')}`),
     }

@@ -14,6 +14,7 @@ import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
 import { canUndoThread, undoThread } from '../thread/watch'
 import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate, openAI, openHelp } from './lazy'
+import { chosen, turnChosen } from '../editor/table/rough'
 import { openTools } from '../tools/panel'
 import { calendarWidget, addTask, TODO_TITLE, gcalTrial, setGcalTrial } from '../calendar/ui'
 
@@ -120,6 +121,7 @@ export function appCommands(): Command[] {
     { name: 'ipv6', icon: '🌐', label: 'Calcul IPv6 : abréger, développer, découper un préfixe', also: ['ip', 'prefixe', 'slaac'], mod: 'reseau', run: (a) => openTools(a.editor, 'ipv6') },
     { name: 'ports', icon: '🔌', label: 'Ports : la liste, et les tiens', also: ['port', 'service'], mod: 'reseau', run: (a, arg) => openTools(a.editor, 'ports', arg) },
     { name: 'memo', icon: '📋', label: 'Mémos : tes propres tableaux', also: ['memos', 'tableau-memo'], mod: 'reseau', run: (a) => openTools(a.editor, 'memos') },
+    { name: 'texte-en-tableau', icon: '▦', label: 'Ranger du texte en tableau (le texte choisi, sinon une fenêtre)', also: ['tableau', 'vrac', 'ranger-texte'], mod: 'reseau', when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; if (!turnChosen(a.editor)) openTools(a.editor, 'texte', chosen(a.editor)?.text) } },
     { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
     { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
     { name: 'ranger', icon: '✨', label: 'Ranger mes notes avec l’IA (plan de dossiers à cocher)', also: ['organiser', 'trier', 'classer'], mod: 'ia', when: (a) => !a.readOnly, run: (a) => void openOrganize(a) },

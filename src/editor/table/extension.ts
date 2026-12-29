@@ -14,10 +14,11 @@ import { hasFoot } from './foot'
 import { clearSeen, crossesHidden, FILTERED, hiddenOf, moveBlock, optionsOf, writeCell } from './edit'
 import { cellAround, cellPos, currentCell, gridFrom, isOwn, tableAround, zoneOf, type CellSpot, type Zone } from './model'
 import { footNode, spotBefore, tableTools } from './ui'
-import { shapesOf, viewOf, type Seen } from './shapes'
+import { keepsTable, shapesOf, viewOf, type Seen } from './shapes'
 import { viewNode } from './view-live'
 import { whileSame } from './menus'
 import { fullDate, isTick, isUntick, toDate, today, writeDate } from './values'
+import { hasHead, linesHtml, tableHtml } from './rough'
 import { readTable, writeTabs, type Read } from './text'
 import { modernPaste } from './paste'
 import { freezeWidths } from './widths'
@@ -83,7 +84,7 @@ function dressAll(doc: PMNode, old: DecorationSet, before: Known[], editor: Edit
     left.delete(pos)
     if (had?.table === n && had.day === day) return false
     const view = viewIn(n), was = had && had.table.childCount === n.childCount && had.table.sameMarkup(n) && viewIn(had.table) === view ? dressOf(had.table) : null
-    if (!was) { drop.push(...old.find(pos, end).filter((x) => x.from >= pos && x.to <= end)); add.push(Decoration.node(pos, end, { class: view ? 'tr-modern tr-away' : 'tr-modern' })) }
+    if (!was) { drop.push(...old.find(pos, end).filter((x) => x.from >= pos && x.to <= end)); add.push(Decoration.node(pos, end, { class: keepsTable(view) ? 'tr-modern' : 'tr-modern tr-away' })) }
     let at = pos + 1
     n.forEach((row, _o, r) => {
       const to = at + row.nodeSize
@@ -282,10 +283,6 @@ function copySeen(view: EditorView, z: Zone, e: ClipboardEvent) {
   e.clipboardData?.setData('text/html', dom.innerHTML)
   e.clipboardData?.setData('text/plain', text)
 }
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-const lines = (L: string[]) => L.map((l) => `<p>${esc(l)}</p>`).join('')
-const htmlTable = (g: string[][], head: boolean) => `<table class="tr2"><tbody>${g.map((r, i) => `<tr>${r.map((c) => { const t = head && !i ? 'th' : 'td'; return `<${t}>${c.split('\n').map((l) => `<p>${esc(l)}</p>`).join('')}</${t}>` }).join('')}</tr>`).join('')}</tbody></table>`
-
 /** un tableau en texte (tableur, console, CSV, Markdown) devient un vrai tableau ; Ctrl+Maj+V le laisse en texte */
 function onPaste(editor: Editor, view: EditorView, e: ClipboardEvent): boolean {
   const data = e.clipboardData, text = data?.getData('text/plain') ?? '', html = data?.getData('text/html') ?? ''
@@ -298,7 +295,7 @@ function onPaste(editor: Editor, view: EditorView, e: ClipboardEvent): boolean {
   const undo = (label: string) => ctx.toast(label, 8000, whileSame(editor, { label: 'Garder en texte', run: () => { editor.commands.undo(); editor.view.pasteText(text) } }))
   const inside = !!z
   view.dispatch(closeHistory(view.state.tr)) // « Garder en texte » n'annule que le collage
-  view.pasteHTML(lines(read.before) + htmlTable(g, !inside && g[0].every((c) => c.trim() && !/^[\d\s.,€%-]+$/.test(c))) + lines(read.after))
+  view.pasteHTML(linesHtml(read.before) + tableHtml(g, !inside && hasHead(g)) + linesHtml(read.after))
   if (!inside) undo(`Collé en tableau : ${g.length} lignes.`)
   return true
 }
@@ -325,7 +322,7 @@ function keepTitles(trs: readonly Transaction[], old: EditorState, state: Editor
 function stepOut(old: EditorState, state: EditorState): Transaction | null {
   const { selection: sel } = state, whole = sel instanceof NodeSelection && sel.node.type.name === 'table' ? { table: sel.node, pos: sel.from } : null
   const t = whole ?? tableAround(sel.$from), end = t && t.pos + t.table.nodeSize
-  if (!t || !end || sel.to > end || !viewIn(t.table)) return null
+  if (!t || !end || sel.to > end || keepsTable(viewIn(t.table))) return null
   const back = old.selection.from >= end, near = (dir: 1 | -1) => Selection.findFrom(state.doc.resolve(dir > 0 ? end : t.pos), dir, true)
   const to = near(back ? -1 : 1) ?? near(back ? 1 : -1)
   if (to) return state.tr.setSelection(to)

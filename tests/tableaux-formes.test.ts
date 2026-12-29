@@ -21,10 +21,10 @@ const page = (rows: string[][], cls: string) => {
 }
 
 describe('formes : proposées seulement quand elles servent', () => {
-  it('petit tableau de texte, ancien tableau, réseau : aucune', () => {
+  it('petit tableau de texte, ancien tableau : aucune ; réseau : son schéma', () => {
     expect(names(seen([['Pays', 'Capitale'], ['France', 'Paris'], ['Italie', 'Rome']]))).toEqual([])
     expect(names(seen([['Tâche', 'Qui', 'État'], ['a', 'Léa', 'Fait'], ['b', 'Tom', 'À faire']], ''))).toEqual([])
-    expect(names(seen([['Équipement', 'Adresse IP', 'Notes'], ['PC-1', '10.0.0.1', ''], ['PC-2', '10.0.0.2', '']]))).toEqual([])
+    expect(names(seen([['Équipement', 'Adresse IP', 'Notes'], ['PC-1', '10.0.0.1', ''], ['PC-2', '10.0.0.2', '']]))).toEqual(['deux', 'sch'])
   })
   it('code postal, numéro, téléphone : pas des mesures', () => {
     expect(measures(seen([['Ville', 'Code postal', 'Tél'], ['A', '75000', '12'], ['B', '69000', '13'], ['C', '13000', '14']]))).toEqual([])

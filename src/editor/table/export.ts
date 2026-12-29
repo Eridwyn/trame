@@ -2,8 +2,8 @@
 import { dress, gridOf, type CellDress, type Dress } from './dress'
 import { footDom, hasFoot } from './foot'
 import { publicClass, readOptions } from './options'
-import { viewOf } from './shapes'
-import { drawView } from './view'
+import { keepsTable, viewOf } from './shapes'
+import { drawView, isNetView, netReady } from './view'
 
 const wrap = (d: Document, cls: string, nodes: Node[]) => { const s = d.createElement('span'); s.className = cls; s.append(...nodes); return s }
 function dressCellDom(cell: HTMLElement, x: CellDress) {
@@ -35,13 +35,16 @@ export function dressTables(box: HTMLElement) {
     if (!readOptions(cls).modern) continue
     const rows = [...t.rows].filter((r) => r.closest('table') === t)
     const g = gridOf(rows.map((r) => [...r.cells].map((c) => ({ text: cellText(c), head: c.tagName === 'TH', rows: c.rowSpan || 1, cols: c.colSpan || 1, plain: c.childElementCount === 1 && c.firstElementChild!.tagName === 'P' && !c.querySelector('br,img,a.notelink') }))))
-    const x: Dress = dress(g, cls), seen = { g, d: x, o: readOptions(cls) }, view = viewOf(seen), place = t.closest('.tableWrapper') ?? t
+    const x: Dress = dress(g, cls), seen = { g, d: x, o: readOptions(cls) }, wanted = viewOf(seen), view = isNetView(wanted) && !netReady() ? null : wanted, place = t.closest('.tableWrapper') ?? t
     if (view) {
       // montré en fiches, en graphique… : la même forme que dans la note, à la place du tableau
       const drawn = drawView(view, { s: seen, doc: t.ownerDocument, width: 680, live: false, rich: (r, c) => [...rows[g.cells[r][c]!.row].cells[g.cells[r][c]!.index].childNodes] })
-      if (hasFoot(x.foot)) place.after(footDom(t.ownerDocument, x.foot))
-      place.replaceWith(drawn)
-      continue
+      if (keepsTable(view)) place.after(drawn)
+      else {
+        place.replaceWith(drawn)
+        if (hasFoot(x.foot)) drawn.after(footDom(t.ownerDocument, x.foot))
+        continue
+      }
     }
     rows.forEach((r, i) => { if (x.off[i]) r.remove(); else [...r.cells].forEach((c, k) => { const s = x.cells[i][k]; if (s) dressCellDom(c, s) }) })
     // ligne de titres : répétée en haut de chaque page du PDF

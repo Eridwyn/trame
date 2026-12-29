@@ -8,6 +8,7 @@ import { generateHTML, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
 import { exportSommaire } from '../editor/sommaire'
 import { dressTables } from '../editor/table/export'
+import { netFor } from '../editor/table/view'
 import { visibleDoc } from '../editor/table/visible'
 import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
@@ -155,6 +156,7 @@ export function buildPage(notes: Note[], opts: PageOpts): string {
 
 /** Tout en un : intègre les fichiers puis construit la page (inline : conversion des fichiers, gardée en mémoire par l'entretien des liens). */
 export async function makePage(notes: Note[], opts: PageOpts, inline?: (src: string) => Promise<string>, keep?: Keep): Promise<string> {
+  await netFor(notes.map((n) => n.doc))
   await loadCodeColors() // chargées à la demande : la page partagée a ses couleurs dès la première fois
   await loadNoteCss() // styles des notes, chargés à la demande aussi
   const ready = await Promise.all((await shareNets(notes, keep)).map(async (n) => ({ ...n, doc: await inlineDoc(n.doc, inline) })))

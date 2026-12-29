@@ -7,6 +7,8 @@ import type { View } from './options'
 import { columnTitle, dayOf, lines, nameColumn, parentColumn, textOf, type Seen } from './shapes'
 import { fold, isTick, mood, num, sayDate, today } from './values'
 import { drawChart } from './chart'
+import { checksOf } from './network'
+import type { NetFigure } from './net-figure'
 
 export interface Stage {
   s: Seen
@@ -138,7 +140,46 @@ function tree(st: Stage): HTMLElement {
   return el(doc, 'div', 'tv-tree', el(doc, 'ul', '', ...(kids.get('') ?? []).map(branch)))
 }
 
+// ---------------------------------------------------------------- schéma et configuration
+let engine: typeof import('./net-figure') | null = null
+/** le moteur des schémas n'est chargé que pour un tableau montré en schéma ; à attendre avant un PDF ou une page partagée */
+export const loadNet = async () => (engine ??= await import('./net-figure'))
+export const netReady = () => !!engine
+export const isNetView = (v: View | null) => v === 'deux' || v === 'sch' || v === 'cfg'
+/** avant de fabriquer un PDF ou une page : charge le moteur si l'une des notes montre un tableau en schéma */
+export const netFor = async (docs: unknown) => { if (!engine && /\bvue-(deux|sch|cfg)\b/.test(JSON.stringify(docs))) await loadNet() }
+/** le schéma dessiné dans une boîte, pour view-live.ts */
+export const figures = new WeakMap<Element, NetFigure>()
+function schema(st: Stage): HTMLElement {
+  const { s, doc } = st, box = el(doc, 'div', 'tv-schema')
+  if (!engine) return box
+  const f = engine.figure(s, new Set(st.live ? checksOf(s.g, s.d.roles, s.d.off).map((c) => c.row) : []))
+  if (st.live) {
+    const sheet = el(doc, 'div', 'tv-sheet')
+    sheet.innerHTML = f.svg
+    box.append(sheet)
+    const svg = sheet.firstElementChild as SVGElement
+    svg.setAttribute('role', 'group'); svg.setAttribute('aria-label', f.label)
+    sheet.style.maxWidth = `${Math.round(f.w * 1.05)}px`; sheet.style.minWidth = `${Math.round(Math.min(f.w * 0.72, 640))}px`
+    figures.set(box, f)
+    return box
+  }
+  const img = doc.createElement('img')
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(f.svg)
+  img.alt = f.label
+  img.style.maxWidth = `min(100%, ${Math.round(f.w * 1.05)}px)`
+  box.append(img)
+  return box
+}
+function config(st: Stage): HTMLElement {
+  return el(st.doc, 'div', 'tv-configs', ...(engine?.configs(st.s) ?? []).map((c) => {
+    const one = el(st.doc, 'div', 'tv-config', el(st.doc, 'div', 'tv-head', el(st.doc, 'b', '', `${c.name}, Cisco IOS`)), el(st.doc, 'pre', '', c.text))
+    return one
+  }))
+}
+
 export function drawView(view: View, st: Stage): HTMLElement {
+  if (view === 'deux' || view === 'sch' || view === 'cfg') return el(st.doc, 'div', 'tr-view tr2 tv-net', view === 'cfg' ? config(st) : schema(st))
   const inner = view === 'fic' ? cards(st) : view === 'etat' ? board(st) : view === 'cal' ? calendar(st) : view === 'org' ? tree(st) : drawChart(st)
   return el(st.doc, 'div', `tr-view tr2 tv-${view}`, inner)
 }

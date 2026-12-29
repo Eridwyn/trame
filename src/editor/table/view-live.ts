@@ -15,7 +15,8 @@ import { columnKeys, type TableOptions, type View } from './options'
 import { chartOf, columnTitle, nameColumn, parentColumn, shapesOf, textOf, type Seen } from './shapes'
 import { fold, isTick, writeDate } from './values'
 import { plots } from './chart'
-import { drawView } from './view'
+import { wireNet } from './net-live'
+import { drawView, isNetView, loadNet, netReady } from './view'
 
 export interface Here { spot: Spot; seen: Seen }
 /** ce qui est dessiné, retrouvé d'après la page : le tableau a pu bouger ou changer depuis */
@@ -95,16 +96,16 @@ function touchValue(editor: Editor, box: Element, find: Find, v: HTMLElement) {
 }
 
 // ---------------------------------------------------------------- déplacer une carte
-interface Drop { to: string; ok(target: HTMLElement, h: Here): (() => void) | null }
+interface Drop { to?: string; ok(target: Element, h: Here): (() => void) | null; /** où l'on est, quand la page ne le dit pas seule (dessin) */ find?(x: number, y: number): Element | null; /** agrandissement du dessin */ scale?: number }
 /** à la souris on tire ; au doigt on reste appuyé, sinon la page défile comme d'habitude */
-function carry(e: PointerEvent, card: HTMLElement, box: HTMLElement, find: Find, drop: Drop) {
+function carry(e: PointerEvent, card: HTMLElement | SVGElement, box: HTMLElement, find: Find, drop: Drop) {
   if (e.button || (e.target as Element).closest('button,textarea')) return
-  const touch = e.pointerType !== 'mouse', x0 = e.clientX, y0 = e.clientY, scroll = box.closest('.scroll') ?? document.documentElement, lanes = box.querySelector<HTMLElement>('.tv-board,.tv-tree')
-  let on = false, over: HTMLElement | null = null, sx = 0, sy = 0, wait = 0
+  const touch = e.pointerType !== 'mouse', x0 = e.clientX, y0 = e.clientY, scroll = box.closest('.scroll') ?? document.documentElement, lanes = box.querySelector<HTMLElement>('.tv-board,.tv-tree,.tv-schema'), k = drop.scale ?? 1
+  let on = false, over: Element | null = null, sx = 0, sy = 0, wait = 0
   const lift = () => { on = true; sx = lanes?.scrollLeft ?? 0; sy = scroll.scrollTop; getSelection()?.removeAllRanges(); card.classList.add('tv-carried'); lanes?.classList.add('tv-free'); document.body.classList.add('tr-dragging'); if (touch) navigator.vibrate?.(12) }
   const place = (x: number, y: number) => {
-    card.style.transform = `translate(${x - x0 + (lanes?.scrollLeft ?? 0) - sx}px,${y - y0 + scroll.scrollTop - sy}px) rotate(1.5deg)`
-    const t = document.elementFromPoint(x, y)?.closest<HTMLElement>(drop.to) ?? null, h = find(), good = t && box.contains(t) && h && drop.ok(t, h) ? t : null
+    card.style.transform = `translate(${(x - x0 + (lanes?.scrollLeft ?? 0) - sx) / k}px,${(y - y0 + scroll.scrollTop - sy) / k}px)${drop.scale ? '' : ' rotate(1.5deg)'}`
+    const t = drop.find ? drop.find(x, y) : document.elementFromPoint(x, y)?.closest(drop.to!) ?? null, h = find(), good = t && box.contains(t) && h && drop.ok(t, h) ? t : null
     if (good !== over) { over?.classList.remove('tv-over-here'); good?.classList.add('tv-over-here'); over = good }
   }
   const stopScroll = (t: TouchEvent) => { if (on) t.preventDefault() }
@@ -203,14 +204,22 @@ export function viewNode(editor: Editor, seen: Seen, view: View, locate: (box: H
     box.replaceChildren(...made.childNodes)
     for (const p of box.querySelectorAll<HTMLElement>('.tv-plot')) if (plots.has(p)) wirePlot(p)
     if (live) wire(s)
+    if (isNetView(view) && !netReady()) void loadNet().then(() => { if (box.isConnected) draw() }).catch(() => ctx.toast('Le schéma n’a pas pu être chargé. Recharge Trame, puis recommence.'))
   }
   const wire = (s: Seen) => {
     chartTools(editor, box, find, s)
+    if (view === 'sch' || view === 'deux') wireNet({ editor, box, find, apply: (tr) => glide(box.nextElementSibling ?? box, () => editor.view.dispatch(tr)), carry: (e, card, d) => carry(e, card as SVGElement, box, find, { ...d, ok: (t) => () => d.done(t) }) })
+    if (view === 'cfg') for (const c of box.querySelectorAll('.tv-config')) {
+      const b = document.createElement('button')
+      b.type = 'button'; b.className = 'btn small'; b.textContent = 'Copier'
+      b.addEventListener('click', () => void navigator.clipboard.writeText(c.querySelector('pre')!.textContent!).then(() => ctx.toast('Configuration copiée.'), () => ctx.toast('La copie a été refusée. Sélectionne le texte à la main.')))
+      c.querySelector('.tv-head')!.append(b)
+    }
     if (view !== 'gr') for (const v of box.querySelectorAll<HTMLElement>('[data-at]')) { v.tabIndex = 0; v.setAttribute('role', 'button') }
     const cards = (sel: string, drop: Drop) => { for (const k of box.querySelectorAll<HTMLElement>(sel)) { k.classList.add('tv-grab'); k.addEventListener('pointerdown', (e) => carry(e, k, box, find, drop)) } }
     if (view === 'etat') {
       const col = s.d.roles.indexOf('etat')
-      cards('.tv-item', { to: '.tv-lane', ok: (t, h) => { const r = +dragged(box), v = t.dataset.state!; return v && textOf(h.seen.g, r, col) !== v ? () => write(editor, box, find, r, col, v) : null } })
+      cards('.tv-item', { to: '.tv-lane', ok: (t, h) => { const r = +dragged(box), v = (t as HTMLElement).dataset.state!; return v && textOf(h.seen.g, r, col) !== v ? () => write(editor, box, find, r, col, v) : null } })
       for (const k of box.querySelectorAll<HTMLElement>('.tv-item')) {
         const b = document.createElement('button'), r = +k.dataset.row!
         b.type = 'button'; b.className = 'tv-move'; b.title = 'Changer d’état'; b.textContent = '⋮'; b.setAttribute('aria-label', 'Changer d’état')
@@ -220,7 +229,7 @@ export function viewNode(editor: Editor, seen: Seen, view: View, locate: (box: H
     }
     if (view === 'cal') {
       const col = s.d.roles.indexOf('date')
-      cards('.tv-event', { to: '.tv-cell', ok: (t, h) => { const r = +dragged(box), v = writeDate(+t.dataset.day!); return textOf(h.seen.g, r, col) !== v ? () => write(editor, box, find, r, col, v) : null } })
+      cards('.tv-event', { to: '.tv-cell', ok: (t, h) => { const r = +dragged(box), v = writeDate(+(t as HTMLElement).dataset.day!); return textOf(h.seen.g, r, col) !== v ? () => write(editor, box, find, r, col, v) : null } })
       const head = box.querySelector<HTMLElement>('.tv-title')
       if (head) for (const [label, by] of [['Mois précédent', -1], ['Mois suivant', 1]] as const) {
         const b = document.createElement('button')
@@ -232,7 +241,7 @@ export function viewNode(editor: Editor, seen: Seen, view: View, locate: (box: H
     if (view === 'org') {
       const col = parentColumn(s)
       cards('.tv-node', { to: '.tv-node', ok: (t, h) => {
-        const g = h.seen.g, r = +dragged(box), to = +t.dataset.row!, card = box.querySelector(`.tv-node[data-row="${r}"]`)
+        const g = h.seen.g, r = +dragged(box), to = +(t as HTMLElement).dataset.row!, card = box.querySelector(`.tv-node[data-row="${r}"]`)
         // ni sous elle-même, ni sous quelqu'un qui dépend d'elle
         return to === r || card?.parentElement?.contains(t) || fold(textOf(g, r, col)) === fold(textOf(g, to, 0)) ? null : () => write(editor, box, find, r, col, textOf(g, to, 0))
       } })

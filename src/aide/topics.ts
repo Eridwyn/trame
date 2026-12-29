@@ -1126,7 +1126,61 @@ export const TOPICS: Topic[] = [
       ['Pas de choix sous mon tableau', 'Trame ne propose que ce qui lui va. Il faut une ligne de titres, et pas de case fusionnée.'],
       ['Ma colonne n’a pas de graphique', 'Toutes ses cases doivent être des nombres, avec la même unité.'],
     ],
-    see: ['colonnes-tableau', 'trier-tableau', 'fil'],
+    see: ['colonnes-tableau', 'trier-tableau', 'schema-tableau'],
+  },
+  {
+    id: 'schema-tableau', theme: 'tableaux',
+    title: 'Un schéma depuis un tableau, et inversement',
+    summary: 'Le schéma et la configuration du switch se font tout seuls, et modifier l’un modifie l’autre.',
+    words: 'schéma réseau tableau automatique config switch cisco vlan port adresse brancher lié',
+    sections: [
+      { title: 'Sous un tableau d’équipements', kind: 'table', rows: [
+        ['{Les deux}', 'Le tableau, et son schéma juste en dessous.'],
+        ['{Schéma}', 'Le schéma seul. Une zone par VLAN, un câble par port.'],
+        ['{Config}', 'La configuration Cisco des ports, à relire avant de la coller. {Copier} la prend en entier.'],
+      ] },
+      { title: 'Changer le tableau depuis le schéma', kind: 'list', rows: [
+        ['Modifier', 'Clique sur un équipement : nom, adresse, port et VLAN s’ouvrent.'],
+        ['Changer de VLAN', 'Tire l’équipement dans une autre zone. Son VLAN et son adresse changent dans le tableau.'],
+        ['Ajouter', '{+} sur une zone : le nom suivant, une adresse et un port libres sont déjà remplis.'],
+        ['Retirer', 'Clique sur l’équipement, puis {Retirer}. Sa ligne part aussi du tableau, et {Annuler} la remet.'],
+      ] },
+    ],
+    tips: [
+      ['Dire à quel switch', 'Écris son nom dans le titre, comme «Port SW-01», ou ajoute une colonne «Switch» s’il y en a plusieurs.'],
+      ['Au téléphone', 'Reste appuyé sur un équipement pour le soulever.'],
+      ['Une adresse en double', 'Les équipements concernés sont entourés de rouge.'],
+    ],
+    trouble: [
+      ['Pas de {Schéma} sous mon tableau', 'Il faut une colonne de noms, une ligne de titres, et une colonne «Adresse IP», «Port» ou «VLAN».'],
+      ['Un switch n’est relié à rien', 'Trame ne devine pas quand il y en a plusieurs. Ajoute une colonne «Switch».'],
+    ],
+    see: ['formes-tableau', 'schema', 'texte-en-tableau'],
+  },
+  {
+    id: 'texte-en-tableau', theme: 'tableaux',
+    title: 'Ranger des notes rapides en tableau',
+    summary: 'Une machine par ligne, dans le désordre : Trame en fait un tableau.',
+    words: 'texte vrac ranger convertir transformer notes rapides tableau inventaire liste',
+    sections: [
+      { title: 'Deux façons', kind: 'list', rows: [
+        ['Du texte déjà dans ta note', 'Choisis les lignes, puis {Ctrl+P} et {/texte-en-tableau}. Le tableau prend leur place.'],
+        ['Du texte à écrire ou à coller', '{🧰}, onglet {▦ Texte en tableau}. Le tableau apparaît pendant que tu écris.'],
+      ] },
+      { title: 'Ce que Trame reconnaît', kind: 'list', rows: [
+        ['Sur chaque ligne, dans n’importe quel ordre', 'Un nom de machine, une adresse IP, un port, un VLAN et une adresse MAC.'],
+        ['Le reste de la ligne', 'Il va dans une colonne «Notes».'],
+        ['Une ligne sans rien de tout ça', 'Elle reste en texte, au-dessus du tableau.'],
+      ] },
+    ],
+    tips: [
+      ['Un exemple', '«pc1 192.168.10.11/24 gi0/1 vlan 10 poste formateur»'],
+      ['Le nom du switch', 'S’il est cité une seule fois au-dessus, il va dans le titre de la colonne des ports.'],
+    ],
+    trouble: [
+      ['Rien ne se passe', 'Il faut au moins deux lignes avec un nom de machine, et une adresse, un port ou un VLAN. Sinon la fenêtre s’ouvre avec ton texte.'],
+    ],
+    see: ['schema-tableau', 'colonnes-tableau', 'outils-reseau'],
   },
   {
     id: 'trier-tableau', theme: 'tableaux',
@@ -2040,6 +2094,7 @@ export const TOPICS: Topic[] = [
         ['OSI / TCP-IP', 'Les couches et leurs protocoles.'],
         ['Masques CIDR', 'Le tableau des masques et du nombre d’hôtes.'],
         ['Mémos', 'Tes propres tableaux : VLAN, codes d’erreur, adresses habituelles. {＋ Nouveau mémo} en crée un.'],
+        ['Texte en tableau', 'Des notes rapides, une machine par ligne, rangées en tableau.'],
       ] },
     ],
     tips: [

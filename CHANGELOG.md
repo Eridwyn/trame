@@ -15,6 +15,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **La valeur suivante s'affiche en gris** dans une case vide d'un tableau de réseau : Tab l'écrit, ou un deuxième toucher au téléphone.
 - **« À vérifier » sous un tableau de réseau** : adresse en double, port pris deux fois, mauvais VLAN, avec la correction en un clic.
 - **Le même tableau en fiches, par état, en calendrier, en graphique ou en organigramme**, d'un clic sous le tableau et seulement quand il s'y prête. Tire une carte d'un état ou d'un jour à l'autre : la case du tableau change.
+- **Un tableau d'équipements devient un schéma, et inversement.** Le schéma et la configuration du switch se font tout seuls. Tire une machine dans un autre VLAN : son VLAN et son adresse changent dans le tableau.
+- **Range tes notes rapides en tableau** : une machine par ligne, dans le désordre. Dans 🧰 Outils réseau, ou Ctrl+P sur le texte choisi.
 - **Croise deux colonnes de nombres**, comme le prix et la luminosité : Trame montre qui est dépassé et où est le meilleur rapport.
 - **Tes anciens tableaux ne changent pas** : tu choisis pour chacun, avec ⋯ dans la barre du tableau.
 
