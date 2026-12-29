@@ -972,7 +972,7 @@ export const TOPICS: Topic[] = [
         ['Une ligne', 'Fais glisser de la première à la dernière case de la ligne.'],
         ['Une colonne', 'Fais glisser de haut en bas.'],
         ['Tout le tableau', 'Fais glisser d’un coin à l’autre.'],
-        ['Juste les titres', '{En-tête ligne} et {En-tête col.} leur donnent un fond discret, sans choisir de couleur.'],
+        ['Juste les titres', '{⋯}, puis {Première ligne en en-tête} : un fond discret, sans choisir de couleur.'],
         ['Le texte, pas la case', 'Utilise {A} dans la barre d’outils du haut.'],
       ] },
     ],
@@ -996,8 +996,8 @@ export const TOPICS: Topic[] = [
     pc: {
       where: '{▦} pour créer, puis la barre «Tableau»',
       steps: [
-        ['Place le curseur où tu le veux et clique sur {▦}. Tu obtiens un tableau de 3 sur 3.', 'Le bouton ▦ entouré'],
-        ['Écris, et passe d’une case à l’autre avec {Tab}. {↓＋} ajoute une ligne sous celle où tu es.', 'Le bouton ↓＋ entouré dans la barre Tableau'],
+        ['Place le curseur où tu le veux et clique sur {▦}. Choisis sa taille sur le petit quadrillage.', 'Le bouton ▦ entouré'],
+        ['Écris. {Tab} passe à la case suivante, {Entrée} à celle du dessous. {↓＋} ajoute une ligne sous celle où tu es.', 'Le bouton ↓＋ entouré dans la barre Tableau'],
         ['{→＋} ajoute une colonne à droite.', 'Le bouton →＋ entouré'],
         ['Le tableau a grandi.', 'Le tableau avec une ligne et une colonne de plus'],
       ],
@@ -1006,31 +1006,93 @@ export const TOPICS: Topic[] = [
       where: '{✏️}, puis {▦}, puis la barre «Tableau»',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais glisser la barre jusqu’à {▦} et touche-le.', 'Le bouton ▦ entouré'],
+        ['Fais glisser la barre jusqu’à {▦}, touche-le et choisis la taille.', 'Le bouton ▦ entouré'],
         ['Touche une case. {↓＋} ajoute une ligne dessous.', 'Le bouton ↓＋ entouré'],
         ['{→＋} ajoute une colonne à droite.', 'Le bouton →＋ entouré'],
         ['Le tableau a grandi.', 'Le tableau agrandi'],
       ],
     },
     sections: [
-      { title: 'Tous les boutons', kind: 'list', rows: [
-        ['{↑＋} {↓＋}', 'Une ligne au-dessus, une ligne en dessous.'],
-        ['{←＋} {→＋}', 'Une colonne à gauche, une colonne à droite.'],
-        ['{−ligne} {−col.}', 'Supprime celle où se trouve le curseur.'],
-        ['{🗑 Tableau}', 'Supprime tout le tableau.'],
+      { title: 'Ce que tu peux faire', kind: 'list', rows: [
+        ['Ajouter', 'Passe la souris sur le tableau : {＋} en bas ajoute une ligne, {＋} à droite une colonne. {↓＋} et {→＋} font pareil depuis la barre.'],
+        ['Déplacer', 'Attrape la petite poignée à gauche d’une ligne, ou au-dessus d’une colonne, et tire.'],
+        ['Supprimer, dupliquer, vider', 'Clique sur cette même poignée : son menu s’ouvre.'],
+        ['Tout le reste', '{⋯}, au bout de la barre «Tableau» : en-têtes, centrage, suppression du tableau.'],
+      ] },
+      { title: 'Au clavier', kind: 'list', rows: [
+        ['{Entrée}', 'Case du dessous. Sur la dernière ligne, une ligne de plus.'],
+        ['{Maj+Entrée}', 'À la ligne, dans la même case. Au téléphone : {↵} dans la barre «Tableau».'],
+        ['{Alt+Maj+flèches}', 'Déplace la ligne ou la colonne où tu es.'],
       ] },
     ],
     tips: [
       ['Le plus rapide', 'Dans la dernière case, {Tab} crée une nouvelle ligne.'],
-      ['Largeur des colonnes', 'Place la souris sur le trait entre deux colonnes et tire.'],
-      ['Aligner', 'Les boutons à droite de la barre alignent le contenu des cases, en largeur et en hauteur.'],
+      ['Largeur des colonnes', 'Place la souris sur le trait entre deux colonnes et tire : les autres ne bougent pas.'],
+      ['Depuis Excel ou une console', 'Copie, puis {Ctrl+V} : Trame en fait un tableau. {Ctrl+Maj+V} garde du texte.'],
     ],
     trouble: [
       ['J’ai supprimé la mauvaise ligne', '{Ctrl+Z} la remet.'],
+      ['Mes anciens tableaux n’ont pas changé', 'C’est voulu. Pour en changer un : clique dedans, {⋯}, puis {Passer au nouvel aspect}. Le chemin inverse est au même endroit.'],
       ['Le tableau dépasse de l’écran du téléphone', 'C’est normal : fais-le glisser de côté avec le doigt.'],
       ['Je ne peux pas écrire sous le tableau', 'Clique juste en dessous, dans la zone vide de la note.'],
     ],
-    see: ['couleur-tableau', 'fusionner'],
+    see: ['colonnes-tableau', 'trier-tableau', 'couleur-tableau', 'fusionner'],
+  },
+  {
+    id: 'colonnes-tableau', theme: 'tableaux',
+    title: 'Laisser un tableau s’habiller tout seul',
+    summary: 'Un titre de colonne suffit : Prix, Date, État, Fait…',
+    words: 'type colonne prix total date état pastille case à cocher personne vlan adresse ip équipement icône automatique',
+    sections: [
+      { title: 'Le titre que tu écris', kind: 'list', rows: [
+        ['Prix, Coût, Budget…', 'Montants alignés, et le total sous le tableau. Clique dessus pour la moyenne ou le moins cher.'],
+        ['Quantité', 'Des nombres. Avec un prix à côté, le total en tient compte.'],
+        ['Date, Pour le, Échéance…', 'Écris «vendredi», «demain» ou «14/1» : Trame met la vraie date.'],
+        ['Fait, Payé, Reçu…', 'Une case à cocher sur chaque ligne, et l’avancement dessous.'],
+        ['État', 'Une pastille de couleur : À faire, En cours, Fait, En panne…'],
+        ['Qui, Responsable…', 'Les initiales de chacun, toujours de la même couleur.'],
+      ] },
+      { title: 'Dans un tableau de réseau', kind: 'list', rows: [
+        ['Les machines', 'Une icône selon le nom : {SRV-1} est un serveur, {SW-1} un switch, {PC-1} un ordinateur.'],
+        ['Les VLAN', 'Une couleur par VLAN, la même dans toutes tes notes.'],
+        ['Remplir vite', 'Choisis une ligne, puis tire le petit carré de son coin : {PC-02}, {192.168.10.12} et {Gi0/2} suivent tout seuls.'],
+      ] },
+    ],
+    tips: [
+      ['Le texte ne change pas', 'Trame habille ce que tu écris. Clique dans une case pour le voir tel quel.'],
+      ['Choisir sans rien taper', 'Passe sur une case de date, d’état ou de personne : la petite flèche propose les valeurs.'],
+      ['Pareil au PDF', 'Le PDF et la page partagée montrent la même chose que ta note.'],
+    ],
+    trouble: [
+      ['Trame a mal deviné ma colonne', 'Passe sur son titre, clique sur la petite flèche, puis {Laisser en texte}. Trame ne la devinera plus.'],
+      ['Ma colonne reste en texte', 'Trame attend que le contenu suive. Tu peux choisir toi-même : flèche du titre, puis {Type de la colonne…}.'],
+      ['Rien ne se passe dans un ancien tableau', 'Clique dedans, {⋯}, puis {Passer au nouvel aspect}.'],
+    ],
+    see: ['trier-tableau', 'lignes-colonnes', 'couleur-tableau'],
+  },
+  {
+    id: 'trier-tableau', theme: 'tableaux',
+    title: 'Trier et filtrer un tableau',
+    summary: 'Ranger les lignes, ou ne montrer que celles qui t’intéressent.',
+    words: 'tri ordre alphabétique croissant décroissant filtre masquer cacher lignes ranger',
+    sections: [
+      { title: 'Depuis le titre d’une colonne', kind: 'list', rows: [
+        ['Ouvrir le menu', 'Passe sur le titre et clique sur la petite flèche. Au téléphone, touche d’abord le titre.'],
+        ['Trier', 'Les lignes changent vraiment de place. Les adresses, les dates et les prix se rangent par valeur, et PC2 passe avant PC10.'],
+        ['Filtrer', 'Décoche ce que tu ne veux pas voir. Sous le tableau, «10 lignes sur 42» te le rappelle.'],
+        ['Tout revoir', '{Tout afficher}, sous le tableau.'],
+      ] },
+    ],
+    tips: [
+      ['Rien n’est perdu', 'Une ligne filtrée est seulement cachée. Vider ou supprimer des lignes ne touche que celles que tu vois.'],
+      ['Au PDF', 'Les lignes cachées n’y sont pas, et le total ne compte que celles qui se voient.'],
+      ['Revenir en arrière', '{Ctrl+Z} remet l’ordre d’avant.'],
+    ],
+    trouble: [
+      ['Trier est refusé', 'Le tableau a des cases fusionnées en hauteur. {⊟ Scinder} les sépare, et le tri marche.'],
+      ['Il me manque des lignes', 'Un filtre est sans doute resté. Regarde sous le tableau : {Tout afficher}.'],
+    ],
+    see: ['colonnes-tableau', 'lignes-colonnes'],
   },
   {
     id: 'fusionner', theme: 'tableaux',
@@ -1038,18 +1100,18 @@ export const TOPICS: Topic[] = [
     summary: 'Réunir plusieurs cases en une, et placer le tableau au milieu.',
     words: 'cellules scinder aligner milieu réunir regrouper centrer séparer',
     pc: {
-      where: 'barre «Tableau», boutons {⊞ Fusionner} et {⇔ Centrer}',
+      where: 'barre «Tableau» : {⊞ Fusionner}, et {⋯} pour centrer',
       steps: [
         ['Fais glisser la souris sur les cases à réunir, puis clique sur {⊞ Fusionner}.', 'Deux cases sélectionnées et le bouton Fusionner entouré'],
         ['Elles ne font plus qu’une. Les textes sont gardés, l’un sous l’autre.', 'Les deux cases réunies'],
-        ['Pour placer le tableau au milieu de la page, clique dedans puis sur {⇔ Centrer}.', 'Le bouton Centrer entouré'],
+        ['Pour placer le tableau au milieu de la page, clique dedans, puis {⋯} et {Centrer le tableau dans la page}.', 'Le bouton Centrer entouré'],
       ],
     },
-    tel: { none: 'Fusionner demande de sélectionner plusieurs cases, ce qui se fait à la souris. Ouvre la note sur un ordinateur : le résultat s’affichera bien sur ton téléphone. {⇔ Centrer} et {⊟ Scinder} marchent, eux, au téléphone.' },
+    tel: { none: 'Touche une case, puis tire le rond de son coin pour en choisir plusieurs, et {⊞ Fusionner}. Pour centrer : {⋯}, puis {Centrer le tableau dans la page}.' },
     tips: [
       ['Revenir en arrière', 'Clique dans la case fusionnée, puis sur {⊟ Scinder}.'],
       ['Un titre sur toute la largeur', 'Fusionne la première ligne, puis centre son texte.'],
-      ['Centrer change la largeur', 'Le tableau prend la largeur de son contenu. Un second clic sur {⇔ Centrer} le remet sur toute la page.'],
+      ['Centrer change la largeur', 'Le tableau prend la largeur de son contenu. Le même choix, une seconde fois, le remet sur toute la page.'],
     ],
     trouble: [
       ['«Fusionner» est grisé', 'Il faut au moins deux cases sélectionnées. Pars de l’intérieur d’une case et fais glisser jusqu’à la suivante.'],

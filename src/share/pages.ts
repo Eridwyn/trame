@@ -54,7 +54,7 @@ function keepWhole(t: HTMLTableElement) {
  * le plus lisible qui tient est cherché pour les deux (FIT, page.ts), et la feuille de style prend celui qui convient.
  */
 async function fitTables(d: Document): Promise<void> {
-  const wide = (x: Document) => [...x.querySelectorAll<HTMLTableElement>('.editor table')].filter((t) => t.matches('.inkplan') || [...t.rows].some((r) => r.cells.length > 8)), L = wide(d)
+  const wide = (x: Document) => [...x.querySelectorAll<HTMLTableElement>('.editor table')].filter((t) => t.matches('.inkplan,.tr2') || [...t.rows].some((r) => r.cells.length > 8)), L = wide(d)
   if (!L.length) return
   L.forEach(keepWhole)
   for (const [k, w, h] of [['fp', WIDTH, HEIGHT], ['fl', HEIGHT, WIDTH]] as const) {

@@ -10,6 +10,8 @@ import { ctx } from '../editor/context'
 import { insertNewDrawing, leaveDrawing } from '../editor/place-drawing'
 import { ytId } from '../editor/views'
 import { openTools } from '../tools/panel'
+import { isModern, tableMenu } from '../editor/table/menus'
+import { newTable, sizePicker } from '../editor/table/size'
 import { alignCells, cellsAlign } from '../editor/table-align'
 import { isOn, onModules, type ModuleId } from '../modules/modules'
 import { openCommandes } from '../modules/ui'
@@ -22,7 +24,7 @@ export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
 export const FG_COLORS = ['#000000', '#ffffff', '#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
 export const CELL_COLORS = ['#fef3c7', '#dcfce7', '#dbeafe', '#fce7f3', '#ffedd5', '#f3f4f6']
 
-interface Btn { label: string; title: string; run: (e: Editor) => unknown; active?: (e: Editor) => boolean; enabled?: (e: Editor) => boolean; cls?: string; /** module qui fournit ce bouton */ mod?: ModuleId }
+interface Btn { label: string; title: string; run: (e: Editor, by: HTMLElement) => unknown; active?: (e: Editor) => boolean; enabled?: (e: Editor) => boolean; cls?: string; /** module qui fournit ce bouton */ mod?: ModuleId; /** seulement pour un tableau à l'ancien (ou au nouvel) aspect */ only?: 'old' | 'new' }
 type Item = Btn | '|' | HTMLElement
 
 const c = (e: Editor) => e.chain().focus()
@@ -268,7 +270,7 @@ function mainItems(editor: Editor, blocks: HTMLElement): Item[] {
     { label: '▸', title: 'Bloc dépliant : la première ligne reste visible, le reste se replie (sur la sélection : la met dedans)', run: (e) => c(e).toggleFoldBlock().run(), active: (e) => e.isActive('foldBlock') },
     { label: '―', title: 'Séparateur', run: (e) => c(e).setHorizontalRule().run() },
     '|',
-    { label: '▦', title: 'Insérer un tableau (3 × 3 avec en-tête)', run: (e) => { leaveDrawing(e, true, true); c(e).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() } },
+    { label: '▦', title: 'Insérer un tableau : choisis sa taille', run: (e, b) => sizePicker(b, (rows, cols) => { leaveDrawing(e, true, true); newTable(e, rows, cols) }) },
     { label: '🖼', title: 'Insérer une image (ou colle / glisse une capture)', run: async (e) => { const f = await pickFiles('image/*'); if (f.length) insertFiles(e, f) } },
     { mod: 'dessin', label: '✏️', title: 'Dessin / schéma (Alt+D)', run: (e) => ctx.editDrawing(null, (src, plan) => insertNewDrawing(e, src, plan)) },
     { mod: 'video', label: '🎬', title: 'Vidéo YouTube', run: (e) => askVideo(e) },
@@ -288,32 +290,35 @@ function mainItems(editor: Editor, blocks: HTMLElement): Item[] {
 function tableItems(editor: Editor): Item[] {
   return [
     h('span', { class: 'ctx-label', textContent: 'Tableau' }),
-    { label: '↑＋', title: 'Ligne au-dessus', run: (e) => c(e).addRowBefore().run() },
+    { only: 'old', label: '↑＋', title: 'Ligne au-dessus', run: (e) => c(e).addRowBefore().run() },
     { label: '↓＋', title: 'Ligne en dessous', run: (e) => c(e).addRowAfter().run() },
-    { label: '←＋', title: 'Colonne à gauche', run: (e) => c(e).addColumnBefore().run() },
+    { only: 'old', label: '←＋', title: 'Colonne à gauche', run: (e) => c(e).addColumnBefore().run() },
     { label: '→＋', title: 'Colonne à droite', run: (e) => c(e).addColumnAfter().run() },
-    { label: '−ligne', title: 'Supprimer la ligne', run: (e) => c(e).deleteRow().run(), cls: 'warn' },
-    { label: '−col.', title: 'Supprimer la colonne', run: (e) => c(e).deleteColumn().run(), cls: 'warn' },
+    { only: 'old', label: '−ligne', title: 'Supprimer la ligne', run: (e) => c(e).deleteRow().run(), cls: 'warn' },
+    { only: 'old', label: '−col.', title: 'Supprimer la colonne', run: (e) => c(e).deleteColumn().run(), cls: 'warn' },
     '|',
     { label: '⊞ Fusionner', title: 'Fusionner les cellules sélectionnées (sélectionne-les en glissant)', run: (e) => c(e).mergeCells().run(), enabled: (e) => e.can().mergeCells() },
     { label: '⊟ Scinder', title: 'Scinder la cellule fusionnée', run: (e) => c(e).splitCell().run(), enabled: (e) => e.can().splitCell() },
     '|',
-    { label: 'En-tête ligne', title: 'Première ligne en en-tête', run: (e) => c(e).toggleHeaderRow().run() },
-    { label: 'En-tête col.', title: 'Première colonne en en-tête', run: (e) => c(e).toggleHeaderColumn().run() },
+    { only: 'old', label: 'En-tête ligne', title: 'Première ligne en en-tête', run: (e) => c(e).toggleHeaderRow().run() },
+    { only: 'old', label: 'En-tête col.', title: 'Première colonne en en-tête', run: (e) => c(e).toggleHeaderColumn().run() },
     palette('🎨', 'Couleur de fond des cellules', CELL_COLORS, (col) => c(editor).setCellAttribute('background', col).run(), 'cellpal'),
     '|',
-    { label: '⇔ Centrer', title: 'Centrer le tableau dans la page (sa largeur s’ajuste au contenu ; gardé dans le PDF)', run: (e) => c(e).updateAttributes('table', { align: e.getAttributes('table').align === 'center' ? null : 'center' }).run(), active: (e) => e.getAttributes('table').align === 'center' },
+    { only: 'old', label: '⇔ Centrer', title: 'Centrer le tableau dans la page (sa largeur s’ajuste au contenu ; gardé dans le PDF)', run: (e) => c(e).updateAttributes('table', { align: e.getAttributes('table').align === 'center' ? null : 'center' }).run(), active: (e) => e.getAttributes('table').align === 'center' },
     '|',
     { label: alignIcon('left'), title: 'Contenu des cellules à gauche', run: (e) => alignCells(e, null), active: (e) => cellsAlign(e) === null },
     { label: alignIcon('center'), title: 'Contenu des cellules centré horizontalement', run: (e) => alignCells(e, 'center'), active: (e) => cellsAlign(e) === 'center' },
     { label: alignIcon('right'), title: 'Contenu des cellules à droite', run: (e) => alignCells(e, 'right'), active: (e) => cellsAlign(e) === 'right' },
-    { label: alignIcon('justify'), title: 'Contenu des cellules justifié', run: (e) => alignCells(e, 'justify'), active: (e) => cellsAlign(e) === 'justify' },
+    { only: 'old', label: alignIcon('justify'), title: 'Contenu des cellules justifié', run: (e) => alignCells(e, 'justify'), active: (e) => cellsAlign(e) === 'justify' },
     '|',
-    { label: '⤒', title: 'Contenu des cellules en haut', run: (e) => c(e).setCellAttribute('valign', null).run(), active: (e) => e.isActive('tableCell', { valign: null }) || e.isActive('tableHeader', { valign: null }) },
-    { label: '⇕', title: 'Contenu des cellules centré verticalement', run: (e) => c(e).setCellAttribute('valign', 'middle').run(), active: (e) => e.isActive('tableCell', { valign: 'middle' }) || e.isActive('tableHeader', { valign: 'middle' }) },
-    { label: '⤓', title: 'Contenu des cellules en bas', run: (e) => c(e).setCellAttribute('valign', 'bottom').run(), active: (e) => e.isActive('tableCell', { valign: 'bottom' }) || e.isActive('tableHeader', { valign: 'bottom' }) },
+    { only: 'old', label: '⤒', title: 'Contenu des cellules en haut', run: (e) => c(e).setCellAttribute('valign', null).run(), active: (e) => e.isActive('tableCell', { valign: null }) || e.isActive('tableHeader', { valign: null }) },
+    { only: 'old', label: '⇕', title: 'Contenu des cellules centré verticalement', run: (e) => c(e).setCellAttribute('valign', 'middle').run(), active: (e) => e.isActive('tableCell', { valign: 'middle' }) || e.isActive('tableHeader', { valign: 'middle' }) },
+    { only: 'old', label: '⤓', title: 'Contenu des cellules en bas', run: (e) => c(e).setCellAttribute('valign', 'bottom').run(), active: (e) => e.isActive('tableCell', { valign: 'bottom' }) || e.isActive('tableHeader', { valign: 'bottom' }) },
     '|',
-    { label: '🗑 Tableau', title: 'Supprimer tout le tableau', run: (e) => c(e).deleteTable().run(), cls: 'warn' },
+    { only: 'old', label: '🗑 Tableau', title: 'Supprimer tout le tableau', run: (e) => c(e).deleteTable().run(), cls: 'warn' },
+    // au téléphone, le clavier n'a pas Maj+Entrée
+    { only: 'new', label: '↵', title: 'Aller à la ligne dans la case (Maj+Entrée)', run: (e) => c(e).splitBlock().run(), cls: 'touch-only' },
+    { label: '⋯', title: 'Tout ce que ce tableau sait faire', run: (e, b) => tableMenu(e, b) },
   ]
 }
 
@@ -363,12 +368,13 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
       const txt = b.textContent ?? '', vis = txt.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
       b.setAttribute('aria-label', txt.length > 1 && vis && !new RegExp(`(^|[^\\p{L}\\p{N}])${vis}($|[^\\p{L}\\p{N}])`, 'iu').test(it.title.replace(/\([^)]*\)/g, '')) ? `${it.title} ${txt}` : it.title)
       b.addEventListener('mousedown', (e) => e.preventDefault()) // garde la sélection dans la note
-      b.addEventListener('click', () => { void it.run(editor) })
+      b.addEventListener('click', () => { void it.run(editor, b) })
       if (it.mod) b.dataset.mod = it.mod
       bar.append(b)
       syncs.push(() => {
         if (it.active) b.classList.toggle('on', it.active(editor))
         if (it.enabled) b.disabled = off || !it.enabled(editor)
+        if (it.only) b.hidden = (it.only === 'new') !== isModern(editor)
       })
     }
   }
@@ -378,16 +384,17 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   root.append(mainBar, ctxRow)
 
   // modules coupés : leurs boutons disparaissent, et un séparateur qui n'isole plus rien aussi
+  const tidy = (bar: HTMLElement) => {
+    let prevSep: HTMLElement | null = null, seen = false
+    for (const el of bar.children as HTMLCollectionOf<HTMLElement>) {
+      if (el.classList.contains('sep')) { el.hidden = !seen; if (seen) prevSep = el; seen = false }
+      else if (!el.hidden) seen = true
+    }
+    if (!seen && prevSep) prevSep.hidden = true
+  }
   const applyModules = () => {
     for (const b of root.querySelectorAll<HTMLElement>('[data-mod]')) b.hidden = !isOn(b.dataset.mod as ModuleId)
-    for (const bar of [mainBar, mediaBar]) {
-      let prevSep: HTMLElement | null = null, seen = false
-      for (const el of bar.children as HTMLCollectionOf<HTMLElement>) {
-        if (el.classList.contains('sep')) { el.hidden = !seen; if (seen) prevSep = el; seen = false }
-        else if (!el.hidden) seen = true
-      }
-      if (!seen && prevSep) prevSep.hidden = true
-    }
+    for (const bar of [mainBar, mediaBar]) tidy(bar)
   }
   applyModules()
   onModules(applyModules)
@@ -395,6 +402,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   const sync = () => {
     syncs.forEach((f) => f())
     tableBar.hidden = !editor.isActive('table')
+    if (!tableBar.hidden) tidy(tableBar)
     const m = selectedMedia(editor)
     mediaBar.hidden = !m
     if (m) (mediaBar.firstChild as HTMLElement).textContent = { image: 'Image', drawing: 'Dessin', video: 'Vidéo', youtube: 'Vidéo' }[m.type.name] ?? ''

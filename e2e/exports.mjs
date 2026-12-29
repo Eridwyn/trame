@@ -15,7 +15,7 @@ const n = (type, attrs, ...content) => ({ type, ...(attrs ? { attrs } : {}), ...
 const mark = (type, attrs) => ({ type, attrs })
 const svg = (w, h, c) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${c}"/></svg>`)
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC'
-const cell = (type, text, attrs) => n(type, attrs ?? null, p(text))
+const cell = (type, text, attrs) => n(type, attrs ?? null, text ? p(text) : n('paragraph'))
 
 /** `autre` : l'identifiant d'une autre note du partage (lien entre notes). */
 const NOTE = (autre) => n('doc', null,
@@ -41,6 +41,12 @@ const NOTE = (autre) => n('doc', null,
     n('tableRow', null, cell('tableCell', '§cellule§'), cell('tableCell', '§cellule colorée§', { background: '#d8f5d0' })),
     n('tableRow', null, cell('tableCell', '§cellule en bas§', { valign: 'bottom' }), cell('tableCell', '§sans coupure§', { nowrap: true }))),
   n('table', { align: 'center' }, n('tableRow', null, cell('tableCell', '§tableau centré§'))),
+  // nouveau tableau : colonnes habillées d'après leur titre, une ligne masquée par un filtre (site « Caché »), total dessous
+  n('table', { cls: 'tr2 cache.site.WyJDYWNow6kiXQ' },
+    n('tableRow', null, ...['§titre réglé§', 'Prix', 'Pour le', 'État', 'Qui', 'Reçu', 'Adresse IP', 'Site'].map((x) => cell('tableHeader', x))),
+    n('tableRow', null, ...['SRV-1', '1150', '14/01/2031', 'Fait §pastille§', '§personne§', 'x', '10.0.0.1/24', '§site§'].map((x) => cell('tableCell', x))),
+    n('tableRow', null, ...['PC-2', '12,5 €', '02/01/2020', 'À faire', 'Léa', '', '10.0.0.2/24', 'Metz'].map((x) => cell('tableCell', x))),
+    n('tableRow', null, ...['PC-3', '99 €', '', 'En panne', 'Secret', '', '10.0.0.3/24', 'Caché'].map((x) => cell('tableCell', x)))),
   n('image', { src: PNG, width: '200px', align: 'center', caption: '§légende centrée§' }),
   n('image', { src: PNG, width: '150px', align: 'right' }), n('image', { src: PNG, small: true, alt: 'petite' }),
   n('image', { src: PNG, width: '120px', caption: '§légende§' }),
@@ -106,6 +112,14 @@ function medias(root) {
   pick('img').forEach((e, i) => { out[`image ${i + 1}`] = { ...place(e), chargée: e.naturalWidth > 0 } })
   pick('video').forEach((e) => { out['vidéo'] = { ...place(e), source: !!e.getAttribute('src') } })
   pick('hr').forEach((e) => { const s = getComputedStyle(e); out['ligne de séparation'] = { trait: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, large: place(e).large } })
+  // habit du nouveau tableau : ce que chaque case MONTRE (texte remplacé, pastille, case, icône, initiales), et la ligne du dessous
+  const seen = (e) => {
+    const before = getComputedStyle(e, '::before'), after = getComputedStyle(e, '::after').content, s = getComputedStyle(e), raw = [...e.childNodes].map((x) => (x.nodeType === 3 || getComputedStyle(x).display !== 'none' ? x.textContent : '')).join('')
+    return [after === 'none' || after === 'normal' ? raw : after, s.color, s.backgroundColor, s.borderRadius, before.content === 'none' ? '' : [before.content, before.width, before.backgroundColor, before.borderColor, before.maskImage.length, before.backgroundImage.length].join(' ')].join(' · ')
+  }
+  const cells = [...base.querySelectorAll('table.tr2 td, table.tr2 th')].filter((e) => e.getClientRects().length)
+  cells.forEach((e, i) => { out[`case ${i + 1} du nouveau tableau`] = { montre: seen(e.querySelector('p')), alignée: getComputedStyle(e).textAlign.replace('start', 'left') } })
+  out['nouveau tableau'] = { cases: cells.length, dessous: [...base.querySelectorAll('.tr-foot :is(.tr-sum,.tr-seen,.tr-done)')].map((e) => e.textContent).join(' | '), coins: getComputedStyle(base.querySelector('table.tr2')).borderRadius }
   const row = pick('.imgrow img').map((e) => Math.round(e.getBoundingClientRect().top))
   out['images côte à côte'] = { alignées: row.length === 2 && row[0] === row[1] }
   const yt = base.querySelector('.yt')
@@ -173,6 +187,7 @@ try {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.sh-out:has-text("Page web")')])
   const html = readFileSync(await dl.path(), 'utf8')
   writeFileSync('e2e/out-exports.html', html)
+  ok(!/Secret|Caché|WyJDYWNow/.test(html), 'une ligne masquée par un filtre n’est nulle part dans le fichier donné')
   const view = await ctx.newPage()
   view.on('pageerror', (e) => errors.push(e.message))
   await view.setContent(html); await images(view)

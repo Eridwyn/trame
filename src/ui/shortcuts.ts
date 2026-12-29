@@ -48,6 +48,14 @@ const SECTIONS: [string, Row[]][] = [
     ['Tab · Maj+Tab', 'Indenter · désindenter une liste'],
     ['Maj+Entrée', 'Retour à la ligne sans nouveau paragraphe'],
   ]],
+  ['Dans un tableau', [
+    ['Entrée', 'Case du dessous (sur la dernière ligne : une ligne de plus)'],
+    ['Maj+Entrée', 'À la ligne, dans la même case'],
+    ['Tab · Maj+Tab', 'Case suivante · précédente'],
+    ['Alt+Maj+flèches', 'Déplacer la ligne ou la colonne'],
+    ['Espace', 'Cocher ou décocher, dans une colonne de cases'],
+    ['Ctrl+Maj+V', 'Coller en texte, sans en faire un tableau'],
+  ]],
   ['Saisie rapide (comme Markdown / Obsidian), en début de ligne', [
     ['# · ## · ### · ####  puis espace', 'Titre 1 à 4'],
     ['-  ou  *  puis espace', 'Liste à puces'],

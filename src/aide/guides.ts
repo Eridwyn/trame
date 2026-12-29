@@ -139,8 +139,12 @@ const NET = (name: string, label: string, after: string, empty: string): Guide =
 })
 const hasNet = (c: Ctx) => { let yes = false; editor(c).state.doc.descendants((n) => { if (n.type.name === 'drawing' && isNetSrc(n.attrs.src)) yes = true; return !yes }); return yes }
 const TABLE: Step = {
-  when: (c) => !!c.app.current && !hasTable(c), must: true, done: hasTable,
+  when: (c) => !!c.app.current && !hasTable(c), must: true, done: (c) => hasTable(c) || !!q('.tr-size'),
   at: tool('Insérer un tableau'), text: 'Il n’y a pas de tableau dans cette note. § {▦} pour en ajouter un.',
+}
+const SIZE: Step = {
+  when: (c) => !!c.app.current && !hasTable(c), must: true, done: hasTable,
+  at: '.tr-size>div', text: 'Choisis sa taille sur le petit quadrillage.', show: () => q('.tr-size button.on:nth-child(19)')?.click(),
 }
 const CELL: Step = {
   must: true, done: (c) => editor(c).isActive('table'),
@@ -245,11 +249,11 @@ export const GUIDES: Record<string, Guide> = {
   },
 
   // ---------- Tableaux
-  'couleur-tableau': { name: 'Changer la couleur d’un tableau', after: 'La prochaine fois : une case, puis {🎨}. Pour plusieurs cases, fais-les glisser avant.', note: true, no: inNote, steps: [...EDIT, TABLE, CELL, { at: '.cellpal>button', text: '§ {🎨}, dans la barre «Tableau».' }, { at: '.cellpal .pal.open', text: 'Choisis ta couleur.', show: () => document.querySelectorAll<HTMLElement>('.cellpal .pal.open .pal-sw')[2]?.click() }] },
-  'lignes-colonnes': { name: 'Ajouter une ligne à un tableau', after: '{→＋} ajoute une colonne, de la même façon.', note: true, no: inNote, steps: [...EDIT, TABLE, CELL, { at: tool('Ligne en dessous'), text: '§ {↓＋} : une ligne s’ajoute dessous.' }] },
+  'couleur-tableau': { name: 'Changer la couleur d’un tableau', after: 'La prochaine fois : une case, puis {🎨}. Pour plusieurs cases, fais-les glisser avant.', note: true, no: inNote, steps: [...EDIT, TABLE, SIZE, CELL, { at: '.cellpal>button', text: '§ {🎨}, dans la barre «Tableau».' }, { at: '.cellpal .pal.open', text: 'Choisis ta couleur.', show: () => document.querySelectorAll<HTMLElement>('.cellpal .pal.open .pal-sw')[2]?.click() }] },
+  'lignes-colonnes': { name: 'Ajouter une ligne à un tableau', after: '{→＋} ajoute une colonne, de la même façon.', note: true, no: inNote, steps: [...EDIT, TABLE, SIZE, CELL, { at: tool('Ligne en dessous'), text: '§ {↓＋} : une ligne s’ajoute dessous.' }] },
   fusionner: {
     name: 'Fusionner des cases', after: '{⊟ Scinder} refait deux cases.', note: true, no: (c) => inNote(c) ?? (c.phone ? 'Fusionner demande de glisser sur plusieurs cases : c’est plus simple sur un ordinateur.' : null),
-    steps: [...EDIT, TABLE, {
+    steps: [...EDIT, TABLE, SIZE, {
       must: true, done: (c) => editor(c).can().mergeCells(), at: '#editorHost table', text: 'Fais glisser la souris d’une case à l’autre, pour en choisir plusieurs.',
       show: (c) => { const at: number[] = []; editor(c).state.doc.descendants((n, pos) => { if (n.type.name === 'tableCell') at.push(pos); return true }); if (at.length > 1) editor(c).chain().focus().setCellSelection({ anchorCell: at[0], headCell: at[1] }).run() },
     }, { at: tool('Fusionner les cellules'), text: '§ {⊞ Fusionner}.' }],

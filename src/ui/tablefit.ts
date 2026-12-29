@@ -77,10 +77,13 @@ export function fitTables(root: ParentNode, only?: Set<HTMLTableElement>) {
     for (let i = 1; i <= MAX_COLS; i++) table.style.removeProperty('--cut-' + i)
   }
   // 2. lectures : largeurs, colonnes, mots les plus longs (la mise en page n'est refaite qu'une fois)
+  const seen: { table: HTMLTableElement; fits: boolean; pin: boolean }[] = []
   const plans: { table: HTMLTableElement; mins: number[]; cut: boolean[] }[] = []
   for (const table of tables) {
     const box = table.parentElement as HTMLElement
     const widths = columnWidths(table)
+    // nouveau tableau : il tient, ses titres restent en haut de l'écran quand on descend ; il défile, sa première colonne reste
+    if (table.classList.contains('tr2')) { const over = table.offsetWidth > box.clientWidth + 2; seen.push({ table, fits: !over, pin: over && !!widths && widths[0] < box.clientWidth / 2 }) }
     // cellules fusionnées : on ne sait pas quelle colonne couper sans risque, le tableau défile au besoin
     if (!widths) continue
     const n = Math.min(widths.length, MAX_COLS)
@@ -97,6 +100,7 @@ export function fitTables(root: ParentNode, only?: Set<HTMLTableElement>) {
     const comfort = phone ? COMFORT_PHONE : COMFORT
     plans.push({ table, mins: floors.map((f, i) => Math.max(f, Math.min(naturals[i], comfort))), cut: floors.map(() => false) })
   }
+  for (const { table, fits, pin } of seen) { table.parentElement!.classList.toggle('fits', fits); table.classList.toggle('pin', pin) }
   // 3. écritures : chaque colonne garde au moins sa largeur minimale (--cut-N) ; les colonnes coupées
   // (cut-N) passent à la ligne n'importe où, sans descendre sous ce minimum
   for (const { table, mins, cut } of plans) {

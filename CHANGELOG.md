@@ -2,6 +2,26 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## Non publié
+
+### En bref
+
+- **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État », « Fait » ou « Adresse IP » en haut d'une colonne : totaux, vraies dates, pastilles, cases à cocher et icônes arrivent tout seuls. Le texte de ta note ne change pas, et une colonne mal devinée revient en texte d'un clic.
+- **Trier, filtrer, déplacer** : une petite flèche sur chaque titre, une poignée sur chaque ligne et chaque colonne.
+- **Continuer une suite** en tirant le coin d'une case : adresses, noms, ports, VLAN et dates suivent.
+- **Colle depuis Excel ou une console** : le texte devient un vrai tableau, avec les couleurs de ses cases.
+- **Entrée passe à la case du dessous**, Maj+Entrée va à la ligne dans la case.
+- **Tes anciens tableaux ne changent pas** : tu choisis pour chacun, avec ⋯ dans la barre du tableau.
+
+### Détails
+
+- Tirer un trait entre deux colonnes ne bouge plus les autres, et la dernière colonne se règle aussi.
+- ▦ propose la taille du tableau.
+- Une case colorée copiée puis collée ne surligne plus son texte.
+- Dans un long tableau qui tient en largeur, les titres restent en haut de l'écran ; ils reviennent aussi en haut de chaque page du PDF. Dans un tableau plus large que l'écran, c'est la première colonne qui reste visible.
+- Les lignes cachées par un filtre ne partent ni au PDF ni dans une page partagée.
+- Une note faite avec ces tableaux s'ouvre et s'enregistre sur un appareil resté en 0.3.21 sans rien perdre.
+
 ## 0.3.21
 
 ### En bref

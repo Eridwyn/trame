@@ -7,6 +7,7 @@ import { cleanElement, RAW_FORBID } from '../sanitize'
 import { generateHTML, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
 import { exportSommaire } from '../editor/sommaire'
+import { dressTables } from '../editor/table/export'
 import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
 import type { Note } from '../model'
@@ -107,6 +108,7 @@ export function noteBodyNode(doc: JSONContent, shared: Set<string>, id = ''): HT
   }
   for (const t of box.querySelectorAll('table')) { const w = box.ownerDocument.createElement('div'); w.className = 'tableWrapper'; t.replaceWith(w); w.append(t) }
   sanitize(box)
+  dressTables(box) // après le nettoyage : n'ajoute que des classes et du texte
   inks.forEach((img, i) => { if (nets[i] && box.contains(img)) dressNet(img, nets[i]!) })
   // audit 0.3.8 : chez le lecteur, la case d'une tâche montre l'état mais ne se coche pas (elle n'aurait aucun effet)
   for (const c of box.querySelectorAll<HTMLInputElement>('li[data-checked] input[type="checkbox"]')) c.setAttribute('disabled', '')

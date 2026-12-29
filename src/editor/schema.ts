@@ -21,6 +21,8 @@ import { codeColors, codeBlockView } from './code'
 import { FoldAttrs, FoldBlock } from './fold'
 import { InsertBelowMedia, KeepMedia } from './keep-media'
 import { Sommaire } from './sommaire'
+import { crossesHidden, deleteSeenRows, FILTERED } from './table/edit'
+import { zoneOf } from './table/model'
 import { ctx } from './context'
 import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView, ytUrl } from './views'
 
@@ -290,7 +292,8 @@ export const Kbd = Mark.create({
 const cellAttrs = {
   background: {
     default: null as string | null,
-    parseHTML: (el: HTMLElement) => el.style.backgroundColor || null,
+    // data-bg : tableau collé (paste.ts). En style, la couleur surlignerait aussi le texte de la case
+    parseHTML: (el: HTMLElement) => el.style.backgroundColor || el.dataset.bg || null,
     // le ton (case claire ou foncée) donne la couleur du texte, lisible quel que soit le thème
     renderHTML: (a: Record<string, unknown>) => { const st = css('background-color', a.background); return st ? { style: st, 'data-ton': cellTone(String(a.background)) } : {} },
   },
@@ -313,6 +316,24 @@ const TrameTable = Table.extend({
       cls: { default: null, parseHTML: (el) => el.getAttribute('class') || null, renderHTML: (a) => (a.cls ? { class: a.cls } : {}) },
       // 0.3.10 : tableau centré dans la page (largeur ajustée au contenu), gardé dans le PDF et le partage
       align: { default: null, parseHTML: (el) => (el.getAttribute('data-align') === 'center' ? 'center' : null), renderHTML: (a) => (a.align === 'center' ? { 'data-align': 'center' } : {}) },
+    }
+  },
+  // un filtre cache des lignes : on ne retire que celles qui se voient, et on ne fusionne pas par-dessus
+  addCommands() {
+    const base = this.parent?.() ?? {}
+    return {
+      ...base,
+      deleteRow: () => (p) => {
+        const z = zoneOf(p.state)
+        if (!z || !crossesHidden(z)) return base.deleteRow!()(p)
+        if (p.dispatch) deleteSeenRows(p.tr, z)
+        return true
+      },
+      mergeCells: () => (p) => {
+        if (!crossesHidden(zoneOf(p.state))) return base.mergeCells!()(p)
+        if (p.dispatch) ctx.toast(FILTERED)
+        return false
+      },
     }
   },
 })
@@ -430,7 +451,7 @@ export function schemaExtensions(): AnyExtension[] {
     Kbd,
     TrameTaskList,
     TrameTaskItem,
-    TrameTable.configure({ resizable: true, lastColumnResizable: false, allowTableNodeSelection: true }),
+    TrameTable.configure({ resizable: true, lastColumnResizable: true, allowTableNodeSelection: true }),
     TableRow,
     TrameHeader,
     TrameCell,

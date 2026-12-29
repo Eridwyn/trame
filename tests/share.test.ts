@@ -81,6 +81,8 @@ describe('page web autonome', () => {
     for (const k of ['info', 'warn', 'ok']) expect(css).toContain(`.callout.${k}{background:var(--${k});border-color:var(--${k}-b)}`)
     expect(css).toMatch(/\.callout\{[^}]*border-left:4px solid/)
     expect(css).toContain('@media screen and (prefers-color-scheme:dark)') // le papier reste clair
+    // le lecteur d'un lien jette une feuille de style qui contient l'un de ceux-là : la page arriverait sans aucune mise en forme
+    expect(css.match(/url\s*\(.{0,40}|image-set|@import|\\|expression|<\//gi)).toBeNull()
   })
 })
 

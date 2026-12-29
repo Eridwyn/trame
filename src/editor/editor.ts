@@ -8,6 +8,7 @@ import { FindHighlight } from './find'
 import { TocFlash } from './toc'
 import { FoldView } from './fold'
 import { FreshCaret } from './caret'
+import { TrameTables } from './table/extension'
 import { MarkdownExtras } from './markdown'
 import * as assets from '../store/assets'
 import { ctx } from './context'
@@ -23,6 +24,7 @@ export function createEditor(el: HTMLElement, onChange: () => void): Editor {
     extensions: [
       ...schemaExtensions(),
       Placeholder.configure({ placeholder: 'Commence à écrire… « # » titre, « - » liste, « [] » tâche, « ``` » code, « [[ » lien vers une note, F1 pour tous les raccourcis' }),
+      TrameTables, // avant NoteLinkSuggest : Entrée choisit d'abord la note proposée
       NoteLinkSuggest,
       FindHighlight,
       MarkdownExtras,
