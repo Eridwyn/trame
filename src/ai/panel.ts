@@ -160,6 +160,8 @@ async function runNote(ia: Shared, act: (typeof ACTIONS)[number], ui: NoteUi) {
   const full = snap.toJSON().content as JSONContent[]
   const slimAll = slimNodes(full, objs)
   let html = toHtml(slimAll), cut = false
+  // les retirer ferait croire à l'IA qu'elles n'existent plus : on prévient
+  if (/"cls":"[^"]*\bcache\./.test(JSON.stringify(full.filter((n) => n.type !== 'paragraph')))) toast('Les lignes cachées par un filtre sont envoyées à l’IA aussi.', 6000)
   if (html.length > NOTE_MAX) { html = html.slice(0, NOTE_MAX); cut = true }
   const title = app.current.title || '(sans titre)'
   let p = `Note : « ${title} »\n\nDemande : ${act.prompt || extra.value.trim()}`

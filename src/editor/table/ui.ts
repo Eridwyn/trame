@@ -10,9 +10,9 @@ import { h } from '../../ui/dom'
 import type { Dress } from './dress'
 import { followPointer } from './drag'
 import { footDom } from './foot'
-import { apply, canPick, choose, fill, insertLine, lineMenu, pickMenu, roleOf, showAll, titleMenu, totalMenu, under } from './menus'
+import { apply, canPick, choose, fill, fresh, insertLine, lineMenu, pickMenu, roleOf, showAll, titleMenu, totalMenu, under } from './menus'
 import { moveBlock, pick, planFill, hiddenOf } from './edit'
-import { cellAround, currentCell, gridFrom, isOwn, zoneOf, type CellSpot, type Spot } from './model'
+import { cellAround, currentCell, gridFrom, isOwn, zoneOf, type CellSpot, type Spot, type Zone } from './model'
 
 const DOTS = '<svg viewBox="0 0 12 16" aria-hidden="true"><path d="M3 3h2v2H3zM7 3h2v2H7zM3 7h2v2H3zM7 7h2v2H7zM3 11h2v2H3zM7 11h2v2H7z"/></svg>'
 const PLUS = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3h2v4h4v2H9v4H7V9H3V7h4z"/></svg>'
@@ -78,7 +78,7 @@ function wireCorner(k: Corner) {
     if (!grow) for (const t of tools) t.hidden = true
     follow(e, (x, y) => {
       const [r, c] = at(x, y - (grow ? 8 : 0))
-      if (grow) { const now = zoneOf(view.state); if (now && (now.r1 !== r || now.c1 !== c) && r >= z.r0 && c >= z.c0) { view.dispatch(pick(view.state.tr, z.pos, z.r0, z.c0, r, c)); const d = domCell(table, z, r, c)?.getBoundingClientRect(); if (d) { corner.style.left = `${d.right - 12}px`; corner.style.top = `${d.bottom - 12}px` } } return }
+      if (grow) { const now = zoneOf(view.state); if (now?.table === z.table && (now.r1 !== r || now.c1 !== c) && r >= z.r0 && c >= z.c0) { view.dispatch(pick(view.state.tr, z.pos, z.r0, z.c0, r, c)); const d = domCell(table, z, r, c)?.getBoundingClientRect(); if (d) { corner.style.left = `${d.right - 12}px`; corner.style.top = `${d.bottom - 12}px` } } return }
       document.body.classList.add('tr-dragging')
       const dr = Math.max(r - z.r1, z.r0 - r, 0), dc = Math.max(c - z.c1, z.c0 - c, 0)
       to = !dr && !dc ? null : dr >= dc ? [r, z.c1] : [z.r1, c]
@@ -89,7 +89,7 @@ function wireCorner(k: Corner) {
       const f = planFill(z, to[0], to[1]), last = f.cells.find((k) => k.row === to![0] && k.col === to![1])
       tag.textContent = last ? last.text || 'Réseau plein' : ''
       if (tag.textContent) putTag(tag, x + 14, y + 12); else tag.hidden = true
-    }, (done) => { if (done && to) fill(editor, z, to[0], to[1]) })
+    }, (done) => { if (done && to && fresh(editor, z)) fill(editor, z, to[0], to[1]) })
   })
   corner.addEventListener('dblclick', () => { const z = zoneOf(view.state); if (z && z.r1 < gridFrom(z.table).height - 1) fill(editor, z, gridFrom(z.table).height - 1, z.c1) })
 }
@@ -130,10 +130,11 @@ export function tableTools(editor: Editor, view: EditorView) {
       if (inside(right, t.top) && right + 4 < area.right - 14 && !(touch && p.spot.col < g.width - 1)) put(addCol, right + 2, t.top, touch ? 24 : 14, bottom - t.top)
       const h1 = touch ? 34 : 24, x = Math.min(c.right, right)
       if (g.header && p.spot.row === 0 && inside(x, c.top)) put(title, x - h1 - 3, c.top + (Math.min(c.height, 40) - h1) / 2, h1, h1)
-      else if (canPick(roleOf(p.spot, p.spot.col)) && inside(x, c.top)) put(values, x - h1 - 3, c.top + (Math.min(c.height, 40) - h1) / 2, h1, h1)
+      else if (canPick(roleOf(p.spot, p.spot.col)) && g.cells[p.spot.row][p.spot.col]?.plain && inside(x, c.top)) put(values, x - h1 - 3, c.top + (Math.min(c.height, 40) - h1) / 2, h1, h1)
     }
     const z = view.hasFocus() || view.state.selection instanceof CellSelection ? zoneOf(view.state) : null
-    if (z && isOwn(z.table)) {
+    // au doigt, le rond du coin couvrirait la flèche d'un titre : on ne continue pas une suite depuis les titres
+    if (z && isOwn(z.table) && !(touch && z.r1 === 0 && gridFrom(z.table).header)) {
       const box = view.nodeDOM(z.pos), table = box instanceof HTMLElement ? box.querySelector('table') : null, end = table && domCell(table, z, z.r1, z.c1)
       if (table && end) { const e = end.getBoundingClientRect(), w = table.parentElement!.getBoundingClientRect(), s = touch ? 22 : 11; if (e.width && inside(e.right, e.bottom) && e.right <= w.right + 4 && e.right > w.left) put(corner, e.right - s / 2 - 1, e.bottom - s / 2 - 1, s, s) }
     }
@@ -158,7 +159,8 @@ export function tableTools(editor: Editor, view: EditorView) {
 
   const follow: Follow = (e, move, end) => {
     dragging = true
-    followPointer(e, scroller(), hover && view.dom.contains(hover) ? hover.closest('.tableWrapper') : null, move, (done) => {
+    const from = touch ? current()?.cell : hover
+    followPointer(e, scroller(), from && view.dom.contains(from) ? from.closest('.tableWrapper') : null, move, (done) => {
       document.body.classList.remove('tr-dragging')
       line.hidden = zone.hidden = tag.hidden = true
       dragging = false
@@ -167,6 +169,7 @@ export function tableTools(editor: Editor, view: EditorView) {
   }
 
   function grab(e: PointerEvent, row: boolean) {
+    openAt = null
     if (e.button) return
     e.preventDefault()
     const p = touch ? current() : placeOf(hover)
@@ -199,11 +202,14 @@ export function tableTools(editor: Editor, view: EditorView) {
         put(line, Math.max(w.left, Math.min(edge, w.right)) - 2, t.top, 4, t.height)
       }
     }, (done) => {
-      if (!on) { if (done) lineMenu(editor, z, row, under(grip)); return }
-      if (done && to !== null && (to < a || to > b + 1)) apply(editor, moveBlock(view.state.tr, z, row, a, b, to))
+      if (!on) { if (done) openAt = { z, row }; return }
+      if (done && fresh(editor, z) && to !== null && (to < a || to > b + 1)) apply(editor, moveBlock(view.state.tr, z, row, a, b, to))
       view.focus()
     })
   }
+  // le menu s'ouvre au « click », jamais avant : ouvert sous le doigt, il recevrait ce même click et lancerait une action
+  let openAt: { z: Zone; row: boolean } | null = null
+  for (const grip of [rowGrip, colGrip]) grip.addEventListener('click', () => { const o = openAt; openAt = null; if (o && fresh(editor, o.z)) lineMenu(editor, o.z, o.row, under(grip)) })
   rowGrip.addEventListener('pointerdown', (e) => grab(e, true))
   colGrip.addEventListener('pointerdown', (e) => grab(e, false))
   const tap = (b: HTMLElement, run: (p: Place) => void) => b.addEventListener('click', () => { const p = touch ? current() : placeOf(hover); if (p) run(p) })

@@ -21,6 +21,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Dans un long tableau qui tient en largeur, les titres restent en haut de l'écran ; ils reviennent aussi en haut de chaque page du PDF. Dans un tableau plus large que l'écran, c'est la première colonne qui reste visible.
 - Les lignes cachées par un filtre ne partent ni au PDF ni dans une page partagée.
 - Une note faite avec ces tableaux s'ouvre et s'enregistre sur un appareil resté en 0.3.21 sans rien perdre.
+- Guides de l'aide : celui des modèles de notes ne revient plus parfois à la première étape au moment de choisir le modèle.
 
 ## 0.3.21
 

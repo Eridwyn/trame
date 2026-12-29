@@ -8,6 +8,7 @@ import { generateHTML, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
 import { exportSommaire } from '../editor/sommaire'
 import { dressTables } from '../editor/table/export'
+import { visibleDoc } from '../editor/table/visible'
 import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
 import type { Note } from '../model'
@@ -75,7 +76,8 @@ export function noteBody(doc: JSONContent, shared: Set<string>, id = ''): string
  * Contenu d'une note en NŒUDS nettoyés (document inerte) : l'aperçu de l'explorateur les importe tels quels,
  * sans réanalyser une chaîne nettoyée (mXSS).
  */
-export function noteBodyNode(doc: JSONContent, shared: Set<string>, id = ''): HTMLElement {
+export function noteBodyNode(whole: JSONContent, shared: Set<string>, id = ''): HTMLElement {
+  const doc = visibleDoc(whole)
   const html = generateHTML(doc, schemaExtensions())
   const box = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html').body.firstElementChild as HTMLElement
   // schémas : leurs fiches (attribut `net`, posé par shareNets) vont à l'image du même rang

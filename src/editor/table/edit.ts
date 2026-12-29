@@ -2,12 +2,12 @@
  * Gestes sur un tableau : déplacer, trier, remplir, régler. Chaque fonction rend UNE transaction (un seul Ctrl+Z),
  * ou null si le geste couperait une case fusionnée.
  */
-import type { Transaction } from '@tiptap/pm/state'
+import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { CellSelection, TableMap } from '@tiptap/pm/tables'
 import { hiddenRows, rolesOf, titlesOf } from './dress'
 import { cellPos, gridFrom, type Spot, type Zone } from './model'
-import { columnKeys, readOptions, writeOptions, type TableOptions } from './options'
+import { columnKeys, followKeys, readOptions, writeOptions, type TableOptions } from './options'
 import { compare, series } from './values'
 
 export const optionsOf = (table: PMNode) => readOptions(table.attrs.cls)
@@ -36,6 +36,13 @@ function reorder(table: PMNode, order: number[], rows: boolean): PMNode | null {
     return table.child(r).copy(Fragment.from(list))
   })))
 }
+/** `table` avec les réglages de `from`, chacun sur sa colonne : `to(i)` = place de l'ancienne colonne i */
+export function keepKeys(from: PMNode, table: PMNode, to: (i: number) => number | null): PMNode {
+  const o = optionsOf(from)
+  if (!o.roles.size && !o.hidden.size) return table
+  const keys = columnKeys(titlesOf(gridFrom(table)))
+  return followKeys(o, columnKeys(titlesOf(gridFrom(from))), (i) => { const n = to(i); return n === null ? null : (keys[n] ?? null) }) ? table.type.create({ ...table.attrs, cls: writeOptions(o) }, table.content, table.marks) : table
+}
 const put = (tr: Transaction, s: Spot, table: PMNode) => tr.replaceWith(s.pos, s.pos + s.table.nodeSize, table)
 /** choisit des cases d'un tableau déjà dans la transaction */
 export function pick(tr: Transaction, pos: number, r0: number, c0: number, r1 = r0, c1 = c0): Transaction {
@@ -54,7 +61,7 @@ export function moveBlock(tr: Transaction, s: Spot, rows: boolean, a: number, b:
   const all = Array.from({ length: n }, (_, i) => i), out = (i: number) => i < a || i > b
   const order = [...all.slice(0, to).filter(out), ...all.slice(a, b + 1), ...all.slice(to).filter(out)], table = reorder(s.table, order, rows)
   if (!table) return null
-  put(tr, s, table)
+  put(tr, s, rows ? table : keepKeys(s.table, table, (i) => order.indexOf(i)))
   const at = order.indexOf(a)
   return rows ? pick(tr, s.pos, at, 0, at + b - a, g.width - 1) : pick(tr, s.pos, 0, at, g.height - 1, at + b - a)
 }
@@ -74,7 +81,10 @@ export function writeCell(tr: Transaction, at: number, text: string): Transactio
   if (!cell) return tr
   const p = cell.firstChild, attrs = p?.type === paragraph ? p.attrs : null, marks = p?.firstChild?.isText ? p.firstChild.marks : []
   const lines = text.split('\n').map((t) => paragraph.create(attrs, t ? tr.doc.type.schema.text(t, marks) : null))
-  return tr.replaceWith(at + 1, at + 1 + cell.content.size, lines)
+  // le curseur était dans la case : il y reste, à la fin (sinon il sauterait dans la case d'à côté)
+  const { selection } = tr, inside = selection instanceof TextSelection && selection.from > at && selection.to < at + cell.nodeSize
+  tr.replaceWith(at + 1, at + 1 + cell.content.size, lines)
+  return inside ? tr.setSelection(TextSelection.near(tr.doc.resolve(at + tr.doc.nodeAt(at)!.nodeSize - 1), -1)) : tr
 }
 
 export interface Fill { cells: { row: number; col: number; text: string; from: [number, number] | null }[]; /** la suite sort du réseau */ full: boolean; smart: boolean }
@@ -92,8 +102,9 @@ export function planFill(z: Zone, row: number, col: number, copy = false): Fill 
       // place couverte par une case fusionnée : rien à y écrire
       if (!cell || cell.row !== r || (c > 0 && g.cells[r][c - 1] === cell)) return
       const text = copy || s.same ? texts[i % texts.length] : s.at(i, back && texts.length === 1)
-      if (text === null) out.full = true
-      out.cells.push({ row: r, col: c, text: text ?? '', from: copy || s.same ? list[i % list.length] : null })
+      // plus de valeur possible : la case garde ce qu'elle contient
+      if (text === null) { out.full = true; return }
+      out.cells.push({ row: r, col: c, text, from: copy || s.same ? list[i % list.length] : null })
     })
   }
   const down = row - z.r1, up = z.r0 - row, right = col - z.c1, left = z.c0 - col, far = Math.max(down, up, right, left)
@@ -132,14 +143,16 @@ export function duplicateRows(tr: Transaction, s: Spot, a: number, b: number): T
 
 /** vide ou retire seulement les lignes qui se VOIENT : ce qu'un filtre cache n'est jamais touché sans qu'on le sache */
 export function clearSeen(tr: Transaction, z: Zone): Transaction {
-  const off = hiddenOf(z.table), done = new Set<number>()
-  for (let r = z.r1; r >= z.r0; r--) if (!off[r]) for (let c = z.c1; c >= z.c0; c--) { const at = cellPos(z, r, c); if (!done.has(at)) { done.add(at); writeCell(tr, at, '') } }
+  const off = hiddenOf(z.table), all = new Set<number>()
+  for (let r = z.r0; r <= z.r1; r++) if (!off[r]) for (let c = z.c0; c <= z.c1; c++) all.add(cellPos(z, r, c))
+  // de la dernière à la première : une case fusionnée vidée trop tôt décalerait les suivantes
+  for (const at of [...all].sort((a, b) => b - a)) writeCell(tr, at, '')
   return tr
 }
 export function deleteSeenRows(tr: Transaction, z: Zone): Transaction {
   const off = hiddenOf(z.table), kept: PMNode[] = []
   z.table.forEach((row, _o, r) => { if (r < z.r0 || r > z.r1 || off[r]) kept.push(row) })
-  return kept.length ? put(tr, z, z.table.copy(Fragment.from(kept))) : tr.delete(z.pos, z.pos + z.table.nodeSize)
+  return kept.length ? put(tr, z, keepKeys(z.table, z.table.copy(Fragment.from(kept)), (i) => i)) : tr.delete(z.pos, z.pos + z.table.nodeSize)
 }
 export const FILTERED = 'Un filtre cache des lignes de ce tableau. Choisis « Tout afficher », puis recommence.'
 export function crossesHidden(z: Zone | null): boolean {

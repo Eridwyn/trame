@@ -318,7 +318,7 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .editor table.tr2 th[data-ton]{color:var(--text)}
 .editor .tr2 :is(.tr-prix,.tr-qte){text-align:right;font-variant-numeric:tabular-nums}
 .editor .tr2 :is(.tr-prix,.tr-date,.tr-qui,.tr-nom,.tr-ip,.tr-port){white-space:nowrap}
-.editor .tr2 .tr-raw{display:none}
+.editor .tr2 .tr-src{display:none}
 .editor .tr2 .tr-t[data-alt]::after{content:attr(data-alt)}
 .editor .tr2 .tr-soft{color:var(--muted)}
 .editor .tr2 .tr-late{color:var(--tr-ko);font-weight:600}
@@ -349,10 +349,14 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .editor .tr2 .tr-box::before{content:"";display:inline-block;box-sizing:border-box;width:22px;height:22px;border:2px solid var(--muted);border-radius:7px;vertical-align:middle;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .editor .tr2 .tr-box[data-on="1"]::before{border-color:#1c7a45;background:#1c7a45}
 .editor .tr2 .tr-box[data-on="1"]::after{content:"";display:inline-block;box-sizing:border-box;width:13px;height:8px;margin:0 5px 0 -18px;border:solid #fff;border-width:0 0 2.5px 2.5px;vertical-align:middle;transform:translateY(-1.5px) rotate(-45deg);pointer-events:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+/* case colorée : la pastille prend la couleur de texte de la case, la seule qui se lise sur ce fond */
+.editor .tr2 [data-ton] .tr-chip{color:inherit;background:color-mix(in srgb,currentColor 14%,transparent)}
+.editor .tr2 [data-ton] :is(.tr-late,.tr-now){color:inherit;text-decoration:underline}
 /* icônes et coches dessinées sans url() : le lecteur d'un lien partagé refuse toute une feuille de style qui en contient (cleanPage) */
 /* sous le tableau : ce qui est fait, le total, les lignes que le filtre cache */
-.editor .tr-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:2px 16px;margin:0 0 12px;padding:2px 4px 0;font-size:.93em;color:var(--muted);user-select:none}
+.editor .tr-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:2px 16px;margin:0 0 12px;padding:2px 12px 0;font-size:.93em;color:var(--muted);user-select:none}
 .editor .tr-foot :is(.tr-sum,.tr-seen,.tr-all,.tr-done){display:inline-flex;align-items:center;gap:8px;min-height:30px;border:0;background:none;font:inherit;color:inherit;padding:0}
+.editor .tableWrapper:has(>table[data-align="center"])+.tr-foot{justify-content:center}
 .editor .tr-foot .tr-sum{font-weight:600;color:var(--text)}
 .editor .tr-foot b{display:block;width:64px;height:6px;border-radius:9px;background:var(--border);overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .editor .tr-foot i{display:block;height:100%;background:#2fb36b;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -363,14 +367,17 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .ProseMirror .tr2.pin>tbody>tr>:first-child:not([rowspan]:not([rowspan="1"])){position:sticky;left:0;z-index:1;box-shadow:1px 0 var(--border)}
 .ProseMirror .tr2.pin>tbody>tr>td:first-child{background-color:var(--panel)}
 /* pendant qu'on écrit : la case où est le curseur montre le texte tel qu'il est écrit */
-.ProseMirror .tr2 .tr-here .tr-raw{display:inline}
+.ProseMirror .tr2 .tr-here .tr-src{display:inline}
 .ProseMirror .tr2 .tr-here .tr-t[data-alt]::after{content:none}
-.ProseMirror .tr2 .tr-here .tr-box .tr-raw{font-size:1px;color:transparent}
+.ProseMirror .tr2 .tr-here .tr-box .tr-src{font-size:1px;color:transparent}
 .ProseMirror .tr2 .tr-off.tr-here-row{display:table-row}
 .ProseMirror[contenteditable="true"] .tr2 .tr-box::before{cursor:pointer}
 .ProseMirror[contenteditable="true"] .tr2 .tr-box:hover::before{border-color:#1c7a45}
 .ProseMirror .tr2>tbody>tr:hover>td:not([data-ton]){background:color-mix(in srgb,var(--hover) 40%,var(--panel))}
-.ProseMirror .tr2 .tr-here{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.ProseMirror .tr2>tbody>tr>.tr-here.tr-here{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.ProseMirror .tr2.pin>tbody>tr>.tr-here:first-child{box-shadow:inset 0 0 0 1.5px var(--accent),1px 0 var(--border)!important}
+.ProseMirror[contenteditable="false"] .tr-foot .tr-all{display:none}
+.ProseMirror[contenteditable="false"] .tr-foot button{pointer-events:none}
 .ProseMirror .tr-foot button{cursor:pointer;border-radius:7px;padding:0 8px;margin:0 -8px}
 .ProseMirror .tr-foot button:hover{background:var(--hover);color:var(--text)}
 .ProseMirror .tr-foot .tr-all{color:var(--accent);font-weight:600}

@@ -3,16 +3,21 @@ import type { EditorView } from '@tiptap/pm/view'
 import { tableAround } from './model'
 
 /** règles `.classe{…}` écrites avec le tableau (Excel y met la couleur, le gras et l'alignement des cases) */
-function classRules(d: Document): Map<string, string> {
+function classRules(css: string): Map<string, string> {
   const m = new Map<string, string>()
-  for (const s of d.querySelectorAll('style')) for (const r of (s.textContent ?? '').matchAll(/\.([\w-]+)\s*\{([^}]*)\}/g)) m.set(r[1], (m.get(r[1]) ?? '') + ';' + r[2])
+  for (const r of css.matchAll(/\.([\w-]{1,60})\s{0,9}\{([^{}]{0,2000})\}/g)) m.set(r[1], ((m.get(r[1]) ?? '') + ';' + r[2]).slice(-4000))
   return m
+}
+/** met de côté les feuilles de style AVANT toute analyse : une feuille piégée ferait tomber l'onglet */
+function takeStyles(html: string): [string, string] {
+  let css = ''
+  return [html.replace(/<style\b[\s\S]*?(?:<\/style\s*>|$)/gi, (s) => { if (css.length < 2e5) css += s.slice(0, 2e5); return '' }), css]
 }
 const BLOCK = 'p,div,ul,ol,h1,h2,h3,h4,h5,h6,pre,blockquote,table,figure'
 
 export function modernPaste(html: string, view: EditorView): string {
   if (!/<t[dh][\s>]/i.test(html)) return html
-  const d = new DOMParser().parseFromString(html, 'text/html'), ours = !!d.querySelector('[data-pm-slice]'), rules = classRules(d)
+  const [bare, css] = takeStyles(html), d = new DOMParser().parseFromString(bare, 'text/html'), ours = !!d.querySelector('[data-pm-slice]'), rules = classRules(css)
   for (const c of d.querySelectorAll<HTMLElement>('td,th')) {
     if (!ours) {
       const own = [...c.classList].map((k) => rules.get(k) ?? '').join(';')
@@ -36,7 +41,9 @@ export function modernPaste(html: string, view: EditorView): string {
   if (!ours) for (const t of d.querySelectorAll('table')) {
     t.className = 'tr2'
     t.removeAttribute('style')
-    for (const x of t.querySelectorAll('colgroup,caption')) x.remove()
+    for (const x of t.querySelectorAll('colgroup')) x.remove()
+    // légende : un paragraphe juste avant le tableau
+    for (const x of t.querySelectorAll('caption')) { if (x.textContent!.trim()) { const p = d.createElement('p'); p.append(...x.childNodes); t.before(p) } x.remove() }
     const first = t.rows[0], cells = first ? [...first.cells] : []
     // première ligne de titres : seulement pour un nouveau tableau (collé dans un autre, ce sont des lignes comme les autres)
     const titles = t.rows.length > 1 && cells.length > 1 && cells.every((c) => c.textContent!.trim() && !/^[\d\s.,€%/:-]+$/.test(c.textContent!.trim()))

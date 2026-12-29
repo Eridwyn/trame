@@ -317,7 +317,7 @@ function tableItems(editor: Editor): Item[] {
     '|',
     { only: 'old', label: '🗑 Tableau', title: 'Supprimer tout le tableau', run: (e) => c(e).deleteTable().run(), cls: 'warn' },
     // au téléphone, le clavier n'a pas Maj+Entrée
-    { only: 'new', label: '↵', title: 'Aller à la ligne dans la case (Maj+Entrée)', run: (e) => c(e).splitBlock().run(), cls: 'touch-only' },
+    { label: '↵', title: 'Aller à la ligne dans la case (Maj+Entrée)', run: (e) => c(e).splitBlock().run(), cls: 'touch-only' },
     { label: '⋯', title: 'Tout ce que ce tableau sait faire', run: (e, b) => tableMenu(e, b) },
   ]
 }

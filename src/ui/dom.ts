@@ -25,7 +25,7 @@ const typing = (el: Element | null) => !!el && (el.matches('input,textarea,selec
  * `anywhere` : Ctrl+Z l'annule même depuis la note ouverte, tant que rien n'y a été tapé depuis le message
  * (ex. un rangement : le focus revient dans l'éditeur, où Ctrl+Z n'aurait rien à défaire de toute façon).
  */
-export function toast(msg: string, ms = 3500, action?: { label: string; run: () => void; anywhere?: boolean }) {
+export function toast(msg: string, ms = 3500, action?: { label: string; run: () => void; anywhere?: boolean; /** false : le bouton ne s'appliquerait plus à ce qu'on voit */ valid?: () => boolean; /** false : Ctrl+Z ne fait pas la même chose que ce bouton */ keys?: boolean }) {
   let t = $('#toast')
   if (!t) { t = h('div', { id: 'toast', role: 'status' }); document.body.append(t) }
   t.textContent = msg
@@ -36,14 +36,16 @@ export function toast(msg: string, ms = 3500, action?: { label: string; run: () 
   unhook()
   const hide = () => { t.classList.remove('on'); unhook() }
   if (action) {
-    const b = h('button', { type: 'button', class: 'toast-act', textContent: action.label + ' (Ctrl+Z)' })
-    b.setAttribute('aria-keyshortcuts', 'Control+Z')
-    b.onclick = () => { hide(); action.run() }
+    const b = h('button', { type: 'button', class: 'toast-act', textContent: action.label + (action.keys === false ? '' : ' (Ctrl+Z)') })
+    if (action.keys !== false) b.setAttribute('aria-keyshortcuts', 'Control+Z')
+    b.onclick = () => { hide(); if (action.valid?.() === false) toast('Tu as continué à écrire : utilise Ctrl+Z pour revenir en arrière.'); else action.run() }
     t.append(' ', b)
+    // devenu sans objet : le bouton s'en va tout seul
+    if (action.valid) { const gone = setInterval(() => { if (!b.isConnected) clearInterval(gone); else if (!action.valid!()) { clearInterval(gone); hide() } }, 200) }
     let typed = false
     if (action.anywhere) { toastInput = () => { typed = true }; document.addEventListener('input', toastInput, true) }
     toastKey = (e) => {
-      if (!ctrlKey(e, 'z')) return
+      if (!ctrlKey(e, 'z') || action.keys === false) return
       if ((typing(document.activeElement) && (!action.anywhere || typed)) || modals.length) return
       e.preventDefault(); e.stopPropagation(); b.click()
     }

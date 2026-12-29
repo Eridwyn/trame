@@ -115,7 +115,7 @@ function medias(root) {
   // habit du nouveau tableau : ce que chaque case MONTRE (texte remplacé, pastille, case, icône, initiales), et la ligne du dessous
   const seen = (e) => {
     const before = getComputedStyle(e, '::before'), after = getComputedStyle(e, '::after').content, s = getComputedStyle(e), raw = [...e.childNodes].map((x) => (x.nodeType === 3 || getComputedStyle(x).display !== 'none' ? x.textContent : '')).join('')
-    return [after === 'none' || after === 'normal' ? raw : after, s.color, s.backgroundColor, s.borderRadius, before.content === 'none' ? '' : [before.content, before.width, before.backgroundColor, before.borderColor, before.maskImage.length, before.backgroundImage.length].join(' ')].join(' · ')
+    return [after === 'none' || after === 'normal' ? raw : after.replace(/^"|"$/g, ''), s.color, s.backgroundColor, s.borderRadius, before.content === 'none' ? '' : [before.content, before.width, before.backgroundColor, before.borderColor, before.maskImage.length, before.backgroundImage.length].join(' ')].join(' · ')
   }
   const cells = [...base.querySelectorAll('table.tr2 td, table.tr2 th')].filter((e) => e.getClientRects().length)
   cells.forEach((e, i) => { out[`case ${i + 1} du nouveau tableau`] = { montre: seen(e.querySelector('p')), alignée: getComputedStyle(e).textAlign.replace('start', 'left') } })

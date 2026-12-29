@@ -13,32 +13,49 @@ export const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀
 export function num(x: string): number | null {
   const t = x.trim()
   // « 1.150 » ou « 1.150,50 » : le point sépare les milliers
-  const k = /^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?(?![\d.])/.exec(t)
+  const k = /^-?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?(?![\d.])/.exec(t)
   if (k) return +k[0].replace(/\./g, '').replace(',', '.')
   const m = /^-?\d[\d\s\u202f\u00a0]*(?:[.,]\d+)?/.exec(t)
   return m ? +m[0].replace(/[\s\u202f\u00a0]/g, '').replace(',', '.') : null
 }
-const number = (n: number, cents: boolean) => n.toLocaleString('fr-FR', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: 2 }).replace(/\u202f/g, '\u00a0')
-export const eur = (n: number) => `${number(n, n % 1 !== 0)}\u00a0€`
-export const isPrice = (x: string) => /^-?\d[\d\s\u202f\u00a0.,]*(€|eur|euros?)?$/i.test(x.trim())
+const formats = new Map<number, Intl.NumberFormat>()
+const number = (n: number, digits: number) => {
+  let f = formats.get(digits)
+  if (!f) formats.set(digits, f = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits }))
+  return f.format(n).replace(/\u202f/g, '\u00a0')
+}
+/** `digits` : décimales écrites, toutes gardées (0,1952 € le kWh ne devient pas 0,20 €) */
+export const eur = (n: number, digits = 0) => `${number(n, digits > 2 ? Math.min(digits, 8) : n % 1 !== 0 ? 2 : 0)}\u00a0€`
+export const decimals = (x: string) => /[.,](\d+)\D*$/.exec(x.trim())?.[1].length ?? 0
+/** un montant écrit à la française ; « 1,150.00 » ou « 12 14 » se liraient mal : ils restent tels quels */
+export const isPrice = (x: string) => /^-?(?:\d+(?:[.,]\d+)?|\d{1,3}(?:[ \u202f\u00a0]\d{3})+(?:[.,]\d+)?|[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?)\s*(?:€|eur|euros?)?$/i.test(x.trim())
 
 // ---------------------------------------------------------------- dates (en jours depuis 1970)
 const WEEK = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
 const MONTHS = ['jan', 'fev', 'mar', 'avr', 'mai', 'juin', 'juil', 'aou', 'sep', 'oct', 'nov', 'dec']
 export const today = (now = new Date()) => Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY)
 const dayOf = (y: number, m: number, d: number): number | null => {
+  if (y < 1000) return null
   const n = Math.round(Date.UTC(y, m - 1, d) / DAY), back = new Date(n * DAY)
   return m >= 1 && m <= 12 && back.getUTCDate() === d && back.getUTCMonth() === m - 1 ? n : null
 }
 /** 14/01/2027 */
 export const writeDate = (n: number) => { const d = new Date(n * DAY); return `${two(d.getUTCDate())}/${two(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}` }
-export const sayDate = (n: number, o: Intl.DateTimeFormatOptions) => new Date(n * DAY).toLocaleDateString('fr-FR', { timeZone: 'UTC', ...o })
+const sayings = new Map<string, Intl.DateTimeFormat>()
+export function sayDate(n: number, o: Intl.DateTimeFormatOptions): string {
+  const key = JSON.stringify(o)
+  let f = sayings.get(key)
+  if (!f) sayings.set(key, f = new Intl.DateTimeFormat('fr-FR', { timeZone: 'UTC', ...o }))
+  return f.format(new Date(n * DAY))
+}
+/** « 85 » → 1985, « 27 » → 2027 : jamais plus de vingt ans d'avance */
+const century = (y: number) => (2000 + y > new Date().getFullYear() + 20 ? 1900 + y : 2000 + y)
 
 /** une date COMPLÈTE (avec son année) : elle veut dire la même chose quel que soit le jour où on la lit */
 export function fullDate(x: string): number | null {
   const q = fold(x)
   let m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(q)
-  if (m) return dayOf(+m[3] + (m[3].length < 3 ? 2000 : 0), +m[2], +m[1])
+  if (m) return dayOf(m[3].length < 3 ? century(+m[3]) : +m[3], +m[2], +m[1])
   m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(q)
   if (m) return dayOf(+m[1], +m[2], +m[3])
   m = /^(?:[a-z]+\.? )?(\d{1,2})(?:er)? ([a-z]+)\.? (\d{4})$/.exec(q)
@@ -57,7 +74,8 @@ export function toDate(x: string, now = new Date()): number | null {
   if (m) return t + +m[1] * (m[2] === 'jour' ? 1 : 7)
   const j = WEEK.findIndex((d) => q === d || q === d.slice(0, 3) || q === d + ' prochain')
   if (j >= 0) return t + ((j - now.getDay() + 7) % 7 || 7)
-  m = /^(\d{1,2})(?:[/.-](\d{1,2})|(?:er)? ([a-z]{3,})\.?)$/.exec(q)
+  // « 8.10 » ou « 9-11 » : une heure ou un créneau, pas une date
+  m = /^(\d{1,2})(?:\/(\d{1,2})|(?:er)? ([a-z]{3,})\.?)$/.exec(q)
   if (!m) return null
   const word = m[3] ?? '', day = +m[1], month = m[2] ? +m[2] : MONTHS.findIndex((k) => word.startsWith(k)) + 1
   const near = dayOf(now.getFullYear(), month, day)
@@ -76,7 +94,7 @@ const DEVICES: [Device, RegExp][] = [
 /** « SRV-FIC01 » → server ; null si ce n'est pas un nom de machine */
 export function device(name: string): Device | null {
   const n = name.trim()
-  if (!/^([a-z]+\d*[-_ ]?[\w-]*\d|[a-z]+-[\w-]+)$/i.test(n)) return null
+  if (n.length > 40 || !/^([a-z]+\d*[-_ ]?[\w-]*\d|[a-z]+-[\w-]+)$/i.test(n)) return null
   return DEVICES.find(([, re]) => re.test(n))?.[0] ?? null
 }
 
@@ -114,6 +132,8 @@ export function series(list: string[], title = ''): Series {
   const parts = list.map((x) => readPart(x.trim())), first = parts[0], last = parts.at(-1)
   const repeat: Series = { same: true, at: (k) => list[k % list.length] }
   if (!first || !last || parts.some((p) => !p || p.kind !== first.kind || p.pre !== first.pre || p.suf !== first.suf)) return repeat
+  // un prix ou une mesure seule (« 12,50 € ») se recopie : « 12,51 € » n'aurait pas de sens
+  if (list.length === 1 && first.kind === 'n' && (/€/.test(first.suf) || /\d[.,]$/.test(first.pre))) return repeat
   let step = 1
   const size = 2 ** (32 - first.mask)
   // réseau entier (192.168.10.0/24) : la suite est le réseau suivant ; adresse d'une machine : la machine suivante

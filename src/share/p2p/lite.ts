@@ -4,6 +4,7 @@
  * ne coûte que ses différences). Elle se lit même si l'appareil de l'auteur est éteint.
  * Elle doit tenir dans un message Teams ou WhatsApp : ≈ 60 000 caractères de lien au plus.
  */
+import { visibleDoc } from '../../editor/table/visible'
 import type { JSONContent } from '@tiptap/core'
 import type { Note } from '../../model'
 import { inlineDoc, noteBody } from '../render'
@@ -181,7 +182,7 @@ export async function buildLite(notes: Note[], opts: { title: string; expires: n
   const srcs: string[] = []
   const bodies: LiteNote[] = []
   for (const n of notes) {
-    const doc = markImages(await inlineDoc(n.doc, opts.inline), srcs)
+    const doc = markImages(await inlineDoc(visibleDoc(n.doc), opts.inline), srcs)
     bodies.push({ id: n.id, title: n.title || 'Sans titre', folder: n.folder, updated: n.updated, html: noteBody(doc, shared, n.id), back: (back.get(n.id) ?? []).map((b) => ({ id: b.id, title: b.title })) })
   }
   const base = (list: LiteNote[], thumbs?: Thumbs, dropped = 0): LiteMeta => ({ v: 2, title: opts.title, when: Date.now(), expires: opts.expires, notes: list, thumbs, dropped, pdf: opts.pdf })

@@ -9,6 +9,7 @@ import type { Role } from './options'
 import { EMPTY_LABEL, rolesOf, statesOf, titlesOf, valuesOf } from './dress'
 import { applyFill, clearSeen, duplicateRows, hiddenOf, keyOf, moveBlock, optionsOf, pick, planFill, setOptions, sortBy, writeCell } from './edit'
 import { cellPos, gridFrom, isOwn, zoneOf, type Spot, type Zone } from './model'
+import { widen } from './widths'
 import { fullDate, today, writeDate, sayDate, toDate } from './values'
 
 type Items = Parameters<typeof popMenu>[2]
@@ -20,7 +21,17 @@ const CHOICES: Role[] = ['prix', 'qte', 'date', 'fait', 'qui', 'etat', 'texte']
 
 /** chaque geste est une étape à part : Ctrl+Z n'emporte pas ce qu'on venait d'écrire */
 const send = (editor: Editor, tr: Transaction) => editor.view.dispatch(closeHistory(tr))
-const undo = (e: Editor) => ({ label: 'Annuler', run: () => { e.commands.undo() }, anywhere: true })
+type Action = { label: string; run: () => void; anywhere?: boolean; valid?: () => boolean; keys?: boolean }
+/** un bouton de message n'agit que si rien n'a été écrit depuis : sinon il déferait autre chose */
+export const whileSame = (e: Editor, a: Action): Action => { const doc = e.state.doc; return { keys: false, ...a, valid: () => e.state.doc === doc } }
+const undo = (e: Editor) => whileSame(e, { label: 'Annuler', run: () => { e.commands.undo() }, anywhere: true, keys: true })
+const STALE = 'Le tableau a changé entre-temps. Recommence.'
+/** ce tableau est-il toujours celui qu'on avait sous les yeux ? (autre note ouverte, note mise à jour par la synchro…) */
+export const fresh = (e: Editor, s: Spot) => { const ok = e.isEditable && e.state.doc.nodeAt(s.pos) === s.table; if (!ok) ctx.toast(STALE); return ok }
+/** menu d'un tableau : aucune de ses actions ne s'applique à un autre que lui */
+function menu(editor: Editor, s: Spot, at: Anchor, items: Items) {
+  popMenu(at.x, at.y, items.map((it) => it && { ...it, act: () => { if (fresh(editor, s)) it.act() } }))
+}
 const spot = (state: EditorState, pos: number): Spot | null => { const table = state.doc.nodeAt(pos); return table?.type.name === 'table' ? { table, pos } : null }
 const MERGED = 'Une case fusionnée serait coupée en deux. Scinde-la d’abord.'
 const plural = (n: number, one: string, many: string) => (n > 1 ? many.replace('#', String(n)) : one)
@@ -75,9 +86,8 @@ export async function filter(editor: Editor, s: Spot, col: number) {
     title: title ? `Lignes à montrer : ${title}` : 'Lignes à montrer', body: h('div', {}, h('div', { class: 'tr-filter-all' }, all, none), list, said), ok: 'Filtrer',
     validate: () => { if (boxes.some((b) => b.checked)) return true; said.textContent = 'Coche au moins une valeur.'; return false },
   })
-  const now = spot(editor.state, s.pos)
-  if (!ok || !now) return
-  send(editor, setOptions(editor.state.tr, now, (o) => { const v = values.filter((_, i) => !boxes[i].checked).map((x) => x.value); if (v.length) o.hidden.set(key, v); else o.hidden.delete(key) }))
+  if (!ok || !fresh(editor, s)) return
+  send(editor, setOptions(editor.state.tr, s, (o) => { const v = values.filter((_, i) => !boxes[i].checked).map((x) => x.value); if (v.length) o.hidden.set(key, v); else o.hidden.delete(key) }))
   // le curseur ne reste pas dans une ligne masquée
   caretIn(editor, s.pos, 0, col)
 }
@@ -92,7 +102,7 @@ export function roleMenu(editor: Editor, s: Spot, col: number, at: Anchor) {
   const set = optionsOf(s.table).roles.get(keyOf(s.table, col)), o = optionsOf(s.table)
   o.roles.delete(keyOf(s.table, col))
   const guess = rolesOf(gridFrom(s.table), o)[col], tick = (on: boolean) => (on ? '✓ ' : '')
-  popMenu(at.x, at.y, [
+  menu(editor, s, at, [
     { label: `${tick(!set)}D’après le titre (${guess ? ROLE_NAMES[guess].toLowerCase() : 'texte'})`, act: () => setRole(editor, s, col, null) }, null,
     ...CHOICES.map((r) => ({ label: tick(set === r) + ROLE_NAMES[r], act: () => setRole(editor, s, col, r) })),
   ])
@@ -114,7 +124,7 @@ const typeItems = (editor: Editor, s: Spot, col: number, at: Anchor): Items => {
   ]
 }
 /** la petite flèche d'un titre de colonne */
-export const titleMenu = (editor: Editor, s: Spot, col: number, at: Anchor) => popMenu(at.x, at.y, [...sortItems(editor, s, col), ...typeItems(editor, s, col, at)])
+export const titleMenu = (editor: Editor, s: Spot, col: number, at: Anchor) => menu(editor, s, at, [...sortItems(editor, s, col), ...typeItems(editor, s, col, at)])
 
 export function lineMenu(editor: Editor, z: Zone, row: boolean, at: Anchor) {
   const g = gridFrom(z.table), [a, b] = row ? [z.r0, z.r1] : [z.c0, z.c1], n = b - a + 1, last = (row ? g.height : g.width) - 1, first = row && g.header ? 1 : 0
@@ -129,30 +139,33 @@ export function lineMenu(editor: Editor, z: Zone, row: boolean, at: Anchor) {
   ] : [
     ...(n === 1 ? [...sortItems(editor, z, a), ...typeItems(editor, z, a, at), null] : []),
     { label: 'Insérer une colonne à gauche', act: () => insertLine(editor, z, false, a) }, { label: 'Insérer une colonne à droite', act: () => insertLine(editor, z, false, b + 1) }, null,
+    ...(n === 1 && matchMedia('(pointer:coarse)').matches ? [{ label: 'Plus large', act: () => widen(editor, z, a, 48) }, { label: 'Moins large', act: () => widen(editor, z, a, -48) }, null] : []),
     ...(a > 0 ? [{ label: 'Vers la gauche', act: move(a - 1) }] : []), ...(b < last ? [{ label: 'Vers la droite', act: move(b + 2) }] : []), null,
     clear, { label: plural(n, 'Supprimer la colonne', 'Supprimer les # colonnes'), danger: true, act: () => { editor.chain().focus().deleteColumn().run(); toast(plural(n, 'Colonne supprimée.', 'Colonnes supprimées.'), 5000, undo(editor)) } },
   ]
-  popMenu(at.x, at.y, items)
+  menu(editor, z, at, items)
 }
 
 // ---------------------------------------------------------------- valeurs proposées
 export const canPick = (role: Role | null) => role === 'etat' || role === 'qui' || role === 'date'
+const g0 = (s: Spot, row: number, col: number) => gridFrom(s.table).cells[row][col]
 export function pickMenu(editor: Editor, s: Spot, row: number, col: number, by: Element) {
+  if (g0(s, row, col)?.plain === false) { ctx.toast('Cette case contient autre chose que du texte : écris dedans directement.'); return }
   const g = gridFrom(s.table), role = roleOf(s, col), cur = g.cells[row][col]?.text.trim() ?? '', at = under(by)
-  const set = (v: string) => () => { const now = spot(editor.state, s.pos); if (now) send(editor, writeCell(editor.state.tr, cellPos(now, row, col), v)); editor.view.focus() }
+  const set = (v: string) => () => { send(editor, writeCell(editor.state.tr, cellPos(s, row, col), v)); editor.view.focus() }
   const clear: Items = cur ? [null, { label: 'Effacer', act: set('') }] : []
   if (role === 'date') {
     const t = today(), monday = toDate('lundi')!
-    popMenu(at.x, at.y, [
+    menu(editor, s, at, [
       { label: `Aujourd’hui (${sayDate(t, { weekday: 'long' })})`, act: set(writeDate(t)) }, { label: `Demain (${sayDate(t + 1, { weekday: 'long' })})`, act: set(writeDate(t + 1)) },
       { label: `Lundi (${sayDate(monday, { day: 'numeric', month: 'long' })})`, act: set(writeDate(monday)) },
-      { label: 'Choisir une date…', act: () => void askDate(fullDate(cur) ?? t).then((n) => { if (n !== null) set(writeDate(n))() }) }, ...clear,
+      { label: 'Choisir une date…', act: () => void askDate(fullDate(cur) ?? t).then((n) => { if (n !== null && fresh(editor, s)) set(writeDate(n))() }) }, ...clear,
     ])
     return
   }
   const list = role === 'etat' ? statesOf(g, col) : valuesOf(g, col).map((v) => v.value).filter(Boolean)
   if (!list.length) { ctx.toast('Écris un premier nom : il sera proposé ici ensuite.'); return }
-  popMenu(at.x, at.y, [...list.map((v) => ({ label: (v === cur ? '✓ ' : '') + v, act: set(v) })), ...clear])
+  menu(editor, s, at, [...list.map((v) => ({ label: (v === cur ? '✓ ' : '') + v, act: set(v) })), ...clear])
 }
 async function askDate(n: number): Promise<number | null> {
   const i = h('input', { type: 'date', class: 'dlg-in', value: new Date(n * 864e5).toISOString().slice(0, 10) })
@@ -162,7 +175,7 @@ async function askDate(n: number): Promise<number | null> {
 
 export function totalMenu(editor: Editor, s: Spot, by: Element) {
   const cur = optionsOf(s.table).total, at = under(by)
-  popMenu(at.x, at.y, ([['sum', 'Total'], ['avg', 'Moyenne'], ['min', 'Le moins cher'], ['no', 'Ne rien afficher']] as const).map(([k, l]) => ({ label: (cur === k ? '✓ ' : '') + l, act: () => send(editor, setOptions(editor.state.tr, s, (o) => { o.total = k })) })))
+  menu(editor, s, at, ([['sum', 'Total'], ['avg', 'Moyenne'], ['min', 'Le moins cher'], ['no', 'Ne rien afficher']] as const).map(([k, l]) => ({ label: (cur === k ? '✓ ' : '') + l, act: () => send(editor, setOptions(editor.state.tr, s, (o) => { o.total = k })) })))
 }
 
 // ---------------------------------------------------------------- suite et menu général
@@ -188,8 +201,8 @@ export function fill(editor: Editor, z: Zone, row: number, col: number, copy = f
   pick(tr, z.pos, Math.min(z.r0, row), Math.min(z.c0, col), Math.max(z.r1, row), Math.max(z.c1, col))
   send(editor, tr)
   editor.view.focus()
-  if (f.full && !copy) toast('Le réseau est plein : les dernières cases restent vides.', 5000)
-  else if (f.smart && !copy) toast('Suite continuée.', 6000, { label: 'Copier à l’identique', run: () => { editor.commands.undo(); const now = spot(editor.state, z.pos); if (now) fill(editor, { ...z, table: now.table }, row, col, true) } })
+  if (f.full && !copy) toast('La suite s’arrête là : les dernières cases n’ont pas changé.', 5000)
+  else if (f.smart && !copy) toast('Suite continuée.', 6000, whileSame(editor, { label: 'Copier à l’identique', run: () => { editor.commands.undo(); const now = spot(editor.state, z.pos); if (now) fill(editor, { ...z, table: now.table }, row, col, true) } }))
 }
 
 export const isModern = (editor: Editor) => { const z = zoneOf(editor.state); return !!z && optionsOf(z.table).modern }
@@ -199,7 +212,7 @@ export function tableMenu(editor: Editor, by: Element) {
   const at = under(by), g = gridFrom(z.table), modern = optionsOf(z.table).modern, one = z.c0 === z.c1, run = (f: () => unknown) => () => { f(); editor.view.focus() }
   const c = () => editor.chain().focus(), attrs = z.table.attrs, hasWidth = z.table.firstChild?.firstChild?.attrs.colwidth
   const whole = (row: boolean) => () => { choose(editor, z, row ? z.r0 : 0, row ? 0 : z.c0, row ? z.r1 : g.height - 1, row ? g.width - 1 : z.c1); const n = zoneOf(editor.state); if (n) lineMenu(editor, n, row, at) }
-  popMenu(at.x, at.y, [
+  menu(editor, z, at, [
     { label: 'Ligne…', act: whole(true) }, { label: 'Colonne…', act: whole(false) },
     { label: 'Continuer la suite', act: () => continueSeries(editor) },
     ...(one && !modern ? sortItems(editor, z, z.c0) : []), null,

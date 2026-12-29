@@ -5,18 +5,21 @@
 import { Extension, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
-import type { Node as PMNode } from '@tiptap/pm/model'
-import { addRowAfter, CellSelection, columnResizingPluginKey, TableMap } from '@tiptap/pm/tables'
+import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
+import { addRowAfter, CellSelection, TableMap } from '@tiptap/pm/tables'
 import { closeHistory } from '@tiptap/pm/history'
 import { ctx } from '../context'
-import { dress, rolesOf, type Dress } from './dress'
+import { dress, rolesOf, titlesOf, type Dress } from './dress'
 import { hasFoot } from './foot'
 import { clearSeen, crossesHidden, FILTERED, hiddenOf, moveBlock, optionsOf, writeCell } from './edit'
-import { cellAround, cellPos, currentCell, gridFrom, isOwn, tableAround, zoneOf, type CellSpot } from './model'
+import { cellAround, cellPos, currentCell, gridFrom, isOwn, tableAround, zoneOf, type CellSpot, type Zone } from './model'
 import { footNode, tableTools } from './ui'
+import { whileSame } from './menus'
 import { fullDate, isTick, isUntick, toDate, today, writeDate } from './values'
-import { readTable, writeTabs } from './text'
+import { readTable, writeTabs, type Read } from './text'
 import { modernPaste } from './paste'
+import { freezeWidths } from './widths'
+import { columnKeys, followKeys, writeOptions } from './options'
 
 // ---------------------------------------------------------------- habit
 const dressed = new WeakMap<PMNode, { day: number; d: Dress }>()
@@ -29,50 +32,63 @@ export function dressOf(table: PMNode): Dress {
   return d
 }
 
-function decorate(table: PMNode, pos: number): Decoration[] {
-  const d = dressOf(table), out = [Decoration.node(pos, pos + table.nodeSize, { class: 'tr-modern' }, { table })]
-  let at = pos + 1
-  table.forEach((row, _o, r) => {
-    if (d.off[r]) out.push(Decoration.node(at, at + row.nodeSize, { class: 'tr-off' }))
-    let c = at + 1
-    row.forEach((cell, _o2, i) => {
-      const x = d.cells[r][i]
-      if (x?.cls.length) out.push(Decoration.node(c, c + cell.nodeSize, { class: x.cls.join(' ') }))
-      if (x?.text.length || (x && Object.keys(x.data).length)) out.push(Decoration.node(c + 1, c + 1 + cell.firstChild!.nodeSize, { class: ['tr-t', ...x.text].join(' '), ...x.data }))
-      const start = c + 2
-      if (x?.hide) out.push(Decoration.inline(start, start + cell.firstChild!.content.size, { class: 'tr-raw' }))
-      if (x?.soft) out.push(Decoration.inline(start + x.soft[0], start + x.soft[1], { class: 'tr-soft' }))
-      c += cell.nodeSize
-    })
-    at += row.nodeSize
+/** habit d'une rangée ; `key` : ce qui, changé, oblige à la redessiner */
+const rowKeys = new WeakMap<Dress, string[]>()
+function rowKey(d: Dress, r: number): string {
+  let L = rowKeys.get(d)
+  if (!L) rowKeys.set(d, L = [])
+  return L[r] ??= JSON.stringify([d.off[r], d.cells[r]])
+}
+function decorateRow(d: Dress, row: PMNode, r: number, at: number, out: Decoration[]) {
+  if (d.off[r]) out.push(Decoration.node(at, at + row.nodeSize, { class: 'tr-off' }))
+  let c = at + 1
+  row.forEach((cell, _o, i) => {
+    const x = d.cells[r][i]
+    if (x?.cls.length) out.push(Decoration.node(c, c + cell.nodeSize, { class: x.cls.join(' ') }))
+    if (x?.text.length || (x && Object.keys(x.data).length)) out.push(Decoration.node(c + 1, c + 1 + cell.firstChild!.nodeSize, { class: ['tr-t', ...x.text].join(' '), ...x.data }))
+    const start = c + 2
+    if (x?.hide) out.push(Decoration.inline(start, start + cell.firstChild!.content.size, { class: 'tr-src' }))
+    if (x?.soft) out.push(Decoration.inline(start + x.soft[0], start + x.soft[1], { class: 'tr-soft' }))
+    c += cell.nodeSize
   })
-  return out
 }
 
-interface TableState { deco: DecorationSet; here: DecorationSet; /** case où l'on vient d'écrire */ typed: number | null }
+interface Known { pos: number; table: PMNode; day: number }
+interface TableState { deco: DecorationSet; known: Known[]; here: DecorationSet; all: DecorationSet; /** case où l'on vient d'écrire */ typed: number | null }
 export const tableKey = new PluginKey<TableState>('trame-tables')
 
-/** ne refait que les tableaux qui ont changé : écrire dans une longue note ne relit pas les autres */
-function dressAll(doc: PMNode, old: DecorationSet, editor: Editor): DecorationSet {
-  let set = old
-  const drop: Decoration[] = [], add: Decoration[] = []
+/** ne refait que les rangées qui ont changé : écrire dans une longue note ne relit pas les autres tableaux */
+function dressAll(doc: PMNode, old: DecorationSet, before: Known[], editor: Editor): { deco: DecorationSet; known: Known[] } {
+  const drop: Decoration[] = [], add: Decoration[] = [], known: Known[] = [], left = new Map(before.map((k) => [k.pos, k])), day = today()
   doc.descendants((n, pos) => {
     if (n.type.name !== 'table') return !n.isTextblock
-    const end = pos + n.nodeSize, modern = optionsOf(n).modern && isOwn(n)
-    const known = set.find(pos, end, (s) => s.table !== undefined).find((x) => x.from === pos && x.to === end)
-    if (modern && known?.spec.table === n && known.spec.day === today()) return false
-    drop.push(...set.find(pos, end).filter((x) => x.from >= pos && x.to <= end))
-    if (!modern) return false
-    const L = decorate(n, pos)
-    L[0].spec.day = today()
-    const f = dressOf(n).foot, key = JSON.stringify([f.total, f.progress, f.filtered && [f.shown, f.count], pos])
-    if (hasFoot(f)) L.push(Decoration.widget(end, () => footNode(f, editor), { side: -1, key, ignoreSelection: true, stopEvent: () => true }))
-    add.push(...L)
+    if (!optionsOf(n).modern || !isOwn(n)) return false
+    const had = left.get(pos), end = pos + n.nodeSize, d = dressOf(n)
+    known.push({ pos, table: n, day })
+    left.delete(pos)
+    if (had?.table === n && had.day === day) return false
+    const was = had && had.table.childCount === n.childCount ? dressOf(had.table) : null
+    if (!was) { drop.push(...old.find(pos, end).filter((x) => x.from >= pos && x.to <= end)); add.push(Decoration.node(pos, end, { class: 'tr-modern' })) }
+    let at = pos + 1
+    n.forEach((row, _o, r) => {
+      const to = at + row.nodeSize
+      if (!was || had!.table.child(r) !== row || rowKey(was, r) !== rowKey(d, r)) {
+        if (was) drop.push(...old.find(at, to).filter((x) => x.from >= at && x.to <= to))
+        decorateRow(d, row, r, at, add)
+      }
+      at = to
+    })
+    const f = d.foot
+    if (was) drop.push(...old.find(end, end, (s) => s.foot === true))
+    if (hasFoot(f)) add.push(Decoration.widget(end, () => footNode(f, editor), { side: -1, foot: true, key: JSON.stringify([f.total, f.progress, f.filtered && [f.shown, f.count], pos]), ignoreSelection: true, stopEvent: () => true }))
     return false
   })
-  if (drop.length) set = set.remove(drop)
-  return add.length ? set.add(doc, add) : set
+  // un tableau parti ou revenu à l'ancien aspect
+  for (const k of left.values()) { const now = doc.nodeAt(k.pos); if (now?.type.name === 'table') drop.push(...old.find(k.pos, k.pos + now.nodeSize).filter((x) => x.from >= k.pos)) }
+  const set = drop.length ? old.remove(drop) : old
+  return { deco: add.length ? set.add(doc, add) : set, known }
 }
+const both = (doc: PMNode, deco: DecorationSet, here: DecorationSet) => (here === DecorationSet.empty ? deco : deco.add(doc, here.find()))
 
 /** la case où est le curseur montre ce qui est VRAIMENT écrit */
 function hereDeco(state: EditorState): DecorationSet {
@@ -95,8 +111,9 @@ function settleDate(state: EditorState, at: number): Transaction | null {
   if (!cell || !/^table(Cell|Header)$/.test(cell.type.name)) return null
   const c = cellAround(state.doc.resolve(at + 1))
   if (!c || isTitle(c) || roleAt(c) !== 'date') return null
-  const text = gridFrom(c.table).cells[c.row][c.col]?.text.trim() ?? '', day = toDate(text)
-  return day === null || fullDate(text) !== null ? null : writeCell(state.tr, at, writeDate(day))
+  const x = gridFrom(c.table).cells[c.row][c.col], text = x?.text.trim() ?? '', day = toDate(text)
+  // une image à côté du texte serait perdue ; Ctrl+Z rend ce qu'on avait écrit
+  return !x?.plain || day === null || fullDate(text) !== null ? null : closeHistory(writeCell(state.tr, at, writeDate(day)))
 }
 
 // ---------------------------------------------------------------- clavier
@@ -123,14 +140,18 @@ function enter(view: EditorView): boolean {
   if (g.height > 2 && last.every((x) => x && !x.text.trim() && x.plain && x.rows === 1 && x.row === c.row)) {
     const tr = view.state.tr, start = view.state.doc.resolve(c.at).before(), end = c.pos + c.table.nodeSize
     if (view.state.doc.nodeAt(end)?.type.name !== 'paragraph') tr.insert(end, view.state.schema.nodes.paragraph.create())
-    tr.delete(start, start + c.table.child(c.table.childCount - 1).nodeSize)
+    tr.delete(start, start + c.table.child(c.row).nodeSize)
     view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(end) + 1), 1)).scrollIntoView())
     return true
   }
-  addRowAfter(view.state, view.dispatch)
-  const table = view.state.doc.nodeAt(c.pos)!
-  goTo(view, { table, pos: c.pos }, TableMap.get(table).height - 1, c.col)
+  rowBelow(view, c, c.col)
   return true
+}
+/** une ligne de plus sous la case, et le curseur dedans (des lignes qu'un filtre cache peuvent suivre : on n'y va jamais) */
+function rowBelow(view: EditorView, c: CellSpot, col: number) {
+  const row = c.row + gridFrom(c.table).cells[c.row][c.col]!.rows
+  addRowAfter(view.state, view.dispatch)
+  goTo(view, { table: view.state.doc.nodeAt(c.pos)!, pos: c.pos }, row, col)
 }
 /** Maj+Entrée : une nouvelle ligne DANS la case (un paragraphe : « - » peut y commencer une liste) */
 function newLine(editor: Editor): boolean {
@@ -142,8 +163,9 @@ function newLine(editor: Editor): boolean {
 function toggleTick(view: EditorView, at: number): boolean {
   const c = cellAround(view.state.doc.resolve(at + 1))
   if (!c || isTitle(c) || roleAt(c) !== 'fait') return false
-  const v = gridFrom(c.table).cells[c.row][c.col]?.text ?? ''
-  if (!isTick(v) && !isUntick(v)) return false
+  const x = gridFrom(c.table).cells[c.row][c.col], v = x?.text ?? ''
+  // une photo (« Reçu ») dans la case : on écrit à côté, on ne coche pas par-dessus
+  if (!x?.plain || (!isTick(v) && !isUntick(v))) return false
   view.dispatch(writeCell(closeHistory(view.state.tr), c.at, isTick(v) ? '' : 'x'))
   return true
 }
@@ -173,17 +195,21 @@ function onKey(editor: Editor, view: EditorView, e: KeyboardEvent): boolean {
     const row = visibleBelow(c, e.key === 'ArrowDown' ? 1 : -1)
     if (row !== null) { goTo(view, c, row, c.col); return true }
   }
+  if (c && !cells && !mod && !e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && view.endOfTextblock(e.key === 'ArrowLeft' ? 'left' : 'right')) {
+    const right = e.key === 'ArrowRight', x = gridFrom(c.table).cells[c.row][c.col]!
+    if (right ? c.col + x.cols >= gridFrom(c.table).width : c.col === 0) { const row = visibleBelow(c, right ? 1 : -1); if (row !== null) goTo(view, c, row, right ? 0 : gridFrom(c.table).width - 1); return row !== null }
+  }
   if (c && e.key === 'Tab' && !mod && !e.altKey) {
     const g = gridFrom(c.table), col = c.col + (e.shiftKey ? -1 : g.cells[c.row][c.col]!.cols)
     if (col >= 0 && col < g.width) return false
     const row = visibleBelow(c, e.shiftKey ? -1 : 1)
-    if (row === null) return false
+    if (row === null) { if (e.shiftKey) return false; rowBelow(view, c, 0); return true }
     goTo(view, c, row, e.shiftKey ? g.width - 1 : 0, true)
     return true
   }
-  if (cells && crossesHidden(z) && !mod) {
-    if (e.key === 'Delete' || e.key === 'Backspace') { view.dispatch(clearSeen(state.tr, z)); return true }
-    if (e.key.length === 1) { ctx.toast(FILTERED); return true }
+  if (cells && crossesHidden(z)) {
+    if (e.key === 'Delete' || e.key === 'Backspace') { view.dispatch(closeHistory(clearSeen(state.tr, z))); return true }
+    if (e.key.length === 1 && !mod) { ctx.toast(FILTERED); return true }
   }
   return false
 }
@@ -202,83 +228,126 @@ function copyText(state: EditorState): string | null {
   }
   return writeTabs(out)
 }
+/** le même morceau de note, sans les lignes que les filtres cachent */
+function withoutHidden(f: Fragment): Fragment {
+  const L: PMNode[] = []
+  let changed = false
+  f.forEach((n) => {
+    if (n.isTextblock || !n.childCount) { L.push(n); return }
+    let inner = withoutHidden(n.content), attrs = n.attrs
+    if (n.type.name === 'table') {
+      const off = hiddenOf(n), o = optionsOf(n)
+      if (off.some(Boolean)) { const kept: PMNode[] = []; inner.forEach((r, _o, i) => { if (!off[i]) kept.push(r) }); inner = Fragment.from(kept) }
+      if (o.hidden.size) { o.hidden.clear(); attrs = { ...attrs, cls: writeOptions(o) } }
+    }
+    if (inner === n.content && attrs === n.attrs) L.push(n); else { changed = true; L.push(n.type.create(attrs, inner, n.marks)) }
+  })
+  return changed ? Fragment.from(L) : f
+}
+/** met dans le presse-papiers les cases choisies QUI SE VOIENT, avec leurs images, listes et liens */
+function copySeen(view: EditorView, z: Zone, e: ClipboardEvent) {
+  const off = hiddenOf(z.table), g = gridFrom(z.table), rows: PMNode[] = [], o = optionsOf(z.table)
+  for (let r = z.r0; r <= z.r1; r++) if (!off[r]) rows.push(z.table.child(r).copy(Fragment.from(g.cells[r].slice(z.c0, z.c1 + 1).filter((x, i, L) => x && x.row === r && L[i - 1] !== x).map((x) => z.table.child(r).child(x!.index)))))
+  o.hidden.clear()
+  const text = copyText(view.state) ?? '', { dom } = view.serializeForClipboard(new Slice(Fragment.from(z.table.type.create({ ...z.table.attrs, cls: writeOptions(o) }, rows)), 0, 0))
+  e.clipboardData?.clearData()
+  e.clipboardData?.setData('text/html', dom.innerHTML)
+  e.clipboardData?.setData('text/plain', text)
+}
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
+const lines = (L: string[]) => L.map((l) => `<p>${esc(l)}</p>`).join('')
 const htmlTable = (g: string[][], head: boolean) => `<table class="tr2"><tbody>${g.map((r, i) => `<tr>${r.map((c) => { const t = head && !i ? 'th' : 'td'; return `<${t}>${c.split('\n').map((l) => `<p>${esc(l)}</p>`).join('')}</${t}>` }).join('')}</tr>`).join('')}</tbody></table>`
 
 /** un tableau en texte (tableur, console, CSV, Markdown) devient un vrai tableau ; Ctrl+Maj+V le laisse en texte */
 function onPaste(editor: Editor, view: EditorView, e: ClipboardEvent): boolean {
   const data = e.clipboardData, text = data?.getData('text/plain') ?? '', html = data?.getData('text/html') ?? ''
   if (!data || !view.editable || (view as unknown as { input: { shiftKey: boolean } }).input.shiftKey || view.state.selection.$from.parent.type.spec.code) return false
-  const z = zoneOf(view.state), has = /<table[\s>]/i.test(html), g = !text || has ? null : readTable(text)
-  if (z && hiddenOf(z.table).some(Boolean) && ((g && g.length > 1) || has)) { ctx.toast(FILTERED); return true }
+  const z = zoneOf(view.state), has = /<table[\s>]/i.test(html), read: Read | null = !text || has ? null : readTable(text, !!z), g = read?.rows
+  // des cases choisies par-dessus des lignes cachées : même un seul mot serait écrit dans toutes
+  if (z && ((view.state.selection instanceof CellSelection && crossesHidden(z)) || (hiddenOf(z.table).some(Boolean) && ((g && g.length > 1) || has)))) { ctx.toast(FILTERED); return true }
   // du texte avec sa mise en forme (page web, traitement de texte) reste du texte, sauf s'il vient d'un tableur
-  if (!g || (html && !text.includes('\t'))) return false
-  const undo = (label: string) => ctx.toast(label, 8000, { label: 'Garder en texte', run: () => { editor.commands.undo(); editor.view.pasteText(text) } })
+  if (!read || !g || (html && !text.includes('\t'))) return false
+  const undo = (label: string) => ctx.toast(label, 8000, whileSame(editor, { label: 'Garder en texte', run: () => { editor.commands.undo(); editor.view.pasteText(text) } }))
   const inside = !!z
   view.dispatch(closeHistory(view.state.tr)) // « Garder en texte » n'annule que le collage
-  view.pasteHTML(htmlTable(g, !inside && g[0].every((c) => c.trim() && !/^[\d\s.,€%-]+$/.test(c))))
+  view.pasteHTML(lines(read.before) + htmlTable(g, !inside && g[0].every((c) => c.trim() && !/^[\d\s.,€%-]+$/.test(c))) + lines(read.after))
   if (!inside) undo(`Collé en tableau : ${g.length} lignes.`)
   return true
 }
 
-// ---------------------------------------------------------------- largeur d'une colonne
-/** au premier geste, chaque colonne garde la largeur qu'elle a : tirer un trait ne bouge plus les autres */
-function freezeWidths(view: EditorView) {
-  const s = columnResizingPluginKey.getState(view.state) as { activeHandle: number } | undefined
-  if (!s || s.activeHandle < 0) return
-  const c = cellAround(view.state.doc.resolve(s.activeHandle + 1)), box = c && view.nodeDOM(c.pos)
-  if (!c || !(box instanceof HTMLElement) || !isOwn(c.table)) return
-  const table = box.querySelector('table'), g = gridFrom(c.table), m = TableMap.get(c.table), widths: number[] = []
-  if (!table) return
-  for (let r = 0; r < g.height; r++) for (let i = 0; i < g.width; i++) {
-    const cell = g.cells[r][i]
-    if (cell && cell.cols === 1 && !widths[i]) widths[i] = Math.round((table.rows[cell.row]?.cells[cell.index] as HTMLElement | undefined)?.getBoundingClientRect().width ?? 0)
+/** réglages (type choisi, filtre) : ils suivent leur colonne quand son titre change, ou qu'une colonne arrive ou part à côté */
+function keepTitles(trs: readonly Transaction[], old: EditorState, state: EditorState): Transaction | null {
+  if (!trs.some((t) => t.docChanged) || trs.some((t) => t.getMeta('trame-load') || t.getMeta('history$'))) return null
+  const map = (p: number) => { let at = p; for (const t of trs) { const r = t.mapping.mapResult(at, 1); if (r.deletedAfter) return null; at = r.pos } return at }
+  let tr: Transaction | null = null
+  for (const { pos, table } of tableKey.getState(old)?.known ?? []) {
+    const o = optionsOf(table), to = o.roles.size || o.hidden.size ? map(pos) : null, now = to === null ? null : state.doc.nodeAt(to)
+    if (!now || now === table || now.type !== table.type || now.attrs.cls !== table.attrs.cls) continue
+    const m = TableMap.get(table), n = TableMap.get(now), was = columnKeys(titlesOf(gridFrom(table))), is = columnKeys(titlesOf(gridFrom(now)))
+    if (was.join('\n') === is.join('\n')) continue
+    const place = was.map((_, c) => { const at = map(pos + 1 + m.map[c]), i = at === null ? -1 : n.map.indexOf(at - to! - 1); return i < 0 || i >= n.width ? null : is[i] })
+    // rangée de titres remplacée en entier (tri, déplacement) : ces gestes s'en sont déjà occupés
+    if (place.every((p) => p === null)) continue
+    if (followKeys(o, was, (c) => place[c])) tr = (tr ?? state.tr).setNodeMarkup(to!, undefined, { ...now.attrs, cls: writeOptions(o) })
   }
-  if (Array.from(widths, (w) => w || 0).filter(Boolean).length < g.width) return
-  const tr = view.state.tr
-  const seen = new Set<number>()
-  m.map.forEach((off, i) => {
-    if (seen.has(off)) return
-    seen.add(off)
-    const cell = c.table.nodeAt(off)!, col = i % m.width, colwidth = Array.from({ length: cell.attrs.colspan as number }, (_, k) => (cell.attrs.colwidth as number[] | null)?.[k] || widths[col + k])
-    if (JSON.stringify(cell.attrs.colwidth) !== JSON.stringify(colwidth)) tr.setNodeMarkup(c.pos + 1 + off, undefined, { ...cell.attrs, colwidth })
-  })
-  if (tr.docChanged) view.dispatch(tr)
+  return tr
 }
 
 export const TrameTables = Extension.create({
   name: 'trameTables',
   addProseMirrorPlugins() {
     const editor = this.editor
+    /** couper ou déplacer : tout part, lignes cachées comprises, sinon elles seraient perdues */
+    let whole = false, trimmed = false
     return [new Plugin<TableState>({
       key: tableKey,
       state: {
-        init: (_c, state) => ({ deco: dressAll(state.doc, DecorationSet.empty, editor), here: hereDeco(state), typed: null }),
-        apply(tr, prev, _old, state) {
+        init: (_c, state) => { const { deco, known } = dressAll(state.doc, DecorationSet.empty, [], editor), here = hereDeco(state); return { deco, known, here, all: both(state.doc, deco, here), typed: null } },
+        apply(tr, prev, old, state) {
+          if (!tr.docChanged && !tr.selectionSet && tr.getMeta(tableKey) !== 'settled') return prev
           const moved = tr.docChanged || tr.selectionSet
           let typed = prev.typed === null ? null : tr.mapping.mapResult(prev.typed)
           if (typed?.deleted) typed = null
           let at = typed?.pos ?? null
           if (tr.docChanged) {
             if (tr.getMeta('trame-load') || tr.getMeta('history$')) at = null
-            else if (!tr.getMeta('appendedTransaction')) at = currentCell(state)?.at ?? at
+            else if (!tr.getMeta('appendedTransaction')) {
+              // seulement si on a écrit DANS la case : cocher ailleurs ne transforme pas un vieux « lundi »
+              const a = currentCell(old), b = currentCell(state)
+              if (a && b && tr.mapping.map(a.at) === b.at && !old.doc.nodeAt(a.at)!.content.eq(state.doc.nodeAt(b.at)!.content)) at = b.at
+            }
           }
           if (tr.getMeta(tableKey) === 'settled') at = null
-          return { deco: tr.docChanged ? dressAll(state.doc, prev.deco.map(tr.mapping, tr.doc), editor) : prev.deco, here: moved ? hereDeco(state) : prev.here, typed: at }
+          const next = tr.docChanged ? dressAll(state.doc, prev.deco.map(tr.mapping, tr.doc), prev.known.map((k) => ({ ...k, pos: tr.mapping.map(k.pos, -1) })), editor) : prev
+          const here = moved ? hereDeco(state) : prev.here
+          return { deco: next.deco, known: next.known, here, all: both(state.doc, next.deco, here), typed: at }
         },
       },
-      appendTransaction(_trs, _old, state) {
+      appendTransaction(trs, old, state) {
+        const keys = keepTitles(trs, old, state)
+        if (keys) return keys
         const at = tableKey.getState(state)?.typed ?? null
         if (at === null || currentCell(state)?.at === at) return null
         return (settleDate(state, at) ?? state.tr).setMeta(tableKey, 'settled')
       },
       props: {
-        decorations(state) { const s = tableKey.getState(state)!; return s.here === DecorationSet.empty ? s.deco : s.deco.add(state.doc, s.here.find()) },
+        decorations: (state) => tableKey.getState(state)!.all,
         handleKeyDown: (view, e) => onKey(editor, view, e),
         handlePaste: (view, e) => onPaste(editor, view, e),
         transformPastedHTML: modernPaste,
-        clipboardTextSerializer: (_slice, view) => copyText(view.state) ?? '',
+        transformCopied: (slice) => { trimmed = false; if (whole) return slice; const f = withoutHidden(slice.content); trimmed = f !== slice.content; return f === slice.content ? slice : new Slice(f, slice.openStart, slice.openEnd) },
+        // sans ce texte-là, l'éditeur relirait la note entière, lignes cachées comprises
+        clipboardTextSerializer: (slice, view) => copyText(view.state) ?? (trimmed ? slice.content.textBetween(0, slice.content.size, '\n', (n) => (n.type.name === 'hardBreak' ? '\n' : '')) : ''),
+        // clavier d'un téléphone : il écrit et efface sans passer par les touches
+        handleTextInput: (view) => { if (!(view.state.selection instanceof CellSelection) || !crossesHidden(zoneOf(view.state))) return false; ctx.toast(FILTERED); return true },
         handleDOMEvents: {
+          beforeinput: (view, e) => {
+            const z = view.state.selection instanceof CellSelection ? zoneOf(view.state) : null
+            if (!z || !crossesHidden(z)) return false
+            e.preventDefault()
+            if (/^delete/.test(e.inputType) && view.editable) view.dispatch(closeHistory(clearSeen(view.state.tr, z))); else ctx.toast(FILTERED)
+            return true
+          },
           mousedown: (view, e) => {
             freezeWidths(view)
             const p = view.editable && e.button === 0 && (e.target as Element | null)?.closest?.<HTMLElement>('.tr-box')
@@ -292,20 +361,23 @@ export const TrameTables = Extension.create({
           },
           cut: (view, e) => {
             const z = view.state.selection instanceof CellSelection ? zoneOf(view.state) : null
+            whole = true; setTimeout(() => { whole = false })
             if (!z || !crossesHidden(z)) return false
             e.preventDefault()
-            e.clipboardData?.setData('text/plain', copyText(view.state) ?? '')
-            view.dispatch(clearSeen(view.state.tr, z))
+            copySeen(view, z, e)
+            if (view.editable) view.dispatch(closeHistory(clearSeen(view.state.tr, z)))
             return true
           },
           copy: (view, e) => {
-            if (!(view.state.selection instanceof CellSelection) || !crossesHidden(zoneOf(view.state))) return false
+            const z = view.state.selection instanceof CellSelection ? zoneOf(view.state) : null
+            if (!z || !crossesHidden(z)) return false
             e.preventDefault()
-            e.clipboardData?.setData('text/plain', copyText(view.state) ?? '')
+            copySeen(view, z, e)
             return true
           },
+          dragstart: () => { whole = true; setTimeout(() => { whole = false }); return false },
           blur: (view) => {
-            const at = tableKey.getState(view.state)?.typed ?? null, tr = at === null || view.composing ? null : settleDate(view.state, at)
+            const at = tableKey.getState(view.state)?.typed ?? null, tr = at === null || view.composing || !view.editable ? null : settleDate(view.state, at)
             if (tr) view.dispatch(tr.setMeta(tableKey, 'settled'))
             return false
           },

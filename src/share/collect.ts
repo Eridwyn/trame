@@ -1,6 +1,7 @@
 /** Choix des notes à partager : une note, ses notes liées par [[ ]], ou un dossier. */
 import type { JSONContent } from '@tiptap/core'
 import type { Note } from '../model'
+import { visibleDoc } from '../editor/table/visible'
 
 /** Identifiants des notes citées par des liens [[ ]] dans un document (dans l'ordre, sans doublon). */
 export function linksOf(doc: JSONContent | undefined): string[] {
@@ -9,7 +10,8 @@ export function linksOf(doc: JSONContent | undefined): string[] {
     if (n.type === 'noteLink' && n.attrs?.id && !out.includes(n.attrs.id)) out.push(n.attrs.id)
     n.content?.forEach(walk)
   }
-  if (doc) walk(doc)
+  // un lien dans une ligne cachée par un filtre n'est pas donné à lire : il ne compte pas
+  if (doc) walk(visibleDoc(doc))
   return out
 }
 

@@ -1027,7 +1027,7 @@ export const TOPICS: Topic[] = [
     ],
     tips: [
       ['Le plus rapide', 'Dans la dernière case, {Tab} crée une nouvelle ligne.'],
-      ['Largeur des colonnes', 'Place la souris sur le trait entre deux colonnes et tire : les autres ne bougent pas.'],
+      ['Largeur des colonnes', 'Place la souris sur le trait entre deux colonnes et tire : les autres ne bougent pas. Au téléphone : la poignée de la colonne, puis {Plus large}.'],
       ['Depuis Excel ou une console', 'Copie, puis {Ctrl+V} : Trame en fait un tableau. {Ctrl+Maj+V} garde du texte.'],
     ],
     trouble: [

@@ -4,7 +4,7 @@
  * (export.ts) : les trois montrent la même chose.
  */
 import { columnKeys, readOptions, type Role, type TableOptions } from './options'
-import { compare, device, eur, fold, fullDate, hue, initials, isIp, isPort, isPrice, isTick, isUntick, mood, num, sayDate, toDate, today } from './values'
+import { compare, decimals, device, eur, fold, fullDate, hue, initials, isIp, isPort, isPrice, isTick, isUntick, mood, num, sayDate, toDate, today } from './values'
 
 export interface GridCell {
   text: string
@@ -42,9 +42,13 @@ const TITLES: [Role, RegExp, (x: string) => boolean][] = [
   ['date', /^(date|echeance|pour le|quand|debut|fin|livraison)\b/, (x) => toDate(x) !== null],
   // ni « Jour » (un emploi du temps écrit « lundi »), ni « Commande » (une colonne de commandes à taper)
   ['fait', /^(fait|ok|paye|recu|teste|essaye|vu|lu|present|valide|termine|livre)e?s? ?\??$/, (x) => isTick(x) || isUntick(x)],
-  ['qui', /^(qui|personne|responsable|contact|assigne)\b/, (x) => !/[\d@]/.test(x) && x.length < 28],
+  ['qui', /^(qui|personne|responsable|assigne)\b/, (x) => !/[\d@]|^www\./.test(x) && x.length < 28],
   ['ip', /^(ip|adresse ip)\b/, isIp],
 ]
+/** une autre unité que l'euro dans le titre : « Prix ($) », « Budget (h) », « Total heures »… ne sont pas des prix en euros */
+const otherUnit = (t: string) => /[$£%]|\b(chf|usd|gbp|k€)|k€/.test(t) || /\((?:h|heures?|kcal|pts?|points?|kg|km|jours?|min|minutes?|kwh|go|mo)\)/.test(t) || (/^(budget|total|depense|montant)\b/.test(t) && /\b(h|heures?|kcal|pts|points?|kg|km|jours?|minutes?)\b/.test(t))
+/** titres d'un emploi du temps : « Lu » entre « Di » et « Ma » est un lundi */
+const WEEKDAY = /^(ma|me|je|ve|sa|di|mar|mer|jeu|ven|sam|dim)$/
 export const isHead = (g: Grid, r: number) => g.header && r === 0
 const bodyRows = (g: Grid) => g.cells.map((_, r) => r).slice(g.header ? 1 : 0)
 const textAt = (g: Grid, r: number, c: number) => g.cells[r][c]?.text.trim() ?? ''
@@ -58,19 +62,26 @@ export function rolesOf(g: Grid, o: TableOptions): (Role | null)[] {
     if (set) return set
     const all = bodyRows(g).map((r) => textAt(g, r, c)).filter(Boolean), t = fold(title)
     const most = (f: (x: string) => boolean, part = 0.6) => all.length > 0 && all.filter(f).length >= all.length * part
+    if (/\bversion\b/.test(t)) return null
     if (most(isIp)) return 'ip'
     if (most(isPort)) return 'port'
     if (/\bvlan\b/.test(t) && most((x) => /^\d{1,4}$/.test(x))) return 'vlan'
     // « État » peut aussi être un pays : la colonne n'est habillée que si elle contient des états connus
     if (/^(etat|statut|status|protocol)\b/.test(t)) return !all.length || (most((x) => mood(x) !== '', 0.3) && most((x) => x.length < 28)) ? 'etat' : null
-    for (const [role, re, fits] of TITLES) if (re.test(t) && (!all.length || most(fits))) return role
+    for (const [role, re, fits] of TITLES) {
+      if (!re.test(t) || (all.length && !most(fits))) continue
+      if (role === 'prix' && (otherUnit(t) || (/^total$/.test(t) && !all.some((x) => /€/.test(x))))) return 'texte'
+      // « Livre » (un livre) n'est pas « Livré » ; « Lu » d'un emploi du temps non plus
+      if (role === 'fait' && (/^\s*livres?\b/i.test(title) || (t === 'lu' && titles.some((x) => WEEKDAY.test(fold(x)))))) return null
+      return role
+    }
     if (most((x) => /€$/.test(x) && isPrice(x), 1)) return 'prix'
     if (all.length > 1 && most((x) => fullDate(x) !== null, 1)) return 'date'
     return most((x) => device(x) !== null) ? 'nom?' : null
   })
   // un nom de machine ne compte que dans un tableau de réseau : ailleurs, « PT-2 » n'est pas un ordinateur
   const net = guess.some((k) => k === 'ip' || k === 'port' || k === 'vlan')
-  return guess.map((k, c) => (k !== 'nom?' ? k : net || (titles[c] && /^(equipement|machine|poste|materiel|hote|switch)/.test(fold(titles[c]))) ? 'nom' : null))
+  return guess.map((k, c) => (k === 'texte' && !o.roles.has(keys[c]) ? null : k !== 'nom?' ? k : net || (titles[c] && /^(equipement|machine|poste|materiel|hote|switch)/.test(fold(titles[c]))) ? 'nom' : null))
 }
 
 export interface CellDress {
@@ -99,9 +110,9 @@ const finished = (g: Grid, roles: (Role | null)[], r: number) => roles.some((k, 
 
 function dressCell(role: Role, v: string, late: boolean, now: number): CellDress {
   const d: CellDress = { cls: ['tr-' + role], text: [], data: {} }
-  if (role === 'fait') { if (isTick(v) || isUntick(v)) { d.text.push('tr-box'); d.data['data-on'] = isTick(v) ? '1' : '0'; d.hide = !!v }; return d }
+  if (role === 'fait') { if (isTick(v) || isUntick(v)) { d.text.push('tr-box'); d.data = { 'data-on': isTick(v) ? '1' : '0', role: 'img', 'aria-label': isTick(v) ? 'Coché' : 'Pas coché' }; d.hide = !!v }; return d }
   if (!v) return d
-  if (role === 'prix' && isPrice(v)) { const t = eur(num(v)!); if (t !== v) { d.data['data-alt'] = t; d.hide = true } }
+  if (role === 'prix' && isPrice(v)) { const t = eur(num(v)!, decimals(v)); if (t !== v) { d.data['data-alt'] = t; d.hide = true } }
   else if (role === 'date') {
     const n = fullDate(v)
     if (n !== null) {
@@ -137,19 +148,26 @@ function footOf(g: Grid, o: TableOptions, roles: (Role | null)[], off: boolean[]
   const p = roles.indexOf('prix'), q = roles.indexOf('qte'), f = roles.indexOf('fait'), e = roles.indexOf('etat')
   let total: string | null = null, progress: Progress | null = null
   if (p >= 0 && g.header) {
-    const priced = seen.filter((r) => isPrice(textAt(g, r, p))), title = fold(textAt(g, 0, p))
-    const times = q >= 0 && !/total|montant/.test(title), at = (r: number) => num(textAt(g, r, p))! * (times ? (num(textAt(g, r, q) || '1') ?? 1) : 1)
+    const title = fold(textAt(g, 0, p)), times = q >= 0 && !/total|montant/.test(title)
+    // une ligne « Total » écrite à la main ne se compte pas une deuxième fois
+    const lines = seen.filter((r) => !g.cells[r].some((c, i) => i !== p && c && /^(sous[- ]?)?(total|somme)\b/.test(fold(c.text))))
+    const counts = (r: number) => isPrice(textAt(g, r, p)) && (!times || !textAt(g, r, q) || num(textAt(g, r, q)) !== null)
+    const priced = lines.filter(counts), left = lines.filter((r) => textAt(g, r, p) && !counts(r)).length
+    const at = (r: number) => num(textAt(g, r, p))! * (times ? (num(textAt(g, r, q) || '1') ?? 1) : 1)
     if (priced.length > 1 && o.total !== 'no') {
       const sum = Math.round(priced.reduce((a, r) => a + at(r), 0) * 100) / 100
       if (o.total === 'avg') total = `Moyenne ${eur(Math.round((priced.reduce((a, r) => a + num(textAt(g, r, p))!, 0) / priced.length) * 100) / 100)}`
       else if (o.total === 'min') { const low = priced.reduce((a, r) => (num(textAt(g, r, p))! < num(textAt(g, a, p))! ? r : a)); total = `Le moins cher : ${textAt(g, low, p === 0 ? 1 : 0) || eur(num(textAt(g, low, p))!)}` }
       else total = `Total ${eur(sum)}${times ? ', quantités comprises' : ''}`
+      if (left) total += ` (${plural(left, 'ligne non comptée', 'lignes non comptées')})`
     }
   }
   if (g.header && seen.length > 1) {
     if (f >= 0) { const n = seen.filter((r) => isTick(textAt(g, r, f))).length; progress = { label: `${textAt(g, 0, f)} : ${n} sur ${seen.length}`, part: n / seen.length } }
     else if (e >= 0 && !roles.includes('port') && !roles.includes('ip')) { const n = seen.filter((r) => mood(textAt(g, r, e)) === 'ok').length; if (n) progress = { label: `${n} sur ${seen.length}`, part: n / seen.length } }
   }
+  // lignes cachées déjà retirées (partage) : on dit quand même combien il y en avait
+  if (o.seen && o.seen[0] < o.seen[1]) return { total, progress, shown: o.seen[0], count: o.seen[1], filtered: true }
   return { total, progress, shown: seen.length, count: used.length, filtered: off.some(Boolean) }
 }
 

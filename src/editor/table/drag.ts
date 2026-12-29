@@ -4,8 +4,9 @@ export function followPointer(e: PointerEvent, box: Element, wrap: Element | nul
   const step = () => {
     const q = box.getBoundingClientRect(), dy = y < q.top + 36 ? -9 : y > q.bottom - 36 ? 9 : 0
     if (dy) box.scrollTop += dy
-    if (wrap) { const w = wrap.getBoundingClientRect(); wrap.scrollLeft += x < w.left + 20 ? -7 : x > w.right - 20 ? 7 : 0 }
-    if (dy) move(x, y)
+    let dx = 0
+    if (wrap) { const w = wrap.getBoundingClientRect(), was = wrap.scrollLeft; wrap.scrollLeft += x < w.left + 20 ? -7 : x > w.right - 20 ? 7 : 0; dx = wrap.scrollLeft - was }
+    if (dy || dx) move(x, y)
     raf = requestAnimationFrame(step)
   }
   const onMove = (m: PointerEvent) => { if (m.pointerId !== e.pointerId) return; x = m.clientX; y = m.clientY; move(x, y) }

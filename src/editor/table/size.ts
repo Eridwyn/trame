@@ -43,6 +43,7 @@ export function sizePicker(by: HTMLElement, done: (rows: number, cols: number) =
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true) } else if (d !== undefined) { e.preventDefault(); cells[i + d]?.focus() }
   })
   document.body.append(box)
+  show(2 * SIDE + 2) // écrit la taille d'abord : la hauteur de la fenêtre en dépend
   const q = by.getBoundingClientRect()
   box.style.left = `${Math.max(6, Math.min(q.left, innerWidth - box.offsetWidth - 6))}px`
   box.style.top = `${Math.max(6, Math.min(q.bottom + 4, innerHeight - box.offsetHeight - 6))}px`

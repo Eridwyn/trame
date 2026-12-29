@@ -20,6 +20,8 @@ export interface TableOptions {
   /** colonne → valeurs masquées */
   hidden: Map<string, string[]>
   total: Total
+  /** lignes montrées et lignes en tout, quand celles qu'un filtre cache ont été retirées avant un partage */
+  seen: [number, number] | null
   /** les autres mots de la classe, gardés tels quels (« inkplan », ou d'une version plus récente) */
   rest: string[]
 }
@@ -45,12 +47,13 @@ export function columnKeys(titles: string[]): string[] {
 }
 
 export function readOptions(cls: unknown): TableOptions {
-  const o: TableOptions = { modern: false, roles: new Map(), hidden: new Map(), total: 'sum', rest: [] }
+  const o: TableOptions = { modern: false, roles: new Map(), hidden: new Map(), total: 'sum', seen: null, rest: [] }
   for (const w of typeof cls === 'string' ? cls.split(/\s+/) : []) {
     const role = /^is-([a-z]+)\.(.+)$/.exec(w), hidden = /^cache\.([^.]+)\.([\w-]+)$/.exec(w), total = /^tot-(sum|avg|min|no)$/.exec(w)
     if (w === 'tr2') o.modern = true
     else if (role && (ROLES as readonly string[]).includes(role[1])) o.roles.set(unslug(role[2]), role[1] as Role)
     else if (hidden) { const v = unpack(hidden[2]); if (v.length) o.hidden.set(unslug(hidden[1]), v) }
+    else if (/^vu\.\d+\.\d+$/.test(w)) o.seen = w.split('.').slice(1).map(Number) as [number, number]
     else if (total) o.total = total[1] as Total
     else if (w) o.rest.push(w)
   }
@@ -62,9 +65,22 @@ export function writeOptions(o: TableOptions): string | null {
   if (o.modern) w.push('tr2')
   for (const [k, r] of o.roles) w.push(`is-${r}.${slug(k)}`)
   for (const [k, v] of o.hidden) if (v.length) w.push(`cache.${slug(k)}.${pack(v)}`)
+  if (o.seen) w.push(`vu.${o.seen.join('.')}`)
   if (o.total !== 'sum') w.push('tot-' + o.total)
   return w.join(' ') || null
 }
 
 /** classe pour une page partagée ou un PDF : l'aspect seulement, jamais les valeurs masquées par un filtre */
-export const publicClass = (cls: string) => { const o = readOptions(cls); return [...o.rest, ...(o.modern ? ['tr2'] : [])].join(' ') }
+export const publicClass = (cls: string) => { const o = readOptions(cls); return [...o.rest.filter((w) => !/^(cache|is|tot|vu)[.-]/.test(w)), ...(o.modern ? ['tr2'] : [])].join(' ') }
+
+/** les réglages suivent leur colonne quand son titre change ou qu'elle bouge ; `to(i)` = nouvelle clé de l'ancienne colonne i, null si elle n'est plus là */
+export function followKeys(o: TableOptions, before: string[], to: (i: number) => string | null): boolean {
+  let changed = false
+  const move = <T>(m: Map<string, T>): Map<string, T> => {
+    const out = new Map<string, T>()
+    for (const [k, v] of m) { const i = before.indexOf(k), n = i < 0 ? k : to(i); if (n !== k) changed = true; if (n !== null) out.set(n, v) }
+    return out
+  }
+  o.roles = move(o.roles); o.hidden = move(o.hidden)
+  return changed
+}
