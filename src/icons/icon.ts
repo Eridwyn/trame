@@ -2,7 +2,7 @@
  * Icônes brodées dans la page. `ic('pin')` donne le HTML à mettre dans un bouton, `dress(zone)` les dessine :
  * un petit canvas par icône, redessiné seulement si la taille, l'écran ou les couleurs changent.
  */
-import { aim, drawStitches, drawTrace, sew, toRgb, type Inks, type Sewn } from './stitch'
+import { aim, css, drawStitches, mainColor, drawTrace, sew, toRgb, type Inks, type Sewn } from './stitch'
 import { drawing, type IconName } from './drawings'
 
 /** Le canvas dépasse un peu le bouton : un point ou un rebond n'est pas coupé au bord. */
@@ -47,6 +47,7 @@ export function dress(root: ParentNode) {
     if (said) { el.setAttribute('role', 'img'); el.setAttribute('aria-label', said) }
     el.replaceChildren(cv)
     const icon: Icon = { el, name: el.dataset.ic!, cv, x, size: 0, dpr: 0, key: '', inks: FALLBACK, dark: true, q: 1, z: 1, vz: 0, zTo: 1 }
+    el.closest('button')?.style.setProperty('--ic-c', css(mainColor(icon.name))) // couleur des points sous un bouton actif
     icons.set(el, icon); alive.add(el)
     sizes?.observe(el)
     queue(icon)

@@ -186,6 +186,7 @@ export class App {
     this.editor.on('update', ({ transaction }) => refitAfter(this.editor.view, transaction, fit))
     onDocLoaded.add((ed) => { if (ed === this.editor) fit() })
     this.toolbar = buildToolbar($('#toolbar'), this.editor)
+    wireStitches() // après la barre d'écriture : elle aussi se dessine au lancement
     if (!solo) wireThread(this)
     wireComments(this.editor, () => askComment(this.editor))
     this.find = new FindBar(() => this.editor, () => this.canEdit())
@@ -532,7 +533,6 @@ export class App {
 </div>`
     document.body.classList.toggle('solo', !!this.solo)
     dress(document.body)
-    wireStitches()
     $('#backBtnMain').hidden = !this.solo
     $('#backBtnMain').onclick = () => void this.solo?.back()
     $('#detachBtn').hidden = !!this.solo || !windowsOk()

@@ -8,6 +8,7 @@ import type { Editor } from '@tiptap/core'
 import { NodeSelection } from '@tiptap/pm/state'
 import { h } from './dom'
 import { ic } from '../icons/icon'
+import { greet } from '../icons/thread'
 import { isPhone, phoneQuery } from './phone'
 
 /** `light`, `phone` : première ligne ; `quick` : ligne fixe ; `insert` : menu « / » ; `only-insert` : seulement là en barre légère. */
@@ -91,12 +92,14 @@ export function wireBar(root: HTMLElement, editor: Editor, row: HTMLElement, ctx
     const around = (f: 'left' | 'top' | 'right' | 'bottom') => Math[f === 'left' || f === 'top' ? 'min' : 'max'](...cells.map((r) => r[f]))
     const a = cells.length ? { left: around('left'), top: around('top') } : editor.view.coordsAtPos(s.from, 1), b = cells.length ? { right: around('right'), top: around('top'), bottom: around('bottom') } : editor.view.coordsAtPos(s.to, -1)
     if (b.bottom < zone.top || a.top > zone.bottom) { main.classList.remove('show'); return } // défilée hors de l'écran : elle revient avec la sélection
+    const fresh = !main.classList.contains('show')
     main.classList.add('show')
     const w = main.offsetWidth, H = main.offsetHeight, middle = Math.abs(a.top - b.top) < 4 ? (a.left + b.right) / 2 : a.left + w / 2
     const above = a.top - H - 8, below = b.bottom + 8
     const y = above >= zone.top + 4 ? above : below + H <= innerHeight - 4 ? below : zone.top + 4
     main.style.left = Math.round(Math.max(zone.left + 4, Math.min(middle - w / 2, zone.right - w - 8))) + 'px'
     main.style.top = Math.round(y) + 'px'
+    if (fresh) greet(row) // une fois à sa place : le fil se pose dessus
   }
   const hide = () => { if (main.classList.contains('show')) { main.classList.remove('show'); openRest(false) } forced = false }
   const later = () => { if (mode === 'light') requestAnimationFrame(place) }

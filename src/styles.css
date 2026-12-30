@@ -1843,28 +1843,35 @@ body.solo .topbar select{max-width:min(300px,34cqw)}
 .ic{--ic:20px;position:relative;display:inline-block;flex:none;width:var(--ic);height:var(--ic);vertical-align:-.3em}
 /* le dessin dépasse un peu : un point ou un rebond n'est pas coupé au bord */
 .ic canvas{position:absolute;left:-20%;top:-20%;width:140%;height:140%;pointer-events:none}
-.ic-thread{position:fixed;z-index:61;pointer-events:none}
+.ic-thread{position:fixed;z-index:63;pointer-events:none}
 .tb-row button:has(>.ic){padding:5px 6px}
-.tb-row .ic,.tb-quick .ic{--ic:21px}
+.tb-row .ic,.tb-quick .ic{--ic:25px}
 :is(.tb-row,.tb-quick,.topbar) button:disabled .ic{opacity:.4;filter:saturate(.5)}
-/* actif : trois petits points cousus sous l'icône */
+/* actif : l'icône grandit un peu, et trois points se cousent dessous, un par un, à sa couleur */
 :is(.tb-row,.tb-quick,.topbar) button.on:has(>.ic){position:relative;background:var(--hover);color:inherit}
-:is(.tb-row,.tb-quick,.topbar) button.on:has(>.ic)::after{content:"";position:absolute;left:50%;bottom:1px;width:15px;height:2px;margin-left:-7.5px;border-radius:2px;background:repeating-linear-gradient(90deg,var(--accent) 0 4px,transparent 4px 5.5px)}
-.topbar .iconbtn:has(>.ic){border-color:transparent;background:none;padding:6px 8px}
+:is(.tb-row,.tb-quick,.topbar) button .ic{transition:scale .3s cubic-bezier(.3,1.8,.5,1)}
+:is(.tb-row,.tb-quick,.topbar) button.on>.ic{scale:1.1;translate:0 -1px}
+:is(.tb-row,.tb-quick,.topbar) button.on:has(>.ic)::after{content:"";position:absolute;left:50%;bottom:1px;width:17px;height:2px;margin-left:-8.5px;border-radius:2px;background:repeating-linear-gradient(90deg,var(--ic-c,var(--accent)) 0 4.4px,transparent 4.4px 6.3px);animation:ic-sew .42s steps(9) both}
+@keyframes ic-sew{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@media (prefers-reduced-motion:reduce){:is(.tb-row,.tb-quick,.topbar) button .ic{transition:none}:is(.tb-row,.tb-quick,.topbar) button.on:has(>.ic)::after{animation:none}}
+/* fenêtre ouverte depuis une barre : le voile laisse cette barre au clair (thread.ts) */
+.overlay.ic-clear{background:none}
+.overlay.ic-clear::before{content:"";position:fixed;left:var(--clear-x);top:var(--clear-y);width:var(--clear-w);height:var(--clear-h);box-shadow:0 0 0 200vmax rgba(10,12,25,.5);pointer-events:none;z-index:-1}
+.topbar .iconbtn:has(>.ic){border-color:transparent;background:none;padding:4px 7px}
 .topbar .iconbtn:has(>.ic):hover:not(:disabled){background:var(--hover)}
 .topbar .iconbtn.on:has(>.ic){background:var(--hover);border-color:transparent}
 #editBtn.on:has(>.ic)::after{content:none}
 .ctxmenu .ic{--ic:20px;margin-right:8px}
-.topbar .iconbtn .ic{--ic:23px;vertical-align:middle}
+.topbar .iconbtn .ic{--ic:30px;vertical-align:middle}
 .topbar .iconbtn:not(.trashbtn) .lbl{display:none}
-@media (min-width:761px){@container (max-width:819px){.topbar .iconbtn:has(>.ic){padding:6px 4px}.topbar .fold-ic{margin-right:-31px}}}
+@media (min-width:761px){@container (max-width:819px){.topbar .iconbtn:has(>.ic){padding:6px 4px}.topbar .iconbtn .ic{--ic:24px}.topbar .fold-ic{margin-right:-31px}}}
 .topbar .fold-ic{position:relative;z-index:1;width:19px;margin-right:-35px;pointer-events:none;flex:none}
 .topbar .fold-ic .ic{--ic:19px}
 .topbar .fold-ic+select{padding-left:34px}
 body.solo .topbar .fold-ic{display:none}
 body.solo .topbar .fold-ic+select{padding-left:10px}
 .brand-tools button:has(>.ic){opacity:1}
-.brand-tools .ic{vertical-align:middle}
+.brand-tools .ic{--ic:25px;vertical-align:middle}
 .clipbtn .ic{--ic:21px;vertical-align:middle}
 
 /* ---------- 0.4.0 : la barre d'écriture, trois présentations (src/ui/bar.ts) ---------- */
@@ -1885,10 +1892,10 @@ body.solo .topbar .fold-ic+select{padding-left:10px}
 .ins-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .ins-spot{position:fixed;width:0;pointer-events:none}
 @media (max-width:760px){
-  .topbar .iconbtn .ic{--ic:24px}
+  .topbar .iconbtn .ic{--ic:30px}
   .topbar .fold-ic{display:none}
   .app{padding-bottom:var(--kb,0px);box-sizing:border-box}
-  .toolbar .tb-row .ic{--ic:25px}
+  .toolbar .tb-row .ic{--ic:28px}
   .toolbar[data-bar="phone"] .tb-ctx{background:inherit;position:relative;z-index:5}
   .toolbar[data-bar="phone"] .tb-ctx .tb-row:not([hidden]){margin:0;padding:4px 6px;border-top:none;border-bottom:1px solid var(--border)}
   .toolbar[data-bar="phone"] .tb-main{order:9;position:relative;z-index:6;background:inherit;border-top:1px solid var(--border);padding:4px 6px calc(4px + env(safe-area-inset-bottom))}

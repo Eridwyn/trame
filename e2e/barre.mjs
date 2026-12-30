@@ -9,7 +9,7 @@ const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok
 const open = async (options) => {
   const p = await (await b.newContext(options)).newPage()
   p.on('pageerror', (e) => errors.push(e.message))
-  await p.goto(`http://localhost:${PORT}/`); await ouvrirCoffre(p)
+  await p.goto(`http://localhost:${PORT}/`); await ouvrirCoffre(p); await watch(p)
   await p.click('#newNote')
   await p.evaluate(() => window.trame.editor.commands.setContent('<p>Le serveur distribue les adresses.</p><pre><code>ls /var</code></pre><p>fin</p>', { emitUpdate: true }))
   return p
@@ -20,9 +20,26 @@ const select = (p, a, z) => p.evaluate(([x, y]) => { window.trame.editor.command
 const text = (p) => p.evaluate(() => window.trame.editor.getText())
 const wait = (p, ms = 250) => p.waitForTimeout(ms)
 
+/** Note, image par image, chaque barre où un fil est vraiment dessiné, posé pile sur elle. */
+const watch = (p) => p.evaluate(() => {
+  window.__fil = new Set()
+  const look = () => {
+    for (const c of document.querySelectorAll('.ic-thread')) {
+      const a = c.getBoundingClientRect(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data
+      let n = 0; for (let i = 3; i < d.length; i += 16) if (d[i] > 40) n++
+      const g = [...document.querySelectorAll('.topbar,.tb-row,.tb-quick,.brand-tools')].find((e) => { const r = e.getBoundingClientRect(); return r.width && Math.abs(r.left - a.left) + Math.abs(r.top - a.top) + Math.abs(r.width - a.width) < 2 })
+      if (n > 3 && g) window.__fil.add(g.className.split(' ')[0])
+    }
+    requestAnimationFrame(look)
+  }
+  look()
+})
+const seen = (p) => p.evaluate(() => { const l = [...window.__fil]; window.__fil.clear(); return l })
+
 async function computer() {
   const p = await open({ viewport: { width: 1280, height: 800 } })
   await wait(p, 2600)
+  { const l = await seen(p); ok(l.includes('topbar') && l.includes('tb-quick'), 'au lancement, un fil coud chaque barre, au bon endroit : ' + l) }
   ok((await painted(p, '.topbar .ic canvas,.tb-quick .ic canvas,.brand-tools .ic canvas')).every((n) => n > 0.03), 'toutes les icônes visibles sont brodées')
   ok(!(await p.$('.ic-thread')), 'au repos : aucun fil, rien ne tourne')
 
@@ -30,6 +47,7 @@ async function computer() {
   ok(!(await shown(p)), 'barre légère : rien sans sélection')
   await select(p, 4, 11); await wait(p)
   ok(await shown(p), 'texte sélectionné : la barre apparaît')
+  await wait(p, 900); ok((await seen(p)).includes('tb-row'), 'la première fois, le fil dessine la barre légère')
   const [bar, line] = await p.evaluate(() => { const r = (e) => e.getBoundingClientRect().toJSON(); return [r(document.querySelector('.tb-main')), r(getSelection().getRangeAt(0))] })
   ok(bar.bottom <= line.top || bar.top >= line.bottom, 'elle ne cache pas le texte choisi')
   await p.click('.tb-main [title^="Gras"]')
@@ -72,6 +90,8 @@ async function computer() {
 
   await p.click('#shareBtn'); await p.waitForSelector('.overlay')
   await p.waitForSelector('.ic-thread', { state: 'attached', timeout: 2000 }); ok(true, 'un panneau s’ouvre : le fil part broder son icône')
+  ok(await p.evaluate(() => { const v = document.querySelector('.overlay'), s = getComputedStyle(v, '::before'), t = document.querySelector('.topbar').getBoundingClientRect(); return getComputedStyle(v).backgroundImage === 'none' && getComputedStyle(v).backgroundColor === 'rgba(0, 0, 0, 0)' && parseFloat(s.top) === t.top && parseFloat(s.height) === t.height }), 'le voile laisse la barre au clair')
+  await p.setViewportSize({ width: 1200, height: 800 }); await wait(p); ok(!(await p.$('.ic-clear')), 'fenêtre redimensionnée : le voile redevient entier'); await p.setViewportSize({ width: 1280, height: 800 })
   await wait(p, 1500)
   ok(!(await p.$('.ic-thread')), 'puis le fil est rentré')
   await p.keyboard.press('Escape'); await wait(p, 2200)
