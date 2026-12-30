@@ -6,6 +6,7 @@ import { CellSelection } from '@tiptap/pm/tables'
 import { dialog, h, popMenu, toast } from '../../ui/dom'
 import { ctx } from '../context'
 import { allow } from '../../secret/gate'
+import { CLEARED } from '../../secret/keep'
 import { MARK } from '../../secret/words'
 import { columnKeys, type Role } from './options'
 import { blurredColumns, EMPTY_LABEL, lostBlur, rolesOf, statesOf, titlesOf, valuesOf } from './dress'
@@ -136,7 +137,7 @@ export async function setBlur(editor: Editor, s: Spot, col: number, on: boolean,
   if (!on && !(await allow())) return
   if (!fresh(editor, s)) return
   const key = keyOf(s.table, col), keys = columnKeys(titlesOf(gridFrom(s.table)))
-  const tr = editor.state.tr
+  const tr = editor.state.tr.setMeta(CLEARED, !on || only)
   // des passages floutés un à un dans la colonne (collés, par exemple) s'éclaircissent avec elle
   if (!on) gridFrom(s.table).cells.forEach((row, r) => { const x = row[col]; if (x?.open !== undefined && x.row === r) { const at = cellPos(s, r, col); tr.removeMark(at + 1, at + s.table.child(x.row).child(x.index).nodeSize - 1, tr.doc.type.schema.marks[MARK]) } })
   send(editor, setOptions(tr, s, (o) => {

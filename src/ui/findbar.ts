@@ -6,6 +6,7 @@ import type { Editor } from '@tiptap/core'
 import { h, toast } from './dom'
 import { findState, goTo, nearest, replaceAll, replaceCurrent, revealCurrent, setFind, type FindQuery } from '../editor/find'
 import type { Marks } from './search'
+import { spotsOf } from '../secret/spots'
 
 export class FindBar {
   el: HTMLDivElement
@@ -57,7 +58,8 @@ export class FindBar {
   open(replace = false) {
     const ed = this.editor()
     const { from, to } = ed.state.selection
-    const sel = from !== to ? ed.state.doc.textBetween(from, to, ' ') : ''
+    // une donnée floutée choisie s'afficherait ici en clair
+    const sel = from !== to && !spotsOf(ed.state.doc).some((s) => s.from < to && s.to > from) ? ed.state.doc.textBetween(from, to, ' ') : ''
     if (sel && sel.length < 80 && !sel.includes('\n')) { this.input.value = sel; this.marks = null; this.el.classList.remove('from-search') }
     this.el.hidden = false
     if (replace && this.canEdit()) this.repRow.hidden = false

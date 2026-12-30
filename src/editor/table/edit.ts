@@ -5,8 +5,9 @@
 import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { CellSelection, TableMap } from '@tiptap/pm/tables'
-import { hiddenRows, rolesOf, titlesOf } from './dress'
+import { blurredColumns, hiddenRows, rolesOf, titlesOf } from './dress'
 import { cellPos, gridFrom, shownGrid, type Spot, type Zone } from './model'
+import { blurredIn, markAll } from '../../secret/spots'
 import { columnKeys, followKeys, keyed, readOptions, writeOptions, type TableOptions } from './options'
 import { compare, series } from './values'
 
@@ -123,10 +124,12 @@ export function planFill(z: Zone, row: number, col: number, copy = false): Fill 
   return out
 }
 export function applyFill(tr: Transaction, s: Spot, f: Fill): Transaction {
+  const off = blurredColumns(gridFrom(s.table), optionsOf(s.table))
   // de la dernière case à la première : les positions d'avant restent justes
   for (const c of [...f.cells].sort((a, b) => b.row - a.row || b.col - a.col)) {
     const at = cellPos(s, c.row, c.col), from = c.from && s.table.nodeAt(cellPos(s, c.from[0], c.from[1]) - s.pos - 1), cell = tr.doc.nodeAt(at)
-    if (from && cell) tr.replaceWith(at + 1, at + 1 + cell.content.size, from.content) // copie : mise en forme et images comprises
+    // copie : mise en forme et images comprises ; sortie d'une colonne floutée, elle emporte son flou
+    if (from && cell) tr.replaceWith(at + 1, at + 1 + cell.content.size, blurredIn(s.table).has(from) && !off[c.col] ? markAll(from.content, tr.doc) : from.content)
     else writeCell(tr, at, c.text)
   }
   return tr

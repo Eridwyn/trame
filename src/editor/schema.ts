@@ -23,7 +23,7 @@ import { FoldAttrs, FoldBlock } from './fold'
 import { InsertBelowMedia, KeepMedia } from './keep-media'
 import { Sommaire } from './sommaire'
 import { crossesHidden, deleteSeenRows, FILTERED } from './table/edit'
-import { zoneOf } from './table/model'
+import { openText, zoneOf } from './table/model'
 import { ctx } from './context'
 import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView, ytUrl } from './views'
 import type { Node as PmNode } from '@tiptap/pm/model'
@@ -373,7 +373,7 @@ const TrameTaskItem = TaskItem.extend({
     }
   },
   parseHTML() { return [...(this.parent?.() ?? []), { tag: 'ul.checklist > li', priority: 60 }] },
-}).configure({ nested: true, a11y: { checkboxLabel: taskCheckboxLabel } })
+}).configure({ nested: true, a11y: { checkboxLabel: (n, checked) => taskCheckboxLabel({ textContent: openText(n) ?? n.textContent }, checked) } })
 
 const TrameCodeBlock = CodeBlock.extend({
   // un mot de passe dans une configuration se floute aussi

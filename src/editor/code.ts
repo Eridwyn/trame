@@ -11,7 +11,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { allow } from '../secret/gate'
-import { hasSecret } from '../secret/spots'
+import { hasSecret, spotsOf } from '../secret/spots'
 import { hasVariables, hasVariablesWith, readPrefs, suggestName, textSum, type VarPrefs } from '../modules/braces'
 
 /** Langages proposés, dans l'ordre du menu. Le premier nom est celui enregistré dans la note. */
@@ -331,6 +331,7 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
       const { from, to } = editor.view.state.selection
       const start = pos + 1, end = pos + 1 + cur.content.size
       const text = from >= start && to <= end && to > from ? editor.view.state.doc.textBetween(from, to) : ''
+      if (spotsOf(editor.view.state.doc).some((s) => s.from < to && s.to > from)) { opts.toast('Ce passage est flouté : une variable le montrerait en clair.'); return }
       if (!text.trim() || text.includes('\n')) { opts.toast('Sélectionne d’abord, dans ce bloc, le texte à remplir (une IP, un nom de serveur…), sur une seule ligne'); return }
       const name = (await opts.ask?.(`« ${text.length > 40 ? text.slice(0, 40) + '…' : text} » devient une variable. Son nom :`, suggestName(text)))?.trim()
       if (!name) return

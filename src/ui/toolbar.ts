@@ -18,6 +18,7 @@ import { openCommandes } from '../modules/ui'
 import { imageHere, toggleSecret } from '../secret/act'
 import { zonesOf } from '../secret/zones'
 import { spotHere } from '../secret/view'
+import { MARK } from '../secret/words'
 import { letter, ctrlKey, headingKey } from './keys'
 import { openShortcuts } from './shortcuts'
 import { closeAI } from './lazy'
@@ -41,6 +42,11 @@ interface Btn {
 type Item = Btn | '|' | HTMLElement
 
 const c = (e: Editor) => e.chain().focus()
+/** « Effacer la mise en forme » : tout, sauf le flou, qui n'en est pas une (il a son bouton, et sa vérification) */
+const clearStyle = (e: Editor) => c(e).command(({ tr, state }) => {
+  for (const r of tr.selection.ranges) for (const t of Object.values(state.schema.marks)) if (t.name !== MARK) tr.removeMark(r.$from.pos, r.$to.pos, t)
+  return true
+}).run()
 
 function blockSelect(editor: Editor) {
   const s = h('select', { class: 'tb-select', title: 'Style du paragraphe (Ctrl+Maj+1 … 4, Ctrl+Maj+0)' })
@@ -264,7 +270,7 @@ function mainItems(editor: Editor, blocks: HTMLElement): Item[] {
     { ic: 'comment', name: 'Commenter', zone: ['light'], title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
     { ic: 'blur', name: 'Flouter', zone: ['light', 'phone'], title: 'Flouter une donnée confidentielle : mot de passe, code, numéro… (Ctrl+Maj+X)', run: (e) => toggleSecret(e), active: (e) => e.isActive('secret') || !!spotHere(e.state) },
     palette(ic('hl'), 'Surligner', HL_COLORS, (col) => markColor(editor, 'highlight', col), 'hlpal', true),
-    { ic: 'clear', name: 'Effacer', title: 'Effacer la mise en forme', run: (e) => c(e).unsetAllMarks().run() },
+    { ic: 'clear', name: 'Effacer', title: 'Effacer la mise en forme', run: clearStyle },
     '|',
     { ic: 'left', name: 'À gauche', title: 'Aligner à gauche (Ctrl+Maj+L)', run: (e) => c(e).setTextAlign('left').run(), active: (e) => e.isActive({ textAlign: 'left' }) },
     { ic: 'center', name: 'Centrer', title: 'Centrer (Ctrl+Maj+E)', run: (e) => c(e).setTextAlign('center').run(), active: (e) => e.isActive({ textAlign: 'center' }) },

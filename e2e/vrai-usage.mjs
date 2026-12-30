@@ -56,14 +56,22 @@ function memory(name) {
   return Math.round(Math.max(0, ...[...all.values()].filter((x) => x.cmd.includes('--type=renderer') && mine(x)).map((x) => x.mo)))
 }
 
-/** Fait une étape en vérifiant que l'appli répond pendant tout ce temps. */
-async function step(p, name, label, fn) {
+/**
+ * Fait une étape en vérifiant que l'appli répond pendant tout ce temps. `held` : on ne veut compter que la mémoire
+ * vraiment retenue. Le navigateur jette quand il veut ce qui a déjà servi (parfois après 600 Mo), donc on lui demande
+ * de le faire avant et pendant.
+ */
+async function step(p, name, label, fn, held = false) {
+  const cdp = held ? await p.context().newCDPSession(p) : null, tidy = () => cdp?.send('HeapProfiler.collectGarbage').catch(() => {})
+  await tidy()
   await p.evaluate(() => { window.__fige = 0 })
   const before = memory(name), t0 = Date.now()
   if (process.platform === 'linux' && !before) throw new Error('ÉCHEC : la mémoire de la page n’est pas mesurée')
   let peak = before
-  const watch = setInterval(() => { peak = Math.max(peak, memory(name)) }, 250)
+  let turn = 0
+  const watch = setInterval(() => { peak = Math.max(peak, memory(name)); if (++turn % 3 === 0) void tidy() }, 250)
   try { await fn() } finally { clearInterval(watch) }
+  await cdp?.detach()
   await p.waitForTimeout(120)
   const frozen = Math.round(await p.evaluate(() => window.__fige))
   console.log(`     ${label} : ${((Date.now() - t0) / 1000).toFixed(1)} s, figée au pire ${frozen} ms, mémoire ${before} → ${peak} Mo`)
@@ -198,7 +206,7 @@ const saved = await A.evaluate(async ([id, n]) => {
     await reglage(A, '#exportBtn')
     await A.waitForSelector('.cl-ov .cl-logo')
     await A.waitForSelector('#toast.on:has-text("Sauvegarde chiffrée enregistrée")', { timeout: 300000 })
-  })
+  }, true)
   const [dl] = await Promise.all([A.waitForEvent('download'), A.evaluate(async () => {
     const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('Sauvegardes')
     for await (const h of d.values()) { const a = document.createElement('a'); a.href = URL.createObjectURL(await h.getFile()); a.download = 'sauvegarde.zip'; a.click() }
@@ -231,7 +239,7 @@ const saved = await A.evaluate(async ([id, n]) => {
   const restoring = await step(B, 'neuf', '« Restaurer » jusqu’au bout', async () => {
     await choose()
     await B.waitForSelector('#toast.on:has-text("Sauvegarde restaurée")', { timeout: 300000 })
-  })
+  }, true)
   const got = await content(B)
   for (const [k, name] of [['notes', 'notes'], ['versions', 'historiques']]) {
     const bad = Object.keys(want[k]).filter((x) => got[k][x] !== want[k][x])

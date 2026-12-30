@@ -5,6 +5,7 @@
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { ctx } from '../context'
+import { spotsOf } from '../../secret/spots'
 import { whileSame } from './menus'
 import { tableAround } from './model'
 import { readTable, type Read } from './text'
@@ -56,7 +57,7 @@ export const tableHtml = (g: string[][], head: boolean) => `<table class="tr2"><
 export const hasHead = (g: string[][]) => g[0].every((c) => c.trim() && !/^[\d\s.,€%-]+$/.test(c))
 export const readHtml = (r: Read) => linesHtml(r.before) + tableHtml(r.rows, hasHead(r.rows)) + linesHtml(r.after)
 
-export interface Chosen { from: number; to: number; text: string; /** seulement du texte : le remplacer ne perd rien */ plain: boolean }
+export interface Chosen { from: number; to: number; text: string; /** seulement du texte : le remplacer ne perd rien */ plain: boolean; /** contient une donnée floutée */ secret: boolean }
 /** les lignes choisies, en entier */
 export function chosen(editor: Editor): Chosen | null {
   const { doc, selection: s } = editor.state
@@ -68,11 +69,14 @@ export function chosen(editor: Editor): Chosen | null {
     if (n.isText ? n.marks.some((m) => /link|comment/i.test(m.type.name)) : n.type.name !== 'hardBreak' && (n.isLeaf ? !n.isTextblock : !/^(paragraph|bulletList|orderedList|listItem)$/.test(n.type.name))) plain = false
     return true
   })
-  return { from, to, plain, text: doc.textBetween(a, z, '\n', (n) => (n.type.name === 'hardBreak' ? '\n' : '')) }
+  return { from, to, plain, secret: spotsOf(doc).some((x) => x.from < to && x.to > from), text: doc.textBetween(a, z, '\n', (n) => (n.type.name === 'hardBreak' ? '\n' : '')) }
 }
 /** « Ranger le texte choisi en tableau » : à la même place. Rend faux s'il faut passer par la fenêtre */
 export function turnChosen(editor: Editor): boolean {
-  const c = chosen(editor), r = c?.plain ? readAny(c.text) : null
+  const c = chosen(editor)
+  // réécrit en texte simple, il perdrait son flou, et la fenêtre le montrerait en clair
+  if (c?.secret) { ctx.toast('Ce texte contient une donnée floutée. Retire son flou, range le texte en tableau, puis floute-la de nouveau.', 7000); return true }
+  const r = c?.plain ? readAny(c.text) : null
   if (!c || !r) return false
   editor.view.dispatch(closeHistory(editor.state.tr))
   editor.chain().focus().insertContentAt({ from: c.from, to: c.to }, readHtml(r)).run()

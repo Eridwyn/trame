@@ -117,6 +117,16 @@ try {
   await load(p, para('Code ', t('zebre', 1), ' zebre'))
   await p.evaluate(() => window.trame.search.sync(window.trame.store.active))
   same(await p.evaluate(() => window.trame.search.text(window.trame.current.id)), `Code ${BAR} zebre`, 'la recherche ne connaît pas la donnée')
+  await secret(p).click(); await on(p).waitFor(); await p.keyboard.press('Escape')
+  await select(p, 6, 11); await p.keyboard.press('Control+F')
+  same(await p.locator('.fb-in').first().inputValue(), '', 'choisie, elle ne s’écrit pas dans « Chercher dans la note »')
+  await p.keyboard.press('Escape')
+  await p.evaluate(() => window.trame.editor.commands.selectAll()); await p.locator('#toolbar button[title^="Effacer la mise en forme"]').click()
+  same(await secret(p).textContent(), 'zebre', '« Effacer la mise en forme » garde le flou')
+  await load(p, para('SW-01 10.0.0.1 gi0/1 vlan 10 ', t('zebre', 1)), para('SW-02 10.0.0.2 gi0/2 vlan 10 ', t('zebre', 1)))
+  await p.evaluate(() => { const e = window.trame.editor; e.commands.focus(); e.commands.setTextSelection({ from: 1, to: e.state.doc.content.size - 1 }) }); await p.keyboard.press('Control+P'); await p.keyboard.type('/texte-en-tableau'); await p.keyboard.press('Enter')
+  await p.locator('#toast.on', { hasText: 'donnée floutée' }).waitFor()
+  same([await p.locator('.ProseMirror .secret').count(), await p.locator('.ProseMirror table').count()], [2, 0], '« Texte en tableau » ne réécrit pas une donnée floutée')
 
   // ---------- bloc de code
   await load(p, { type: 'codeBlock', attrs: { language: 'cisco' }, content: [t('enable secret '), t('Cisco123', 1), t('\nend')] }, para('x'))
@@ -160,6 +170,20 @@ try {
   same(await p.locator('.secret-cell').count(), 5, '« Flouter la colonne » floute la colonne du menu')
   await menu(2, 'Ne plus flouter la colonne')
   same(await p.locator('.secret-cell').count(), 3, '« Ne plus flouter » vaut aussi pour « Mot de passe »')
+
+  // ---------- aucun geste ne remet au clair sans le dire
+  const bare = () => p.evaluate(() => { const w = document.createTreeWalker(document.querySelector('.ProseMirror'), NodeFilter.SHOW_TEXT), out = []; while (w.nextNode()) if (/Zx9|Qq7/.test(w.currentNode.data) && !w.currentNode.parentElement.closest('.secret,.secret-cell,.secret-cell-on')) out.push(w.currentNode.data); return out })
+  const pick = (a, z) => p.evaluate(([a, z]) => { const e = window.trame.editor, at = {}; let r = -1; e.state.doc.descendants((n, pos) => { if (n.type.name === 'tableRow') { r++; let c = 0; n.forEach((_x, o) => { at[`${r},${c++}`] = pos + 1 + o }) } }); e.commands.focus(); e.commands.setCellSelection({ anchorCell: at[a], headCell: at[z] }) }, [a, z])
+  const cmd = (...names) => p.evaluate((L) => { for (const n of L) window.trame.editor.commands[n]() }, names)
+  await load(p, para('Zx9!k en clair')); same(await bare(), ['Zx9!k en clair'], 'témoin : une donnée en clair se remarque')
+  for (const [name, a, z, ...names] of [['supprimer la ligne de titres', '0,0', '0,2', 'deleteRow'], ['ne plus avoir de titres', '0,0', '0,0', 'toggleHeaderRow'], ['fusionner puis séparer', '1,1', '1,2', 'mergeCells', 'splitCell']]) {
+    await load(p, para('Avant'), table(ACCESS), para('Fin')); await pick(a, z); await cmd(...names)
+    same([await bare(), (await raw(p)).includes('Zx9!k')], [[], true], `${name} : les mots de passe restent floutés`)
+  }
+  await load(p, para('Avant'), table(ACCESS), para('Fin')); await pick('1,2', '1,2')
+  const grip = await p.locator('.tr-corner').boundingBox(), left = await cell(p, 1, 1).boundingBox()
+  await p.mouse.move(grip.x + 5, grip.y + 5); await p.mouse.down(); await p.mouse.move(left.x + 20, left.y + 10, { steps: 6 }); await p.mouse.up()
+  same([await bare(), (await raw(p)).match(/Zx9!k/g)?.length], [[], 2], 'tiré vers une autre colonne, il emporte son flou')
   }
   if (partie('image')) {
   // ---------- image

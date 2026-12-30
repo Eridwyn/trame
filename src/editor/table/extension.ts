@@ -9,6 +9,7 @@ import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import { addRowAfter, CellSelection, TableMap } from '@tiptap/pm/tables'
 import { closeHistory } from '@tiptap/pm/history'
 import { copying } from '../../secret/copy'
+import { keepBlurred } from '../../secret/keep'
 import { ctx } from '../context'
 import { blurredColumns, dress, rolesOf, titlesOf, type Dress } from './dress'
 import { hasFoot } from './foot'
@@ -368,7 +369,7 @@ export const TrameTables = Extension.create({
         },
       },
       appendTransaction(trs, old, state) {
-        const keys = keepTitles(trs, old, state) ?? stepOut(old, state)
+        const keys = keepBlurred(trs, tableKey.getState(old)?.known ?? [], state, keepTitles(trs, old, state)) ?? stepOut(old, state)
         if (keys) return keys
         const at = tableKey.getState(state)?.typed ?? null
         if (at === null || currentCell(state)?.at === at) return null
