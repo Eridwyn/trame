@@ -201,7 +201,10 @@ try {
   ok(cut.includes('<table') && !/s1|Lyon|cache/.test(cut), 'filtre : couper garde la mise en forme et laisse les lignes cachées')
   await show(p, sites(...M4), P); await p.evaluate(() => { window.trame.editor.commands.selectAll(); window.trame.editor.view.focus() })
   const all = await clip('copy')
-  ok(all.includes('Metz') && !/s1|Lyon|cache/.test(all), 'filtre : copier toute la note ne donne pas les lignes cachées')
+  const copied = all.includes('Metz') && !/s1|Lyon|cache/.test(all)
+  // vu une fois en échec sur GitHub, jamais ici : dire ce qui a été copié, et depuis quelle sélection
+  if (!copied) console.log('copié :', all.slice(0, 1500), await p.evaluate(() => JSON.stringify(window.trame.editor.state.selection)))
+  ok(copied, 'filtre : copier toute la note ne donne pas les lignes cachées')
   ok((await clip('cut')).includes('s1'), 'filtre : couper toute la note garde tout')
   await show(p, sites(...M4), P); await at(p, 0, 0).click(); await p.keyboard.press('End'); await p.keyboard.type('s du groupe')
   same(await p.locator('.tr-off').count(), 2, 'filtre : renommer sa colonne ne montre pas les lignes cachées')
