@@ -215,17 +215,18 @@ export function masked<T extends InkDoc>(doc: T, pdef: string[] = ['name', 'ip']
     const P = e.pts as number[], at = (i: number) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], N = P.length / 3, runs: number[][] = [], pts = Array.from({ length: N }, (_v, i) => at(i))
     const inside = (p: number[]) => hit.some((m) => p[0] >= m.x && p[0] <= m.X && p[1] >= m.y && p[1] <= m.Y)
     for (const m of hit) enter(pts, m, e)
-    let run: number[] = N && !inside(pts[0]) ? [...pts[0]] : []
+    let whole = !(N && inside(pts[0])), run: number[] = N && whole ? [...pts[0]] : []
     const close = () => { if (run.length) runs.push(run); run = [] }
     for (let i = 1; i < N; i++) {
       const a = pts[i - 1], b = pts[i], cut = hit.map((m) => through(a, b, m)).filter((t) => t && t[1] > t[0]).sort((p, q) => p![0] - q![0]) as [number, number][]
       const mid = (t: number) => a.map((v, k) => v + (b[k] - v) * t)
+      if (cut.length) whole = false
       let t0 = 0
       for (const [p, q] of cut) { if (p > t0) { if (!run.length) run.push(...mid(t0)); run.push(...mid(p)) } if (q > t0) { close(); t0 = q } }
       if (t0 < 1) { if (!run.length) run.push(...mid(t0)); run.push(...b) } else close()
     }
     close()
-    if (runs.length === 1 && runs[0].length === P.length) return [e]
+    if (whole) return [e]
     // la courbe s'arrête à mi-chemin de ses deux derniers points : le bord est répété pour qu'elle le touche
     return runs.filter((r) => r.length > 3).map((r0, j) => { const r = [...r0.slice(0, 3), ...r0, ...r0.slice(-3)]; const c = copy(e); (c as { pts?: unknown }).pts = r; if (j) { delete c.id; delete c._r } return c })
   }
@@ -245,7 +246,7 @@ export function soak(doc: InkDoc, mask: InkEl, eye: Eye = {}) {
 }
 /** cet élément a-t-il quelque chose à flouter ? */
 export const canBlur = (e: InkEl) => e.t !== 'legend' && (!isConn(e) || !!(e.lm || (!e.ns && (e.l1 || e.l2))))
-/** floute (parts : pour un équipement) ; un cadre vide devient un rectangle plein */
+/** floute (parts : pour un équipement) ; un cadre vide devient une zone floutée */
 export function blurEl(e: InkEl, parts: Part[] = PART_DEFAULT) {
   if (isStamp(e)) { if (parts.length) e.fl = [...parts]; else delete e.fl; return }
   if (!canBlur(e)) return

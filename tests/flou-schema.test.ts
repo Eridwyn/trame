@@ -48,6 +48,23 @@ describe('flou des schémas', () => {
     expect(masked(d, [], { image: () => null }).els[0].t).toBe('rect')
     expect(masked(d, []).els.some((e) => e.t === 'img' && e.ai === 'a' && !e._r)).toBe(false)
   })
+  it('aucun point caché ne ressort, même quand le trait commence ou finit dans la zone', () => {
+    let seed = 5
+    const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+    const run = (pts: number[], M: number[][]) => masked({ els: [{ t: 'ink', id: 'i', w: 3, c: '#ff0000', pts }, ...M.map((m, i) => ({ t: 'rect', id: 'm' + i, fl: 2, x1: m[0], y1: m[1], x2: m[2], y2: m[3], c: '#000', w: 1 }))], u: 1 } as unknown as InkDoc).els.filter((e) => e.t === 'ink').map((e) => e.pts as number[])
+    expect(run([60, 50, 1, 180, 50, 1, 200, 50, 1], [[50, 0, 150, 100]]).flat()).not.toContain(60)
+    expect(run([0, 50, 1, 20, 50, 1, 140, 50, 1], [[50, 0, 150, 100]]).flat()).not.toContain(140)
+    for (let k = 0; k < 2000; k++) {
+      const pts = Array.from({ length: 2 + Math.floor(rnd() * 9) }, () => [rnd() * 300, rnd() * 300, rnd()]).flat()
+      const M = Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => { const x = rnd() * 220, y = rnd() * 220; return [x, y, x + 10 + rnd() * 120, y + 10 + rnd() * 120] })
+      for (const r of run(pts, M)) for (let i = 0; i < r.length; i += 3) {
+        expect(Number.isFinite(r[i] + r[i + 1] + r[i + 2])).toBe(true)
+        // ni un point caché, ni un segment qui traverse la zone
+        const next = i + 3 < r.length ? [(r[i] + r[i + 3]) / 2, (r[i + 1] + r[i + 4]) / 2] : [r[i], r[i + 1]]
+        for (const [x, y] of [[r[i], r[i + 1]], next]) expect(M.some((m) => x > m[0] + 0.01 && x < m[2] - 0.01 && y > m[1] + 0.01 && y < m[3] - 0.01)).toBe(false)
+      }
+    }
+  })
   it('le flou se dessine sans rien savoir de ce qu’il cache', () => {
     const at = (inside: number[]) => { const d = { els: [{ t: 'ink', id: 'i', w: 3, c: '#ff0000', pts: [0, 50, 1, 20, 50, 1, ...inside, 180, 50, 1, 200, 50, 1] }, { t: 'rect', id: 'm', fl: 2, x1: 50, y1: 0, x2: 150, y2: 100, c: '#000', w: 1 }], u: 1 } as unknown as InkDoc; return masked(d) }
     const out = at([60, 50, 1, 100, 20, 1, 140, 50, 1]), other = at([60, 50, 1, 80, 90, 1, 120, 10, 1, 140, 50, 1])

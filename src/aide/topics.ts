@@ -697,7 +697,7 @@ export const TOPICS: Topic[] = [
       ] },
       { title: 'Ce qui sort de Trame', kind: 'list', rows: [
         ['Schéma et dessin', 'L’image, le SVG, le fichier draw.io et le dossier technique partent sans la donnée. Dans l’outil, {Voir} la montre, à toi seul.'],
-        ['PDF, lien, page web, paquet', 'La donnée est retirée, une barre pleine la remplace. Rien n’est récupérable dessous.'],
+        ['PDF, lien, page web, paquet', 'La donnée est retirée, une barre pleine la remplace, ou du flou dans un dessin. Rien n’est récupérable dessous.'],
         ['Assistant IA', 'Il ne la reçoit pas, et ta donnée reste à sa place dans la note.'],
         ['Copier dans une autre appli', 'Une barre à la place. Recollé dans Trame, tout revient.'],
       ] },
