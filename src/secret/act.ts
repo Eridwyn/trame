@@ -35,7 +35,7 @@ export async function toggleSecret(editor: Editor) {
   const { view } = editor, { state } = view, mark = state.schema.marks[MARK], sel = state.selection
   if (!editor.isEditable) return
   const img = imageHere(editor)
-  if (img) { (await import('./image-ui')).blurImage(editor, img.pos); return }
+  if (img) { await (await import('./image-ui')).blurImage(editor, img.pos); return }
   if (sel instanceof NodeSelection) { ctx.toast('Seuls le texte, les cases et les images se floutent.'); return }
   const here = spotHere(state)
   if (here) { await clearSpot(editor, view, here); view.focus(); return }
@@ -66,6 +66,8 @@ export async function toggleSecret(editor: Editor) {
     const tr = view.state.tr
     for (const r of view.state.selection.ranges) { if (all) tr.removeMark(r.$from.pos, r.$to.pos, mark); else tr.addMark(r.$from.pos, r.$to.pos, mark.create()) }
     if (!tr.docChanged) { ctx.toast('Rien à flouter ici.'); return }
+    // le curseur après : ce qu'on tape ensuite n'efface pas ce qu'on vient de flouter
+    if (!all && sel instanceof TextSelection) tr.setSelection(TextSelection.create(tr.doc, sel.to))
     view.dispatch(tr)
     if (all) { view.focus(); return }
   }

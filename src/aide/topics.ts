@@ -666,6 +666,41 @@ export const TOPICS: Topic[] = [
     see: ['encadre', 'couleur-texte'],
   },
   {
+    id: 'flouter', theme: 'ecrire',
+    title: 'Flouter un mot de passe',
+    summary: 'Cache une donnée confidentielle à l’écran, et ne la laisse jamais sortir.',
+    words: 'flou flouter masquer cacher secret confidentiel mot de passe code caviarder anonymiser donnée sensible capture image',
+    sections: [
+      { title: 'Le geste', kind: 'list', rows: [
+        ['Sur ordinateur', 'Sélectionne la donnée, puis clique sur l’œil barré, ou {Ctrl+Maj+X}.'],
+        ['Au téléphone', 'Touche {✏️}, appuie longuement sur la donnée, puis touche l’œil barré dans la barre du bas.'],
+        ['Clique sur le flou', '{Voir} montre la donnée quelques secondes, {Copier} la copie sans l’afficher, {Ne plus flouter} enlève le flou.'],
+      ] },
+      { title: 'Ce qui se floute', kind: 'list', rows: [
+        ['Du texte', 'Sans rien choisir, le bouton floute le mot où tu es, ou ce que tu vas écrire.'],
+        ['Une colonne de tableau', 'Une colonne «Mot de passe» se floute toute seule. Pour une autre : flèche du titre, puis {Flouter la colonne}.'],
+        ['Une partie d’image', 'Clique sur l’image, puis {Flouter}, et trace un rectangle.'],
+      ] },
+      { title: 'Ce qui sort de Trame', kind: 'list', rows: [
+        ['PDF, lien, page web, paquet', 'La donnée est retirée, une barre pleine la remplace. Rien n’est récupérable dessous.'],
+        ['Assistant IA', 'Il ne la reçoit pas, et ta donnée reste à sa place dans la note.'],
+        ['Copier dans une autre appli', 'Une barre à la place. Recollé dans Trame, tout revient.'],
+      ] },
+    ],
+    tips: [
+      ['Redemander avant de montrer', 'Dans {🛡 Coffre et sécurité}, Trame peut demander ton mot de passe, ton PIN ou ton empreinte avant de montrer ou copier une donnée floutée.'],
+      ['Ce que ça protège', 'Le flou et cette demande arrêtent quelqu’un devant ton Trame ouvert. Ce qui protège tes notes d’un vol, c’est le coffre verrouillé : {Ctrl+L}.'],
+      ['Recherche', 'Une donnée floutée ne se trouve pas par la recherche, et n’apparaît dans aucun extrait.'],
+    ],
+    trouble: [
+      ['Une colonne se floute alors que je n’ai rien demandé', 'C’est son titre. Flèche du titre, puis {Ne plus flouter la colonne}.'],
+      ['J’ai déjà envoyé la note', 'Le flou ne change pas ce qui est parti. Révoque l’ancien lien, change le mot de passe, puis fais un nouveau lien.'],
+      ['Je la vois en clair sur un autre appareil', 'Il a une version de Trame d’avant la 0.4.0. Mets-le à jour.'],
+      ['Mon schéma ne se floute pas', 'Seuls le texte, les tableaux et les images se floutent. Évite les mots de passe dans un schéma.'],
+    ],
+    see: ['pin', 'commenter', 'colonnes-tableau'],
+  },
+  {
     id: 'taille-police', theme: 'ecrire',
     title: 'Changer la taille ou la police',
     summary: 'Pour quelques mots, ou pour toutes tes notes d’un coup.',

@@ -26,6 +26,7 @@ const NOTE = (autre) => n('doc', null,
   p(t('§lien§', mark('link', { href: 'https://example.org/' })), t('§surligné§', 'highlight'), t('§surligné rose§', mark('highlight', { color: '#ffd1dc' })), t('§commenté§', mark('comment', { text: 'Remarque' }))),
   p(t('§couleur§', mark('textStyle', { color: '#d62828' })), t('§taille§', mark('textStyle', { fontSize: '22px' })), t('§police§', mark('textStyle', { font: 'livre' }))),
   n('paragraph', { textAlign: 'center' }, t('§centré§')), n('paragraph', { textAlign: 'right' }, t('§à droite§')), n('paragraph', { textAlign: 'justify' }, t('§justifié§')),
+  p('Le code est ', t('hors-de-vue', mark('secret', { ref: null })), ' à gauche'),
   p('Avant le retour', n('hardBreak'), '§après le retour§'),
   n('bulletList', null, n('listItem', null, p('§puce§'), n('bulletList', null, n('listItem', null, p('§sous puce§'))))),
   n('orderedList', null, n('listItem', null, p('§numéro§'))),
@@ -50,6 +51,7 @@ const NOTE = (autre) => n('doc', null,
   n('image', { src: PNG, width: '200px', align: 'center', caption: '§légende centrée§' }),
   n('image', { src: PNG, width: '150px', align: 'right' }), n('image', { src: PNG, small: true, alt: 'petite' }),
   n('image', { src: PNG, width: '120px', caption: '§légende§' }),
+  n('image', { src: PNG, width: '120px', cls: 'flou-100-100-300-300' }),
   n('drawing', { src: svg(320, 90, '#4457ff'), caption: '§légende du dessin§' }),
   n('imageRow', null, n('image', { src: PNG, caption: '§légende en rangée§' }), n('drawing', { src: svg(200, 120, '#0aa') })),
   n('video', { src: 'data:video/webm;base64,GkXfo0AgQoaBAUL3gQFC8oEEQvOBCEKCQAR3ZWJtQoeBAkKFgQIYU4BnQI0VSalmQCgq17FAAw9CQE2AQAZ3aGFtbXlXQUAGd2hhbW15RIlACECPQAAAAAAAFlSua0AxrkAu14EBY8WBAZyBACK1nEADdW5khkAFVl9WUDglhohAA1ZQOIOBAeBABrCBCLqBCB9DtnVAIueBAKNAHIEAAIAwAQCdASoIAAgAAUAmJaQAA3AA/vz0AAA=', width: '260px' }),
@@ -204,6 +206,7 @@ try {
   const html = readFileSync(await dl.path(), 'utf8')
   writeFileSync('e2e/out-exports.html', html)
   ok(!/Secret|Caché|WyJDYWNow/.test(html), 'une ligne masquée par un filtre n’est nulle part dans le fichier donné')
+  ok(!html.includes('hors-de-vue') && html.includes('██████'), 'une donnée floutée n’est nulle part dans le fichier donné, une barre la remplace')
   const view = await ctx.newPage()
   view.on('pageerror', (e) => errors.push(e.message))
   await view.setContent(html); await images(view)
@@ -229,6 +232,7 @@ try {
   let text = ''
   for (let i = 1; i <= file.numPages; i++) text += (await (await file.getPage(i)).getTextContent()).items.map((x) => x.str).join('')
   const flat = text.replace(/\s+/g, '')
+  if (flat.includes('hors-de-vue')) failures.push('PDF : une donnée floutée y est encore')
   const gone = Object.keys(light).filter((k) => !flat.includes(`§${k}§`.replace(/\s+/g, '')))
   if (gone.length) failures.push(`PDF : texte absent : ${gone.join(', ')}`)
   else console.log(`ok : PDF (${file.numPages} pages) : les ${Object.keys(light).length} textes y sont`)

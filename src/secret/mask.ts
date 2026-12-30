@@ -40,7 +40,7 @@ export function blurredCells(table: JSONContent): ReadonlySet<JSONContent> {
   const g = grid(table), off = blurredColumns(g, o)
   if (!off.some(Boolean)) return NONE
   const out = new Set<JSONContent>()
-  g.cells.forEach((row, r) => row.forEach((x, c) => { if (x && off[c] && !isHead(g, x.row) && (x.text.trim() || !x.plain)) out.add(table.content![x.row].content![x.index]) }))
+  g.cells.forEach((row) => row.forEach((x, c) => { if (x && off[c] && !isHead(g, x.row) && (x.text.trim() || !x.plain)) out.add(table.content![x.row].content![x.index]) }))
   return out
 }
 

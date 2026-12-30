@@ -9,7 +9,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { ctx } from '../editor/context'
 import { copyText } from '../editor/code'
 import { h } from '../ui/dom'
-import { onCopy, onDrag, transformCopied, transformPastedHTML } from './copy'
+import { copiedText, onCopy, onDrag, transformCopied, transformPastedHTML } from './copy'
 import { allow, isOpen } from './gate'
 import { spotsOf, spotText, type Spot } from './spots'
 
@@ -78,8 +78,8 @@ const still = (view: EditorView, s: Spot) => (view.isDestroyed ? null : key.getS
 
 function showNow(view: EditorView, s: Spot) {
   const { state } = view, tr = state.tr.setMeta(key, { show: s }).setMeta('addToHistory', false), sel = state.selection
-  // tout le passage est resté choisi par le clic : la première lettre tapée l'effacerait
-  if (!s.cell && sel.from === s.from && sel.to === s.to && !(sel instanceof NodeSelection)) tr.setSelection(TextSelection.create(tr.doc, s.to))
+  // le clic laisse le curseur devant, ou tout le passage choisi (la première lettre tapée l'effacerait) : à la fin
+  if (!s.cell && sel.from >= s.from && sel.to <= s.to && !(sel instanceof NodeSelection)) tr.setSelection(TextSelection.create(tr.doc, s.to))
   view.dispatch(tr)
 }
 export async function reveal(view: EditorView, s: Spot) {
@@ -124,6 +124,17 @@ function beforeErase(view: EditorView, back: boolean): boolean {
   if (!x) return false
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, x.from, x.to)))
   return true
+}
+
+/** flèches : un passage caché se choisit d'un coup, puis se quitte (le navigateur, lui, y resterait coincé) */
+function stepOver(view: EditorView, dir: 1 | -1, extend: boolean): boolean {
+  const { spots, shown } = key.getState(view.state)!, { doc, selection: s, tr } = view.state
+  if (!(s instanceof TextSelection)) return false
+  const hidden = spots.filter((x) => !x.cell && !same(x, shown)), go = (a: number, b = a) => { view.dispatch(tr.setSelection(TextSelection.create(doc, a, b)).scrollIntoView()); return true }
+  if (!extend && hidden.some((x) => x.from === s.from && x.to === s.to)) return go(dir > 0 ? s.to : s.from)
+  const x = hidden.find((q) => (dir > 0 ? q.from : q.to) === s.head)
+  if (!x || (!extend && !s.empty)) return false
+  return extend ? go(s.anchor, dir > 0 ? x.to : x.from) : go(x.from, x.to)
 }
 
 /** petite bulle au-dessus de la donnée : voir, copier sans afficher, ne plus flouter */
@@ -178,6 +189,7 @@ export const SecretView = Extension.create<SecretOptions>({
       props: {
         decorations: (state) => key.getState(state)!.deco,
         transformCopied,
+        clipboardTextSerializer: copiedText,
         transformPastedHTML,
         handlePaste: (view) => beforeWrite(view),
         handleTextInput(view, from, to, text) {
@@ -193,6 +205,7 @@ export const SecretView = Extension.create<SecretOptions>({
           const { shown, spots } = key.getState(view.state)!, s = view.state.selection
           if (e.key === 'Escape' && shown) { hideSecret(view); return true }
           if ((e.key === 'Backspace' || e.key === 'Delete') && !e.isComposing) return beforeErase(view, e.key === 'Backspace')
+          if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && stepOver(view, e.key === 'ArrowRight' ? 1 : -1, e.shiftKey)) return true
           const here = e.key === 'F2' ? hiddenHere(view.state) : null
           const whole = here ?? (e.key === 'Enter' || e.key === ' ' || e.key === 'F2' ? spots.find((x) => !x.cell && !same(x, shown) && x.from === s.from && x.to === s.to) : null)
           if (!whole || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return false

@@ -2,7 +2,7 @@
 export const GUIDED: ReadonlySet<string> = new Set([
   'aide', 'premiere-note', 'modules', 'apparence',
   'envoyer-lien', 'lien-drive', 'mes-liens', 'page-web', 'pdf',
-  'commenter', 'taille-police', 'couleur-texte', 'encadre', 'plier', 'image', 'titres', 'remplacer',
+  'commenter', 'flouter', 'taille-police', 'couleur-texte', 'encadre', 'plier', 'image', 'titres', 'remplacer',
   'couleur-tableau', 'lignes-colonnes', 'fusionner',
   'lier-notes', 'chercher', 'tache-date', 'sommaire', 'modele', 'dossiers', 'palette', 'tableau-bord', 'calendrier', 'graphe', 'explorateur', 'fenetres', 'raccourcis',
   'schema', 'clavier-schema', 'simuler', 'dossier-technique', 'fiche-schema', 'ancien-schema', 'verifier-ip', 'config-schema', 'commande', 'outils-reseau', 'bibliotheque', 'bloc-code',

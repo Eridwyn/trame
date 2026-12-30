@@ -229,6 +229,10 @@ export const GUIDES: Record<string, Guide> = {
     steps: [...EDIT, WRITE('Le routeur a une sous-interface par VLAN.'), SELECT('le passage à commenter'), { at: tool('Commenter'), text: '§ {💬}.' },
       { at: inDialog('.dlg-in'), done: filled(inDialog('.dlg-in')), text: 'Écris ta remarque.', show: (_c, el) => type(el, 'À vérifier') }, { at: button(/^(Ajouter|Enregistrer)$/), text: '§ {Ajouter}.' }],
   },
+  flouter: {
+    name: 'Flouter un mot de passe', after: 'Un clic dessus propose de le voir, de le copier ou de ne plus le flouter.', note: true, no: inNote,
+    steps: [...EDIT, WRITE('Azerty-1234'), SELECT('la donnée à cacher'), { at: tool('Flouter une donnée'), text: '§ {Flouter}, l’œil barré.' }],
+  },
   'taille-police': { name: 'Changer la taille ou la police', after: 'La prochaine fois : sélectionne, puis {Aa}.', note: true, no: inNote, steps: [...EDIT, WRITE('Un texte à agrandir.'), SELECT('le texte à changer'), { at: '.tb-aa>button', text: '§ {Aa}.' }, { at: '.aa-menu.open', text: 'Choisis une taille ou une police.', show: () => [...document.querySelectorAll<HTMLElement>('.aa-menu .aa-i')].find((b) => b.textContent === 'Grand')?.click() }] },
   'couleur-texte': { name: 'Surligner du texte', after: '{A}, juste à côté, colore les lettres de la même façon.', note: true, no: inNote, steps: [...EDIT, WRITE('Un mot important.'), SELECT('le texte à marquer'), { at: '.hlpal .pal-open', text: '§ la petite flèche {▾}, à côté de {✎}.' }, { at: '.hlpal .pal.open', text: 'Choisis ta couleur.', show: () => q('.hlpal .pal.open .pal-sw')?.click() }] },
   encadre: { name: 'Ajouter un encadré', after: 'Un second appui sur le même bouton enlève l’encadré. Le texte reste.', note: true, no: inNote, steps: [...EDIT, WRITE('Sauvegarder avant de commencer.'), CURSOR, { at: tool('Encadré info'), text: '§ {💡} pour une info, {⚠️} pour un avertissement ou {✅} pour un point validé.' }] },

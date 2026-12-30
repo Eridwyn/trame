@@ -800,7 +800,7 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
     trayWarn,
     h('div', { class: 'tp-label', textContent: 'Données floutées' }),
     h('div', { class: 'sx-card' },
-      row('🫥', 'Redemander avant de montrer', `${bio ? 'Ton empreinte' : hasPin ? 'Ton PIN' : 'Ton mot de passe'} pour voir, copier ou retirer un flou, puis deux minutes de tranquillité. Arrête quelqu’un devant ton Trame ouvert ; ne remplace pas le verrouillage. Vaut sur tous tes appareils.`, askB)),
+      row('🙈', 'Redemander avant de montrer', `${bio ? 'Ton empreinte' : hasPin ? 'Ton PIN' : 'Ton mot de passe'} pour voir, copier ou retirer un flou, puis deux minutes de tranquillité. Arrête quelqu’un devant ton Trame ouvert ; ne remplace pas le verrouillage. Vaut sur tous tes appareils.`, askB)),
     h('div', { class: 'tp-label', textContent: 'Récupération' }),
     h('div', { class: 'sx-card' },
       row('🧾', 'Clé de secours', 'Ouvre le coffre si tu oublies ton mot de passe. Garde-la imprimée, loin de l’ordinateur. En créer une nouvelle rend l’ancienne inutile.', small(write('Nouvelle clé…', () => newRecoveryDialog(v))))),

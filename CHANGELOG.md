@@ -22,6 +22,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Un tableau d'équipements devient un schéma, et inversement.** Le schéma et la configuration du switch se font tout seuls. Tire une machine dans un autre VLAN : son VLAN et son adresse changent dans le tableau.
 - **Range tes notes rapides en tableau** : une machine par ligne, dans le désordre. Dans 🧰 Outils réseau, ou Ctrl+P sur le texte choisi.
 - **Croise deux colonnes de nombres**, comme le prix et la luminosité : Trame montre qui est dépassé et où est le meilleur rapport.
+- **Floute tes données confidentielles.** Un mot de passe dans le texte, une colonne de tableau, un coin de capture : l'œil barré, ou Ctrl+Maj+X. Un clic les montre quelques secondes ou les copie sans les afficher. Une colonne « Mot de passe » se floute toute seule.
+- **Ce qui est flouté ne sort pas** : dans un PDF, un lien, une page web ou une demande à l'IA, la donnée est retirée et une barre pleine la remplace.
+- **Trame peut te redemander** ton mot de passe, ton PIN ou ton empreinte avant de montrer une donnée floutée : Coffre et sécurité, « Redemander avant de montrer ».
 - **Tes anciens tableaux ne changent pas** : tu choisis pour chacun, avec ⋯ dans la barre du tableau.
 
 ### Détails
@@ -37,6 +40,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Dans un long tableau qui tient en largeur, les titres restent en haut de l'écran ; ils reviennent aussi en haut de chaque page du PDF. Dans un tableau plus large que l'écran, c'est la première colonne qui reste visible.
 - Les lignes cachées par un filtre ne partent ni au PDF ni dans une page partagée.
 - Une note faite avec ces tableaux s'ouvre et s'enregistre sur un appareil resté en 0.3.21 sans rien perdre.
+- Une donnée floutée n'apparaît ni dans la recherche, ni dans les extraits, ni dans le fil. Copiée ailleurs, elle est remplacée par une barre ; recollée dans Trame, elle revient.
+- Un appareil resté en 0.3.21 montre les données floutées en clair, et garde la note en lecture seule : mets-le à jour.
 - Schéma : autour d'un switch très chargé, les câbles qui se recouvraient passent maintenant côte à côte.
 - Guides de l'aide : celui des modèles de notes ne revient plus parfois à la première étape au moment de choisir le modèle.
 

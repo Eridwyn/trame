@@ -912,20 +912,24 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 .clip-row p{flex:1;min-width:220px;margin:0}
 .clip-fav{display:inline-block;padding:8px 14px;border-radius:9px;background:var(--accent-fill);color:#fff;font-weight:600;text-decoration:none;cursor:grab;white-space:nowrap}
 /* commentaires (annotations) */
+/* à l'export : ce qui a été retiré */
+.editor .gone{background:currentColor;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 /* données floutées (src/secret/) : cachées par défaut, même si le script qui les gère ne tourne pas. Hors de `.editor` : ces règles ne partent pas dans une page partagée, où il n'y a plus rien à cacher */
 .secret:not(:has(.secret-on)),.secret-off{font-size:0!important;letter-spacing:0;white-space:nowrap}
-.secret:not(:has(.secret-on)){border-radius:6px;background:color-mix(in srgb,var(--accent) 13%,transparent);cursor:pointer}
+/* en ligne, jamais en bloc : sinon Fin et les flèches resteraient enfermées dedans */
+.secret:not(:has(.secret-on)){padding:13px 0 4px;cursor:pointer}
+.secret::before{border-radius:6px;background:color-mix(in srgb,var(--accent) 13%,transparent)}
 .secret:not(:has(.secret-on)) :is(a,span,b,strong,em,i,u,s,mark,code,kbd,sup,sub){font-size:0!important;padding:0!important;border:0!important;margin:0!important;pointer-events:none}
 .secret:not(:has(.secret-on)) :is(a,br,.pdfatt,.notelink,[contenteditable=false]){display:inline-block;width:0!important;height:0!important;overflow:hidden!important;opacity:0}
 .secret:not(:has(.secret-on))::before,.secret-cell::before{content:"m\00a0nwmn\00a0mw";display:inline-block;padding:0 6px;font:600 15px/1.35 var(--font,system-ui),sans-serif;letter-spacing:0;color:transparent;text-shadow:0 0 7px var(--text),0 0 9px var(--muted);user-select:none;-webkit-user-select:none;pointer-events:none}
-.secret:not(:has(.secret-on)):hover,.secret-cell:hover{background:color-mix(in srgb,var(--accent) 24%,transparent)!important}
+.secret:not(:has(.secret-on)):hover::before,.secret-cell:hover{background:color-mix(in srgb,var(--accent) 24%,transparent)!important}
 .secret-on,.secret-cell-on{border-radius:4px;background:color-mix(in srgb,var(--accent) 16%,transparent)!important;box-shadow:0 0 0 1px var(--accent)}
 .secret-cell{cursor:pointer}
-.secret-cell::before{display:block;width:max-content}
+.secret-cell::before{display:block;width:max-content;padding:0;line-height:calc(15.5px*var(--note-scale,1)*1.65)}
 .secret-cell>*{height:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;opacity:0;font-size:0!important;line-height:0!important}
 .secret-cell :is(img,video,iframe,pre,button){display:none!important}
 .secret-cell *{font-size:0!important}
-.secret-cell-on .secret{font-size:inherit!important;background:none;cursor:text;white-space:inherit}
+.secret-cell-on .secret{padding:0!important;font-size:inherit!important;cursor:text;white-space:inherit}
 .secret-cell-on .secret::before{display:none!important}
 .secret-pop{position:fixed;z-index:65;display:flex;gap:2px;padding:4px;border:1px solid var(--border);border-radius:10px;background:var(--panel);box-shadow:0 6px 22px rgba(0,0,0,.25)}
 .secret-pop[hidden]{display:none}

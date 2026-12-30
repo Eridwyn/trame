@@ -11,6 +11,7 @@ import { dressTables } from '../editor/table/export'
 import { netFor } from '../editor/table/view'
 import { visibleDoc } from '../editor/table/visible'
 import { maskDoc } from '../secret/mask'
+import { BAR } from '../secret/words'
 import { HIDDEN_IMAGE, zoned } from '../secret/redact'
 import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
@@ -79,6 +80,18 @@ export function noteBody(doc: JSONContent, shared: Set<string>, id = ''): string
   return noteBodyNode(doc, shared, id).innerHTML
 }
 
+/** la barre d'une donnée retirée : un trait plein, sans jour entre ses caractères */
+function drawBars(box: HTMLElement) {
+  const walker = box.ownerDocument.createTreeWalker(box, NodeFilter.SHOW_TEXT), found: Text[] = []
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) if ((n as Text).data.includes(BAR)) found.push(n as Text)
+  for (let text of found) {
+    for (let at = text.data.indexOf(BAR); at >= 0; at = text.data.indexOf(BAR)) {
+      const bar = text.splitText(at), rest = bar.splitText(BAR.length), span = box.ownerDocument.createElement('span')
+      span.className = 'gone'; bar.replaceWith(span); span.append(bar); text = rest
+    }
+  }
+}
+
 /**
  * Contenu d'une note en NŒUDS nettoyés (document inerte) : l'aperçu de l'explorateur les importe tels quels,
  * sans réanalyser une chaîne nettoyée (mXSS).
@@ -118,6 +131,7 @@ export function noteBodyNode(whole: JSONContent, shared: Set<string>, id = ''): 
   }
   for (const t of box.querySelectorAll('table')) { const w = box.ownerDocument.createElement('div'); w.className = 'tableWrapper'; t.replaceWith(w); w.append(t) }
   sanitize(box)
+  drawBars(box)
   dressTables(box) // après le nettoyage : n'ajoute que des classes et du texte
   inks.forEach((img, i) => { if (nets[i] && box.contains(img)) dressNet(img, nets[i]!) })
   // audit 0.3.8 : chez le lecteur, la case d'une tâche montre l'état mais ne se coche pas (elle n'aurait aucun effet)

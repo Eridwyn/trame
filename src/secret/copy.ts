@@ -5,6 +5,7 @@
  */
 import { DOMSerializer, Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import type { EditorState } from '@tiptap/pm/state'
+import { CellSelection } from '@tiptap/pm/tables'
 import type { EditorView } from '@tiptap/pm/view'
 import { ctx } from '../editor/context'
 import { allow, isOpen } from './gate'
@@ -69,6 +70,12 @@ export function transformCopied(slice: Slice, view: EditorView): Slice {
   if (only) return new Slice(Fragment.from(schema.nodes.paragraph.create(null, bar(markAll(slice.content, state.doc)))), 1, 1)
   const inner = slice.content.firstChild?.isInline ? inline(slice.content) : walk(slice.content, true, true)
   return Slice.maxOpen(inner).openStart >= slice.openStart ? new Slice(inner, slice.openStart, slice.openEnd) : Slice.maxOpen(inner)
+}
+
+/** le texte simple de la copie : pris dans le morceau masqué, l'éditeur relirait sinon la note entière */
+export function copiedText(slice: Slice, view: EditorView): string {
+  if (copying.raw || view.state.selection instanceof CellSelection || !spotsOf(view.state.doc).length) return ''
+  return slice.content.textBetween(0, slice.content.size, '\n\n', (n) => (n.type.name === 'hardBreak' ? '\n' : n.type.name === 'noteLink' ? String(n.attrs.title || 'Note') : ''))
 }
 
 /** les barres d'une copie faite ici redeviennent les vraies données, toujours floutées */
