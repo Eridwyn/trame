@@ -199,10 +199,17 @@ try {
   await show(p, sites(...M4), P); await zone()
   const cut = await clip('cut')
   ok(cut.includes('<table') && !/s1|Lyon|cache/.test(cut), 'filtre : couper garde la mise en forme et laisse les lignes cachées')
+  // couper toute la note, puis copier aussitôt : le second geste ne profite pas du premier (qui, lui, emporte tout)
+  await show(p, sites(...M4), P)
+  const fast = await p.evaluate(async () => {
+    const e = window.trame.editor, go = (type) => { const dt = new DataTransfer(); document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent(type, { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData('text/html') + dt.getData('text/plain') }
+    e.commands.selectAll(); e.view.focus(); const cut = go('cut'); await Promise.resolve(); e.commands.undo(); e.commands.selectAll(); return [cut, go('copy')]
+  })
+  ok(/s1/.test(fast[0]), 'filtre : couper toute la note emporte aussi les lignes cachées')
+  ok(fast[1].includes('Metz') && !/s1|Lyon|cache/.test(fast[1]), 'filtre : copier juste après ne les donne pas')
   await show(p, sites(...M4), P); await p.evaluate(() => { window.trame.editor.commands.selectAll(); window.trame.editor.view.focus() })
   const all = await clip('copy')
   const copied = all.includes('Metz') && !/s1|Lyon|cache/.test(all)
-  // vu une fois en échec sur GitHub, jamais ici : dire ce qui a été copié, et depuis quelle sélection
   if (!copied) console.log('copié :', all.slice(0, 1500), await p.evaluate(() => JSON.stringify(window.trame.editor.state.selection)))
   ok(copied, 'filtre : copier toute la note ne donne pas les lignes cachées')
   ok((await clip('cut')).includes('s1'), 'filtre : couper toute la note garde tout')

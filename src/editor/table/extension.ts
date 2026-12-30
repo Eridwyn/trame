@@ -410,7 +410,7 @@ export const TrameTables = Extension.create({
           },
           cut: (view, e) => {
             const z = view.state.selection instanceof CellSelection ? zoneOf(view.state) : null
-            whole = true; setTimeout(() => { whole = false })
+            whole = true; queueMicrotask(() => { whole = false })
             if (!z || !crossesHidden(z)) return false
             e.preventDefault()
             copySeen(view, z, e)
@@ -424,7 +424,7 @@ export const TrameTables = Extension.create({
             copySeen(view, z, e)
             return true
           },
-          dragstart: () => { whole = true; setTimeout(() => { whole = false }); return false },
+          dragstart: () => { whole = true; queueMicrotask(() => { whole = false }); return false },
           blur: (view) => {
             const at = tableKey.getState(view.state)?.typed ?? null, tr = at === null || view.composing || !view.editable ? null : settleDate(view.state, at)
             if (tr) view.dispatch(tr.setMeta(tableKey, 'settled'))
