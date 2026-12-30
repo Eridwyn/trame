@@ -36,19 +36,20 @@ export function blurredIn(table: PMNode): ReadonlySet<PMNode> {
   inTable.set(table, s = out)
   return s
 }
-export function spotsOf(doc: PMNode): Spot[] {
-  const out: Spot[] = [], cells: ReadonlySet<PMNode>[] = []
-  doc.descendants((n, pos, parent) => {
-    if (n.type.name === 'table') { const s = blurredIn(n); if (s.size) cells.push(s); return true }
-    if (parent?.type.name === 'tableRow' && cells.some((s) => s.has(n))) {
-      // une même case peut servir deux fois dans la note (copie) : c'est son propre tableau qui compte
-      const table = doc.resolve(pos).node(-1)
-      if (blurredIn(table).has(n)) { out.push({ from: pos, to: pos + n.nodeSize, cell: true }); return false }
-    }
-    if (!n.isTextblock) return !n.isAtom
-    for (const [a, b] of runs(n)) out.push({ from: pos + 1 + a, to: pos + 1 + b, cell: false })
-    return false
+const inside = new WeakMap<PMNode, Spot[]>()
+/** données floutées d'un nœud, comptées depuis son début ; gardées tant qu'il ne change pas (un tableau de 2 000 lignes ne se relit pas à chaque lettre) */
+export function spotsOf(node: PMNode): Spot[] {
+  const had = inside.get(node)
+  if (had) return had
+  const out: Spot[] = [], add = (n: PMNode, at: number) => { for (const s of spotsOf(n)) out.push({ from: s.from + at, to: s.to + at, cell: s.cell }) }
+  node.forEach((n, at) => {
+    if (n.isTextblock) for (const [a, b] of runs(n)) out.push({ from: at + 1 + a, to: at + 1 + b, cell: false })
+    else if (n.type.name === 'table') {
+      const cells = blurredIn(n)
+      n.forEach((row, r) => row.forEach((c, k) => { const pos = at + r + k + 2; if (cells.has(c)) out.push({ from: pos, to: pos + c.nodeSize, cell: true }); else add(c, pos + 1) }))
+    } else if (!n.isAtom) add(n, at + 1)
   })
+  inside.set(node, out)
   return out
 }
 export const hasSecret = (n: PMNode): boolean => { let any = false; n.descendants((c) => { if (hasMark(c)) any = true; return !any }); return any }

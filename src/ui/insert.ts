@@ -59,7 +59,7 @@ export function insertMenu(by: HTMLElement, editor: Editor, all: Insert[]) {
 }
 
 const KEY = new PluginKey('slashInsert')
-/** « / » dans la note. Entrée ne choisit que si on a tapé un mot ou utilisé les flèches : « cd / » puis Entrée reste « cd / ». */
+/** « / » dans la note. Entrée ne choisit que si on a tapé un mot ou utilisé les flèches : « cd / » puis Entrée reste « cd / », « dir /s » aussi. */
 export function wireSlash(editor: Editor, all: Insert[]) {
   const plugin = Suggestion<Insert, Insert>({
     editor, pluginKey: KEY, char: '/',
@@ -90,8 +90,9 @@ export function wireSlash(editor: Editor, all: Insert[]) {
         ;(box.children[at] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' })
       }
       const close = () => { box?.remove(); box = null }
-      const update = (p: { items: Insert[]; query: string; command: (i: Insert) => void; clientRect?: (() => DOMRect | null) | null }) => {
-        items = p.items; at = p.query ? 0 : -1; pick = (i) => p.command(i); rect = p.clientRect
+      const update = (p: { items: Insert[]; query: string; command: (i: Insert) => void; range: { from: number }; clientRect?: (() => DOMRect | null) | null }) => {
+        // « gpupdate /f », « dir /s » puis Entrée : une lettre après du texte est une option de commande, pas un choix
+        items = p.items; at = p.query.length > (editor.state.doc.resolve(p.range.from).parentOffset ? 1 : 0) ? 0 : -1; pick = (i) => p.command(i); rect = p.clientRect
         paint()
       }
       return {

@@ -197,7 +197,7 @@ export function popMenu(x: number, y: number, items: ({ label: string; act: () =
   const m = h('div', { class: 'ctxmenu', role: 'menu' })
   // focus rendu à l'origine (Échap, ou avant l'action : une fenêtre ouverte par l'action le rendra là)
   const close = (restore = false) => {
-    m.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', blur)
+    m.remove(); document.removeEventListener('mousedown', out, true); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', blur); window.removeEventListener('orientationchange', blur)
     if (restore) { if (prev?.isConnected && prev !== document.body && !prev.closest('[inert]')) prev.focus({ preventScroll: true }); else focusFallback() }
   }
   const blur = () => close()
@@ -223,6 +223,6 @@ export function popMenu(x: number, y: number, items: ({ label: string; act: () =
   const r = m.getBoundingClientRect()
   m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + 'px'
   m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + 'px'
-  document.addEventListener('mousedown', out, true); document.addEventListener('keydown', key, true); window.addEventListener('blur', blur)
+  document.addEventListener('mousedown', out, true); document.addEventListener('keydown', key, true); window.addEventListener('blur', blur); window.addEventListener('orientationchange', blur)
   ;(m.querySelector('button') as HTMLButtonElement | null)?.focus()
 }

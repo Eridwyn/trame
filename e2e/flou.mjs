@@ -181,6 +181,7 @@ try {
     same([await bare(), (await raw(p)).includes('Zx9!k')], [[], true], `${name} : les mots de passe restent floutés`)
   }
   await load(p, para('Avant'), table(ACCESS), para('Fin')); await pick('1,2', '1,2')
+  await p.locator('.tr-corner').waitFor()
   const grip = await p.locator('.tr-corner').boundingBox(), left = await cell(p, 1, 1).boundingBox()
   await p.mouse.move(grip.x + 5, grip.y + 5); await p.mouse.down(); await p.mouse.move(left.x + 20, left.y + 10, { steps: 6 }); await p.mouse.up()
   same([await bare(), (await raw(p)).match(/Zx9!k/g)?.length], [[], 2], 'tiré vers une autre colonne, il emporte son flou')
