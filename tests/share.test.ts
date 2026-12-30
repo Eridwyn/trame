@@ -76,10 +76,11 @@ describe('page web autonome', () => {
     expect(css).toContain('.editor h1{x:1}')
     expect(css).not.toContain('.side')
   })
-  it('encadrés : fond, trait et marges de l’appli repris (page web, PDF, liens)', () => {
+  it('encadrés : fond, icône et marges de l’appli repris (page web, PDF, liens)', () => {
     const css = noteCss(readFileSync('src/styles.css', 'utf8'))
-    for (const k of ['info', 'warn', 'ok']) expect(css).toContain(`.callout.${k}{background:var(--${k});border-color:var(--${k}-b)}`)
-    expect(css).toMatch(/\.callout\{[^}]*border-left:4px solid/)
+    for (const k of ['info', 'warn', 'ok']) expect(css).toContain(`.callout.${k}{background:var(--${k})}`)
+    expect(css).toMatch(/\.callout\{padding:12px 16px;border-radius:12px/) // 0.4.0 : plus de trait à gauche, la couleur et l'icône suffisent
+    expect(css).toMatch(/\.callout\.warn::before\{/)
     expect(css).toContain('@media screen and (prefers-color-scheme:dark)') // le papier reste clair
     // le lecteur d'un lien jette une feuille de style qui contient l'un de ceux-là : la page arriverait sans aucune mise en forme
     expect(css.match(/url\s*\(.{0,40}|image-set|@import|\\|expression|<\//gi)).toBeNull()

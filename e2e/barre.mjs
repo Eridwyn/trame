@@ -9,7 +9,8 @@ const ok = (c, m) => { if (!c) throw new Error('ÉCHEC : ' + m); console.log('ok
 const open = async (options) => {
   const p = await (await b.newContext(options)).newPage()
   p.on('pageerror', (e) => errors.push(e.message))
-  await p.goto(`http://localhost:${PORT}/`); await ouvrirCoffre(p); await watch(p)
+  await watch(p) // avant la page : même sur une machine lente, aucun dessin du lancement n'est raté
+  await p.goto(`http://localhost:${PORT}/`); await ouvrirCoffre(p)
   await p.click('#newNote')
   await p.evaluate(() => window.trame.editor.commands.setContent('<p>Le serveur distribue les adresses.</p><pre><code>ls /var</code></pre><p>fin</p>', { emitUpdate: true }))
   return p
@@ -21,7 +22,7 @@ const text = (p) => p.evaluate(() => window.trame.editor.getText())
 const wait = (p, ms = 250) => p.waitForTimeout(ms)
 
 /** Note, image par image, chaque barre où un fil est vraiment dessiné, posé pile sur elle. */
-const watch = (p) => p.evaluate(() => {
+const watch = (p) => p.addInitScript(() => {
   window.__fil = new Set()
   const look = () => {
     for (const c of document.querySelectorAll('.ic-thread')) {

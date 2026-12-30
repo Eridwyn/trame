@@ -9,6 +9,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Des icônes brodées.** Chaque bouton a maintenant sa forme et sa couleur, cousues point par point. Ouvre un panneau : le fil quitte les autres icônes pour venir broder la sienne, puis repart quand tu le fermes.
 - **Une barre d'écriture qui vient à toi.** Sur ordinateur, elle apparaît au-dessus du texte sélectionné, et laisse toute la place à la note le reste du temps. Tu préfères tous les boutons en haut ? Réglages, Apparence, « Barre d'écriture » : Complète.
 - **Tape / pour insérer** un tableau, une image, un encadré, un schéma ou un titre, sans quitter le clavier.
+- **Moins de cadres.** Un contour reste seulement là où il sert : un champ, ce que tu as choisi, un tableau. Le reste respire, et les fenêtres s'ouvrent en douceur. Ton appareil demande plus de contraste ou moins d'animations ? Trame suit.
 - **Au téléphone, la barre passe en bas**, sous le pouce. ＋ ouvre tout le reste, avec les noms.
 - **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État », « Fait » ou « Adresse IP » en haut d'une colonne : totaux, vraies dates, pastilles, cases à cocher et icônes arrivent tout seuls. Le texte de ta note ne change pas, et une colonne mal devinée revient en texte d'un clic.
 - **Trier, filtrer, déplacer** : une petite flèche sur chaque titre, une poignée sur chaque ligne et chaque colonne.
