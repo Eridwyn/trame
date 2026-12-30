@@ -51,6 +51,8 @@ export const DRAWINGS = {
   fonts: { c: VIOLET, p: [{ c: 'M22 9L6 53', w: 5.4, k: 'ink' }, { c: 'M20 9L36 53', w: 5.4, k: 'ink' }, { c: 'M12 38H30', w: 4.6, k: 'ink' }, { c: 'M56 38a7.8 7.8 0 1 0 0 9', w: 4.8 }, { c: 'M57.5 31V55', w: 4.8 }] },
   fg: { c: RED, p: [{ c: 'M33 7L14 45', w: 5.6, k: 'ink' }, { c: 'M31 7L50 45', w: 5.6, k: 'ink' }, { c: 'M21 32H43', w: 4.6, k: 'ink' }, { c: 'M8 57H56', w: 7, k: 'last' }] },
   comment: { c: PINK, p: [{ f: 'M13 8H51a7 7 0 0 1 7 7V36a7 7 0 0 1-7 7H33L18 57V43H13a7 7 0 0 1-7-7V15a7 7 0 0 1 7-7z', a: 90 }, { c: 'M17 20H47', w: 4, k: cream }, { c: 'M17 31H37', w: 4, k: cream }] },
+  // un œil barré : ce qui ne se montre pas
+  blur: { c: TEAL, p: [{ f: 'M4 32C12 18 21 12 32 12s20 6 28 20C52 46 43 52 32 52S12 46 4 32z', a: 88 }, { f: disc(11), a: 30, k: '#144f52' }, { c: 'M11 55L53 9', w: 5.4, k: cream }] },
   hl: { c: YELLOW, p: [{ c: 'M7 58.5H57', w: 5.4, k: 'last' }, { f: 'M24 33L36 43L29 50H14z', a: -45, k: '#e8932a' }, { f: 'M25 32L44 7a4 4 0 0 1 5.5-.5L57 12.5a4 4 0 0 1 .5 5.5L37 42z', a: 38 }] },
   clear: { c: PINK, p: [{ c: 'M12 57H56', w: 4.6, k: 'gris' }, { f: 'M23 25L38 10a5 5 0 0 1 7 0L55 20a5 5 0 0 1 0 7L40 42z', a: 45 }, { f: 'M22 26L39 43L31 51H18L8 41a4 4 0 0 1 0-1z', a: -45, k: 'gris' }] },
   left: lines([[7, 57], [7, 41], [7, 57], [7, 34]]),

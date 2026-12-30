@@ -2,6 +2,7 @@ import { Editor } from '@tiptap/core'
 import type { App } from './app'
 import type { Note, Version } from '../model'
 import { schemaExtensions } from '../editor/schema'
+import { SecretView } from '../secret/view'
 import { h, toast, modal } from './dom'
 import { loadDoc } from '../editor/editor'
 import { trimmedOf, type TrimmedVersion } from '../store/trimmed'
@@ -25,7 +26,7 @@ export async function openVersions(app: App, note: Note) {
     h('div', { class: 'ver-body' }, items, preview), h('div', { class: 'dlg-btns' }, closeBtn, restoreBtn))
   const ov = h('div', { class: 'overlay' }, box)
   const release = modal(ov, box, () => close())
-  const ed = new Editor({ element: preview, extensions: schemaExtensions(), editable: false, editorProps: { attributes: { class: 'editor', 'aria-label': 'Aperçu de la version', 'aria-readonly': 'true' } }, content: { type: 'doc', content: [{ type: 'paragraph' }] } })
+  const ed = new Editor({ element: preview, extensions: [...schemaExtensions(), SecretView], editable: false, editorProps: { attributes: { class: 'editor', 'aria-label': 'Aperçu de la version', 'aria-readonly': 'true' } }, content: { type: 'doc', content: [{ type: 'paragraph' }] } })
   let closed = false
   const close = () => { if (closed) return; closed = true; ed.destroy(); release() }
   closeBtn.onclick = close

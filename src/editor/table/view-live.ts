@@ -5,12 +5,13 @@
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { popMenu } from '../../ui/dom'
+import { allow, isOpen } from '../../secret/gate'
 import { ctx } from '../context'
 import { statesOf, titlesOf } from './dress'
 import { setOptions, writeCell } from './edit'
 import { followPointer } from './drag'
 import { fresh, pickMenu, under } from './menus'
-import { cellPos, type Spot } from './model'
+import { cellPos, gridFrom, type Spot } from './model'
 import { columnKeys, type TableOptions, type View } from './options'
 import { chartOf, columnTitle, nameColumn, parentColumn, shapesOf, textOf, type Seen } from './shapes'
 import { fold, isTick, writeDate } from './values'
@@ -61,9 +62,9 @@ function glide(foot: Element, change: () => void) {
 // ---------------------------------------------------------------- écrire
 function write(editor: Editor, box: Element, find: Find, row: number, col: number, text: string) {
   const h = find()
-  if (!h || !editor.isEditable || textOf(h.seen.g, row, col) === text) return
+  if (!h || !editor.isEditable || textOf(gridFrom(h.spot.table), row, col) === text) return
   if (h.seen.g.cells[row]?.[col]?.plain === false) { ctx.toast(RICH); return }
-  const at = cellPos(h.spot, row, col), old = textOf(h.seen.g, row, col)
+  const at = cellPos(h.spot, row, col), old = textOf(gridFrom(h.spot.table), row, col)
   glide(box.nextElementSibling ?? box, () => editor.view.dispatch(closeHistory(writeCell(editor.state.tr, at, text))))
   ctx.valueChanged?.(at, old)
 }
@@ -73,8 +74,12 @@ const RICH = 'Cette case contient autre chose que du texte. Reviens au tableau p
 function writeHere(editor: Editor, box: Element, find: Find, v: HTMLElement, row: number, col: number) {
   const h = find()
   if (!h || v.querySelector('textarea')) return
-  if (!h.seen.g.cells[row][col]!.plain) { ctx.toast(RICH); return }
-  const was = h.seen.g.cells[row][col]!.text, i = document.createElement('textarea'), kids = [...v.childNodes]
+  const cell = gridFrom(h.spot.table).cells[row][col]!
+  if (!cell.plain) { ctx.toast(RICH); return }
+  if (cell.open !== undefined) { ctx.toast('Cette case contient un passage flouté. Reviens au tableau pour la modifier.'); return }
+  // case d'une colonne floutée : vérification d'abord, si l'option la demande
+  if (h.seen.g.cells[row][col]!.secret && !isOpen()) { void allow().then((ok) => { if (ok && v.isConnected) writeHere(editor, box, find, v, row, col) }); return }
+  const was = cell.text, i = document.createElement('textarea'), kids = [...v.childNodes]
   let over = false
   i.value = was; i.rows = 1; i.className = 'tv-in'; i.spellcheck = false
   i.setAttribute('aria-label', columnTitle(h.seen, col) || 'Valeur')

@@ -39,6 +39,7 @@ const SECTIONS: [string, Row[]][] = [
     ['Ctrl+Maj+S', 'Barré'],
     ['Ctrl+E', 'Code dans le texte'],
     ['Ctrl+Maj+H', 'Surligner'],
+    ['Ctrl+Maj+X', 'Flouter une donnée confidentielle, une colonne choisie, une zone d’image (ou retirer le flou)'],
     ['Ctrl+Maj+1 … 4 · Ctrl+Alt+1 … 4', 'Titre 1 à 4 (chiffres de la rangée du haut ; Ctrl+Alt peut être pris par AltGr sous Windows)'],
     ['Ctrl+Maj+0 · Ctrl+Alt+0', 'Texte normal'],
     ['Ctrl+Alt+C', 'Bloc de code'],

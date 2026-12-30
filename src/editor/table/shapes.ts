@@ -19,7 +19,7 @@ export const isNetwork = (d: Dress) => d.roles.some((k) => k === 'ip' || k === '
 const isPlain = (k: Dress['roles'][number]) => !k || k === 'texte'
 
 /** colonne qui nomme la ligne */
-export const nameColumn = ({ d }: Seen) => { const i = d.roles.findIndex((k) => isPlain(k) || k === 'nom'); return i < 0 ? 0 : i }
+export const nameColumn = ({ g, d }: Seen) => { const i = d.roles.findIndex((k, c) => (isPlain(k) || k === 'nom') && !g.cells.some((r) => r[c]?.secret)); return i < 0 ? 0 : i }
 export const dayOf = (s: Seen, r: number, c: number) => fullDate(textOf(s.g, r, c)) ?? toDate(textOf(s.g, r, c))
 export const columnTitle = ({ g }: Seen, c: number) => textOf(g, 0, c)
 

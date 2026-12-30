@@ -2,7 +2,9 @@
 import type { EditorState } from '@tiptap/pm/state'
 import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model'
 import { CellSelection, TableMap } from '@tiptap/pm/tables'
-import { gridOf, type Grid } from './dress'
+import { gridOf, maskGrid, type Grid } from './dress'
+import { readOptions } from './options'
+import { BAR, MARK } from '../../secret/words'
 
 const grids = new WeakMap<PMNode, Grid>()
 const plainText = (cell: PMNode) => {
@@ -15,17 +17,41 @@ const plainText = (cell: PMNode) => {
 const LINE = '\n'
 export const cellText = (cell: PMNode) => cell.textBetween(0, cell.content.size, LINE, (n) => (n.type.name === 'hardBreak' ? LINE : n.type.name === 'noteLink' ? String(n.attrs.title || 'Note') : ''))
 
+const isSecret = (n: PMNode) => n.marks.some((m) => m.type.name === MARK)
+/** texte d'une case sans ses passages floutés ; undefined : elle n'en a pas */
+export function openText(cell: PMNode): string | undefined {
+  let any = false, last: PMNode | null = null, was = false
+  const out: string[] = []
+  cell.descendants((n, _p, parent) => {
+    if (!n.isInline) return true
+    if (parent !== last) { if (last) out.push(LINE); last = parent; was = false }
+    if (isSecret(n)) { if (!was) out.push(BAR); any = was = true; return false }
+    was = false
+    out.push(n.isText ? n.text! : n.type.name === 'hardBreak' ? LINE : n.type.name === 'noteLink' ? String(n.attrs.title || 'Note') : '')
+    return false
+  })
+  return any ? out.join('') : undefined
+}
+
 export function gridFrom(table: PMNode): Grid {
   let g = grids.get(table)
   if (g) return g
   const rows: Parameters<typeof gridOf>[0] = []
   table.forEach((row) => {
     const list: (typeof rows)[number] = []
-    row.forEach((c) => list.push({ text: cellText(c), head: c.type.name === 'tableHeader', rows: Number(c.attrs.rowspan) || 1, cols: Number(c.attrs.colspan) || 1, plain: plainText(c) }))
+    row.forEach((c) => list.push({ text: cellText(c), head: c.type.name === 'tableHeader', rows: Number(c.attrs.rowspan) || 1, cols: Number(c.attrs.colspan) || 1, plain: plainText(c), open: openText(c) }))
     rows.push(list)
   })
   g = gridOf(rows)
   grids.set(table, g)
+  return g
+}
+
+const shown = new WeakMap<PMNode, Grid>()
+/** la grille telle qu'on la montre, sans ce qui est flouté. `gridFrom` : ce qui est vraiment écrit, pour les gestes. */
+export function shownGrid(table: PMNode): Grid {
+  let g = shown.get(table)
+  if (!g) shown.set(table, g = maskGrid(gridFrom(table), readOptions(table.attrs.cls)))
   return g
 }
 

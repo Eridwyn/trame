@@ -15,6 +15,9 @@ import { newTable, sizePicker } from '../editor/table/size'
 import { alignCells, cellsAlign } from '../editor/table-align'
 import { isOn, onModules, type ModuleId } from '../modules/modules'
 import { openCommandes } from '../modules/ui'
+import { imageHere, toggleSecret } from '../secret/act'
+import { zonesOf } from '../secret/zones'
+import { spotHere } from '../secret/view'
 import { letter, ctrlKey, headingKey } from './keys'
 import { openShortcuts } from './shortcuts'
 import { closeAI } from './lazy'
@@ -259,6 +262,7 @@ function mainItems(editor: Editor, blocks: HTMLElement): Item[] {
     textMenu(editor),
     palette(ic('fg'), 'Couleur du texte', FG_COLORS, (col) => markColor(editor, 'textStyle', col), 'fgpal', true, 'Auto'),
     { ic: 'comment', name: 'Commenter', zone: ['light'], title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
+    { ic: 'blur', name: 'Flouter', zone: ['light', 'phone'], title: 'Flouter une donnée confidentielle : mot de passe, code, numéro… (Ctrl+Maj+X)', run: (e) => toggleSecret(e), active: (e) => e.isActive('secret') || !!spotHere(e.state) },
     palette(ic('hl'), 'Surligner', HL_COLORS, (col) => markColor(editor, 'highlight', col), 'hlpal', true),
     { ic: 'clear', name: 'Effacer', title: 'Effacer la mise en forme', run: (e) => c(e).unsetAllMarks().run() },
     '|',
@@ -355,6 +359,7 @@ function mediaItems(editor: Editor): Item[] {
     '|',
     { label: '▴ Replier', title: 'Replier l’image : une seule ligne dans la note (cliquer dessus pour la réafficher)', run: () => setMedia({ folded: !selectedMedia(editor)?.attrs.folded }), active: () => !!selectedMedia(editor)?.attrs.folded, enabled: () => ['image', 'drawing'].includes(selectedMedia(editor)?.type.name ?? '') },
     { ic: 'comment', label: ' Légende', title: 'Ajouter / modifier la légende', run: async () => { const n = selectedMedia(editor); if (!n) return; const t = await dialog({ title: 'Légende', input: n.attrs.caption || '', ok: 'OK' }); if (t !== null) setMedia({ caption: t.trim() || null }) } },
+    { ic: 'blur', label: ' Flouter', title: 'Flouter une zone de l’image (Ctrl+Maj+X)', run: () => toggleSecret(editor), active: () => zonesOf(selectedMedia(editor)?.attrs.cls).length > 0, enabled: () => !!imageHere(editor) },
     { mod: 'dessin', ic: 'edit', label: ' Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
   ]
 }
@@ -459,6 +464,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   // raccourcis clavier en plus de ceux de Tiptap
   editor.view.dom.addEventListener('keydown', (e) => {
     if (ctrlKey(e, 'k')) { e.preventDefault(); void askLink(editor) }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && letter(e) === 'x' && editor.isEditable) { e.preventDefault(); void toggleSecret(editor) }
     // titres : Ctrl+Maj+1…4, Ctrl+Maj+0 (en plus de Ctrl+Alt+chiffre, souvent pris par AltGr sous Windows)
     const lv = headingKey(e)
     if (lv !== null && editor.isEditable) {

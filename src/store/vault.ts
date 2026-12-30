@@ -425,6 +425,14 @@ export class Vault {
   private async dropPin() { await db.del('meta', ['pin']) }
 
   async unlockPin(pin: string): Promise<PinResult> {
+    const m = await this.pinMaster(pin)
+    if (typeof m === 'string') return m
+    await this.open(m)
+    return 'ok'
+  }
+
+  /** Clé maître ouverte par le PIN. L'essai est compté, qu'on ouvre le coffre ou qu'on vérifie seulement la personne. */
+  private async pinMaster(pin: string): Promise<Uint8Array | 'bad' | 'blocked'> {
     if (!this.header) return 'blocked'
     const rec = await db.get<PinRecord>('meta', 'pin')
     if (!rec) return 'blocked'
@@ -445,8 +453,7 @@ export class Vault {
     }
     rec.tries = 0
     await db.put('meta', rec, 'pin')
-    await this.open(m)
-    return 'ok'
+    return m
   }
 
   async pinTriesLeft(): Promise<number> {
@@ -508,6 +515,29 @@ export class Vault {
     const same = !!m && m.length === this.master.length && m.every((b, i) => b === this.master![i])
     m?.fill(0)
     return same
+  }
+
+  // ---------------------------------------------------------------- « c'est bien toi ? » (données floutées)
+  /** Le PIN peut-il servir ici ? Compter les essais écrit dans le coffre : pas en lecture seule ni en fenêtre séparée. */
+  async canCheckPin(): Promise<boolean> { return !this.guest && !this.isReadOnly() && (await this.hasPin()) }
+
+  /** Coffre ouvert : la personne est-elle bien la sienne ? Ne change rien, n'autorise rien d'autre. */
+  async isOwner(by: { password: string } | { pin: string } | { bio: Uint8Array }): Promise<PinResult> {
+    if (!this.header || !this.unlocked) return 'blocked'
+    let m: Uint8Array | null
+    if ('pin' in by) {
+      const r = await this.pinMaster(by.pin)
+      if (typeof r === 'string') return r
+      m = r
+    } else if ('bio' in by) {
+      const rec = await this.bioInfo()
+      m = rec && (await this.bioMaster(rec, by.bio))
+    } else m = by.password ? await K.unwrap(await K.passwordKey(by.password, this.header.kdf), this.header.pw, this.aad('pw')) : null
+    if (!m) return 'bad'
+    // fenêtre séparée : elle n'a pas la clé maître, le sceau de l'en-tête la remplace
+    const same = this.master ? m.length === this.master.length && m.every((b, i) => b === this.master![i]) : await K.headerSealed(this.header, m)
+    m.fill(0)
+    return same ? 'ok' : 'bad'
   }
 
   // ---------------------------------------------------------------- pour le journal de secours et l'export

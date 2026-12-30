@@ -8,11 +8,12 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model'
 import { addRowAfter, CellSelection, TableMap } from '@tiptap/pm/tables'
 import { closeHistory } from '@tiptap/pm/history'
+import { copying } from '../../secret/copy'
 import { ctx } from '../context'
-import { dress, rolesOf, titlesOf, type Dress } from './dress'
+import { blurredColumns, dress, rolesOf, titlesOf, type Dress } from './dress'
 import { hasFoot } from './foot'
 import { clearSeen, crossesHidden, FILTERED, hiddenOf, moveBlock, optionsOf, writeCell } from './edit'
-import { cellAround, cellPos, currentCell, gridFrom, isOwn, tableAround, zoneOf, type CellSpot, type Zone } from './model'
+import { cellAround, cellPos, currentCell, gridFrom, isOwn, shownGrid, tableAround, zoneOf, type CellSpot, type Zone } from './model'
 import { footNode, spotBefore, tableTools } from './ui'
 import { keepsTable, shapesOf, viewOf, type Seen } from './shapes'
 import { viewNode } from './view-live'
@@ -23,7 +24,7 @@ import { readTable, writeTabs, type Read } from './text'
 import { modernPaste } from './paste'
 import { freezeWidths } from './widths'
 import { checksOf, nextValue, type Check } from './network'
-import { columnKeys, followKeys, writeOptions } from './options'
+import { columnKeys, followKeys, keyed, writeOptions } from './options'
 
 // ---------------------------------------------------------------- habit
 type Dressed = Dress & { checks: Check[] }
@@ -32,14 +33,14 @@ const dressed = new WeakMap<PMNode, { day: number; d: Dressed }>()
 export function dressOf(table: PMNode): Dressed {
   const day = today(), had = dressed.get(table)
   if (had?.day === day) return had.d
-  const g = gridFrom(table), d: Dressed = { ...dress(g, table.attrs.cls, day), checks: [] }
+  const g = shownGrid(table), d: Dressed = { ...dress(gridFrom(table), table.attrs.cls, day), checks: [] }
   d.checks = checksOf(g, d.roles, d.off)
   for (const c of d.checks) { const x = g.cells[c.row][c.col]!, cell = d.cells[x.row][x.index]; if (!cell.cls.includes('tr-bad')) cell.cls.push('tr-bad') }
   dressed.set(table, { day, d })
   return d
 }
 
-export const seenOf = (table: PMNode): Seen => ({ g: gridFrom(table), d: dressOf(table), o: optionsOf(table) })
+export const seenOf = (table: PMNode): Seen => ({ g: shownGrid(table), d: dressOf(table), o: optionsOf(table) })
 /** ce tableau est montré autrement (fiches, graphique…) : ses cases ne se voient pas */
 export const viewIn = (table: PMNode) => (isOwn(table) && optionsOf(table).view ? viewOf(seenOf(table)) : null)
 
@@ -109,7 +110,7 @@ function dressAll(doc: PMNode, old: DecorationSet, before: Known[], editor: Edit
 const both = (doc: PMNode, deco: DecorationSet, here: DecorationSet) => (here === DecorationSet.empty ? deco : deco.add(doc, here.find()))
 
 /** la valeur suivante, en gris dans la case vide où est le curseur : Tab, ou un second toucher, l'écrit */
-const proposed = (c: CellSpot): string | null => { if (!isOwn(c.table) || !optionsOf(c.table).modern) return null; const d = dressOf(c.table); return nextValue(gridFrom(c.table), d.roles, d.off, c.row, c.col) }
+const proposed = (c: CellSpot): string | null => { if (!isOwn(c.table) || !optionsOf(c.table).modern) return null; const d = dressOf(c.table); return nextValue(shownGrid(c.table), d.roles, d.off, c.row, c.col) }
 function takeNext(view: EditorView): boolean {
   const c = view.state.selection.empty ? currentCell(view.state) : null, next = c && proposed(c)
   if (!next) return false
@@ -248,7 +249,7 @@ function onKey(editor: Editor, view: EditorView, e: KeyboardEvent): boolean {
 function copyText(state: EditorState): string | null {
   const z = state.selection instanceof CellSelection ? zoneOf(state) : null
   if (!z) return null
-  const g = gridFrom(z.table), off = hiddenOf(z.table), out: string[][] = []
+  const g = copying.raw ? gridFrom(z.table) : shownGrid(z.table), off = hiddenOf(z.table), out: string[][] = []
   for (let r = z.r0; r <= z.r1; r++) {
     if (off[r]) continue
     const line: string[] = []
@@ -306,14 +307,18 @@ function keepTitles(trs: readonly Transaction[], old: EditorState, state: Editor
   const map = (p: number) => { let at = p; for (const t of trs) { const r = t.mapping.mapResult(at, 1); if (r.deletedAfter) return null; at = r.pos } return at }
   let tr: Transaction | null = null
   for (const { pos, table } of tableKey.getState(old)?.known ?? []) {
-    const o = optionsOf(table), to = o.roles.size || o.hidden.size ? map(pos) : null, now = to === null ? null : state.doc.nodeAt(to)
+    const o = optionsOf(table), blurred = blurredColumns(gridFrom(table), o), to = keyed(o) || blurred.some(Boolean) ? map(pos) : null, now = to === null ? null : state.doc.nodeAt(to)
     if (!now || now === table || now.type !== table.type || now.attrs.cls !== table.attrs.cls) continue
     const m = TableMap.get(table), n = TableMap.get(now), was = columnKeys(titlesOf(gridFrom(table))), is = columnKeys(titlesOf(gridFrom(now)))
     if (was.join('\n') === is.join('\n')) continue
     const place = was.map((_, c) => { const at = map(pos + 1 + m.map[c]), i = at === null ? -1 : n.map.indexOf(at - to! - 1); return i < 0 || i >= n.width ? null : is[i] })
     // rangée de titres remplacée en entier (tri, déplacement) : ces gestes s'en sont déjà occupés
     if (place.every((p) => p === null)) continue
-    if (followKeys(o, was, (c) => place[c])) tr = (tr ?? state.tr).setNodeMarkup(to!, undefined, { ...now.attrs, cls: writeOptions(o) })
+    let changed = followKeys(o, was, (c) => place[c])
+    // « Mot de passe » devient « Accès » : ce qui était flouté le reste
+    const g = gridFrom(now), still = blurredColumns(g, o)
+    blurred.forEach((b, c) => { const k = place[c], at = k === null ? -1 : is.indexOf(k); if (b && at >= 0 && !still[at] && g.cells.some((r, i) => i > 0 && (r[at]?.text.trim() || r[at]?.plain === false))) { o.clear.delete(k!); o.blur.add(k!); changed = true } })
+    if (changed) tr = (tr ?? state.tr).setNodeMarkup(to!, undefined, { ...now.attrs, cls: writeOptions(o) })
   }
   return tr
 }

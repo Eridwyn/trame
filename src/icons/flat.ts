@@ -3,7 +3,7 @@ import { DRAWINGS, type Drawing, type IconName } from './drawings'
 
 const NAMES: Partial<Record<IconName, string>> = {
   edit: 'crayon', schema: 'dessin', more: 'trois points', menu: 'liste', cloud: 'nuage', share: 'partager', ai: 'assistant', inbox: 'capturer', paint: 'palette', hl: 'surligneur',
-  tools: 'outils réseau', cmd: 'commandes', toc: 'sommaire', comment: 'commenter', info: 'info', warn: 'attention', ok: 'validé', table: 'tableau', pdf: 'PDF', task: 'case à cocher',
+  tools: 'outils réseau', cmd: 'commandes', toc: 'sommaire', comment: 'commenter', blur: 'flouter', info: 'info', warn: 'attention', ok: 'validé', table: 'tableau', pdf: 'PDF', task: 'case à cocher',
   files: 'explorateur', image: 'image', find: 'chercher', versions: 'versions', note: 'lien vers une note', pin: 'épingler', lock: 'verrouiller', fold: 'bloc dépliant', fg: 'couleur du texte',
   fonts: 'taille et police', back: 'précédent', plus: 'plus', link: 'lien',
 }

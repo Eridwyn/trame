@@ -7,6 +7,8 @@ import { Extension, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { spotsOf } from '../secret/spots'
+import { MARK } from '../secret/words'
 import { F, rawSpans, type Marks } from '../ui/search'
 
 /** Ce que l'on cherche : un texte (accents et majuscules ignorés, sauf « exact »), ou les mots d'une recherche. */
@@ -18,15 +20,17 @@ export const findKey = new PluginKey<FindState>('trame-find')
 
 /** Texte de chaque paragraphe (bloc de texte) avec la position de chaque caractère dans le document. */
 function blocks(doc: PMNode): { s: string; map: number[] }[] {
-  const out: { s: string; map: number[] }[] = []
+  const out: { s: string; map: number[] }[] = [], cells = spotsOf(doc).filter((x) => x.cell)
   doc.descendants((node, pos) => {
+    // ce qui est flouté ne se trouve pas (et ne se remplace pas) : il faudrait le montrer
+    if (cells.some((x) => x.from === pos)) return false
     if (!node.isTextblock) return true
     let s = ''
     const map: number[] = []
     node.forEach((child, off) => {
       const p = pos + 1 + off
-      if (child.isText) { const t = child.text || ''; for (let i = 0; i < t.length; i++) { s += t[i]; map.push(p + i) } }
-      else { s += '￼'; map.push(p) }
+      if (child.isText && !child.marks.some((m) => m.type.name === MARK)) { const t = child.text || ''; for (let i = 0; i < t.length; i++) { s += t[i]; map.push(p + i) } }
+      else for (let i = 0; i < child.nodeSize; i++) { s += '￼'; map.push(p + i) }
     })
     out.push({ s, map })
     return false

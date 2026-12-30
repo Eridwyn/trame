@@ -912,6 +912,33 @@ code.recovery{display:block;padding:14px;border-radius:10px;background:var(--acc
 .clip-row p{flex:1;min-width:220px;margin:0}
 .clip-fav{display:inline-block;padding:8px 14px;border-radius:9px;background:var(--accent-fill);color:#fff;font-weight:600;text-decoration:none;cursor:grab;white-space:nowrap}
 /* commentaires (annotations) */
+/* données floutées (src/secret/) : cachées par défaut, même si le script qui les gère ne tourne pas. Hors de `.editor` : ces règles ne partent pas dans une page partagée, où il n'y a plus rien à cacher */
+.secret:not(:has(.secret-on)),.secret-off{font-size:0!important;letter-spacing:0;white-space:nowrap}
+.secret:not(:has(.secret-on)){border-radius:6px;background:color-mix(in srgb,var(--accent) 13%,transparent);cursor:pointer}
+.secret:not(:has(.secret-on)) :is(a,span,b,strong,em,i,u,s,mark,code,kbd,sup,sub){font-size:0!important;padding:0!important;border:0!important;margin:0!important;pointer-events:none}
+.secret:not(:has(.secret-on)) :is(a,br,.pdfatt,.notelink,[contenteditable=false]){display:inline-block;width:0!important;height:0!important;overflow:hidden!important;opacity:0}
+.secret:not(:has(.secret-on))::before,.secret-cell::before{content:"m\00a0nwmn\00a0mw";display:inline-block;padding:0 6px;font:600 15px/1.35 var(--font,system-ui),sans-serif;letter-spacing:0;color:transparent;text-shadow:0 0 7px var(--text),0 0 9px var(--muted);user-select:none;-webkit-user-select:none;pointer-events:none}
+.secret:not(:has(.secret-on)):hover,.secret-cell:hover{background:color-mix(in srgb,var(--accent) 24%,transparent)!important}
+.secret-on,.secret-cell-on{border-radius:4px;background:color-mix(in srgb,var(--accent) 16%,transparent)!important;box-shadow:0 0 0 1px var(--accent)}
+.secret-cell{cursor:pointer}
+.secret-cell::before{display:block;width:max-content}
+.secret-cell>*{height:0!important;min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;opacity:0;font-size:0!important;line-height:0!important}
+.secret-cell :is(img,video,iframe,pre,button){display:none!important}
+.secret-cell *{font-size:0!important}
+.secret-cell-on .secret{font-size:inherit!important;background:none;cursor:text;white-space:inherit}
+.secret-cell-on .secret::before{display:none!important}
+.secret-pop{position:fixed;z-index:65;display:flex;gap:2px;padding:4px;border:1px solid var(--border);border-radius:10px;background:var(--panel);box-shadow:0 6px 22px rgba(0,0,0,.25)}
+.secret-pop[hidden]{display:none}
+.secret-pop button{min-height:30px;padding:0 10px;border:0;border-radius:7px;background:none;color:var(--text);font:inherit;font-size:13.5px;cursor:pointer;white-space:nowrap}
+.secret-pop button[hidden]{display:none}
+.secret-pop button:hover,.secret-pop button:focus-visible{background:var(--hover)}
+@media (pointer:coarse){.secret-pop button{min-height:44px;padding:0 14px;font-size:15px}}
+.tr-media.blurred>img{cursor:pointer}
+.zone-stage{position:relative;width:fit-content;max-width:100%;margin:0 auto;cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none}
+.zone-stage>img{display:block;max-width:100%;max-height:58vh;border-radius:6px;pointer-events:none}
+.zone{position:absolute;border:2px solid var(--accent);border-radius:4px;background:rgba(20,24,34,.82);box-shadow:0 0 0 1px rgba(255,255,255,.5)}
+.zone-x{position:absolute;top:-14px;right:-14px;width:28px;height:28px;padding:0;border:1px solid var(--border);border-radius:50%;background:var(--panel);color:var(--text);font-size:18px;line-height:1;cursor:pointer}
+@media (pointer:coarse){.zone-x{width:40px;height:40px;top:-20px;right:-20px}}
 .editor .cmt{background:rgba(250,204,21,.22);border-bottom:2px dotted #d97706;cursor:help}
 .editor .cmt::after{content:"💬";font-size:10px;vertical-align:super;margin-left:1px}
 .cmt-pop{position:fixed;z-index:70;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;justify-content:flex-end;width:max-content;max-width:min(360px,calc(100vw - 16px));max-height:45vh;overflow:auto;padding:10px 6px 10px 14px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-top:3px solid #d97706;border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22)}

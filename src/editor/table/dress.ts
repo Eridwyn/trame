@@ -4,6 +4,7 @@
  * (export.ts) : les trois montrent la même chose.
  */
 import { columnKeys, readOptions, type Role, type TableOptions } from './options'
+import { BAR, isSecretTitle } from '../../secret/words'
 import { compare, decimals, device, eur, fold, fullDate, hue, initials, isIp, isPort, isPrice, isTick, isUntick, mood, num, sayDate, toDate, today } from './values'
 
 export interface GridCell {
@@ -16,6 +17,10 @@ export interface GridCell {
   /** place dans le document : rangée, et rang dans la rangée */
   row: number
   index: number
+  /** texte à montrer quand un passage de la case est flouté */
+  open?: string
+  /** case d'une colonne floutée, une fois `maskGrid` passé */
+  secret?: boolean
 }
 export interface Grid { cells: (GridCell | null)[][]; width: number; height: number; header: boolean }
 
@@ -54,11 +59,41 @@ const bodyRows = (g: Grid) => g.cells.map((_, r) => r).slice(g.header ? 1 : 0)
 const textAt = (g: Grid, r: number, c: number) => g.cells[r][c]?.text.trim() ?? ''
 export const titlesOf = (g: Grid) => Array.from({ length: g.width }, (_, c) => (g.header ? textAt(g, 0, c) : ''))
 
+/**
+ * Colonnes floutées : choisies à la main, ou reconnues à leur titre (« Mot de passe »). Une colonne choisie qu'on ne
+ * retrouve plus (titre changé sur un appareil pas à jour) : on ne sait pas laquelle c'était, tout reste flouté.
+ */
+export function blurredColumns(g: Grid, o: TableOptions): boolean[] {
+  const titles = titlesOf(g)
+  if (!o.blur.size && !(o.modern && titles.some(isSecretTitle))) return titles.map(() => false)
+  const keys = columnKeys(titles), lost = lostBlur(g, o)
+  return keys.map((k, c) => o.blur.has(k) || (!o.clear.has(k) && (lost || (o.modern && isSecretTitle(titles[c])))))
+}
+export const lostBlur = (g: Grid, o: TableOptions) => { if (!o.blur.size) return false; const keys = columnKeys(titlesOf(g)); return [...o.blur].some((k) => !keys.includes(k)) }
+
+/** la même grille, chaque donnée floutée remplacée : tout ce qui MONTRE un tableau part de celle-ci */
+export function maskGrid(g: Grid, o: TableOptions): Grid {
+  const off = blurredColumns(g, o), any = off.some(Boolean)
+  if (!any && !g.cells.some((r) => r.some((c) => c?.open !== undefined))) return g
+  const made = new Map<GridCell, GridCell>()
+  const cells = g.cells.map((row, r) => row.map((x, c) => {
+    if (!x) return x
+    let m = made.get(x) ?? x
+    if (any && off[c] && !isHead(g, r) && !m.secret && (x.text.trim() || !x.plain)) m = { ...x, text: BAR, plain: true, secret: true }
+    else if (m === x && x.open !== undefined) m = { ...x, text: x.open }
+    if (m !== x) made.set(x, m)
+    return m
+  }))
+  // une case fusionnée peut être vue d'abord par une colonne qui n'est pas floutée
+  return { ...g, cells: cells.map((row, r) => row.map((_, c) => { const x = g.cells[r][c]; return x && (made.get(x) ?? x) })) }
+}
+
 /** le rôle de chaque colonne : choisi à la main, sinon lu dans le titre ET confirmé par le contenu */
-export function rolesOf(g: Grid, o: TableOptions): (Role | null)[] {
-  const titles = titlesOf(g), keys = columnKeys(titles)
+export function rolesOf(whole: Grid, o: TableOptions): (Role | null)[] {
+  const g = maskGrid(whole, o), titles = titlesOf(g), keys = columnKeys(titles), blurred = blurredColumns(g, o)
   const guess = titles.map((title, c): Role | 'nom?' | null => {
     const set = o.roles.get(keys[c])
+    if (blurred[c]) return null
     if (set) return set
     const all = bodyRows(g).map((r) => textAt(g, r, c)).filter(Boolean), t = fold(title)
     const most = (f: (x: string) => boolean, part = 0.6) => all.length > 0 && all.filter(f).length >= all.length * part
@@ -171,14 +206,14 @@ function footOf(g: Grid, o: TableOptions, roles: (Role | null)[], off: boolean[]
   return { total, progress, shown: seen.length, count: used.length, filtered: off.some(Boolean) }
 }
 
-export function dress(g: Grid, cls: unknown, now = today()): Dress {
-  const o = readOptions(cls), roles = o.modern ? rolesOf(g, o) : [], off = o.modern ? hiddenRows(g, o) : g.cells.map(() => false)
+export function dress(whole: Grid, cls: unknown, now = today()): Dress {
+  const o = readOptions(cls), g = maskGrid(whole, o), roles = o.modern ? rolesOf(g, o) : [], off = o.modern ? hiddenRows(whole, o) : g.cells.map(() => false)
   const cells: CellDress[][] = g.cells.map(() => [])
   const due = roles.some((k) => k === 'etat' || k === 'fait')
   g.cells.forEach((row, r) => row.forEach((cell, c) => {
     if (!cell || cell.row !== r || cells[r][cell.index]) return
     const role = roles[c]
-    cells[r][cell.index] = role && role !== 'texte' && cell.cols === 1
+    cells[r][cell.index] = role && role !== 'texte' && cell.cols === 1 && !cell.secret && cell.open === undefined
       ? isHead(g, r) || cell.head || !cell.plain
         ? { cls: role === 'prix' || role === 'qte' ? ['tr-' + role] : [], text: [], data: {} }
         : dressCell(role, cell.text.trim(), due && !finished(g, roles, r), now)

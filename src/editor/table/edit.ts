@@ -6,8 +6,8 @@ import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { CellSelection, TableMap } from '@tiptap/pm/tables'
 import { hiddenRows, rolesOf, titlesOf } from './dress'
-import { cellPos, gridFrom, type Spot, type Zone } from './model'
-import { columnKeys, followKeys, readOptions, writeOptions, type TableOptions } from './options'
+import { cellPos, gridFrom, shownGrid, type Spot, type Zone } from './model'
+import { columnKeys, followKeys, keyed, readOptions, writeOptions, type TableOptions } from './options'
 import { compare, series } from './values'
 
 export const optionsOf = (table: PMNode) => readOptions(table.attrs.cls)
@@ -39,7 +39,7 @@ function reorder(table: PMNode, order: number[], rows: boolean): PMNode | null {
 /** `table` avec les réglages de `from`, chacun sur sa colonne : `to(i)` = place de l'ancienne colonne i */
 export function keepKeys(from: PMNode, table: PMNode, to: (i: number) => number | null): PMNode {
   const o = optionsOf(from)
-  if (!o.roles.size && !o.hidden.size) return table
+  if (!keyed(o)) return table
   const keys = columnKeys(titlesOf(gridFrom(table)))
   return followKeys(o, columnKeys(titlesOf(gridFrom(from))), (i) => { const n = to(i); return n === null ? null : (keys[n] ?? null) }) ? table.type.create({ ...table.attrs, cls: writeOptions(o) }, table.content, table.marks) : table
 }
@@ -95,16 +95,18 @@ export function planFill(z: Zone, row: number, col: number, copy = false): Fill 
   const line = (from: [number, number][], to: [number, number][], head: string, back: boolean) => {
     const list = back ? [...from].reverse() : from, texts = list.map(([r, c]) => g.cells[r][c]?.text ?? '')
     if (texts.every((t) => !t)) return
-    const s = series(texts, head)
+    // un mot de passe se recopie, il ne se « continue » pas ; et la copie garde le flou
+    const held = list.some(([r, c]) => shownGrid(z.table).cells[r][c]?.text !== g.cells[r][c]?.text), copied = copy || held
+    const s = held ? { same: true, at: () => null } : series(texts, head)
     if (!s.same) out.smart = true
     to.forEach(([r, c], i) => {
       const cell = g.cells[r][c]
       // place couverte par une case fusionnée : rien à y écrire
       if (!cell || cell.row !== r || (c > 0 && g.cells[r][c - 1] === cell)) return
-      const text = copy || s.same ? texts[i % texts.length] : s.at(i, back && texts.length === 1)
+      const text = copied || s.same ? texts[i % texts.length] : s.at(i, back && texts.length === 1)
       // plus de valeur possible : la case garde ce qu'elle contient
       if (text === null) { out.full = true; return }
-      out.cells.push({ row: r, col: c, text, from: copy || s.same ? list[i % list.length] : null })
+      out.cells.push({ row: r, col: c, text, from: copied || s.same ? list[i % list.length] : null })
     })
   }
   const down = row - z.r1, up = z.r0 - row, right = col - z.c1, left = z.c0 - col, far = Math.max(down, up, right, left)

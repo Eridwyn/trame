@@ -10,6 +10,8 @@ import { exportSommaire } from '../editor/sommaire'
 import { dressTables } from '../editor/table/export'
 import { netFor } from '../editor/table/view'
 import { visibleDoc } from '../editor/table/visible'
+import { maskDoc } from '../secret/mask'
+import { HIDDEN_IMAGE, zoned } from '../secret/redact'
 import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
 import type { Note } from '../model'
@@ -67,6 +69,10 @@ function colorCode(box: HTMLElement) {
   }
 }
 
+function hideZoned(n: JSONContent): JSONContent {
+  if (zoned(n)) return { ...n, attrs: { ...n.attrs, src: HIDDEN_IMAGE, text: null } }
+  return n.content ? { ...n, content: n.content.map(hideZoned) } : n
+}
 /** HTML du contenu d'une note, liens [[ ]] réécrits vers les ancres de la page. */
 /** (`id` : la note, pour les ancres de son sommaire quand la page en contient plusieurs) */
 export function noteBody(doc: JSONContent, shared: Set<string>, id = ''): string {
@@ -78,7 +84,8 @@ export function noteBody(doc: JSONContent, shared: Set<string>, id = ''): string
  * sans réanalyser une chaîne nettoyée (mXSS).
  */
 export function noteBodyNode(whole: JSONContent, shared: Set<string>, id = ''): HTMLElement {
-  const doc = visibleDoc(whole)
+  // filet : une image floutée arrivée jusqu'ici avec son original n'est pas montrée
+  const doc = hideZoned(maskDoc(visibleDoc(whole)))
   const html = generateHTML(doc, schemaExtensions())
   const box = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html').body.firstElementChild as HTMLElement
   // schémas : leurs fiches (attribut `net`, posé par shareNets) vont à l'image du même rang

@@ -13,6 +13,7 @@ import { folderSupported } from '../sync/folder'
 import { isDesktop, defaultVaultHere, lieux, inTray, saveTextAs } from '../platform/desktop'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { bioAvailable, bioSecret, enroll, BioError } from '../crypto/bio'
+import { allow, askFirst, saveBlurPrefs } from '../secret/gate'
 import { passphrase, bits } from '../crypto/passphrase'
 
 const AUTOLOCK_KEY = 'trame-autolock'
@@ -699,6 +700,47 @@ export async function newRecoveryDialog(v: Vault): Promise<void> {
   await showRecoveryDialog(code)
 }
 
+/**
+ * « C'est bien toi ? » avant de montrer une donnée floutée : l'empreinte d'abord si elle est réglée ici, sinon le PIN,
+ * sinon le mot de passe. Vrai une fois la personne reconnue.
+ */
+export async function askOwner(v: Vault): Promise<boolean> {
+  let bio = await v.bioInfo(), pin = await v.canCheckPin(), said = ''
+  const byBio = async (): Promise<boolean> => {
+    try {
+      const secret = await bioSecret(bio!), r = await v.isOwner({ bio: secret })
+      secret.fill(0)
+      if (r === 'ok') return true
+      said = 'Cette passkey n’est pas celle de ce coffre.'
+      bio = null
+    } catch (e) { said = e instanceof BioError && e.cancelled ? '' : bioErr(e) }
+    return false
+  }
+  if (bio && (await byBio())) return true
+  for (;;) {
+    const input = pin ? pinInput() : pwInput(), m = msg()
+    m.textContent = said
+    let other: 'bio' | 'pw' | null = null
+    const go = (o: typeof other) => { other = o; input.closest('.dlg')?.querySelector<HTMLButtonElement>('.dlg-btns .primary')?.click() }
+    const link = (text: string, o: 'bio' | 'pw') => h('button', { type: 'button', class: 'link', textContent: text, onclick: () => go(o) })
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(null) } })
+    if (pin) input.addEventListener('input', () => { if (/^\d{6}$/.test(input.value)) go(null) })
+    const body = h('div', { class: 'ask-owner' }, h('p', { textContent: 'Cette donnée est floutée. Confirme que c’est bien toi pour y accéder (valable deux minutes).' }),
+      field(pin ? 'PIN (6 chiffres)' : 'Mot de passe du coffre', input), m,
+      h('div', { class: 'lock-links' }, bio ? link('Empreinte ou passkey', 'bio') : null, pin ? link('Mot de passe', 'pw') : null))
+    if (!(await dialog({ title: 'C’est bien toi ?', body, ok: 'Confirmer', focus: input }))) return false
+    said = ''
+    if (other === 'bio') { if (await byBio()) return true; continue }
+    if (other === 'pw') { pin = false; continue }
+    const r = await v.isOwner(pin ? { pin: input.value } : { password: input.value })
+    input.value = ''
+    if (r === 'ok') return true
+    if (!pin) said = 'Mot de passe incorrect.'
+    else if (r === 'blocked') { pin = false; said = 'Trop d’erreurs : le PIN est effacé. Tape ton mot de passe.' }
+    else said = `PIN incorrect. Encore ${await v.pinTriesLeft()} essai(s).`
+  }
+}
+
 export async function openVaultSettings(app: Lockable, v: Vault) {
   const hasPin = await v.hasPin()
   const bio = await v.bioInfo()
@@ -730,6 +772,15 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
   const bioRow = bio || canBio ? row('👆', 'Empreinte, Windows Hello ou passkey', 'Sans taper de mot de passe, sur cet appareil seulement.', state(!!bio, 'Activée', 'Pas activée'),
     bio ? small(write('Retirer', async () => { await v.removeBio(); toast('Déverrouillage par empreinte retiré (la passkey reste dans ton gestionnaire : tu peux l’y supprimer)') }))
       : small(write('Activer…', () => bioDialog(v)))) : null
+  const askB = h('input', { type: 'checkbox', checked: askFirst(), disabled: ro })
+  askB.setAttribute('aria-label', 'Redemander avant de montrer une donnée floutée')
+  askB.onchange = async () => {
+    const on = askB.checked
+    // l'enlever, c'est tout montrer : même vérification que pour une donnée
+    if (!on && !(await allow())) { askB.checked = true; return }
+    try { await saveBlurPrefs(on); toast(on ? 'Trame te redemandera avant de montrer une donnée floutée' : 'Un clic suffit de nouveau pour voir une donnée floutée') }
+    catch (e) { askB.checked = askFirst(); toast('Réglage non enregistré : ' + (e instanceof Error ? e.message : String(e))) }
+  }
   const about = h('button', { type: 'button', class: 'link', textContent: 'ℹ À propos', onclick: () => { document.querySelector('.overlay')?.remove(); void import('./commands').then((m) => m.openAbout(app as never)) } })
   const rotate = write('Changer toutes les clés…', () => rotateKeysDialog(app, v))
   rotate.classList.add('sx-red')
@@ -747,6 +798,9 @@ export async function openVaultSettings(app: Lockable, v: Vault) {
       row('⏱', 'Verrouillage automatique', 'Quand tu ne touches plus à Trame (tous onglets confondus).', sel),
       row('🔒', 'Verrouiller maintenant', 'Le coffre se ferme ; les partages en cours continuent.', small(act('Verrouiller', async () => { await lockNow(app, v) })))),
     trayWarn,
+    h('div', { class: 'tp-label', textContent: 'Données floutées' }),
+    h('div', { class: 'sx-card' },
+      row('🫥', 'Redemander avant de montrer', `${bio ? 'Ton empreinte' : hasPin ? 'Ton PIN' : 'Ton mot de passe'} pour voir, copier ou retirer un flou, puis deux minutes de tranquillité. Arrête quelqu’un devant ton Trame ouvert ; ne remplace pas le verrouillage. Vaut sur tous tes appareils.`, askB)),
     h('div', { class: 'tp-label', textContent: 'Récupération' }),
     h('div', { class: 'sx-card' },
       row('🧾', 'Clé de secours', 'Ouvre le coffre si tu oublies ton mot de passe. Garde-la imprimée, loin de l’ordinateur. En créer une nouvelle rend l’ancienne inutile.', small(write('Nouvelle clé…', () => newRecoveryDialog(v))))),

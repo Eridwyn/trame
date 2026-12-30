@@ -10,6 +10,8 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { EditorView } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { allow } from '../secret/gate'
+import { hasSecret } from '../secret/spots'
 import { hasVariables, hasVariablesWith, readPrefs, suggestName, textSum, type VarPrefs } from '../modules/braces'
 
 /** Langages proposés, dans l'ordre du menu. Le premier nom est celui enregistré dans la note. */
@@ -321,7 +323,7 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
     showCmd()
 
     gen.addEventListener('mousedown', (e) => e.preventDefault())
-    gen.addEventListener('click', () => { const f = opts.generate?.(); if (f) f(cur.textContent, prefs(), savePrefs); else showCmd() })
+    gen.addEventListener('click', () => { const f = opts.generate?.(); if (!f) showCmd(); else if (hasSecret(cur)) void allow().then((ok) => { if (ok) f(cur.textContent, prefs(), savePrefs) }); else f(cur.textContent, prefs(), savePrefs) })
     mkVar.addEventListener('mousedown', (e) => e.preventDefault()) // garde la sélection dans le bloc
     mkVar.addEventListener('click', async () => {
       const pos = getPos()
@@ -351,6 +353,7 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
       const f = opts.toCommand?.()
       if (!f) { showCmd(); return }
       if (!cur.textContent.trim()) { opts.toast('Le bloc est vide'); return }
+      if (hasSecret(cur)) { opts.toast('Ce bloc a un passage flouté : une commande le montrerait en clair. Retire-le d’abord (ou remplace-le par une {variable}).'); return }
       const before = cur.textContent
       // 0.3.10 : la note prend la même forme que la commande (mêmes {variables}, ▶ Générer) ; Ctrl+Z pour revenir
       f(before, (text, id) => {
@@ -363,7 +366,8 @@ export function codeBlockView(opts: { toast: (m: string) => void; toCommand?: ()
       })
     })
     copy.addEventListener('mousedown', (e) => e.preventDefault()) // garde la sélection et le focus dans la note
-    copy.addEventListener('click', () => {
+    copy.addEventListener('click', async () => {
+      if (hasSecret(cur) && !(await allow())) return
       void copyText(cur.textContent).then((ok) => {
         opts.toast(ok ? 'Code copié' : 'Copie impossible : sélectionne le code puis Ctrl+C')
         if (ok) { copy.textContent = '✓ Copié'; setTimeout(() => { copy.textContent = '⧉ Copier' }, 1500) }

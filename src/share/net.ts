@@ -11,6 +11,7 @@ import { planRows, type PlanRow } from '../drawing/net/plan'
 import { Graph } from '../drawing/net/graph'
 import { shownIn, type InkDoc } from '../drawing/net/types'
 import { inlineUrl, isAssetRef, load } from '../store/assets'
+import { solidNotes } from '../secret/redact'
 import { figureOf, type Figure } from '../drawing/bridge'
 
 export type NetNodes = Figure['nodes']
@@ -144,7 +145,9 @@ export function reducePlan(t: JSONContent, keep: Keep, secret: Set<string> = new
 const holds = (n: JSONContent): boolean => n.type === 'drawing' || !!n.content?.some(holds)
 
 /** Copies des notes prêtes à partager : dessins sans leurs données, schémas avec les fiches choisies (attribut `net`). */
-export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[]> {
+/** prépare des notes (déjà passées par cleanForShare) à sortir : images floutées remplacées, schémas réduits à ce qui est coché */
+export async function shareNets(whole: Note[], keep: Keep = KEEP): Promise<Note[]> {
+  const notes = await solidNotes(whole)
   const one = async (src: string): Promise<Record<string, unknown>> => {
     if (!isNetSrc(src)) return { src: bareSvg(src) }
     let f: Figure | null

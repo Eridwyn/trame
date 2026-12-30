@@ -16,7 +16,7 @@ import { shapesOf, viewOf, type Seen } from './shapes'
 import { shapeSwitch } from './view-live'
 import { seenOf } from './extension'
 import { moveBlock, pick, planFill, hiddenOf } from './edit'
-import { cellAround, currentCell, gridFrom, isOwn, zoneOf, type CellSpot, type Spot, type Zone } from './model'
+import { cellAround, currentCell, gridFrom, isOwn, shownGrid, zoneOf, type CellSpot, type Spot, type Zone } from './model'
 
 const DOTS = '<svg viewBox="0 0 12 16" aria-hidden="true"><path d="M3 3h2v2H3zM7 3h2v2H7zM3 7h2v2H3zM7 7h2v2H7zM3 11h2v2H3zM7 11h2v2H7z"/></svg>'
 const PLUS = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3h2v4h4v2H9v4H7V9H3V7h4z"/></svg>'
@@ -101,7 +101,7 @@ function wireCorner(k: Corner) {
       const a = domCell(table, z, Math.min(z.r0, to[0]), Math.min(z.c0, to[1]))?.getBoundingClientRect(), b = domCell(table, z, Math.max(z.r1, to[0]), Math.max(z.c1, to[1]))?.getBoundingClientRect()
       if (a && b) put(zone, a.left, a.top, b.right - a.left, b.bottom - a.top)
       const f = planFill(z, to[0], to[1]), last = f.cells.find((k) => k.row === to![0] && k.col === to![1])
-      tag.textContent = last ? last.text || 'Réseau plein' : ''
+      tag.textContent = last ? (last.from ? shownGrid(z.table).cells[last.from[0]][last.from[1]]?.text ?? '' : last.text) || 'Réseau plein' : ''
       if (tag.textContent) putTag(tag, x + 14, y + 12); else tag.hidden = true
     }, (done) => {
       if (!done) return
@@ -207,7 +207,7 @@ export function tableTools(editor: Editor, view: EditorView) {
     let to: number | null = null, on = false
     follow(e, (x, y) => {
       if (!on && Math.hypot(x - x0, y - y0) < 6) return
-      if (!on) { on = true; document.body.classList.add('tr-dragging'); for (const t of tools) t.hidden = t !== grip; tag.textContent = b > a ? `${b - a + 1} ${row ? 'lignes' : 'colonnes'}` : (row ? g.cells[a].find((c) => c?.text.trim())?.text : g.cells[0][a]?.text)?.trim().slice(0, 40) || (row ? 'Ligne vide' : 'Colonne') }
+      if (!on) { on = true; document.body.classList.add('tr-dragging'); for (const t of tools) t.hidden = t !== grip; tag.textContent = b > a ? `${b - a + 1} ${row ? 'lignes' : 'colonnes'}` : (row ? shownGrid(z.table).cells[a].find((c) => c?.text.trim())?.text : g.cells[0][a]?.text)?.trim().slice(0, 40) || (row ? 'Ligne vide' : 'Colonne') }
       putTag(tag, x + 14, y + 12)
       const box = view.nodeDOM(z.pos) as HTMLElement | null, table = box?.querySelector('table')
       if (!box || !table) return

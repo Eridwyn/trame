@@ -36,6 +36,7 @@ import { soloNote, windowsOk, WINDOW_ICON } from './solo-state'
 import { gate, lockNow, startAutoLock, OFFER_SYNC, newRecoveryDialog, offerPendingRecovery, takeLockSpot, listenOtherTabsLock, lockedElsewhere, clearLockedElsewhere, lockFromOtherTab, type LockSpot } from './lock'
 import { SyncManager } from './sync'
 import { loadModules } from '../modules/modules'
+import { loadBlurPrefs, setAsker } from '../secret/gate'
 import { startThemes } from './themes'
 import { isDesktop } from '../platform/desktop'
 import { fmtBytes } from '../store/persist'
@@ -164,6 +165,8 @@ export class App {
     // audit 0.3.8 bis : « Annuler le dernier rangement par l'IA » reste proposé après un rechargement
     await peekUndo(!this.readOnly && !solo).catch((e) => console.warn('Trame : annulation du rangement', e))
     await loadModules()
+    await loadBlurPrefs()
+    setAsker(async () => (await import('./lock')).askOwner(this.vault))
     setGraphPrefsWritable(!this.readOnly && !solo)
     await loadGraphPrefsFromVault().catch((e) => console.warn('Trame : réglages du graphe', e))
     this.wireContext()
@@ -988,6 +991,7 @@ export class App {
     if (full || ids.includes('')) {
       forgetTemplates()
       await loadModules()
+      await loadBlurPrefs()
       await loadGraphPrefsFromVault().catch((e) => console.warn('Trame : réglages du graphe', e))
     }
     if (!this.store.damaged.length && document.getElementById('damagedNotes')) {

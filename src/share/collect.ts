@@ -2,6 +2,7 @@
 import type { JSONContent } from '@tiptap/core'
 import type { Note } from '../model'
 import { visibleDoc } from '../editor/table/visible'
+import { hasSecretFilter, maskDoc } from '../secret/mask'
 
 /** Identifiants des notes citées par des liens [[ ]] dans un document (dans l'ordre, sans doublon). */
 export function linksOf(doc: JSONContent | undefined): string[] {
@@ -10,8 +11,8 @@ export function linksOf(doc: JSONContent | undefined): string[] {
     if (n.type === 'noteLink' && n.attrs?.id && !out.includes(n.attrs.id)) out.push(n.attrs.id)
     n.content?.forEach(walk)
   }
-  // un lien dans une ligne cachée par un filtre n'est pas donné à lire : il ne compte pas
-  if (doc) walk(visibleDoc(doc))
+  // un lien dans une ligne cachée par un filtre, ou flouté, n'est pas donné à lire : il ne compte pas
+  if (doc) walk(maskDoc(visibleDoc(doc)))
   return out
 }
 
@@ -44,9 +45,10 @@ export function backlinks(notes: Note[]): Map<string, Note[]> {
 
 /**
  * Copie « propre » d'une note pour quelqu'un d'autre : sans les traces de l'ancien carnet ni l'épingle, ni les repères
- * d'import (origin, parts : chemins, tailles et dates des fichiers de MON disque, inutiles chez l'autre).
+ * d'import (origin, parts : chemins, tailles et dates des fichiers de MON disque, inutiles chez l'autre). Tout partage
+ * passe par ici : ce qui est flouté y est déjà remplacé (les zones d'images le sont par solidImages, juste après).
  */
 export function cleanForShare(n: Note): Note {
   const { legacyId: _l, imported: _i, trashed: _t, origin: _o, parts: _p, ...rest } = n
-  return { ...rest, pinned: false }
+  return { ...rest, pinned: false, doc: maskDoc(hasSecretFilter(n.doc) ? visibleDoc(n.doc) : n.doc) }
 }

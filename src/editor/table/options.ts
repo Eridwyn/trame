@@ -7,6 +7,7 @@
  *   is-texte.etat          la colonne « État » reste en texte : Trame ne la devine plus
  *   cache.site.WyJMeW9uIl0 valeurs masquées par le filtre de la colonne « Site »
  *   tot-avg                calcul affiché sous le tableau
+ *   flou.mot%20de%20passe  colonne floutée à la main (secret/words.ts) ; clair.… : Trame ne la floute plus d'elle-même
  *   vue-etat               montré autrement qu'en tableau (shapes.ts) ; un ancien Trame montre le tableau
  *   graph.xy.prix.note     graphique croisé, et les deux colonnes choisies
  */
@@ -25,6 +26,10 @@ export interface TableOptions {
   roles: Map<string, Role>
   /** colonne → valeurs masquées */
   hidden: Map<string, string[]>
+  /** colonnes floutées à la main */
+  blur: Set<string>
+  /** colonnes que leur titre ne doit pas flouter */
+  clear: Set<string>
   total: Total
   /** lignes montrées et lignes en tout, quand celles qu'un filtre cache ont été retirées avant un partage */
   seen: [number, number] | null
@@ -55,12 +60,13 @@ export function columnKeys(titles: string[]): string[] {
 }
 
 export function readOptions(cls: unknown): TableOptions {
-  const o: TableOptions = { modern: false, roles: new Map(), hidden: new Map(), total: 'sum', seen: null, view: null, chart: { kind: null, axes: null }, rest: [] }
+  const o: TableOptions = { modern: false, roles: new Map(), hidden: new Map(), blur: new Set(), clear: new Set(), total: 'sum', seen: null, view: null, chart: { kind: null, axes: null }, rest: [] }
   for (const w of typeof cls === 'string' ? cls.split(/\s+/) : []) {
-    const role = /^is-([a-z]+)\.(.+)$/.exec(w), hidden = /^cache\.([^.]+)\.([\w-]+)$/.exec(w), total = /^tot-(sum|avg|min|no)$/.exec(w), view = /^vue-([a-z]+)$/.exec(w), chart = /^graph\.(auto|bar|xy)(?:\.([^.]+)\.([^.]+))?$/.exec(w)
+    const role = /^is-([a-z]+)\.(.+)$/.exec(w), hidden = /^cache\.([^.]+)\.([\w-]+)$/.exec(w), total = /^tot-(sum|avg|min|no)$/.exec(w), view = /^vue-([a-z]+)$/.exec(w), chart = /^graph\.(auto|bar|xy)(?:\.([^.]+)\.([^.]+))?$/.exec(w), blur = /^(flou|clair)\.([^.]+)$/.exec(w)
     if (w === 'tr2') o.modern = true
     else if (role && (ROLES as readonly string[]).includes(role[1])) o.roles.set(unslug(role[2]), role[1] as Role)
     else if (hidden) { const v = unpack(hidden[2]); if (v.length) o.hidden.set(unslug(hidden[1]), v) }
+    else if (blur) o[blur[1] === 'flou' ? 'blur' : 'clear'].add(unslug(blur[2]))
     else if (/^vu\.\d+\.\d+$/.test(w)) o.seen = w.split('.').slice(1).map(Number) as [number, number]
     else if (view && (VIEWS as readonly string[]).includes(view[1])) o.view = view[1] as View
     else if (chart) o.chart = { kind: chart[1] === 'auto' ? null : chart[1] as 'bar' | 'xy', axes: chart[2] ? [unslug(chart[2]), unslug(chart[3])] : null }
@@ -75,6 +81,8 @@ export function writeOptions(o: TableOptions): string | null {
   if (o.modern) w.push('tr2')
   for (const [k, r] of o.roles) w.push(`is-${r}.${slug(k)}`)
   for (const [k, v] of o.hidden) if (v.length) w.push(`cache.${slug(k)}.${pack(v)}`)
+  for (const k of o.blur) w.push(`flou.${slug(k)}`)
+  for (const k of o.clear) w.push(`clair.${slug(k)}`)
   if (o.seen) w.push(`vu.${o.seen.join('.')}`)
   if (o.total !== 'sum') w.push('tot-' + o.total)
   if (o.view) w.push('vue-' + o.view)
@@ -83,7 +91,10 @@ export function writeOptions(o: TableOptions): string | null {
 }
 
 /** classe pour une page partagée ou un PDF : l'aspect seulement, jamais les valeurs masquées par un filtre */
-export const publicClass = (cls: string) => { const o = readOptions(cls); return [...o.rest.filter((w) => !/^(cache|is|tot|vu|vue|graph)[.-]/.test(w)), ...(o.modern ? ['tr2'] : [])].join(' ') }
+export const publicClass = (cls: string) => { const o = readOptions(cls); return [...o.rest.filter((w) => !/^(cache|is|tot|vu|vue|graph|flou|clair)[.-]/.test(w)), ...(o.modern ? ['tr2'] : [])].join(' ') }
+
+/** des réglages rangés par colonne : ils doivent la suivre */
+export const keyed = (o: TableOptions) => o.roles.size + o.hidden.size + o.blur.size + o.clear.size > 0
 
 /** les réglages suivent leur colonne quand son titre change ou qu'elle bouge ; `to(i)` = nouvelle clé de l'ancienne colonne i, null si elle n'est plus là */
 export function followKeys(o: TableOptions, before: string[], to: (i: number) => string | null): boolean {
@@ -93,7 +104,8 @@ export function followKeys(o: TableOptions, before: string[], to: (i: number) =>
     for (const [k, v] of m) { const i = before.indexOf(k), n = i < 0 ? k : to(i); if (n !== k) changed = true; if (n !== null) out.set(n, v) }
     return out
   }
-  o.roles = move(o.roles); o.hidden = move(o.hidden)
+  const moveSet = (s: Set<string>) => new Set(move(new Map([...s].map((k) => [k, true]))).keys())
+  o.roles = move(o.roles); o.hidden = move(o.hidden); o.blur = moveSet(o.blur); o.clear = moveSet(o.clear)
   if (o.chart.axes) { const m = move(new Map(o.chart.axes.map((k) => [k, k]))), L = [...m.keys()]; o.chart.axes = L.length === 2 ? L as [string, string] : null }
   return changed
 }

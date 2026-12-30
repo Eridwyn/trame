@@ -16,6 +16,7 @@ import Subscript from '@tiptap/extension-subscript'
 import Superscript from '@tiptap/extension-superscript'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
+import { Code } from '@tiptap/extension-code'
 import { CodeBlock } from '@tiptap/extension-code-block'
 import { codeColors, codeBlockView } from './code'
 import { FoldAttrs, FoldBlock } from './fold'
@@ -375,6 +376,8 @@ const TrameTaskItem = TaskItem.extend({
 }).configure({ nested: true, a11y: { checkboxLabel: taskCheckboxLabel } })
 
 const TrameCodeBlock = CodeBlock.extend({
+  // un mot de passe dans une configuration se floute aussi
+  marks: 'secret',
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -444,6 +447,24 @@ export const Comment = Mark.create({
   renderHTML: ({ mark }) => ['span', { class: 'cmt', 'data-comment': mark.attrs.text, title: '💬 ' + mark.attrs.text }, 0],
 })
 
+/**
+ * Donnée confidentielle : le texte reste entier dans la note (chiffrée comme le reste), il est caché à l'écran et
+ * retiré de tout ce qui sort (secret/mask.ts). Un Trame d'avant la 0.4.0 ne connaît pas cette marque : il ouvre la
+ * note en lecture seule, et ne peut donc pas la perdre.
+ */
+export const Secret = Mark.create({
+  name: 'secret',
+  // autour de toutes les autres : un passage flouté, même en gras à moitié, reste d'un seul tenant
+  priority: 1001,
+  inclusive: false,
+  // `ref` : seulement dans une copie, pour retrouver la donnée en la recollant (secret/copy.ts)
+  addAttributes: () => ({ ref: { default: null, parseHTML: () => null, renderHTML: (a) => (a.ref ? { 'data-ref': a.ref } : {}) } }),
+  parseHTML: () => [{ tag: 'span[data-secret]' }],
+  renderHTML: ({ HTMLAttributes }) => ['span', { ...HTMLAttributes, class: 'secret', 'data-secret': '', spellcheck: 'false' }, 0],
+})
+/** le code n'accepte toujours aucune autre mise en forme, sauf le flou */
+const TrameCode = Code.extend({ excludes: 'code bold italic strike underline link textStyle highlight subscript superscript kbd comment' })
+
 export function schemaExtensions(): AnyExtension[] {
   return [
     KeepMedia,
@@ -451,9 +472,12 @@ export function schemaExtensions(): AnyExtension[] {
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4] },
       codeBlock: false,
+      code: false,
       link: { openOnClick: false, autolink: true, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener noreferrer', target: null } },
       undoRedo: { depth: 300 },
     }),
+    TrameCode,
+    Secret,
     TrameCodeBlock,
     TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right', 'justify'] }),
     TextStyleKit.configure({ backgroundColor: false, fontFamily: false, lineHeight: false, textStyle: false }),

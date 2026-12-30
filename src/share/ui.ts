@@ -7,6 +7,7 @@ import { hasNet } from './net'
 import { KEEP, KEEP_NAMES, type Keep } from '../drawing/net/fiche'
 import { collect, linksOf, cleanForShare } from './collect'
 import { makePage } from './render'
+import { solidNotes } from '../secret/redact'
 import { makePackage, readPackage, withNewIds } from './package'
 import { sealPage, makeLink, linkHosts, publicBase } from './link'
 import { fileSig, maintainFileLinks } from './file-live'
@@ -237,7 +238,7 @@ export function openShare(app: App, id?: string) {
   bPkg.onclick = () => busy(bPkg, async () => {
     const pw = await askNewPassword()
     if (!pw) return
-    const { blob, missing } = await makePackage(chosen(), title.value.trim() || 'Partage', pw)
+    const { blob, missing } = await makePackage(await solidNotes(chosen()), title.value.trim() || 'Partage', pw)
     downloadBlob(fileName(title.value) + '.trame', blob)
     toast(`Partage chiffré téléchargé (${(blob.size / 1048576).toFixed(1)} Mo). Donne le mot de passe par un autre moyen que le fichier (SMS, de vive voix…).` + (missing ? ` ⚠ ${missing} fichier(s) joint(s) introuvable(s).` : ''), 8000)
   })

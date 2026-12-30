@@ -6,6 +6,8 @@ import { schemaExtensions } from './schema'
 import { NoteLinkSuggest } from './notelink-suggest'
 import { FindHighlight } from './find'
 import { TocFlash } from './toc'
+import { SecretView } from '../secret/view'
+import { clearSpot } from '../secret/act'
 import { ThreadMark } from '../thread/mark'
 import { FoldView } from './fold'
 import { FreshCaret } from './caret'
@@ -25,6 +27,7 @@ export function createEditor(el: HTMLElement, onChange: () => void): Editor {
     extensions: [
       ...schemaExtensions(),
       Placeholder.configure({ placeholder: 'Commence à écrire… « # » titre, « - » liste, « [] » tâche, « ``` » code, « [[ » lien vers une note, F1 pour tous les raccourcis' }),
+      SecretView.configure({ clear: (view, s) => void clearSpot(editor, view, s) }),
       TrameTables, // avant NoteLinkSuggest : Entrée choisit d'abord la note proposée
       NoteLinkSuggest,
       FindHighlight,

@@ -46,7 +46,7 @@ function form(k: NetKit, id: string, by: Element) {
   const at = k.find(), rows = figures.get(k.box.querySelector('.tv-schema')!)?.built.rows.get(id)
   if (!at || !rows || !k.editor.isEditable) return
   const { g } = at.seen, c = netColumns(at.seen), titles = titlesOf(g), row = rows[0], table = at.spot.table
-  const fields = [c.name, c.ip, c.port, c.vlan, c.on].filter((x, i, L) => x >= 0 && L.indexOf(x) === i && g.cells[row][x]?.plain).map((col) => ({ col, was: textOf(g, row, col), input: h('input', { type: 'text', class: 'dlg-in', value: textOf(g, row, col), spellcheck: false, autocomplete: 'off', placeholder: nextValue(g, at.seen.d.roles, at.seen.d.off, row, col) ?? '' }) }))
+  const fields = [c.name, c.ip, c.port, c.vlan, c.on].filter((x, i, L) => x >= 0 && L.indexOf(x) === i && g.cells[row][x]?.plain && g.cells[row][x]?.open === undefined).map((col) => ({ col, was: textOf(g, row, col), input: h('input', { type: 'text', class: 'dlg-in', value: textOf(g, row, col), spellcheck: false, autocomplete: 'off', placeholder: nextValue(g, at.seen.d.roles, at.seen.d.off, row, col) ?? '' }) }))
   const same = () => { const now = k.find(); return now && now.spot.table === table ? now : null }
   const done = () => {
     const now = same(), changed = fields.filter((f) => f.input.value.trim() !== f.was)

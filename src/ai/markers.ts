@@ -2,20 +2,24 @@
  * Ce que l'IA voit de la note, et comment sa réponse revient sans rien abîmer.
  *
  * Images, dessins, vidéos, pièces jointes et liens vers des notes ne sont JAMAIS envoyés tels quels :
- * ils deviennent des marqueurs numérotés [img:3], [obj:1], [video:2], [pj:4], [lien:5].
+ * ils deviennent des marqueurs numérotés [img:3], [obj:1], [video:2], [pj:4], [lien:5]. Un passage flouté aussi
+ * ([secret:6]) : l'IA sait qu'il y a quelque chose, jamais quoi.
  * Au retour, chaque marqueur est remplacé par l'objet d'origine, intact.
  * Pour « toute la note », la réponse est comparée bloc par bloc : seuls les passages cochés changent,
  * et un objet que l'IA aurait oublié est remis à sa place (par défaut).
  */
 import { generateHTML, generateJSON, type JSONContent, type Extensions } from '@tiptap/core'
 import { schemaExtensions } from '../editor/schema'
+import { isSecret } from '../secret/mask'
 
+/** passage flouté : un objet comme un autre, dont l'IA ne voit que le numéro ; `content` garde le vrai texte */
+const HIDDEN = 'passageFloute'
 const BLOCK_OBJ: Record<string, string> = { image: 'img', imageRow: 'img', drawing: 'obj', video: 'video', youtube: 'video', rawHtml: 'obj', sommaire: 'obj' }
-const INLINE_OBJ: Record<string, string> = { pdfAttachment: 'pj', noteLink: 'lien' }
-export const MK_RE = /\[(?:img|obj|video|pj|lien):(\d+)\]/g
-const SPLIT_RE = /(\[(?:img|obj|video|pj|lien):\d+\])/
-const HAS_MK = /\[(?:img|obj|video|pj|lien):\d+\]/
-const ONE_RE = /^\[(?:img|obj|video|pj|lien):(\d+)\]$/
+const INLINE_OBJ: Record<string, string> = { pdfAttachment: 'pj', noteLink: 'lien', [HIDDEN]: 'secret' }
+export const MK_RE = /\[(?:img|obj|video|pj|lien|secret):(\d+)\]/g
+const SPLIT_RE = /(\[(?:img|obj|video|pj|lien|secret):\d+\])/
+const HAS_MK = /\[(?:img|obj|video|pj|lien|secret):\d+\]/
+const ONE_RE = /^\[(?:img|obj|video|pj|lien|secret):(\d+)\]$/
 
 let ext: Extensions | null = null
 export const extensions = () => (ext ??= schemaExtensions())
@@ -27,7 +31,16 @@ const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x))
 /** Remplace les objets par des marqueurs (copie ; l'original n'est pas touché). */
 export function slimNodes(content: JSONContent[] | undefined, objs: Objs): JSONContent[] {
   const out: JSONContent[] = []
+  let last: JSONContent | null = null
   for (const n of content ?? []) {
+    if (isSecret(n)) {
+      if (last) { last.content!.push(n); continue }
+      last = { type: HIDDEN, content: [n] }
+      objs.list.push(last)
+      out.push({ type: 'text', text: `[secret:${objs.list.length}]` })
+      continue
+    }
+    last = null
     const bk = n.type && BLOCK_OBJ[n.type]
     const ik = n.type && INLINE_OBJ[n.type]
     if (bk) { objs.list.push(n); out.push({ type: 'paragraph', content: [{ type: 'text', text: `[${bk}:${objs.list.length}]` }] }); continue }
@@ -50,7 +63,7 @@ export function legend(objs: Objs): string {
   return objs.list.map((n, i) => {
     const k = (n.type && (BLOCK_OBJ[n.type] || INLINE_OBJ[n.type])) || 'obj'
     const a = n.attrs ?? {}
-    const what = n.type === 'drawing' ? 'dessin / schéma' : n.type === 'sommaire' ? 'sommaire automatique de la note' : n.type === 'image' || n.type === 'imageRow' ? 'image' : n.type === 'pdfAttachment' ? 'fichier joint' : n.type === 'noteLink' ? 'lien vers la note' : n.type === 'youtube' || n.type === 'video' ? 'vidéo' : 'objet'
+    const what = n.type === HIDDEN ? 'donnée confidentielle masquée' : n.type === 'drawing' ? 'dessin / schéma' : n.type === 'sommaire' ? 'sommaire automatique de la note' : n.type === 'image' || n.type === 'imageRow' ? 'image' : n.type === 'pdfAttachment' ? 'fichier joint' : n.type === 'noteLink' ? 'lien vers la note' : n.type === 'youtube' || n.type === 'video' ? 'vidéo' : 'objet'
     const label = a.caption || a.title || a.name || (a.alt && !/^(dessin|image)$/i.test(a.alt) ? a.alt : '') || ''
     return `[${k}:${i + 1}] = ${what}${label ? ` « ${String(label).slice(0, 80)} »` : ''}`
   }).join('\n')
@@ -120,6 +133,9 @@ function mdLite(t: string): string {
 }
 
 const isInlineObj = (n: JSONContent) => !!(n.type && INLINE_OBJ[n.type])
+const realNodes = (o: JSONContent): JSONContent[] => (o.type === HIDDEN ? clone(o.content!) : [clone(o)])
+/** un objet oublié par l'IA, prêt à être remis seul dans la note */
+export const standalone = (o: JSONContent): JSONContent => (isInlineObj(o) ? { type: 'paragraph', content: realNodes(o) } : o)
 const CAN_HOLD_BLOCKS = new Set(['doc', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'blockquote', 'callout', 'foldBlock'])
 
 /**
@@ -146,7 +162,7 @@ export function restore(content: JSONContent[], objs: Objs, used: Set<number>, p
         const o = m && objs.list[+m[1] - 1]
         if (!o) { cur.push({ ...c, text: part }); continue }
         used.add(+m![1])
-        if (isInlineObj(o)) { cur.push(clone(o)); continue }
+        if (isInlineObj(o)) { cur.push(...realNodes(o)); continue }
         if (!CAN_HOLD_BLOCKS.has(parent) || n.type === 'codeBlock') { cur.push({ ...c, text: part }); continue } // impossible ici : laissé en texte
         // les espaces autour du marqueur ne valent pas un paragraphe
         while (cur.length && cur[cur.length - 1].type === 'text' && !cur[cur.length - 1].text!.trim()) cur.pop()
@@ -173,7 +189,7 @@ const plain = (n: JSONContent): string => n.type === 'text' ? n.text || '' : (n.
 const isBlank = (n: JSONContent) => !plain(n).replace(/[\s\u200b]+/g, '') && n.type !== 'horizontalRule' && n.type !== 'table'
 const keyOf = (n: JSONContent) => {
   const t = plain(n).replace(/[\s\u200b]+/g, ' ').trim()
-  return (/^(\[(?:img|obj|video|pj|lien):\d+\] ?)+$/.test(t) ? '' : n.type) + '|' + t
+  return (/^(\[(?:img|obj|video|pj|lien|secret):\d+\] ?)+$/.test(t) ? '' : n.type) + '|' + t
 }
 
 export interface Hunk {
@@ -228,9 +244,8 @@ export function applyHunks(oldDoc: JSONContent[], hunks: Hunk[], keepLost: boole
   const chosen = hunks.filter((h) => h.on)
   const skip = new Set(chosen.flatMap((h) => h.old))
   const at = new Map<number, JSONContent[]>()
-  const wrap = (o: JSONContent) => (isInlineObj(o) ? { type: 'paragraph', content: [o] } : o)
   for (const h of chosen) {
-    const add = [...h.nw, ...(keepLost ? h.lost.map(wrap) : [])]
+    const add = [...h.nw, ...(keepLost ? h.lost.map(standalone) : [])]
     const k = h.before
     at.set(k, [...(at.get(k) ?? []), ...add])
   }
@@ -245,7 +260,7 @@ export function previewHtml(content: JSONContent[], objs: Objs): string {
   const html = toHtml(content)
   return html.replace(MK_RE, (m, n) => {
     const o = objs.list[+n - 1]
-    const icon = !o ? '❔' : o.type === 'drawing' ? '✏️' : o.type === 'sommaire' ? '📑' : o.type === 'noteLink' ? '📝' : o.type === 'pdfAttachment' ? '📎' : o.type === 'video' || o.type === 'youtube' ? '🎬' : '🖼'
+    const icon = !o ? '❔' : o.type === 'drawing' ? '✏️' : o.type === 'sommaire' ? '📑' : o.type === HIDDEN ? '🔒' : o.type === 'noteLink' ? '📝' : o.type === 'pdfAttachment' ? '📎' : o.type === 'video' || o.type === 'youtube' ? '🎬' : '🖼'
     return `<span class="ai-chip">${icon} ${m.slice(1, -1)}</span>`
   })
 }

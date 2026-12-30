@@ -4,6 +4,7 @@
  */
 import type { JSONContent } from '@tiptap/core'
 import { decimals, device, eur, fold, isIp, isPrice, num } from '../editor/table/values'
+import { blurredCells, isSecret } from '../secret/mask'
 import type { Role } from '../editor/table/options'
 
 // ---------------------------------------------------------------- la valeur suivie
@@ -94,9 +95,9 @@ export interface Origin {
   /** autres noms du même tableau : une ligne qui parle de l'un d'eux n'est sans doute pas la bonne */
   others: string[]
 }
-/** Texte d'un bloc, une position par caractère, comme les positions de l'éditeur : une image ou un lien de note compte pour un. */
+/** Texte d'un bloc (sans ce qui y est flouté), une position par caractère, comme les positions de l'éditeur : une image ou un lien de note compte pour un. */
 export const HOLE = '\uFFFC'
-export const blockText = (n: JSONContent) => (n.content ?? []).map((c) => (c.type === 'text' ? c.text ?? '' : c.type === 'hardBreak' ? '\n' : HOLE)).join('')
+export const blockText = (n: JSONContent) => (n.content ?? []).map((c) => (c.type === 'text' ? (isSecret(c) ? HOLE.repeat(c.text?.length ?? 0) : c.text ?? '') : c.type === 'hardBreak' ? '\n' : HOLE)).join('')
 export const isTextBlock = (n: JSONContent) => n.type === 'paragraph' || n.type === 'heading' || n.type === 'codeBlock'
 
 const MONTHS = 'janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre'
@@ -124,7 +125,7 @@ const plain = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').repla
 
 /** tous les endroits d'une note */
 export function placesIn(note: { id: string; title: string; doc: JSONContent }, m: Motif, o: Origin): Place[] {
-  const out: Place[] = [], own = note.id === o.note, title = note.title || 'Sans titre'
+  const out: Place[] = [], own = note.id === o.note, held = new Set<JSONContent>(), title = note.title || 'Sans titre'
   const add = (kind: Place['kind'], path: number[], block: string, around: string | null, fixed = false) => {
     for (const h of hits(m, block)) {
       const a = block.lastIndexOf('\n', h.at - 1) + 1, z = block.indexOf('\n', h.at + h.size), line = block.slice(a, z < 0 ? undefined : z)
@@ -146,11 +147,14 @@ export function placesIn(note: { id: string; title: string; doc: JSONContent }, 
       for (const x of svgOf(n.attrs?.src).matchAll(/<text[^>]*>([^<]*)<\/text>/g)) { const t = plain(x[1]); if (!seen.has(t)) { seen.add(t); add('Schéma', path, t, t, true) } }
       return
     }
-    n.content?.forEach((c, i) => walk(c, [...path, i], n.type === 'tableRow' ? rowText(n) : row))
+    // une case d'une colonne floutée ne se montre pas ici, pas même comme ligne d'à côté
+    if (n.type === 'table') for (const c of blurredCells(n)) held.add(c)
+    if (held.has(n)) return
+    n.content?.forEach((c, i) => walk(c, [...path, i], n.type === 'tableRow' ? rowText(n, held) : row))
   }
   walk(note.doc, [], null)
   return out
 }
 const deep = (n: JSONContent): string => (isTextBlock(n) ? blockText(n) : (n.content ?? []).map(deep).join(' '))
-const rowText = (n: JSONContent) => (n.content ?? []).map(deep).join(' · ')
+const rowText = (n: JSONContent, held: ReadonlySet<JSONContent>) => (n.content ?? []).filter((c) => !held.has(c)).map(deep).join(' · ')
 export const MAX_PLACES = 300

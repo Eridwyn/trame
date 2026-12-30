@@ -5,10 +5,12 @@ import { closeHistory } from '@tiptap/pm/history'
 import { CellSelection } from '@tiptap/pm/tables'
 import { dialog, h, popMenu, toast } from '../../ui/dom'
 import { ctx } from '../context'
-import type { Role } from './options'
-import { EMPTY_LABEL, rolesOf, statesOf, titlesOf, valuesOf } from './dress'
+import { allow } from '../../secret/gate'
+import { MARK } from '../../secret/words'
+import { columnKeys, type Role } from './options'
+import { blurredColumns, EMPTY_LABEL, lostBlur, rolesOf, statesOf, titlesOf, valuesOf } from './dress'
 import { applyFill, clearSeen, duplicateRows, hiddenOf, keyOf, moveBlock, optionsOf, pick, planFill, setOptions, sortBy, writeCell } from './edit'
-import { cellPos, gridFrom, isOwn, zoneOf, type Spot, type Zone } from './model'
+import { cellPos, gridFrom, isOwn, shownGrid, zoneOf, type Spot, type Zone } from './model'
 import { fillBelow } from './network'
 import { widen } from './widths'
 import { fullDate, today, writeDate, sayDate, toDate } from './values'
@@ -118,7 +120,7 @@ const sortItems = (editor: Editor, s: Spot, col: number): Items => {
 /** « Remplir en dessous » : les cases vides qui suivent, avec les valeurs qu'elles auront */
 const fillItems = (editor: Editor, s: Spot, col: number): Items => {
   if (!optionsOf(s.table).modern) return []
-  const cells = fillBelow(gridFrom(s.table), rolesOf(gridFrom(s.table), optionsOf(s.table)), hiddenOf(s.table), col), last = cells.at(-1)
+  const cells = isBlurred(s, col) ? [] : fillBelow(shownGrid(s.table), rolesOf(gridFrom(s.table), optionsOf(s.table)), hiddenOf(s.table), col), last = cells.at(-1)
   if (!last) return []
   const show = cells.slice(0, 2).map((c) => c.text).join(', ')
   return [{ label: `Remplir en dessous : ${show}${cells.length > 2 ? '…' : ''}`, act: () => {
@@ -128,14 +130,41 @@ const fillItems = (editor: Editor, s: Spot, col: number): Items => {
     toast(plural(cells.length, 'Case remplie.', '# cases remplies.'), 5000, undo(editor))
   } }, null]
 }
+const isBlurred = (s: Spot, col: number) => !!blurredColumns(gridFrom(s.table), optionsOf(s.table))[col]
+/** floute une colonne, ou la remet au clair (après vérification si l'option le demande) */
+export async function setBlur(editor: Editor, s: Spot, col: number, on: boolean, only = false) {
+  if (!on && !(await allow())) return
+  if (!fresh(editor, s)) return
+  const key = keyOf(s.table, col), keys = columnKeys(titlesOf(gridFrom(s.table)))
+  const tr = editor.state.tr
+  // des passages floutés un à un dans la colonne (collés, par exemple) s'éclaircissent avec elle
+  if (!on) gridFrom(s.table).cells.forEach((row, r) => { const x = row[col]; if (x?.open !== undefined && x.row === r) { const at = cellPos(s, r, col); tr.removeMark(at + 1, at + s.table.child(x.row).child(x.index).nodeSize - 1, tr.doc.type.schema.marks[MARK]) } })
+  send(editor, setOptions(tr, s, (o) => {
+    if (only) for (const k of [...o.blur]) if (!keys.includes(k)) o.blur.delete(k)
+    if (on) { o.blur.add(key); o.clear.delete(key); o.hidden.delete(key) } else { o.blur.delete(key); o.clear.add(key) }
+  }))
+  toast(on ? 'Colonne floutée. Un clic sur une case la montre un instant.' : 'Colonne remise au clair.', 5000, undo(editor))
+}
+const blurItems = (editor: Editor, s: Spot, col: number, on: boolean): Items => [
+  ...(lostBlur(gridFrom(s.table), optionsOf(s.table)) ? [{ label: 'Flouter seulement cette colonne', act: () => void setBlur(editor, s, col, true, true) }] : []),
+  { label: on ? 'Ne plus flouter la colonne' : 'Flouter la colonne', act: () => void setBlur(editor, s, col, !on) },
+]
+/** l'ancien aspect ne connaît pas les colonnes floutées : chaque texte garde alors son propre flou */
+function keepBlur(tr: Transaction, s: Spot): Transaction {
+  const g = gridFrom(s.table), off = blurredColumns(g, optionsOf(s.table)), mark = tr.doc.type.schema.marks[MARK].create()
+  g.cells.forEach((row, r) => row.forEach((x, c) => { if (x && off[c] && x.row === r && (r > 0 || !g.header)) { const at = cellPos(s, r, c); tr.addMark(at + 1, at + s.table.child(x.row).child(x.index).nodeSize - 1, mark) } }))
+  return tr
+}
 const typeItems = (editor: Editor, s: Spot, col: number, at: Anchor): Items => {
   if (!optionsOf(s.table).modern) return []
-  const role = roleOf(s, col), on = optionsOf(s.table).hidden.has(keyOf(s.table, col))
+  const role = roleOf(s, col), on = optionsOf(s.table).hidden.has(keyOf(s.table, col)), blurred = isBlurred(s, col)
   return [
-    { label: on ? '✓ Filtrer…' : 'Filtrer…', act: () => void filter(editor, s, col) },
+    ...blurItems(editor, s, col, blurred),
+    // la fenêtre du filtre liste les valeurs : pas celles d'une colonne floutée
+    ...(blurred ? [] : [{ label: on ? '✓ Filtrer…' : 'Filtrer…', act: () => void filter(editor, s, col) }]),
     ...(on ? [{ label: 'Tout afficher', act: () => showAll(editor, s) }] : []), null,
     ...(role && role !== 'texte' ? [{ label: `Laisser en texte (${lower(role)} reconnu)`, act: () => setRole(editor, s, col, 'texte') }] : []),
-    { label: 'Type de la colonne…', act: () => roleMenu(editor, s, col, at) },
+    ...(blurred ? [] : [{ label: 'Type de la colonne…', act: () => roleMenu(editor, s, col, at) }]),
   ]
 }
 /** la petite flèche d'un titre de colonne */
@@ -166,7 +195,7 @@ export const canPick = (role: Role | null) => role === 'etat' || role === 'qui' 
 const g0 = (s: Spot, row: number, col: number) => gridFrom(s.table).cells[row][col]
 export function pickMenu(editor: Editor, s: Spot, row: number, col: number, by: Element, write?: (v: string) => void) {
   if (g0(s, row, col)?.plain === false) { ctx.toast('Cette case contient autre chose que du texte : écris dedans directement.'); return }
-  const g = gridFrom(s.table), role = roleOf(s, col), cur = g.cells[row][col]?.text.trim() ?? '', at = under(by)
+  const g = shownGrid(s.table), role = roleOf(s, col), cur = g.cells[row][col]?.text.trim() ?? '', at = under(by)
   const set = (v: string) => () => { if (write) { write(v); return } send(editor, writeCell(editor.state.tr, cellPos(s, row, col), v)); editor.view.focus() }
   const clear: Items = cur ? [null, { label: 'Effacer', act: set('') }] : []
   if (role === 'date') {
@@ -235,7 +264,7 @@ export function tableMenu(editor: Editor, by: Element) {
     { label: (attrs.align === 'center' ? '✓ ' : '') + 'Centrer le tableau dans la page', act: run(() => c().updateAttributes('table', { align: attrs.align === 'center' ? null : 'center' }).run()) },
     ...(hasWidth ? [{ label: 'Largeurs automatiques', act: () => resetWidths(editor, z) }] : []),
     { label: 'Contenu en haut des cases', act: run(() => c().setCellAttribute('valign', null).run()) }, { label: 'Contenu au milieu des cases', act: run(() => c().setCellAttribute('valign', 'middle').run()) }, { label: 'Contenu en bas des cases', act: run(() => c().setCellAttribute('valign', 'bottom').run()) }, null,
-    { label: modern ? 'Revenir à l’ancien aspect' : 'Passer au nouvel aspect', act: () => { send(editor, setOptions(editor.state.tr, z, (o) => { o.modern = !modern })); toast(modern ? 'Ancien aspect.' : 'Nouvel aspect.', 5000, undo(editor)); if (!(s instanceof CellSelection)) editor.view.focus() } },
+    { label: modern ? 'Revenir à l’ancien aspect' : 'Passer au nouvel aspect', act: () => { send(editor, setOptions(modern ? keepBlur(editor.state.tr, z) : editor.state.tr, z, (o) => { o.modern = !modern; if (modern) { o.blur.clear(); o.clear.clear() } })); toast(modern ? 'Ancien aspect.' : 'Nouvel aspect.', 5000, undo(editor)); if (!(s instanceof CellSelection)) editor.view.focus() } },
     { label: 'Supprimer le tableau', danger: true, act: () => { c().deleteTable().run(); toast('Tableau supprimé.', 5000, undo(editor)) } },
   ])
 }

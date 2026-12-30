@@ -6,10 +6,10 @@ import { h } from '../../ui/dom'
 import { ctx } from '../context'
 import { optionsOf, writeCell, hiddenOf } from './edit'
 import { rolesOf } from './dress'
-import { cellPos, gridFrom, type Spot } from './model'
+import { cellPos, gridFrom, shownGrid, type Spot } from './model'
 import { checksOf, type Check } from './network'
 
-export const checksIn = (s: Spot) => { const g = gridFrom(s.table), o = optionsOf(s.table); return o.modern ? checksOf(g, rolesOf(g, o), hiddenOf(s.table)) : [] }
+export const checksIn = (s: Spot) => { const g = shownGrid(s.table), o = optionsOf(s.table); return o.modern ? checksOf(g, rolesOf(g, o), hiddenOf(s.table)) : [] }
 export const checkLabel = (n: number) => `${n} à vérifier`
 
 let shut: (() => void) | null = null

@@ -9,9 +9,9 @@ import { h, toast } from '../ui/dom'
 import { ctx } from '../editor/context'
 import { isPhone } from '../ui/phone'
 import { F } from '../ui/search'
-import { isHead, rolesOf } from '../editor/table/dress'
+import { blurredColumns, isHead, rolesOf } from '../editor/table/dress'
 import { optionsOf } from '../editor/table/edit'
-import { cellAround, currentCell, gridFrom, isOwn } from '../editor/table/model'
+import { cellAround, currentCell, gridFrom, isOwn, shownGrid } from '../editor/table/model'
 import { pathOf } from './change'
 import { MAX_PLACES, motifOf, placesIn, replacement, type Motif, type Origin, type Place } from './find'
 
@@ -26,11 +26,12 @@ export function startAt(doc: PMNode, at: number, note: string, text?: string): S
   const c = cellAround(doc.resolve(at + 1))
   if (!c || !isOwn(c.table) || !optionsOf(c.table).modern) return null
   const g = gridFrom(c.table), x = g.cells[c.row][c.col]
-  if (!x?.plain || isHead(g, c.row)) return null
+  // une donnée floutée ne se suit pas : le fil la montrerait partout où elle vit
+  if (!x?.plain || x.open !== undefined || isHead(g, c.row) || blurredColumns(g, optionsOf(c.table))[c.col]) return null
   const roles = rolesOf(g, optionsOf(c.table)), key = roles.findIndex((r) => r === null || r === 'nom' || r === 'texte'), isKey = c.col === key
   const v = text ?? x.text, motif = motifOf(roles[c.col], v, isKey)
   if (!motif) return null
-  const name = (r: number) => (key < 0 ? '' : g.cells[r][key]?.text.trim() ?? '')
+  const seen = shownGrid(c.table), name = (r: number) => (key < 0 ? '' : seen.cells[r][key]?.text.trim() ?? '')
   const me = isKey ? v.trim() : name(c.row)
   const others = isKey ? [] : [...new Set(g.cells.map((_, r) => (isHead(g, r) || r === c.row ? '' : name(r))))].filter((n) => n.length > 2 && n.toLowerCase() !== me.toLowerCase())
   return { origin: { note, path: pathOf(doc, at), me, isKey, others }, motif, text: v }

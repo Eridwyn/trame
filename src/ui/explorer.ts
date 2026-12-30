@@ -13,6 +13,9 @@ import { folderTree, inFolder, leafName, parentName, renamedIn, ancestors } from
 import * as media from '../store/media'
 import { noteBodyNode } from '../share/render'
 import { AfterPaint, appendInChunks } from './later'
+import { maskDoc } from '../secret/mask'
+import { blurredUrl, HIDDEN_IMAGE, zoned } from '../secret/redact'
+import { visibleDoc } from '../editor/table/visible'
 import { nearLoader, thumbUrl } from './thumbs'
 
 const ls = (k: string, d: string) => localStorage.getItem(k) ?? d
@@ -65,8 +68,8 @@ const short = (t: number) => new Date(t).toLocaleDateString('fr-FR', { day: '2-d
 const plural = (k: number) => (k > 1 ? 's' : '')
 
 /** Première image (ou dessin) de la note, pour la vignette. */
-function firstImage(d: JSONContent): string | null {
-  if ((d.type === 'image' || d.type === 'drawing' || d.type === 'inkImage') && typeof d.attrs?.src === 'string') return d.attrs.src
+function firstImage(d: JSONContent): JSONContent | null {
+  if ((d.type === 'image' || d.type === 'drawing' || d.type === 'inkImage') && typeof d.attrs?.src === 'string') return d
   for (const c of d.content ?? []) { const s = firstImage(c); if (s) return s }
   return null
 }
@@ -268,9 +271,9 @@ class Explorer {
       const near = this.near = nearLoader()
       fill = [h('div', { class: 'xp-grid' }), (n: Note) => {
         const th = h('div', { class: 'th', textContent: icon(n.doc) })
-        const src = firstImage(n.doc)
+        const pic = firstImage(maskDoc(n.doc)), src = pic?.attrs?.src as string | undefined
         // vignette chargée seulement à l'approche de l'écran
-        if (src) near.watch(th, () => void thumbUrl(src).then((u) => { if (u) th.replaceChildren(h('img', { src: u, alt: '', decoding: 'async' })) }).catch(() => {}))
+        if (src) near.watch(th, () => void (zoned(pic!) ? blurredUrl(src, pic!.attrs!.cls) : thumbUrl(src)).then((u) => { if (u) th.replaceChildren(h('img', { src: u, alt: '', decoding: 'async' })) }).catch(() => {}))
         const card = h('div', { class: 'xcard' + (this.sel.has(n.id) ? ' sel' : ''), draggable: true, title: 'Double-clic pour ouvrir' },
           n.pinned ? h('span', { class: 'pin', textContent: '📌' }) : null, th,
           h('div', { class: 'bd' }, h('div', { class: 't', textContent: n.title || 'Sans titre' }), h('div', { class: 's', textContent: this.snippet(n, q) }),
@@ -351,6 +354,10 @@ class Explorer {
     this.prev.replaceChildren(
       h('div', { class: 'pvh' }, h('h3', { textContent: n.title || 'Sans titre' }), h('div', { class: 'm', textContent: `📁 ${n.folder} · modifiée le ${new Date(n.updated).toLocaleString('fr-FR')} · ${this.words(n)} mots` }), open),
       h('div', { class: 'pvb' }, box))
+    // images floutées : leur version floutée, à la place du cache
+    const blurred: JSONContent[] = [], find = (d: JSONContent) => { if (zoned(d)) blurred.push(d); d.content?.forEach(find) }
+    find(maskDoc(visibleDoc(n.doc)))
+    ;[...box.querySelectorAll<HTMLImageElement>('img')].filter((i) => i.getAttribute('src') === HIDDEN_IMAGE).forEach((img, i) => { const d = blurred[i]; if (d) void blurredUrl(d.attrs!.src as string, d.attrs!.cls).then((u) => { if (tok === this.prevToken) img.src = u }) })
     // images et dessins rangés à part : chargés à la demande
     for (const img of box.querySelectorAll<HTMLImageElement>('img[src]')) {
       const src = img.getAttribute('src')!
