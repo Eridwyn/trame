@@ -18,11 +18,12 @@ const NOTE = `<p>Avant les encadrés.</p>
 <div class="callout ok"><p>Trois points :</p><ul><li><p>un</p></li><li><p>deux avec <code>ip a</code></p></li></ul></div>
 <div class="callout info"><p>Du code :</p><pre><code>show vlan brief\nshow ip route</code></pre></div>
 <div class="callout warn">${'<p>Ligne d’un très long encadré, plus haut qu’une page.</p>'.repeat(50)}</div>
+<div class="callout info"><p>💡 Un emoji déjà là</p></div>
 <p>Après.</p>`
 /** Ce qui fait l'encadré : fond, trait de gauche, coins, marges, texte, et espace au-dessus du premier paragraphe. */
 const look = (p, root) => p.$$eval(`${root} .callout`, (a) => a.map((e) => {
   const s = getComputedStyle(e)
-  return [e.className, s.backgroundColor, s.borderLeftWidth, s.borderLeftStyle, s.borderLeftColor, s.borderRadius, s.padding, s.margin, s.color, getComputedStyle(e.firstElementChild).marginTop, e.lastElementChild.tagName === 'P' ? getComputedStyle(e.lastElementChild).marginBottom : ''].join(' | ')
+  return [e.className, s.backgroundColor, s.borderLeftWidth, s.borderLeftStyle, s.borderLeftColor, s.borderRadius, s.padding, s.margin, s.color, getComputedStyle(e.firstElementChild).marginTop, getComputedStyle(e, '::before').content, getComputedStyle(e, '::before').clipPath, e.lastElementChild.tagName === 'P' ? getComputedStyle(e.lastElementChild).marginBottom : ''].join(' | ')
 }))
 try {
   await page.goto(`http://localhost:${PORT}/`)
@@ -30,9 +31,15 @@ try {
   await page.click('#newNote'); await page.fill('#title', 'Encadrés'); await page.click('.editor')
   await page.evaluate((html) => { const dt = new DataTransfer(); dt.setData('text/html', html); document.querySelector('.editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })) }, NOTE)
   await page.waitForTimeout(800)
-  ok(await page.locator('.editor .callout').count() === 5, 'cinq encadrés dans la note')
+  ok(await page.locator('.editor .callout').count() === 6, 'six encadrés dans la note')
   await page.screenshot({ path: 'e2e/out-bulles-note.png' })
   const light = await look(page, '.editor')
+  const icon = () => page.evaluate(() => { const e = [...document.querySelectorAll('.editor .callout')].at(-1); return getComputedStyle(e, '::before').content !== 'none' })
+  ok(!(await icon()) && /path/.test(light[0]), 'icône brodée, sauf si l’encadré commence déjà par un emoji')
+  await page.evaluate(() => { const ed = window.trame.editor; let at = 0; ed.state.doc.descendants((n, pos) => { if (n.isText && n.text.startsWith('💡')) at = pos }); ed.commands.deleteRange({ from: at, to: at + 3 }) })
+  ok(await icon(), 'emoji effacé : l’icône brodée arrive')
+  await page.evaluate(() => window.trame.editor.commands.undo())
+  ok(!(await icon()), 'emoji remis : elle repart')
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
   const dark = await look(page, '.editor')
   await page.screenshot({ path: 'e2e/out-bulles-note-sombre.png' })

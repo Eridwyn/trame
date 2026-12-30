@@ -25,6 +25,7 @@ import { crossesHidden, deleteSeenRows, FILTERED } from './table/edit'
 import { zoneOf } from './table/model'
 import { ctx } from './context'
 import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView, ytUrl } from './views'
+import type { Node as PmNode } from '@tiptap/pm/model'
 
 // ---------------------------------------------------------------- utilitaires
 const styleWidth = (el: HTMLElement) => {
@@ -48,6 +49,10 @@ declare module '@tiptap/core' {
   }
 }
 
+/** L'encadré commence déjà par un emoji tapé à la main : son icône ferait doublon, elle n'est pas affichée (classe calculée, jamais enregistrée). */
+const ownIcon = (n: PmNode) => /^\s*\p{Extended_Pictographic}/u.test(n.firstChild?.textContent ?? '')
+const calloutClass = (n: PmNode) => `callout ${n.attrs.kind}${ownIcon(n) ? ' emoji' : ''}`
+
 export const Callout = Node.create({
   name: 'callout',
   group: 'block',
@@ -63,7 +68,15 @@ export const Callout = Node.create({
     }
   },
   parseHTML: () => [{ tag: 'div.callout' }],
-  renderHTML: ({ HTMLAttributes }) => ['div', HTMLAttributes, 0],
+  renderHTML: ({ node, HTMLAttributes }) => ['div', { ...HTMLAttributes, class: calloutClass(node) }, 0],
+  // dans la note, la classe suit ce qu'on tape
+  addNodeView() {
+    return ({ node }) => {
+      const dom = document.createElement('div')
+      dom.className = calloutClass(node)
+      return { dom, contentDOM: dom, update: (n) => { if (n.type !== node.type) return false; const c = calloutClass(n); if (dom.className !== c) dom.className = c; return true } }
+    }
+  },
   addCommands() {
     return {
       toggleCallout:
