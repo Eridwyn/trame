@@ -155,7 +155,7 @@ try {
   await md('==surl== ', /<mark>surl<\/mark>/, '==surligné==')
   await md('voir [le site](https://trame.markcha.fr) ici', /<a[^>]*href="https:\/\/trame\.markcha\.fr"[^>]*>le site<\/a> ici/, '[texte](url) : lien')
   await md('![img](https://a.fr/x.png)', /!\[img\]/, '![image](url) laissé tel quel')
-  await md('| Nom | IP |\nR1', /<table.*<th[^>]*><p>Nom<\/p><\/th><th[^>]*><p>IP<\/p><\/th>.*<td[^>]*><p>R1<\/p><\/td>/, '| Nom | IP | + Entrée : tableau, curseur dans la 1re cellule')
+  await md('| Nom | IP |\nR1', /<table.*<th[^>]*><p[^>]*>Nom<\/p><\/th><th[^>]*><p[^>]*>IP<\/p><\/th>.*<td[^>]*><p[^>]*>R1<\/p><\/td>/, '| Nom | IP | + Entrée : tableau, curseur dans la 1re cellule')
   await md('[[', /./, '[[ ne casse rien')
   await p.keyboard.press('Escape')
   await p.screenshot({ path: 'e2e/out-raccourcis-note.png' })

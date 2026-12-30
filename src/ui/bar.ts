@@ -86,7 +86,10 @@ export function wireBar(root: HTMLElement, editor: Editor, row: HTMLElement, ctx
     const show = editor.isEditable && !pressing && !closed && (text || forced) && (inBar || editor.view.hasFocus()) && !document.querySelector('.overlay')
     const zone = document.getElementById('scroll')?.getBoundingClientRect()
     if (!show || !zone) { hide(); return }
-    const a = editor.view.coordsAtPos(s.from, 1), b = editor.view.coordsAtPos(s.to, -1)
+    // cases d'un tableau : autour du rectangle choisi, jamais dessus
+    const cells = '$anchorCell' in s ? [...editor.view.dom.querySelectorAll('.selectedCell')].map((c) => c.getBoundingClientRect()).filter((r) => r.width) : []
+    const around = (f: 'left' | 'top' | 'right' | 'bottom') => Math[f === 'left' || f === 'top' ? 'min' : 'max'](...cells.map((r) => r[f]))
+    const a = cells.length ? { left: around('left'), top: around('top') } : editor.view.coordsAtPos(s.from, 1), b = cells.length ? { right: around('right'), top: around('top'), bottom: around('bottom') } : editor.view.coordsAtPos(s.to, -1)
     if (b.bottom < zone.top || a.top > zone.bottom) { main.classList.remove('show'); return } // défilée hors de l'écran : elle revient avec la sélection
     main.classList.add('show')
     const w = main.offsetWidth, H = main.offsetHeight, middle = Math.abs(a.top - b.top) < 4 ? (a.left + b.right) / 2 : a.left + w / 2

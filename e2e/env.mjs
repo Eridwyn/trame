@@ -18,7 +18,7 @@ export const PORT = Number(process.env.E2E_PORT ?? 5317)
  * Lance le navigateur des essais (options Playwright en plus si besoin). La barre d'écriture y est complète (tous les
  * boutons en haut) ; `barre: 'legere'` laisse celle de tout le monde (essai barre.mjs).
  */
-export async function launch({ barre = 'complete', ...options } = {}) {
+export async function launch({ barre = process.env.BARRE ?? 'complete', ...options } = {}) {
   const b = await (process.env.CHROME ? chromium.launch({ channel: 'chrome', ...options }) : chromium.launch(CHROMIUM ? { executablePath: CHROMIUM, ...options } : options))
   if (barre !== 'complete') return b
   for (const f of ['newContext', 'newPage']) {
