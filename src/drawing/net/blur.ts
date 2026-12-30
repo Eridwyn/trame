@@ -40,6 +40,8 @@ function roughBox(e: InkEl): Rect {
   if (e.x1 != null) return { x: Math.min(n(e.x1), n(e.x2)), y: Math.min(n(e.y1), n(e.y2)), X: Math.max(n(e.x1), n(e.x2)), Y: Math.max(n(e.y1), n(e.y2)) }
   return { x: n(e.x), y: n(e.y), X: n(e.x) + n(e.s), Y: n(e.y) + n(e.s) * 1.5 }
 }
+/** le nom d'une zone du schéma est écrit en bas, sur sa dernière ligne */
+const roughLabel = (e: InkEl, b: Rect, u: number): Rect => (e.ns && shape(e) ? { ...b, y: Math.max(b.y, b.Y - 44 * u) } : b)
 const meet = (a: Rect, b: Rect) => a.x < b.X && a.X > b.x && a.y < b.Y && a.Y > b.y
 const within = (a: Rect, b: Rect) => a.x >= b.x && a.X <= b.X && a.y >= b.y && a.Y <= b.Y
 const grow = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, X: r.X + m, Y: r.Y + m })
@@ -152,7 +154,7 @@ export function masked<T extends InkDoc>(doc: T, pdef: string[] = ['name', 'ip']
       if (under.length && (e.lm || e.l1 || e.l2 || e.i1 || e.i2)) { own(); for (const k of ['lm', 'l1', 'l2', 'i1', 'i2']) delete c[k] } else if (e.fl) for (const k of ['lm', 'l1', 'l2'] as const) if (c[k]) c[k] = BAR
     } else {
       if (hit.length && !e.ns && !e.zn && hit.some((m) => within(b!, m))) return []
-      if (e.lb && (e.fl || (hit.length && over.some((m) => meet(m, eye.label?.(e) ?? b!))))) own().lb = shape(e) ? barZone(e.lb) : BAR
+      if (e.lb && (e.fl || (hit.length && over.some((m) => meet(m, eye.label?.(e) ?? roughLabel(e, b!, u)))))) own().lb = shape(e) ? barZone(e.lb) : BAR
     }
     return [c]
   }

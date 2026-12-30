@@ -103,6 +103,7 @@ try {
   src = await drawing()
   same([seen(image(src)), ['REMARQUE-PRIVEE', 'PC-02', 'TEXTE-SECRET'].every((s) => text(src).includes(s))], ['', true], 'enregistré : l’image est propre, la note garde tout')
   const under = await p.evaluate(() => [...document.querySelectorAll('.ProseMirror table .secret')].map((x) => x.textContent))
+  same(await p.evaluate(() => [...document.querySelectorAll('.ProseMirror table .secret')].filter((x) => /Compta|Serveurs/.test(x.textContent)).length), 0, 'sans flouter la zone, dont le nom reste lisible')
   ok(under.includes('PC-02') && under.includes('192.168.10.12') && !under.includes('PC-01'), 'le tableau déjà posé dessous suit')
 
   // ---------- la note : page web, copie, recherche
@@ -118,7 +119,7 @@ try {
   same(await p.evaluate(() => { let n = 0; window.trame.editor.state.doc.descendants((x) => { if (x.type.name === 'drawing' && /REMARQUE-PRIVEE/.test(decodeURIComponent(x.attrs.src))) n++ }); return n }), 2, 'recollée dans Trame : le dessin garde ses données')
   await p.keyboard.press('Control+z'); await p.waitForTimeout(200)
 
-  const net = src
+  const net = src, site = await p.evaluate(() => window.trame.editor.getJSON())
   // ---------- redemander avant de montrer
   await reglage(p, '#vaultBtn'); await p.getByLabel('Redemander avant de montrer une donnée floutée').check()
   await p.waitForTimeout(150); await p.getByRole('button', { name: 'Fermer', exact: true }).last().click()
@@ -166,6 +167,88 @@ try {
   ok(pics.length > 0 && !page2.includes(png.slice(30, 200)) && !page2.includes(encodeURIComponent(png.slice(30, 200))), 'page web : l’original n’y est pas')
   for (const s of pics) same(await red(s), 0, 'et l’image envoyée est pleine à cet endroit')
   await p.keyboard.press('Escape')
+
+  // ---------- le PDF et l'IA : la même note, avec tout ce qui peut porter un secret, puis sa jumelle où seuls les
+  // secrets changent. Si rien ne sort, ce qui part est identique au point près ; un mot visible changé doit, lui, se voir
+  const swap = (x, L) => L.reduce((a, [m, n]) => a.split(m).join(n), x)
+  const OTHER = [['192.168.20.11', '192.168.20.87'], ['REMARQUE-PRIVEE', 'REMARQUE-AUTRUI'], ['ROLE-ADDS', 'ROLE-WXYZ'], ['MODELE-X9', 'MODELE-K4'], ['PC-02', 'ZK-77'], ['192.168.10.12', '192.168.10.47'], ['TEXTE-SECRET', 'PHRASE-AUTRE'], ['4271-XYZ', '9988-ABC'], ['Zx9!k', 'Qw7?p']]
+  const body = JSON.stringify([
+    ...site.content.filter((n) => n.type !== 'paragraph' || n.content),
+    { type: 'paragraph', content: [{ type: 'text', text: 'Code ' }, { type: 'text', text: '4271-XYZ', marks: [{ type: 'secret' }] }, { type: 'text', text: ' du local' }] },
+    { type: 'table', attrs: { cls: 'tr2' }, content: [['Compte', 'Mot de passe'], ['admin', 'Zx9!k']].map((r, i) => ({ type: 'tableRow', content: r.map((x) => ({ type: i ? 'tableCell' : 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: x }] }] })) })) },
+    { type: 'drawing', attrs: { src } },
+    { type: 'image', attrs: { src: png, cls: 'flou-200-200-350-350' } },
+    { type: 'paragraph', content: [{ type: 'text', text: 'Dernière ligne' }] },
+  ])
+  const open = async (json) => { await p.evaluate((c) => { const a = window.trame; a.newNote('Sortie'); a.editor.commands.setContent({ type: 'doc', content: JSON.parse(c) }); a.commitEditor() }, json); await p.waitForTimeout(300) }
+  const SECRET = /192\.168\.20\.11|REMARQUE-PRIVEE|ROLE-ADDS|MODELE-X9|PC-02|192\.168\.10\.12(?!\d)|TEXTE-SECRET|4271-XYZ|Zx9!k/
+  const found = (x) => SECRET.exec(x)?.[0] ?? ''
+  same(OTHER.filter(([m]) => !body.includes(m)).map(([m]) => m), [], 'témoin : la note contient bien tous ces secrets')
+
+  // un vrai PDF, avec toutes les fiches d'équipement cochées : son texte copiable, puis la page entière
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  await ctx.addInitScript(() => { window.print = () => {} })
+  const bare = (x) => x.replace(/[\s\p{Pd}\p{Co}\u00ad]+/gu, ''), inPdf = (w) => OTHER.map(([m]) => m).filter((m) => w.includes(bare(m)))
+  const paper = async (json, name) => {
+    await open(json); await p.click('#shareBtn')
+    for (const c of await p.locator('.sh-net-ck input').all()) await c.check()
+    const [pop] = await Promise.all([ctx.waitForEvent('page'), p.click('.sh-out:has-text("PDF")')])
+    await pop.waitForSelector('section'); await pop.waitForTimeout(1200)
+    const html = await pop.content(), data = await pop.pdf({ path: `e2e/${name}.pdf`, format: 'A4', printBackground: true })
+    await pop.close(); await p.keyboard.press('Escape')
+    const file = await getDocument({ data: new Uint8Array(data), verbosity: 0 }).promise
+    let words = JSON.stringify(await file.getMetadata())
+    for (let i = 1; i <= file.numPages; i++) { const g = await file.getPage(i); words += (await g.getTextContent()).items.map((x) => x.str).join('') + JSON.stringify(await g.getAnnotations()) }
+    // le PDF coupe les mots et change ses tirets : on compare sans
+    return { html, words: bare(words) }
+  }
+  const pdf = await paper(body, 'out-flou-schema'), pdf2 = await paper(swap(body, OTHER), 'out-flou-schema-2'), pdf3 = await paper(swap(body, [['PC-01', 'PC-09']]), 'out-flou-schema-3')
+  same([inPdf(pdf.words), pdf.words.includes('SRV01'), pdf.words.includes('PC01'), pdf.words.includes('Dernièreligne')], [[], true, true, true], 'PDF : aucun secret dans le texte copiable')
+  same(found(await flat(pdf.html)), '', 'PDF : ni dans la page imprimée, images comprises')
+  const still = (h) => h.replace(/\d\d:\d\d(:\d\d)?/g, '').replace(/\bn-[\w-]+|id="[^"]*"|href="#[^"]*"/g, '')
+  ok(still(pdf.html) === still(pdf2.html), 'PDF : secrets changés, la page imprimée est la même au caractère près')
+  ok(still(pdf.html) !== still(pdf3.html), 'témoin : un nom visible changé se voit')
+
+  // l'IA : ce qui part vraiment sur le réseau, texte et images
+  const sent = []
+  await p.route('https://api.anthropic.com/**', async (route) => {
+    const req = route.request(), H = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: H })
+    sent.push(JSON.parse(req.postData() || '{}'))
+    const ev = (type, d) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`
+    await route.fulfill({ status: 200, headers: { ...H, 'content-type': 'text/event-stream' }, body: ev('message_start', { message: { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } }) + ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }) + ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: '<p>ok</p>' } }) + ev('content_block_stop', { index: 0 }) + ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } }) + ev('message_stop', {}) })
+  })
+  let ready = false
+  const tell = async (json) => {
+    await open(json)
+    if (!ready) {
+      ready = true
+      await p.click('.editor p'); await p.keyboard.press('Alt+KeyI'); await p.waitForSelector('.ai-panel:not([hidden])')
+      await p.waitForSelector('.ai-warn:has-text("clé Claude")', { state: 'visible' }); await p.click('.ai-warn button')
+      await p.fill('.ai-set input[type=password]', 'sk-ant-test-123'); await p.click('.overlay .btn.primary'); await p.waitForSelector('.ai-warn', { state: 'hidden' })
+    }
+    await p.click('.ai-tab:has-text("Cette note")'); await p.click('.ai-chips button[data-a="tuto"]')
+    await p.selectOption('.ai-scope', 'note'); await p.getByLabel(/Joindre les images/).check()
+    const n = sent.length
+    await p.click('.ai-go:has-text("Générer")')
+    for (let i = 0; i < 80 && sent.length === n; i++) await p.waitForTimeout(100)
+    await p.waitForTimeout(400)
+    const c = sent.at(-1).messages.at(-1).content
+    return { words: JSON.stringify(sent.slice(n), (k, v) => (k === 'data' ? '' : v)), pics: c.filter((x) => x.type === 'image').map((x) => `data:${x.source.media_type};base64,${x.source.data}`) }
+  }
+  const ai = await tell(body), ai2 = await tell(swap(body, OTHER)), ai3 = await tell(swap(body, [['PC-01', 'PC-09']]))
+  same([found(ai.words), ai.pics.length, ai.words.includes('du local')], ['', 3, true], 'IA : aucun secret dans le texte, et trois images jointes')
+  if (process.env.VOIR) { const { writeFileSync } = await import('node:fs'); ai.pics.forEach((x, i) => writeFileSync(`/tmp/ia-${i + 1}.jpg`, Buffer.from(x.split(',')[1], 'base64'))) }
+  ok(ai.pics.every((x, i) => x === ai2.pics[i]), 'IA : secrets changés, les images envoyées sont les mêmes à l’octet près')
+  ok(ai.pics[0] !== ai3.pics[0], 'témoin : un nom visible changé se voit dans l’image')
+  for (const x of ai.pics.slice(1)) same(await red(x), 0, 'IA : la partie floutée d’une capture est pleine')
+  await p.click('.ai-tab:has-text("Questions")')
+  const before = sent.length, ask = p.locator('.ai-panel textarea:visible').last()
+  await ask.fill('Quelle est l’adresse de SRV-01, et le code du local ?'); await ask.press('Enter')
+  for (let i = 0; i < 80 && sent.length < before + 2; i++) await p.waitForTimeout(100)
+  await p.waitForTimeout(500)
+  const asked = JSON.stringify(sent.slice(before))
+  same([found(asked), asked.includes('Sortie')], ['', true], 'IA, questions à mes notes : rien')
 
   // ---------- au téléphone
   const ph = await (await b.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true, colorScheme: 'dark' })).newPage()
