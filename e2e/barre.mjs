@@ -63,6 +63,10 @@ async function computer() {
   await p.keyboard.type('/tableau'); await wait(p); await p.keyboard.press('Enter')
   await p.waitForSelector('.tr-size'); await p.keyboard.press('Enter'); await wait(p)
   ok(await p.isVisible('.editor table') && await p.isVisible('.tb-ctx [title^="Ligne en dessous"]'), '/tableau : la taille, puis le tableau et sa barre')
+  await p.keyboard.type('mot')
+  { const L = p.locator('.editor table :is(td,th)'), a = await L.first().boundingBox(), z = await L.last().boundingBox(); await p.mouse.move(a.x + 20, a.y + 14); await p.mouse.down(); await p.mouse.move(z.x + 20, z.y + 14, { steps: 6 }); await p.mouse.up(); await wait(p) }
+  ok(await p.evaluate(() => { const m = document.querySelector('.tb-main').getBoundingClientRect(), C = [...document.querySelectorAll('.selectedCell')].map((c) => c.getBoundingClientRect()); return C.length > 1 && (m.width > 0 && C.every((c) => m.bottom <= c.top || m.top >= c.bottom)) }), 'cases choisies dans un tableau : la barre ne les couvre pas')
+  await p.keyboard.press('Escape')
   await p.click('.tb-quick [title^="Insérer"]')
   ok(await p.isVisible('.ins-menu'), '＋ ouvre la même liste'); await p.keyboard.press('Escape')
 

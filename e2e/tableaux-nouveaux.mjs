@@ -169,7 +169,8 @@ try {
 
   // ---------- insérer : choix de la taille, puis ancien tableau passé au nouvel aspect
   await show(p, P); await p.click('.ProseMirror')
-  await p.locator('button[title^="Insérer un tableau"]').first().click()
+  if (await p.locator('.tb-row button[title^="Insérer un tableau"]').first().isVisible()) await p.locator('.tb-row button[title^="Insérer un tableau"]').first().click()
+  else { await p.keyboard.type('/tableau'); await p.waitForTimeout(250); await p.keyboard.press('Enter'); await p.waitForSelector('.tr-size') } // barre légère
   await p.locator('.tr-size button').nth(8 + 3).click()
   same([(await texts(p)).length, (await texts(p))[0].length], [2, 4], 'taille choisie : 2 × 4')
   await show(p, table(SHOP, null), P)

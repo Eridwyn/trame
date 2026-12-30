@@ -82,7 +82,7 @@ export function wireBar(root: HTMLElement, editor: Editor, row: HTMLElement, ctx
     if (mode !== 'light') return
     const { selection: s, doc } = editor.state, inBar = main.contains(document.activeElement), sel = s.from + '-' + s.to
     if (closed && closed !== sel) closed = ''
-    const text = !s.empty && !(s instanceof NodeSelection) && !s.$from.parent.type.spec.code && doc.textBetween(s.from, s.to, ' ').trim() !== ''
+    const text = !s.empty && !(s instanceof NodeSelection) && !s.$from.parent.type.spec.code && s.ranges.some((r) => doc.textBetween(r.$from.pos, r.$to.pos, ' ').trim() !== '')
     const show = editor.isEditable && !pressing && !closed && (text || forced) && (inBar || editor.view.hasFocus()) && !document.querySelector('.overlay')
     const zone = document.getElementById('scroll')?.getBoundingClientRect()
     if (!show || !zone) { hide(); return }
