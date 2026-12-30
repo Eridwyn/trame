@@ -26,7 +26,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### Détails
 
-- Les encadrés portent leur icône, dans la note, au PDF et dans les pages partagées.
+- Les encadrés portent leur icône, dans la note, au PDF et dans les pages partagées. Celui qui commence déjà par un emoji garde le tien, sans doublon.
 - Le menu / ne s'ouvre ni dans le code ni sur un chemin comme /etc, et Entrée ne choisit rien tant qu'aucune lettre n'est tapée.
 - Barre légère : Échap la ferme, Alt+F10 y place le clavier. La commande /barre passe de l'une à l'autre.
 - Si ton appareil demande moins d'animations, les icônes ne bougent pas.

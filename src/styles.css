@@ -278,6 +278,7 @@ textarea.title{display:block;resize:none;overflow:hidden;line-height:1.25;field-
 .callout.warn::after{background:repeating-linear-gradient(0deg,#4a2010 0 1px,#4a2010 1px 1.6px);clip-path:path("M10.07 7.22H11.93V13.75H10.07zM11 15.43a1.24 1.24 0 1 1 -.02 0")}
 .callout.ok::before{background:repeating-linear-gradient(45deg,#36cb82 0 1px,#25b06c 1px 1.6px);clip-path:path("M11 2.06a8.94 8.94 0 1 1 -.02 0")}
 .callout.ok::after{background:repeating-linear-gradient(0deg,#fff6e6 0 1px,#fff6e6 1px 1.6px);clip-path:path("M6.91 10.62L9.56 13.27L15.37 6.53L16.95 7.91L9.69 16.29L5.47 12.07z")}
+.callout.emoji{padding-left:16px}.callout.emoji::before,.callout.emoji::after{content:none}
 .callout>p:first-child{margin-top:0}.callout>p:last-child{margin-bottom:0}
 ul[data-type="taskList"]{list-style:none;padding-left:4px}
 ul[data-type="taskList"] li{display:flex;gap:8px;align-items:flex-start}
