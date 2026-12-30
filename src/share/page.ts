@@ -105,8 +105,8 @@ main .editor{min-height:0}
 .editor table[data-align="center"]{width:auto;min-width:0;margin-left:auto;margin-right:auto}
 .editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}
 @media print{.editor .tableWrapper{background:none!important;overflow:visible}}
-@media screen and (prefers-color-scheme:dark){.editor table.tr2{--tr-ok:#6fd49b;--tr-go:#8ab4ff;--tr-ink:45%}}
-@media screen and (prefers-color-scheme:dark){.editor .tr-view{--tr-ok:#6fd49b;--tr-go:#8ab4ff;--tr-ink:45%;--tv:#8b8bf5}.editor .tv-plot img{background:#fff}}
+@media screen and (prefers-color-scheme:dark){.editor table.tr2{--tr-ok:#6fd49b;--tr-deep:100%;--tr-go:#8ab4ff;--tr-ink:45%}}
+@media screen and (prefers-color-scheme:dark){.editor .tr-view{--tr-ok:#6fd49b;--tr-deep:100%;--tr-go:#8ab4ff;--tr-ink:45%;--tv:#8b8bf5}.editor .tv-plot img{background:#fff}}
 .editor li[data-checked]>div{flex:1;min-width:0}
 .editor li[data-checked="true"]>div{color:var(--muted);text-decoration:line-through}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}

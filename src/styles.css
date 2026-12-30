@@ -331,7 +331,7 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .editor .tr2 .tr-soft{color:var(--muted)}
 .editor .tr2 .tr-late{color:var(--tr-ko);font-weight:600}
 .editor .tr2 .tr-now{color:var(--accent);font-weight:600}
-.editor .tr2 .tr-chip{display:block;width:fit-content;padding:0 10px;border-radius:99px;font-weight:600;font-size:.93em;color:var(--c);background:color-mix(in srgb,var(--v,var(--c)) 14%,transparent);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.editor .tr2 .tr-chip{display:block;width:fit-content;padding:0 10px;border-radius:99px;font-weight:600;font-size:.93em;color:color-mix(in srgb,var(--c) var(--tr-deep,88%),#000);background:color-mix(in srgb,var(--v,var(--c)) 14%,transparent);-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .editor .tr2 .tr-chip[style*="center"]{margin-left:auto;margin-right:auto}
 .editor .tr2 .tr-chip[style*="right"]{margin-left:auto}
 .editor .tr2 .tr-etat{white-space:nowrap}
@@ -342,7 +342,7 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .editor .tr2 .tr-etat .tr-chip[data-mood="ko"]{--c:var(--tr-ko)}
 .editor .tr2 .tr-c0{--v:#2563eb}.editor .tr2 .tr-c1{--v:#15803d}.editor .tr2 .tr-c2{--v:#9333ea}.editor .tr2 .tr-c3{--v:#c2410c}.editor .tr2 .tr-c4{--v:#0e7490}.editor .tr2 .tr-c5{--v:#be185d}.editor .tr2 .tr-c6{--v:#854d0e}.editor .tr2 .tr-c7{--v:#475569}
 .editor .tr2 .tr-vlan .tr-chip{--c:color-mix(in srgb,var(--v) var(--tr-ink,100%),#fff);border-radius:7px;min-width:36px;text-align:center}
-[data-theme="dark"] .editor table.tr2{--tr-ok:#6fd49b;--tr-go:#8ab4ff;--tr-ink:45%}
+[data-theme="dark"] .editor table.tr2{--tr-ok:#6fd49b;--tr-deep:100%;--tr-go:#8ab4ff;--tr-ink:45%}
 .editor .tr2 .tr-who::before{content:attr(data-who);display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--v);color:#fff;font:600 11px/1 system-ui,sans-serif;margin:-2px 8px -2px 0;vertical-align:middle;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .editor .tr2 .tr-dev{font-weight:600;white-space:nowrap!important}
 .editor .tr2 .tr-dev::before{content:"";display:inline-block;width:19px;height:19px;margin:-3px 8px -3px 0;vertical-align:middle;background:var(--accent);-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -409,7 +409,7 @@ ul[data-type="taskList"] li[data-checked="true"]>div{color:var(--muted);text-dec
 .ProseMirror .tr-foot .tr-all{color:var(--accent);font-weight:600}
 /* ---------- autres formes d'un tableau : fiches, par état, calendrier, graphique, organigramme (src/editor/table/view.ts) */
 .editor .tr-view{--tr-ok:#1c7a45;--tr-go:#1d5fd1;--tr-ko:var(--danger);--tv:#4343bf;margin:12px 0;line-height:1.45}
-[data-theme="dark"] .editor .tr-view{--tr-ok:#6fd49b;--tr-go:#8ab4ff;--tr-ink:45%;--tv:#8b8bf5}
+[data-theme="dark"] .editor .tr-view{--tr-ok:#6fd49b;--tr-deep:100%;--tr-go:#8ab4ff;--tr-ink:45%;--tv:#8b8bf5}
 .editor .tr-view .tv-val{white-space:pre-line;overflow-wrap:anywhere;text-align:left;font-variant-numeric:tabular-nums}
 .editor .tr-view .tv-val .tr-chip{display:inline-block}
 .editor .tr-view .tv-rich{display:block}
