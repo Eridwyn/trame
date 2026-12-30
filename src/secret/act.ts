@@ -36,7 +36,8 @@ export async function toggleSecret(editor: Editor) {
   if (!editor.isEditable) return
   const img = imageHere(editor)
   if (img) { await (await import('./image-ui')).blurImage(editor, img.pos); return }
-  if (sel instanceof NodeSelection) { ctx.toast('Seuls le texte, les cases et les images se floutent.'); return }
+  if (sel instanceof NodeSelection && sel.node.type.name === 'drawing') { view.nodeDOM(sel.from)?.dispatchEvent(new Event('tr-flou')); return }
+  if (sel instanceof NodeSelection) { ctx.toast('Seuls le texte, les cases, les images et les dessins se floutent.'); return }
   const here = spotHere(state)
   if (here) { await clearSpot(editor, view, here); view.focus(); return }
   if (sel instanceof CellSelection) {

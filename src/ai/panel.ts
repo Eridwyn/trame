@@ -14,7 +14,7 @@ import { tagsOf } from '../ui/search'
 import { isSendKey, autoGrow, renderInto, answerHtml, answerFragment, liveRender } from './render'
 import { ask, AiError, AiStopped, config, loadConfig, missing, modelOf, modelLabel, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
 import { markCells } from '../secret/mask'
-import { solidUrl, zoned } from '../secret/redact'
+import { solidInk, solidUrl, zoned } from '../secret/redact'
 import { slimNodes, toHtml, legend, parseAnswer, mediaDropped, diff, applyHunks, restore, standalone, previewHtml, type Objs, type Hunk } from './markers'
 
 const NOTE_MAX = 120_000
@@ -88,7 +88,7 @@ async function noteImages(objs: Objs, held: ReadonlySet<string>): Promise<{ imgs
       const s = c.attrs?.src
       // image d'une case floutée : elle ne part pas ; zones floutées : la copie nettoyée, jamais l'original
       if (typeof s !== 'string' || held.has(s)) continue
-      const j = await toJpeg(zoned(c) ? await solidUrl(s, c.attrs!.cls) : s)
+      const j = await toJpeg(zoned(c) ? await solidUrl(s, c.attrs!.cls) : await solidInk(s) || s)
       if (j) { imgs.push(j); names.push(`[${o.type === 'drawing' ? 'obj' : 'img'}:${i + 1}]`) }
     }
   }

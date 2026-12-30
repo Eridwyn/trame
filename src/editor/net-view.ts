@@ -4,7 +4,7 @@ import type { Figure } from '../drawing/bridge'
 import { isNetSrc } from '../share/net'
 import { ctx } from './context'
 
-export type DrawView = 'way' | 'dossier' | undefined
+export type DrawView = 'way' | 'dossier' | 'flou' | undefined
 const LAYERS: [string, string][] = [['all', 'Tout'], ['cab', 'Câblage'], ['vlan', 'VLAN'], ['ip', 'Adresses IP']]
 let card: HTMLElement | null = null
 const hideCard = () => { if (card) card.hidden = true }

@@ -470,7 +470,7 @@ export class App {
         const st = this.store.state
         return !!into && !this.store.readOnly && !!this.store.get(into) && !(st.kind === 'error' && st.ids.includes(into))
       }
-      void openDrawing(src, safe, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), start?.id ?? null, persist, view, (done as Placer).twin)
+      void openDrawing(src, safe, this.store.active.map((n) => ({ id: n.id, title: n.title || 'Sans titre', folder: n.folder })), start?.id ?? null, persist, view, (done as Placer).twin, (done as Placer).zones)
         // refermé sans rien changer : le dessin rouvert ne reste pas sélectionné non plus
         .then(() => { if (there()) leaveDrawing(this.editor, false) })
     }

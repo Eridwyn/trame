@@ -179,7 +179,7 @@ html,body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;font-
  .inkbar{padding:7px 8px;gap:5px}.inkbar::before{content:'';order:4;flex:0 0 100%;height:0}
  .inkbar [data-a=cancel]{order:1}#inkMode{order:2;flex:1 1 0;min-width:0}#inkMode button{flex:1;padding:0 4px}.inkbar [data-a=done]{order:3}
  #inkTools{order:5;flex:1 1 0;min-width:0;overflow-x:auto;scrollbar-width:none}#inkTools::-webkit-scrollbar{display:none}#inkTools .t{flex:none}
- #inkUndo,#inkRedo,#inkChk,.inkbar .pop{order:6}
+ #inkUndo,#inkRedo,#inkEye,#inkChk,.inkbar .pop{order:6}
  #inkTools .l{display:none!important}.inkbar .t{min-width:42px;height:42px}
  .inkbar .grow{display:none}#inkFind{width:150px;height:42px}
  .inkbar .menu{right:auto;left:0}.inkbar .pop.r .menu{left:auto;right:0}
@@ -397,13 +397,53 @@ const UI=()=>window.Atelier;
 const kname=k=>(STAMPS[k]||['?'])[0];
 const measC=new Map();
 function meas(t,fs,fw){const k=fs+'|'+fw+'|'+t;let w=measC.get(k);if(w==null){lx.save();lx.setTransform(1,0,0,1,0,0);lx.font=`${fw} ${fs}px ${FONT}`;w=lx.measureText(t).width;lx.restore();if(measC.size>4000)measC.clear();measC.set(k,w)}return w}
+/* ---- le flou (src/drawing/net/blur.ts) : FACE est le dessin tel qu'on a le droit de le voir. Tout ce qui se dessine ou
+   s'enregistre comme image vient de lui ; doc garde les vraies données. SHOWN : la personne a demandé à les voir. ---- */
+let ZONES=[],FACE=null,SHOWN=false,ASK=false,BAKE=false;
+const inFace=f=>{if(!FACE)return f();const R=doc;doc=FACE;try{return f()}finally{doc=R}};
+const isMask=e=>e.fl===2;
+/* avec « Redemander avant de montrer », ce qui est sous un rectangle ne se déplace pas pour le découvrir */
+const held=e=>ASK&&!SHOWN&&(isMask(e)||!!e._cov);
+const covered=(s,out)=>{const N=window.TrameNet;return doc&&(out||!SHOWN)&&N.hasBlur(doc)?N.coverer(N.secretsOf(doc))(s):s};
+const bakedImgs=new Map();
+function bakeImg(src,H){ // l'image avec ces parties pleines ; null si on n'y arrive pas
+  const key=hashStr(src)+JSON.stringify(H);if(bakedImgs.has(key))return bakedImgs.get(key);
+  let im=imgCache.get(src);if(!im&&bgImg&&doc&&src===doc.img)im=bgImg;if(!im||!im.complete||!im.naturalWidth)return null;
+  try{const W=im.naturalWidth,Ht=im.naturalHeight,cv=document.createElement('canvas');cv.width=W;cv.height=Ht;const c=cv.getContext('2d');c.drawImage(im,0,0,W,Ht);c.fillStyle=window.TrameNet.MASK_FILL;
+    for(const h of H){const x=Math.floor(h.x*W),y=Math.floor(h.y*Ht);c.fillRect(x,y,Math.ceil(h.X*W)-x,Math.ceil(h.Y*Ht)-y)}
+    const out=cv.toDataURL('image/webp',.92);if(!/^data:image\/(webp|png)/.test(out))return null;
+    bakedImgs.set(key,out);if(bakedImgs.size>8)bakedImgs.delete(bakedImgs.keys().next().value);return out}catch(e){console.warn('Dessin : image non masquée',e);return null}
+}
+const lblBox=e=>{if(e.ns){const b=bbox(e),t=28*U1(),q=NL&&NL.Z.find(z=>(z.z._r||z.z)===e);return q&&q.low?{x:b.x,y:b.Y-t,X:b.X,Y:b.Y}:{x:b.x,y:b.y,X:b.X,Y:b.y+t}}
+  const {cx,y0,fs}=lblPos(e),w=lblW(e);return {x:cx-w/2,y:y0-fs,X:cx+w/2,Y:y0+fs*(lblLines(e).length-1)*1.25+fs*.3}};
+const eye=()=>({box:bbox,label:lblBox,path:connSamplesOf,...(BAKE?{image:bakeImg}:{})});
+const connSamplesOf=e=>e.ns&&e._np?e._np:connSamples(e);
+/* une copie à part, sans rien de flouté : pour tout ce qui quitte l'outil */
+function outDoc(){
+  const N=window.TrameNet,was=SHOWN;BAKE=true;SHOWN=false;
+  try{relay('all');const F=FACE||doc;return {...F,els:JSON.parse(JSON.stringify(F.els,(k,v)=>k[0]==='_'?undefined:v)),lk2:F.lk2&&{...F.lk2},as:{...(F.as||{})}}}finally{BAKE=false;SHOWN=was}
+}
+/* f travaille sur cette copie ; le vrai dessin revient ensuite, intact */
+function leaving(f){
+  if(!doc||!window.TrameNet.hasBlur(doc))return f();
+  const R=doc,q=sel,v={...view};doc=outDoc();sel=[];
+  try{return f()}finally{doc=R;sel=q;view=v;ver++;if(isOpen)render();else relay()}
+}
 function relay(k=NLK){
-  NL=null;if(!doc)return;const N=window.TrameNet,u=U1();if(!N.isNewLook(doc))return;
-  N.adopt(doc);for(const e of doc.els)if(e.ns){delete e._nb;delete e._np;delete e._b}
-  const L=NL=N.layout(doc,kname,k,meas,e=>!vis(e)),box=b=>({x:b.x*u,y:b.y*u,X:(b.x+b.w)*u,Y:(b.y+b.h)*u});
-  for(const [id,b] of L.B){const e=L.g.byId.get(id);if(e)e._nb=box(b)}
-  for(const e of L.E)if(e.el){const P=e.el._np=e.P.map(q=>[q[0]*u,q[1]*u]);if(k==='all'){[e.el.x1,e.el.y1]=P[0].map(f1);[e.el.x2,e.el.y2]=P[P.length-1].map(f1)}}
-  for(const q of L.Z){const b=q.z._nb=box(q);if(k==='all'){q.z.x1=f1(b.x);q.z.y1=f1(b.y);q.z.x2=f1(b.X);q.z.y2=f1(b.Y)}}
+  NL=null;FACE=null;if(!doc)return;const N=window.TrameNet,blur=!SHOWN&&N.hasBlur(doc),fresh=N.isNewLook(doc);
+  if(fresh)N.adopt(doc);if(!blur)for(const e of doc.els)if(e._cov)delete e._cov;
+  // ce qu'un rectangle couvre se mesure sur le vrai schéma, déjà mis en page
+  if(blur){if(fresh&&doc.els.some(isMask))lay(doc,k);FACE=N.masked(doc,PDEF,eye())}
+  if(fresh)lay(FACE||doc,k);
+  if(FACE)inFace(()=>{for(const e of FACE.els)if(e._r&&e._r.t===e.t&&!e.ns&&e.t!=='ink'&&!isConn(e)){const r=e._r;delete e._b;r._b=bbox(e)}});
+}
+function lay(D,k){
+  const N=window.TrameNet,u=U1(),both=(e,f)=>{f(e);if(e._r)f(e._r)};
+  for(const e of D.els)if(e.ns)both(e,q=>{delete q._nb;delete q._np;delete q._b});
+  const L=NL=N.layout(D,kname,k,meas,e=>!vis(e)),box=b=>({x:b.x*u,y:b.y*u,X:(b.x+b.w)*u,Y:(b.y+b.h)*u});
+  for(const [id,b] of L.B){const e=L.g.byId.get(id);if(e)both(e,q=>{q._nb=box(b)})}
+  for(const e of L.E)if(e.el){const P=e.P.map(q=>[q[0]*u,q[1]*u]);both(e.el,q=>{q._np=P;if(k==='all'){[q.x1,q.y1]=P[0].map(f1);[q.x2,q.y2]=P[P.length-1].map(f1)}})}
+  for(const z of L.Z){const b=box(z);both(z.z,q=>{q._nb=b;if(k==='all'){q.x1=f1(b.x);q.y1=f1(b.y);q.x2=f1(b.X);q.y2=f1(b.Y)}})}
 }
 /* un élément du réseau (équipement, câble, zone), par opposition à ce qui est dessiné ou écrit par-dessus */
 const isNet=e=>!!e.ns||e.t==='stamp'||e.t==='legend'||(e.t==='rect'&&!!e.lb&&isZone(e))||(isConn(e)&&!!(e.cb||e.a1||e.a2)&&(!!e.cb||doc.els.some(q=>q.t==='stamp'&&(q.id===e.a1||q.id===e.a2))));
@@ -594,7 +634,7 @@ function inPoly(P,x,y){let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){co
 function distEl(el,x,y){ // distance du point au dessin de l'élément
   const b=bbox(el);
   if(el.ns&&el._np)return polyDist(el._np,x,y)-2*U1();
-  if(zoneNs(el)&&el._nb){const q=NL&&NL.Z.find(z=>z.z===el),t=28*U1();if(q&&x>=b.x&&x<=b.X&&(q.low?y<=b.Y&&y>=b.Y-t:y>=b.y&&y<=b.y+t))return 0;return polyDist([[b.x,b.y],[b.X,b.y],[b.X,b.Y],[b.x,b.Y],[b.x,b.y]],x,y)}
+  if(zoneNs(el)&&el._nb){const q=NL&&NL.Z.find(z=>(z.z._r||z.z)===el),t=28*U1();if(q&&x>=b.x&&x<=b.X&&(q.low?y<=b.Y&&y>=b.Y-t:y>=b.y&&y<=b.y+t))return 0;return polyDist([[b.x,b.y],[b.X,b.y],[b.X,b.Y],[b.x,b.Y],[b.x,b.y]],x,y)}
   switch(el.t){
     case 'ink':return polyDist(ptsXY(el),x,y)-el.w/2;
     case 'line':case 'arrow':return polyDist(connSamples(el),x,y)-el.w*cstyle(el).wk*(cstyle(el).dbl?1.6:.5);
@@ -817,7 +857,7 @@ function smartInc(list){ // copies : nom +1, IP libre suivante sur chaque interf
 }
 
 /* ---------------- vérification de l'adressage + couleurs par VLAN ---------------- */
-const vis=e=>!(doc&&doc.lh||[]).includes(e.ly||'base');
+const vis=e=>e.fl===2||!(doc&&doc.lh||[]).includes(e.ly||'base');
 const ROUTERS=['router','firewall','l3switch','modem','isp','loadbal','proxy'];
 const VPAL=['#2563eb','#16a34a','#ea580c','#9333ea','#db2777','#0891b2','#ca8a04','#dc2626','#4f46e5','#0d9488'];
 let VL=[];
@@ -878,7 +918,8 @@ function showConfig(el){const N=window.TrameNet,s=cfgBox.querySelector('select')
 
 /* ---------------- export de l'image + plan d'adressage ---------------- */
 let wantPlan=false;
-function exportSVG(){ // ce qui sort de l'outil ne dit rien d'un équipement masqué
+function exportSVG(){return leaving(exportSVG0)}
+function exportSVG0(){ // ce qui sort de l'outil ne dit rien d'un équipement masqué
   if(!(doc.lh||[]).length)return cropSVG();
   const s0=snap(),v0={...view};window.TrameNet.muteHidden(doc);const out=cropSVG();restore(s0);view=v0;render(1);return out;
 }
@@ -910,9 +951,9 @@ const planCols=()=>window.TrameNet.PLAN_COLS;
 function planHTML(){
   const rows=planRows();if(!rows.length)return null;
   const cols=planCols().filter(([k])=>k==='eq'||rows.some(r=>r[k]));
-  const EQ=window.TrameNet.PLAN_EQ;
+  const EQ=window.TrameNet.PLAN_EQ,HID=window.TrameNet.hasBlur(doc)?window.TrameNet.planSecrets(rows,leaving(planRows)):null;
   return `<h3 class="inkplan-h">📋 Plan d'adressage</h3><table class="inkplan"><thead><tr>${cols.map(([,t])=>`<th>${t}</th>`).join('')}</tr></thead><tbody>`+
-    rows.map(r=>`<tr>${cols.map(([k])=>{const v=esc(r[k]||'');
+    rows.map((r,i)=>`<tr>${cols.map(([k])=>{const v=HID&&HID[i].has(k)?`<span data-secret="">${esc(r[k])}</span>`:esc(r[k]||'');
       if(EQ.includes(k)){if(!r.first)return '';return `<td${r.span>1?` rowspan="${r.span}"`:''}>${k==='eq'?'<b>'+v+'</b>':v}</td>`}
       return `<td>${v}</td>`}).join('')}</tr>`).join('')+`</tbody></table>`;
 }
@@ -926,13 +967,13 @@ function download(name,data,type){const a=document.createElement('a');a.href=URL
 async function expAct(a){
   if(txt)commitText();closeMenus();
   if(a==='print'){printSheet();return}
-  if(a==='drawio'){const r=toDrawio();download(expName('drawio'),r.xml,'application/xml');toast('⬇ Fichier .drawio téléchargé — ouvre-le sur app.diagrams.net'+(r.skipped?' ('+r.skipped+' trait(s) à main levée non exportés)':''));return}
+  if(a==='drawio'){const r=leaving(toDrawio);download(expName('drawio'),r.xml,'application/xml');toast('⬇ Fichier .drawio téléchargé — ouvre-le sur app.diagrams.net'+(r.skipped?' ('+r.skipped+' trait(s) à main levée non exportés)':''));return}
   if(a==='expSvg'){download(expName('svg'),openSVG(exportSVG().svg),'image/svg+xml');toast('SVG téléchargé');return}
   if(a==='expPng'){const b=await exportPNG();if(b){download(expName('png'),b,'image/png');toast('PNG téléchargé')}return}
   if(a==='expCopy'){try{const pb=exportPNG();await navigator.clipboard.write([new ClipboardItem({'image/png':pb})]);toast('📋 Image copiée — colle-la avec Ctrl+V')}catch(e){console.warn(e);toast('Copie impossible ici : utilise « Télécharger en PNG »')}return}
-  if(a==='planCopy'){const h=planHTML();if(!h){toast('Aucune icône dans le schéma');return}
-    try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([h],{type:'text/html'}),'text/plain':new Blob([planText()],{type:'text/plain'})})]);toast('📄 Tableau copié — colle-le dans Word / Excel')}
-    catch(e){try{await navigator.clipboard.writeText(planText());toast('📄 Tableau copié (texte)')}catch(_){toast('Copie impossible')}}return}
+  if(a==='planCopy'){const [h,tx]=leaving(()=>[planHTML(),planText()]);if(!h){toast('Aucune icône dans le schéma');return}
+    try{await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([h],{type:'text/html'}),'text/plain':new Blob([tx],{type:'text/plain'})})]);toast('📄 Tableau copié — colle-le dans Word / Excel')}
+    catch(e){try{await navigator.clipboard.writeText(tx);toast('📄 Tableau copié (texte)')}catch(_){toast('Copie impossible')}}return}
   if(a==='planIns'){if(!doc.els.some(e=>e.t==='stamp')){toast('Aucune icône dans le schéma');return}wantPlan=!wantPlan;updBar();
     toast(wantPlan?'✅ Le plan d\'adressage sera ajouté sous le schéma en cliquant « Terminer »':'Plan d\'adressage : ne sera pas ajouté');return}
 }
@@ -1080,6 +1121,7 @@ small{display:block;color:#64748b;font-size:7pt;text-transform:uppercase;letter-
 function drawEl(c,el){
   if(el._hide)return;
   c.save();c.lineCap='round';c.lineJoin='round';
+  if(isMask(el)&&SHOWN){c.globalAlpha=.16;c.fillStyle='#4343bf';c.fill(P2(el));c.globalAlpha=1;c.strokeStyle='#4343bf';c.lineWidth=2/view.z;c.setLineDash([7/view.z,5/view.z]);c.stroke(P2(el));c.restore();return}
   if(el.t==='ink'){
     if(el.hl){c.globalAlpha=.4;c.globalCompositeOperation='multiply';c.strokeStyle=el.c;c.lineWidth=el.w;c.stroke(P2(el))}
     else if(el.pr){c.fillStyle=el.c;c.fill(P2(el))}
@@ -1190,7 +1232,7 @@ function drawPattern(c,W,H,bg){
   c.restore();
 }
 function render(viewOnly){ // viewOnly : seule la vue a bougé (déplacement, zoom), rien n'est recalculé
-  if(!doc)return;if(!viewOnly){hookPush();updLinks();relay();computeVC();computeJumps()}
+  if(!doc)return;if(!viewOnly){hookPush();updLinks();relay();inFace(()=>{computeVC();computeJumps()})}
   const c=bx;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cb.width,cb.height);
   c.setTransform(dpr*view.z,0,0,dpr*view.z,dpr*view.ox,dpr*view.oy);
   c.save();c.shadowColor='rgba(0,0,0,.28)';c.shadowBlur=14;c.fillStyle=doc.bg==='none'?'#f1f2f6':'#fff';c.fillRect(0,0,doc.W,doc.H);c.restore();
@@ -1200,8 +1242,8 @@ function render(viewOnly){ // viewOnly : seule la vue a bougé (déplacement, zo
   drawPattern(c,doc.W,doc.H,doc.bg);
   if(S.grid&&!doc.img&&doc.bg!=='grid'&&GRID()*view.z>=7){const g=GRID(),r=Math.max(.6/view.z,.9*U1());c.save();c.fillStyle='rgba(91,91,214,.22)';c.beginPath();
     for(let x=g;x<doc.W;x+=g)for(let y=g;y<doc.H;y+=g){c.moveTo(x+r,y);c.arc(x,y,r,0,Math.PI*2)}c.fill();c.restore()}
-  if(NL){const [lo,up]=drawOrder(),ids=new Set(sel.filter(e=>e.ns&&e.id).map(e=>e.id));for(const el of lo)drawEl(c,el);drawPieces(c,window.TrameNet.pieces(NL,{sel:ids,...MARK}));for(const el of up)drawEl(c,el)}
-  else for(const el of doc.els)if(vis(el))drawEl(c,el);
+  inFace(()=>{if(NL){const [lo,up]=drawOrder(),ids=new Set(sel.filter(e=>e.ns&&e.id).map(e=>e.id));for(const el of lo)drawEl(c,el);drawPieces(c,window.TrameNet.pieces(NL,{sel:ids,...MARK}));for(const el of up)drawEl(c,el)}
+  else for(const el of doc.els)if(vis(el))drawEl(c,el)});
   c.restore();
   {const a=UI();if(a){a.over(c);a.rendered(!!viewOnly)}}
   renderLive();
@@ -1278,7 +1320,7 @@ function growToFit(){
 function commit(before){growToFit();pushU(before);render()}
 
 /* ---------------- barre d'outils ---------------- */
-const MODE_OF={pen:'c',hl:'c',eraser:'c',line:'c',arrow:'c',rect:'c',ell:'c',rrect:'c',dia:'c',link:'s',zone:'s',chk:'v',way:'v',cut:'v'};
+const MODE_OF={pen:'c',hl:'c',eraser:'c',line:'c',arrow:'c',rect:'c',ell:'c',rrect:'c',dia:'c',mask:'c',link:'s',zone:'s',chk:'v',way:'v',cut:'v'};
 function updBar(){
   stage.className='inkstage '+({hand:'t-hand',text:'t-text',select:'t-select',chk:'t-select',way:'t-select',cut:'t-select'}[S.tool]||'t-draw');
   const a=UI();if(a)a.refresh();
@@ -1324,7 +1366,7 @@ function actBar(a){
     case 'growD':growBy('D');break;case 'growR':growBy('R');break;case 'growL':growBy('L');break;case 'growU':growBy('U');break;
     case 'fit':fit();break;
     case 'diag':{const t=JSON.stringify({ua:navigator.userAgent,tool:S.tool,penErase:S.penErase,events:diagLog,counts:EVC,fakeDown},null,1);navigator.clipboard.writeText(t).then(()=>toast('Diagnostic du stylet copié'),()=>toast('Copie impossible'));break}
-    case 'clearAll':{const keep=doc.els.filter(isNet);if(keep.length===doc.els.length){toast('Aucun dessin à effacer');break}const bf=snap();doc.els=keep;sel=[];commit(bf);toast(keep.length?'Dessin effacé, le schéma reste (Ctrl+Z pour revenir)':'Tout effacé (Ctrl+Z pour revenir)');break}
+    case 'clearAll':{const keep=doc.els.filter(e=>isNet(e)||(!SHOWN&&(isMask(e)||e._cov)));if(keep.length===doc.els.length){toast('Aucun dessin à effacer');break}const bf=snap();doc.els=keep;sel=[];commit(bf);toast(keep.length?'Dessin effacé, le schéma reste (Ctrl+Z pour revenir)':'Tout effacé (Ctrl+Z pour revenir)');break}
     case 'cancel':cancel();break;case 'done':done();break;
   }
 }
@@ -1352,6 +1394,8 @@ function stylePaste(){if(!styleClip||!sel.length)return;const S0=styleClip,bf=sn
   commit(bf);toast('Style appliqué à '+sel.length+' élément(s)')}
 async function editEl(el){ // ouvrir ce qui se modifie : un texte sur place, le reste dans le panneau de droite
   if(!el)return;
+  if(window.TrameNet.isBlurred(el)&&el.t!=='stamp'&&!isMask(el)&&!SHOWN){const a=UI();if(!a||!(await a.reveal())||!doc||!doc.els.includes(el))return}
+  if(isMask(el)){sel=[el];updBar();render();return}
   if(el.t==='text'){sel=[];openText(el,false);return}
   if(el.t==='stamp'||isConn(el)||isZone(el)||el.ns){sel=[el];updBar();render();const a=UI();if(a)a.edit();return}
   if(isNode(el)){sel=[];openLabel(el);return}
@@ -1424,7 +1468,7 @@ const grpX=L=>{const G=new Set(L.filter(e=>e.g).map(e=>e.g));return G.size?[...n
 /* ce qu'on touche : en mode Dessin, seulement ce qui est dessiné ; au nouveau style, l'équipement passe avant son
    câble, le câble avant les traits, et la zone en dernier (sinon le dessus l'emporte, comme avant) */
 function pickAt(x,y,tol,locked){
-  const pass=f=>{for(let i=doc.els.length-1;i>=0;i--){const q=doc.els[i];if((q.lk&&!locked)||!vis(q)||(q.ns&&!q._nb&&!q._np)||!f(q))continue;if(distEl(q,x,y)<=tol)return q}return null};
+  const pass=f=>{for(let i=doc.els.length-1;i>=0;i--){const q=doc.els[i];if((q.lk&&!locked)||held(q)||!vis(q)||(q.ns&&!q._nb&&!q._np)||!f(q))continue;if(distEl(q,x,y)<=tol)return q}return null};
   if(mode==='c')return pass(q=>!isNet(q));
   if(!NL)return pass(()=>true);
   return pass(q=>q.ns&&q.t==='stamp')||pass(q=>q.t==='text')||pass(q=>q.ns&&isConn(q))||pass(q=>!zoneNs(q))||pass(zoneNs);
@@ -1435,7 +1479,7 @@ const hitTop=(x,y,tol)=>pickAt(x,y,tol,true);
 function eraseAt(x,y){
   const r=S.size.eraser/view.z;let ch=false;const out=[];
   for(const el of doc.els){
-    if(el.lk||!vis(el)||isNet(el)){out.push(el);continue}
+    if(el.lk||!vis(el)||isNet(el)||isMask(el)||held(el)){out.push(el);continue}
     if(bbox(el).X<x-r||bbox(el).x>x+r||bbox(el).Y<y-r||bbox(el).y>y+r){out.push(el);continue}
     if(distEl(el,x,y)>r){out.push(el);continue}
     ch=true;
@@ -1544,10 +1588,11 @@ function onDown(e){
     act={k:'ink',id:e.pointerId,touch:e.pointerType==='touch',el:{t:'ink',c:hl?S.hlColor:S.color,w:(hl?S.size.hl:S.size.pen)*u,hl:hl?1:0,pr:pr?1:0,pts:[x,y,pr?p:.5]},sx:x,sy:y,sp:p,pen:e.pointerType==='pen',lastMove:performance.now(),hx:e.clientX,hy:e.clientY};
     armSnap();live();return}
   if(tool==='eraser'){act={k:'erase',id:e.pointerId,before:snap(),ch:false,x,y};act.ch=eraseAt(x,y);live();return}
-  if(SHAPES.includes(tool)||tool==='rrect'||tool==='dia'){sel=[];act={k:'shape',id:e.pointerId,el:{t:tool==='rrect'||tool==='dia'?'rect':tool,c:S.color,w:S.size.shape*u,dash:S.dash?1:0,f:S.fill?1:0,x1:x,y1:y,x2:x,y2:y}};
+  if(SHAPES.includes(tool)||tool==='rrect'||tool==='dia'||tool==='mask'){sel=[];act={k:'shape',id:e.pointerId,el:{t:tool==='rrect'||tool==='dia'||tool==='mask'?'rect':tool,c:S.color,w:S.size.shape*u,dash:S.dash?1:0,f:S.fill?1:0,x1:x,y1:y,x2:x,y2:y}};
     if(useGrid(e)){act.el.x1=act.el.x2=gs(x);act.el.y1=act.el.y2=gs(y)}
+    if(tool==='mask')window.TrameNet.blurEl(Object.assign(act.el,{w:u}));
     if(tool==='rrect')act.el.sh='round';if(tool==='dia')act.el.sh='dia';
-    if(S.fill&&S.fc&&(act.el.t==='rect'||act.el.t==='ell'))act.el.fc=S.fc;
+    if(S.fill&&S.fc&&tool!=='mask'&&(act.el.t==='rect'||act.el.t==='ell'))act.el.fc=S.fc;
     if(tool==='line'||tool==='arrow'){const E=act.el;if(S.rt&&S.rt!=='straight')E.rt=S.rt;if(tool==='arrow'&&S.hd!==1)E.hd=S.hd;if(S.cb&&CABLES[S.cb]){E.cb=S.cb;E.c=CABLES[S.cb].c}}
     if(tool==='line'||tool==='arrow'){const nd=nodeAt(x,y);if(nd){act.src=nd;const g=geom(nd);act.el.x1=g.cx;act.el.y1=g.cy}}
     live();return}
@@ -1657,12 +1702,12 @@ function endPointer(e,cancelled){
     if(a.src&&!a.tgt){const g=geom(a.src);if(el.x2>=g.L&&el.x2<=g.R&&el.y2>=g.T&&el.y2<=g.B){render();return}}
     if(a.src&&!a.snapped)el.a1=nid(a.src);if(a.tgt&&!a.snapped&&a.tgt!==a.src)el.a2=nid(a.tgt);
     if(el.a1||el.a2)applyEnds(el,el.a1?a.src:null,el.a2?a.tgt:null);
-    for(const k of ['x1','y1','x2','y2'])el[k]=f1(el[k]);const b=snap();nid(el);doc.els.push(el);commit(b);return}
+    for(const k of ['x1','y1','x2','y2'])el[k]=f1(el[k]);const b=snap();nid(el);doc.els.push(el);if(isMask(el)){SHOWN=false;relay();window.TrameNet.soak(doc,el,eye())}commit(b);if(isMask(el)&&UI())UI().hidden();return}
   if(a.k==='erase'){if(a.ch)commit(a.before);else render();return}
   if(a.k==='lasso'){
     let len=0;for(let i=1;i<a.poly.length;i++)len+=Math.hypot(a.poly[i][0]-a.poly[i-1][0],a.poly[i][1]-a.poly[i-1][1]);
     if(len<6/view.z){const [x,y]=a.poly[0],h=hitSel(x,y,a.alt);if(h)sel=grpX(a.add?[...new Set(sel.concat(h))]:[h])}
-    else{const got=doc.els.filter(el=>{if((el.lk&&!a.alt)||!vis(el))return false;const s=samples(el);return s.filter(([x,y])=>inPoly(a.poly,x,y)).length>=s.length*.5});sel=grpX(a.add?[...new Set(sel.concat(got))]:got)}
+    else{const got=doc.els.filter(el=>{if((el.lk&&!a.alt)||held(el)||!vis(el))return false;const s=samples(el);return s.filter(([x,y])=>inPoly(a.poly,x,y)).length>=s.length*.5});sel=grpX(a.add?[...new Set(sel.concat(got))]:got)}
     render();updBar();return}
   if(a.k==='cend'&&sel[0].ns){if(a.moved&&a.tgt&&a.tgt.id!==a.old){UI().rewire(sel[0],a.which,a.tgt);commit(a.before);UI().changed()}else render();return}
   if(a.k==='cend'){const el=sel[0];if(!a.moved){if(a.old)el['a'+a.which]=a.old;render();return}
@@ -1720,9 +1765,10 @@ window.addEventListener('keydown',e=>{
   if(ctrl&&(k==='Enter'||is('s')))done();
   else if(ctrl&&is('z')&&!e.shiftKey)undo();
   else if(ctrl&&(is('y')||(is('z')&&e.shiftKey)))redo();
-  else if(ctrl&&is('a')){setTool('select');sel=doc.els.filter(q=>!q.lk&&vis(q)&&(mode==='c'?!isNet(q):true));render();updBar()}
+  else if(ctrl&&is('a')){setTool('select');sel=doc.els.filter(q=>!q.lk&&!held(q)&&vis(q)&&(mode==='c'?!isNet(q):true));render();updBar()}
   else if(ctrl&&is('g')){if(sel.length)selAct(e.shiftKey?'ungroup':'group')}
   else if(ctrl&&is('d'))selAct('dup');
+  else if(ctrl&&e.shiftKey&&is('x')){const a=UI();if(a)void a.blur()}
   else if(ctrl&&e.shiftKey&&is('c')){if(sel.length)styleCopy()}
   else if(ctrl&&e.shiftKey&&is('v')){if(sel.length)stylePaste()}
   else if(ctrl&&is('c')){if(sel.length)clipCut=null,clipEls=JSON.stringify(sel,(k2,v)=>k2[0]==='_'?undefined:v)}
@@ -1743,7 +1789,7 @@ window.addEventListener('keydown',e=>{
   else if(k.toLowerCase()==='e'&&!e.altKey){if(S.tool==='eraser'){setTool(prevTool||'pen');toast('Retour : '+(TOOL_N[S.tool]||'stylo'))}else{prevTool=S.tool;setTool('eraser');toast('Gomme. Rappuie sur E pour revenir')}}
   else if(L==='g'&&!e.altKey){actBar('grid');toast(S.grid?'Grille aimantée':'Grille masquée, placement libre')}
   else if(L==='i'&&!e.altKey&&UI())UI().focusLib()
-  else{const m={p:'pen',h:'hl',v:'select',s:'select',l:'line',a:'arrow',r:'rect',o:'ell',t:'text',m:'hand',u:'rrect',d:'dia',c:'link',z:'zone'}[k.toLowerCase()];if(m&&!e.altKey)setTool(m);else h=false}
+  else{const m={p:'pen',h:'hl',v:'select',s:'select',l:'line',a:'arrow',r:'rect',o:'ell',t:'text',f:'mask',m:'hand',u:'rrect',d:'dia',c:'link',z:'zone'}[k.toLowerCase()];if(m&&!e.altKey)setTool(m);else h=false}
   if(h)e.preventDefault();
 },true);
 window.addEventListener('keyup',e=>{if(!isOpen)return;if(e.key===' '){spaceDown=false;updBar()}if(e.target!==ta)e.stopPropagation()},true);
@@ -1780,16 +1826,23 @@ function elSVG0(el){
   return '';
 }
 function toSVG(layer='all'){
-  relay(layer);computeVC();computeJumps();const {W,H}=doc,data={as:usedAssets(),v:1,W,H,u:U1(),bg:doc.bg,ix:doc.ix,iy:doc.iy,iw:doc.iw,ih:doc.ih,vc:doc.vc?1:undefined,lh:doc.lh&&doc.lh.length?doc.lh:undefined,la:doc.la||undefined,jmp:doc.jmp===0?0:undefined,gsz:undefined,nv:doc.nv||undefined,lk2:NL&&doc.lk2?doc.lk2:undefined,tx:NL&&doc.tx?doc.tx:undefined,els:doc.els};
+  // les données gardent tout ; l'image, elle, ne contient plus rien de ce qui est flouté
+  const blur=window.TrameNet.hasBlur(doc),was=SHOWN;if(blur){SHOWN=false;BAKE=true;const id=doc.img&&doc.els.some(isMask)?assetAdd(doc.img):'';for(const e of doc.els)if(isMask(e)){if(id)e.ai=id;else delete e.ai}}
+  try{
+  relay(layer);inFace(()=>{computeVC();computeJumps()});const {W,H}=doc,data={as:usedAssets(),v:1,W,H,u:U1(),bg:doc.bg,ix:doc.ix,iy:doc.iy,iw:doc.iw,ih:doc.ih,vc:doc.vc?1:undefined,lh:doc.lh&&doc.lh.length?doc.lh:undefined,la:doc.la||undefined,jmp:doc.jmp===0?0:undefined,gsz:undefined,nv:doc.nv||undefined,lk2:NL&&doc.lk2?doc.lk2:undefined,tx:NL&&doc.tx?doc.tx:undefined,els:doc.els};
   const json=JSON.stringify(data,(k,v)=>k[0]==='_'?undefined:v);
   let s=`<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}' viewBox='0 0 ${W} ${H}'><metadata id='inkdata'>${xmlEsc(json)}</metadata>`;
   if(doc.bg!=='none')s+=`<rect width='100%' height='100%' fill='#ffffff'/>`;
+  return s+inFace(()=>picSVG())+'</svg>';
+  }finally{if(blur){SHOWN=was;BAKE=false}if(blur||NLK!=='all')relay()}
+}
+function picSVG(){
+  let s='';
   if(doc.img)s+=`<image id='inkbg' href='${doc.img}' x='${f1(doc.ix)}' y='${f1(doc.iy)}' width='${f1(doc.iw)}' height='${f1(doc.ih)}' preserveAspectRatio='none'/>`;
   s+=patternSVG(doc.bg,U1());
   if(NL){const [lo,up]=drawOrder(),N=window.TrameNet;for(const el of lo)s+=elSVG(el);s+=N.svgOf(N.pieces(NL),iconSVG,U1());for(const el of up)s+=elSVG(el)}
   else for(const el of doc.els)if(vis(el))s+=elSVG(el);
-  if(NLK!=='all')relay();
-  return s+'</svg>';
+  return s;
 }
 const svgUrl=s=>'data:image/svg+xml;charset=utf-8,'+s.replace(/[\r\n\t]+/g,' ').replace(/[%#"<>&]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase()).replace(/[^\x20-\x7E]+/g,encodeURIComponent);
 function readInk(src){ // → données du dessin (ou null si ce n'est pas un dessin du carnet)
@@ -1797,9 +1850,13 @@ function readInk(src){ // → données du dessin (ou null si ce n'est pas un des
   try{const i=src.indexOf(','),head=src.slice(0,i);let body=src.slice(i+1);
     body=/;base64/i.test(head)?new TextDecoder().decode(Uint8Array.from(atob(body),c=>c.charCodeAt(0))):decodeURIComponent(body);
     const d=new DOMParser().parseFromString(body,'image/svg+xml'),m=d.getElementById('inkdata');if(!m)return null;
-    const o=JSON.parse(m.textContent);window.TrameNet.migrateDoc(o);const im=d.getElementById('inkbg');o.img=im?(im.getAttribute('href')||im.getAttribute('xlink:href')):null;return o;
+    const o=JSON.parse(m.textContent);window.TrameNet.migrateDoc(o);const im=d.getElementById('inkbg');o.img=im?(im.getAttribute('href')||im.getAttribute('xlink:href')):null;
+    {const m=(o.els||[]).find(e=>e.fl===2&&e.ai&&(o.as||{})[e.ai]);if(m)o.img=o.as[m.ai]} // le fond d'origine : celui de l'image a ses parties floutées pleines
+    return o;
   }catch(e){console.warn(e);return null}
 }
+/* les images d'un dessin, chargées avant d'en refaire une copie */
+const readyImgs=d=>Promise.all([d.img,...d.els.filter(e=>e.ai&&e.fl!==2).map(e=>(d.as||{})[e.ai])].filter(Boolean).map(async src=>{const h=imgCache.get(src);if(h&&h.complete&&h.naturalWidth)return;const im=await loadImg(src);if(im)imgCache.set(src,im)}));
 const loadImg=src=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.onerror=()=>r(null);i.src=src});
 async function toDataUrl(src){
   if(/^data:/.test(src))return src;
@@ -1819,9 +1876,12 @@ async function openInk(img){
       const im=await loadImg(src);if(!im){toast('Image illisible');return}
       const w=im.naturalWidth||800,h=im.naturalHeight||600;
       d={W:w,H:h,u:Math.max(1,Math.max(w,h)/1400),bg:'white',ix:0,iy:0,iw:w,ih:h,els:[],img:src,as:{}};
+      // une image déjà floutée le reste une fois annotée
+      for(const z of ZONES){const e={t:'rect',w:1,x1:z.x*w/1000,y1:z.y*h/1000,x2:(z.x+z.w)*w/1000,y2:(z.y+z.h)*h/1000};window.TrameNet.blurEl(e);nid(e);d.els.push(e)}
     }
   }else d={W:1800,H:1100,u:1,bg:S.bg||'white',ix:0,iy:0,iw:0,ih:0,els:[],img:null,as:{}};
-  doc=d;if(!doc.as)doc.as={};window.TrameNet.migrateDoc(doc);bgImg=d.img?await loadImg(d.img):null;
+  doc=d;if(!doc.as)doc.as={};window.TrameNet.migrateDoc(doc);bgImg=d.img?await loadImg(d.img):null;FACE=null;SHOWN=false;
+  if(doc.els.some(isMask))await readyImgs(doc);
   for(const e of doc.els)if(e.t==='stamp'&&e.kn&&!STAMPS[e.k])STAMPS[e.k]=[e.kn,''];loadMine();
   NLK='all';MARK={};if(window.TrameNet.isNewLook(doc)){window.TrameNet.adopt(doc);window.TrameNet.settleZones(doc)}
   U=[];R=[];dirty=false;sel=[];act=null;txt=null;pointers.clear();warned=false;penEraseWarned=false;barrelWarned=false;pressStats={n:0,real:0};
@@ -1834,7 +1894,7 @@ function penTip(){
   try{if(localStorage.getItem('tssr_ink_seen'))return;localStorage.setItem('tssr_ink_seen','1')}catch(_){return}
   toastAct('✏️ Stylet : appuie plus fort pour un trait plus épais · bout gomme = gomme · garde le stylet immobile en fin de trait pour une forme parfaite · le doigt déplace la vue.','OK',null,12000)
 }
-function closeInk(){isOpen=false;{const a=UI();if(a)a.closed()}NL=null;ov.classList.remove('open');document.body.style.overflow='';if(txt){ta.remove();txt=null}doc=null;bgImg=null;target=null;act=null;hover=null;spaceDown=false}
+function closeInk(){isOpen=false;SHOWN=false;FACE=null;{const a=UI();if(a)a.closed()}NL=null;ov.classList.remove('open');document.body.style.overflow='';if(txt){ta.remove();txt=null}doc=null;bgImg=null;target=null;act=null;hover=null;spaceDown=false}
 async function cancel(){
   if(txt)commitText();{const a=UI();if(a)a.leave()}
   if(dirty&&!(await uiConfirm('Fermer sans enregistrer ?','Les traits faits depuis l\'ouverture seront perdus.','Fermer sans enregistrer')))return;
@@ -1842,7 +1902,7 @@ async function cancel(){
 }
 function done(){
   if(txt)commitText();{const a=UI();if(a)a.leave()}
-  if(!doc)return;
+  if(!doc)return;SHOWN=false;relay();
   const tgt=target,isNew=!tgt;
   if(isNew&&!doc.els.length){closeInk();toast('Dessin vide : rien n\'a été ajouté');return}
   if(tgt&&!dirty&&!wantPlan){closeInk();return}
@@ -1876,12 +1936,15 @@ window.InkEngine={
   kname,meas,relay:()=>relay(),connSamples,growToFit,isNet,isConn,isNode,isZone,vis,bbox,abox,distEl,moveEl,inval,nid,nodeAt,hiNode,hitSel,toDoc,toScr,U1,customStamp,placeLib,
   saveS,snap,restore,pushU,commit,undo,redo,render,live,fit,zoomAt,centerOn,updBar,setTool,setColor,setOpt,setBg:v=>{const b=snap();doc.bg=v;S.bg=v;saveS();pushU(b);render()},
   touch(){dirty=true;ver++},selAct,alignSel,selSimilar,styleCopy,stylePaste,libAdd,editEl,applyProps,freeFor,noteOpts,openLinked,showConfig,findText,
-  changeMine,mineReady,actBar,exportSVG,svgUrl,planRows,planCols,toast,toastAct,uiDialog,uiConfirm,esc,fold,safeImg,stampPath,iconSVG
+  changeMine,mineReady,actBar,exportSVG,leaving,covered,face:()=>FACE||doc,svgUrl,
+  get shown(){return SHOWN},set shown(v){SHOWN=v;ver++;render();updBar()},get ask(){return ASK},eye,planRows,planCols,toast:(s,...r)=>toast(covered(s),...r),toastAct,uiDialog,uiConfirm,esc,fold,safeImg,stampPath,iconSVG
 };
 /* audit 0.3.8 v5 (données C1) : au verrouillage et à la fermeture, Trame demande s'il y a des traits pas encore
    versés dans la note (pending), en prend une copie de secours (snapshot : le même SVG que « Terminer ») puis
    termine le dessin par le même chemin que le bouton (finish). */
 window.__inkHooks={
+  /* « Redemander avant de montrer », et les zones déjà floutées de l'image qu'on annote */
+  blur:o=>{ASK=!!o.ask;ZONES=Array.isArray(o.zones)?o.zones:[]},
   pending:()=>!!(isOpen&&doc&&(dirty||txt||UI()?.typing())),
   snapshot:()=>{if(!isOpen||!doc||!(dirty||txt||UI()?.typing()))return null;try{return svgUrl(toSVG())}catch(e){console.warn('Dessin : copie de secours',e);return null}},
   finish:()=>{if(!isOpen)return false;
@@ -2063,9 +2126,17 @@ function aiSpecOf(src){
     return {equipements:eq,liens,zones};
   }finally{doc=saved}
 }
+/* l'IA n'a vu que des barres à la place des données floutées : la vraie valeur revient, jamais la barre */
+function unbar(spec,real){
+  const key=o=>String(o.id||o.nom||o.name||''),lk=l=>[l.de??l.from??l.source,l.vers??l.to??l.target].join('>'),bar=v=>typeof v==='string'&&v.includes('█');
+  const fix=(o,r)=>{if(!o||typeof o!=='object')return;for(const k in o){const v=o[k];if(bar(v)){if(r&&typeof r[k]==='string')o[k]=r[k];else delete o[k]}
+    else if(Array.isArray(v))v.forEach((x,i)=>{const L=r&&Array.isArray(r[k])?r[k]:[];fix(x,L.find(q=>q&&x&&q.nom&&q.nom===x.nom)||L[i])})}};
+  const R=real||{},by=(L,f)=>new Map((L||[]).map(x=>[f(x),x]));
+  for(const [a,b,f] of [['equipements','nodes',key],['zones','zones',key],['liens','links',lk]]){const m=by(R[a],f);for(const x of spec[a]||spec[b]||[])if(x)fix(x,m.get(f(x)))}
+}
 function aiBuild(spec,baseSrc){
   if(isOpen)throw new Error('Ferme d\'abord le dessin ouvert');
-  const base=baseSrc?readInk(baseSrc):null,saved=doc;
+  const base=baseSrc?readInk(baseSrc):null,saved=doc;if(base)unbar(spec,aiSpecOf(baseSrc));
   doc=base?prepIds(base):{W:1800,H:1100,u:1,bg:'white',ix:0,iy:0,iw:0,ih:0,els:[],img:null,as:{}};if(!doc.as)doc.as={};
   try{
     const u=U1(),S0=72*u,M=60*u;let DX=200*u,DY=((spec.zones||[]).length?235:180)*u;const horiz=/^(h|horizontal|gauche|ligne|lr)/i.test(String(spec.sens||spec.direction||''));
@@ -2202,8 +2273,8 @@ function figure(src,o){
   const N=window.TrameNet,k=o.keep,was={doc,NLK,MARK,mode,sel};
   for(const e of d.els)if(e.t==='stamp'&&e.kn&&!STAMPS[e.k])STAMPS[e.k]=[e.kn,''];
   try{
-    doc=d;if(!doc.as)doc.as={};MARK={};sel=[];NLK='all';prepIds(doc);
-    const redo=N.reduce(doc,k,PDEF),fresh=N.isNewLook(doc),layer=fresh&&o.layer||'all';
+    doc=d;if(!doc.as)doc.as={};MARK={};sel=[];NLK='all';prepIds(doc);if(N.hasBlur(doc)){if(N.isNewLook(doc)){N.adopt(doc);N.settleZones(doc)}updLinks();doc=outDoc()}
+    const redo=N.reduce(doc,k,PDEF)||doc!==d,fresh=N.isNewLook(doc),layer=fresh&&o.layer||'all';
     if(fresh){N.adopt(doc);N.settleZones(doc)}
     const F=N.fichesOf(doc,kname,k,vis);
     updLinks();NLK=layer;relay();
@@ -2213,7 +2284,15 @@ function figure(src,o){
     return out;
   }finally{doc=was.doc;NLK=was.NLK;MARK=was.MARK;mode=was.mode;sel=was.sel;NL=null;if(doc&&isOpen)render()}
 }
-window.InkAI={specOf:aiSpecOf,build:aiBuild};window.InkFigure=figure;
+/* le même dessin, image et données, sans rien de flouté : ce qui peut quitter le coffre */
+async function blurred(src){
+  const d=readInk(src);if(!d)throw new Error('dessin illisible');if(!d.as)d.as={};await readyImgs(d);
+  const N=window.TrameNet,was={doc,NLK,MARK,sel,NL,FACE,SHOWN};
+  for(const e of d.els)if(e.t==='stamp'&&e.kn&&!STAMPS[e.k])STAMPS[e.k]=[e.kn,''];
+  try{doc=d;MARK={};sel=[];NLK='all';SHOWN=false;if(N.isNewLook(d)){N.adopt(d);N.settleZones(d)}updLinks();doc=outDoc();return svgUrl(toSVG())}
+  finally{({doc,NLK,MARK,sel,NL,FACE,SHOWN}=was);if(doc&&isOpen)render()}
+}
+window.InkAI={specOf:aiSpecOf,build:aiBuild};window.InkFigure=figure;window.InkBlur=blurred;
 window.__inkTest={doc:()=>doc,toScr,editEl,planHTML,checkNet:()=>checkNet()}; // pour les essais automatiques (e2e/)
 })();
 </script>
@@ -2222,7 +2301,8 @@ window.__inkTest={doc:()=>doc,toScr,editEl,planHTML,checkNet:()=>checkNet()}; //
    TrameInk.open(src, notes, theme) ouvre le dessin ; la promesse rend { src, plan } quand on clique
    « Terminer », ou null si on ferme sans rien changer. */
 window.TrameInk={
-  open(src,list,theme,view){
+  open(src,list,theme,view,o){
+    window.__inkHooks.blur(o||{});
     notes=Array.isArray(list)?list:[];
     document.documentElement.dataset.theme=theme||'light';
     editor.innerHTML='';
@@ -2244,6 +2324,8 @@ window.TrameInk={
       Promise.resolve(window.openInk(img)).then(()=>{if(!ov.classList.contains('open')){mo.disconnect();res(null)}else if(view&&window.Atelier)window.Atelier.start(view)});
     });
   },
+  /* le dessin sans ce qui est flouté, à donner à quelqu'un d'autre */
+  blur(src){return window.InkBlur(src)},
   /* fiches et places des équipements d'un schéma (note, page web, PDF) */
   figure(src,o){return window.InkFigure(src,o)},
   /* audit 0.3.8 v5 (données C1) : des traits ne sont pas encore dans la note ? */

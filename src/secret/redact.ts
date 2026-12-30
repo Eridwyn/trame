@@ -6,6 +6,8 @@
 import type { JSONContent } from '@tiptap/core'
 import type { Note } from '../model'
 import * as media from '../store/media'
+import { blurredInk } from '../drawing/bridge'
+import { inkBlurred } from './ink'
 import { withZones, zonesOf, type Zone } from './zones'
 
 /** image grise à la place de celle qu'on n'a pas pu nettoyer */
@@ -72,9 +74,25 @@ export function solidUrl(src: string, cls: unknown): Promise<string> {
   return p
 }
 export const zoned = (n: JSONContent) => n.type === 'image' && typeof n.attrs?.src === 'string' && zonesOf(n.attrs.cls).length > 0
+const inks = new Map<string, Promise<string>>()
+/** le dessin refait sans ce qui y est flouté, image et données ; '' : rien n'y est flouté */
+export async function solidInk(src: string): Promise<string> {
+  // une image en référence : ses octets, sans quoi elle ne peut pas être refaite
+  const whole = src.startsWith('asset:') ? await media.inlineUrl(src) : src
+  if (!inkBlurred(whole)) return ''
+  let p = inks.get(src)
+  if (!p) {
+    p = media.inlineUrl(whole).then(blurredInk).then((s) => { if (inkBlurred(s)) throw new Error('reste flouté'); return s }).catch((e) => { inks.delete(src); console.warn('Trame : dessin retiré du partage', e); return HIDDEN_IMAGE })
+    inks.set(src, p)
+    if (inks.size > 12) inks.delete(inks.keys().next().value!)
+  }
+  return p
+}
 /** remplace chaque image floutée par sa copie nettoyée (les mots des zones s'en vont : il n'y a plus rien dessous) */
 export async function solidImages(doc: JSONContent): Promise<JSONContent> {
   if (zoned(doc)) return { ...doc, attrs: { ...doc.attrs, text: null, cls: withZones(doc.attrs!.cls, []), src: await solidUrl(doc.attrs!.src as string, doc.attrs!.cls) } }
+  // un dessin, ou un dessin déposé comme une image ; ce qu'un ancien Trame aurait réenregistré en clair est refait aussi
+  if ((doc.type === 'drawing' || doc.type === 'image') && typeof doc.attrs?.src === 'string') { const src = await solidInk(doc.attrs.src); return src ? { ...doc, attrs: { ...doc.attrs, src } } : doc }
   if (!doc.content) return doc
   const content = await Promise.all(doc.content.map(solidImages))
   return content.some((c, i) => c !== doc.content![i]) ? { ...doc, content } : doc

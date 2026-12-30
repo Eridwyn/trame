@@ -185,6 +185,8 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       img.addEventListener('dblclick', () => !elsewhere() && edit())
       tools = netTools(dom, img, edit, elsewhere)
       tools.set(shownSrc)
+      // « Flouter » de la barre : l'outil s'ouvre prêt à le faire
+      dom.addEventListener('tr-flou', () => { if (!elsewhere()) edit('flou') })
       img.title = 'Double-clic pour modifier le dessin'
     } else {
       img.addEventListener('click', () => {
@@ -194,7 +196,6 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       })
       addEventListener('blur', hide); addEventListener('beforeprint', hide); document.addEventListener('visibilitychange', hide)
       img.addEventListener('dblclick', () => {
-        if (shownCls) { ctx.toast('Cette image a des zones floutées : l’annoter les montrerait en clair. Retire d’abord le flou (bouton « Flouter »).'); return }
         if (!elsewhere()) annotate()
       })
       const annotate = () => ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node))

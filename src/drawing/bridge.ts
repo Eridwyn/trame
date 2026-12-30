@@ -7,6 +7,9 @@ import * as db from '../store/db'
 import type { Twin } from '../editor/place-drawing'
 import { ctx } from '../editor/context'
 import type { Fiche, Keep } from './net/fiche'
+import { allow, askFirst } from '../secret/gate'
+import { inkBlurred } from '../secret/ink'
+import type { Zone } from '../secret/zones'
 import { inkKey, INK_DRAFT } from './ink-prefs'
 
 /** ce que l'outil sait d'un schéma déjà dans une note : où est chaque équipement (en % de l'image), et sa fiche */
@@ -14,7 +17,9 @@ export interface Figure { fresh: boolean; nodes: { f: Fiche; x: number; y: numbe
 
 interface InkWindow extends Window {
   TrameInk?: {
-    open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string, view?: string): Promise<{ src: string; plan: string | null } | null>
+    open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string, view?: string, o?: { ask: boolean; zones: Zone[] }): Promise<{ src: string; plan: string | null } | null>
+    /** le même dessin, image et données, sans ce qui est flouté */
+    blur?(src: string): Promise<string>
     figure?(src: string, o: { keep: Keep; layer?: string }): Figure | null
     importPdf(file: File, theme: string): Promise<string | null>
     // audit 0.3.8 v5 (données C1) : absents d'un cadre plus ancien (gardé en cache) : on fait alors sans
@@ -54,7 +59,10 @@ function wire() {
     if (!fromFrame(e)) return
     const d = e.data as { trame?: unknown; id?: unknown; n?: unknown; op?: unknown; k?: unknown; v?: unknown } | null
     if (d?.trame === 'openNote' && typeof d.id === 'string') ctx.openNote(d.id)
-    else if (d?.trame === 'inkMeta' && typeof d.n === 'number') {
+    else if (d?.trame === 'inkAllow' && typeof d.n === 'number') {
+      const src = e.source as Window
+      void allow().catch(() => false).then((ok) => { if (!frame || frame.contentWindow !== src) return; if (!frame.hidden) frame.focus(); src.postMessage({ trame: 'inkAllowRes', n: d.n, ok }, location.origin) })
+    } else if (d?.trame === 'inkMeta' && typeof d.n === 'number') {
       const src = e.source as Window
       // false : valeur impossible à transmettre (ou cadre retiré entre-temps)
       const reply = (m: Record<string, unknown>) => { try { src.postMessage({ trame: 'inkMetaRes', n: d.n, ...m }, location.origin); return true } catch { return false } }
@@ -103,7 +111,7 @@ export const drawingReady = (): Promise<void> => ensureFrame()
  * done() n'est appelé que si quelque chose a changé. persist() enregistre la note où done() a versé le dessin
  * (vrai : c'est en base) : la copie de secours n'est effacée qu'ensuite (audit 0.3.8 v6, code-perfs I1).
  */
-export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void | Promise<void>, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null, persist: () => Promise<boolean> = async () => true, /** arriver directement sur « Simuler » ou « Dossier » */ view?: 'way' | 'dossier', /** rang parmi des dessins identiques de la note */ twin?: Twin) {
+export async function openDrawing(src: string | null, done: (src: string, plan: string | null) => void | Promise<void>, notes: { id: string; title: string; folder: string }[] = [], note: string | null = null, persist: () => Promise<boolean> = async () => true, /** arriver directement sur « Simuler » ou « Dossier » */ view?: 'way' | 'dossier' | 'flou', /** rang parmi des dessins identiques de la note */ twin?: Twin, /** zones floutées de l'image qu'on annote */ zones: Zone[] = []) {
   if (busy) return
   busy = true
   const back = document.activeElement
@@ -122,7 +130,7 @@ export async function openDrawing(src: string | null, done: (src: string, plan: 
     drawing = session
     // coupure brutale (onglet tué, PC éteint) : copie de secours toutes les 30 s tant que des traits sont en attente
     timer = setInterval(() => void backupDrawing(), DRAFT_EVERY)
-    const r = await w.TrameInk!.open(input, notes, document.documentElement.dataset.theme || 'light', view)
+    const r = await w.TrameInk!.open(input, notes, document.documentElement.dataset.theme || 'light', view, { ask: askFirst(), zones })
     clearInterval(timer)
     session.over = true
     // le cadre reste devant jusqu'à ce que le dessin soit dans la note : elle ne change pas sous nos pieds
@@ -275,10 +283,19 @@ export async function importPdfLegacy(file: File): Promise<string | null> {
   }
 }
 
+/** Le dessin refait sans ce qui est flouté : ni son image ni ses données ne le contiennent plus. */
+export async function blurredInk(src: string): Promise<string> {
+  await ensureFrame()
+  const f = inkWin()?.TrameInk?.blur
+  if (!f) throw new Error('module de dessin trop ancien')
+  return f(src)
+}
+const clean = async (src: string) => (inkBlurred(src) ? blurredInk(src) : src)
+
 /** Un schéma d'une note : fiches, couche seule, ou version sans ce qu'on ne veut pas envoyer. null : pas un schéma réseau. */
 export async function figureOf(src: string, keep: Keep, layer?: string): Promise<Figure | null> {
   await ensureFrame()
-  return inkWin()?.TrameInk?.figure?.(src, { keep, layer }) ?? null
+  return inkWin()?.TrameInk?.figure?.(await clean(src), { keep, layer }) ?? null
 }
 
 interface InkAIWindow extends Window { InkAI?: { build(spec: unknown, base: string | null): string; specOf(src: string): unknown } }
@@ -295,5 +312,5 @@ export async function buildSchema(spec: unknown, base: string | null = null): Pr
 export async function schemaSpecOf(src: string): Promise<unknown> {
   await ensureFrame()
   const w = frame!.contentWindow as InkAIWindow
-  try { return w.InkAI?.specOf(await media.inlineUrl(src)) ?? null } catch { return null }
+  try { return w.InkAI?.specOf(await clean(await media.inlineUrl(src))) ?? null } catch { return null }
 }

@@ -206,6 +206,13 @@ try {
   same(await red('.tr-image img'), 5000, 'un clic montre l’original un instant')
   await p.evaluate(() => window.dispatchEvent(new Event('blur'))); await p.waitForTimeout(300)
   ok(await red('.tr-image img') < 4500, 'puis elle se refloute')
+  // copiée avec la note : l'original ne part pas, et revient en la recollant
+  await load(p, para('Avant'), { type: 'image', attrs: { src: png, cls: 'flou-200-200-350-350' } }, para('Fin'))
+  await p.keyboard.press('Control+A'); await p.keyboard.press('Control+C'); await p.waitForTimeout(150)
+  const pic = await p.evaluate(async () => { const [i] = await navigator.clipboard.read(); return (await i.getType('text/html')).text() })
+  ok(pic.includes('Avant') && !pic.includes(png.slice(30, 200)), 'une image floutée copiée part sans son contenu')
+  await p.keyboard.press('Control+End'); await p.keyboard.press('Control+V'); await p.waitForTimeout(300)
+  same(await p.evaluate((u) => { let n = 0; window.trame.editor.state.doc.descendants((x) => { if (x.type.name === 'image' && x.attrs.src === u && /flou-/.test(x.attrs.cls)) n++ }); return n }, png), 2, 'recollée dans Trame, elle revient, floutée')
   }
   if (partie('sortie')) {
   // ---------- ce qui sort : page partagée

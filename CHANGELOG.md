@@ -24,7 +24,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Range tes notes rapides en tableau** : une machine par ligne, dans le désordre. Dans 🧰 Outils réseau, ou Ctrl+P sur le texte choisi.
 - **Croise deux colonnes de nombres**, comme le prix et la luminosité : Trame montre qui est dépassé et où est le meilleur rapport.
 - **Floute tes données confidentielles.** Un mot de passe dans le texte, une colonne de tableau, un coin de capture : l'œil barré, ou Ctrl+Maj+X. Un clic les montre quelques secondes ou les copie sans les afficher. Une colonne « Mot de passe » se floute toute seule.
-- **Ce qui est flouté ne sort pas** : dans un PDF, un lien, une page web ou une demande à l'IA, la donnée est retirée et une barre pleine la remplace.
+- **Floute aussi tes schémas et tes dessins.** Choisis un équipement et cache son nom, ses adresses ou sa remarque, ou trace un rectangle sur ce qui doit disparaître. Le tableau d'adressage sous le schéma suit. Un œil, en haut de l'outil, te montre tout.
+- **Ce qui est flouté ne sort pas** : dans un PDF, un lien, une page web, une image de schéma, un fichier draw.io, un dossier technique ou une demande à l'IA, la donnée est retirée et une barre pleine la remplace.
 - **Trame peut te redemander** ton mot de passe, ton PIN ou ton empreinte avant de montrer une donnée floutée : Coffre et sécurité, « Redemander avant de montrer ».
 - **Tes anciens tableaux ne changent pas** : tu choisis pour chacun, avec ⋯ dans la barre du tableau.
 

@@ -10,7 +10,11 @@ import type { EditorView } from '@tiptap/pm/view'
 import { ctx } from '../editor/context'
 import { allow, isOpen } from './gate'
 import { blurredIn, markAll, spotsOf, type Spot } from './spots'
+import { bareSvg } from '../share/net'
+import { inkBlurred } from './ink'
+import { HIDDEN_IMAGE } from './redact'
 import { BAR, MARK } from './words'
+import { zonesOf } from './zones'
 
 /** `raw` : la copie en cours emporte les vraies données (couper, glisser, donnée choisie seule) */
 export const copying = { raw: false }
@@ -19,6 +23,31 @@ export function rawNow() { copying.raw = true; queueMicrotask(() => { copying.ra
 /** ce que cachent les barres de la dernière copie, gardé en mémoire seulement */
 const held = new Map<string, string>()
 let copies = 0
+/** un dessin flouté part avec sa seule image, où rien n'est à cacher ; une image à zones, avec une image grise. Recollés dans Trame, ils retrouvent leurs données */
+const inks = new Map<string, { src: string; text: string | null }>()
+let pics = 0
+const inkCache = new Map<string, boolean>()
+const isInk = (n: PMNode) => {
+  const s = n.attrs.src
+  if ((n.type.name !== 'drawing' && n.type.name !== 'image') || typeof s !== 'string') return false
+  // une image rangée à part ne part que comme une référence, illisible ailleurs
+  if (n.type.name === 'image' && s.startsWith('data:') && zonesOf(n.attrs.cls).length) return true
+  let b = inkCache.get(s)
+  if (b === undefined) { b = inkBlurred(s); inkCache.set(s, b); if (inkCache.size > 30) inkCache.delete(inkCache.keys().next().value!) }
+  return b
+}
+function bareInks(f: Fragment): Fragment {
+  let any = false
+  const L = f.content.map((n) => {
+    let m = n
+    if (isInk(n)) { const real = n.attrs.src as string, src = inkBlurred(real) ? bareSvg(real) : `${HIDDEN_IMAGE}#${++pics}`, text = (n.attrs.text as string | null) ?? null; inks.set(src, { src: real, text }); m = n.type.create({ ...n.attrs, src, ...(text ? { text: null } : {}) }, null, n.marks) } else if (n.childCount && !n.isTextblock) { const c = bareInks(n.content); if (c !== n.content) m = n.copy(c) }
+    if (m !== n) any = true
+    return m
+  })
+  return any ? Fragment.from(L) : f
+}
+/** la sélection emporte un dessin flouté */
+const holdsInk = (state: EditorState): boolean => { let hit = false; for (const r of state.selection.ranges) state.doc.nodesBetween(r.$from.pos, r.$to.pos, (n) => { if (!hit && isInk(n)) hit = true; return !hit }); return hit }
 const range = (s: EditorState['selection']) => ({ from: Math.min(...s.ranges.map((r) => r.$from.pos)), to: Math.max(...s.ranges.map((r) => r.$to.pos)) })
 const picked = (state: EditorState): Spot[] => {
   const s = state.selection
@@ -32,6 +61,12 @@ export function onlySpot(state: EditorState): Spot | null {
 
 /** le morceau copié, barres à la place des données (ou données marquées, pour `raw`) */
 export function transformCopied(slice: Slice, view: EditorView): Slice {
+  if (copying.raw) return hideText(slice, view)
+  inks.clear()
+  const c = bareInks(slice.content)
+  return hideText(c === slice.content ? slice : new Slice(c, slice.openStart, slice.openEnd), view)
+}
+function hideText(slice: Slice, view: EditorView): Slice {
   const { state } = view, { schema, selection } = state, all = spotsOf(state.doc)
   if (!all.length) return slice
   const cells = new Set<PMNode>(all.filter((x) => x.cell).map((x) => state.doc.nodeAt(x.from)!)), raw = copying.raw
@@ -80,9 +115,10 @@ export function copiedText(slice: Slice, view: EditorView): string {
 
 /** les barres d'une copie faite ici redeviennent les vraies données, toujours floutées */
 export function transformPastedHTML(html: string): string {
-  if (!held.size || !html.includes('data-ref=')) return html
+  if (!(held.size && html.includes('data-ref=')) && !(inks.size && html.includes('data:image/svg'))) return html
   const doc = new DOMParser().parseFromString(html, 'text/html')
   let any = false
+  for (const i of inks.size ? doc.querySelectorAll('img[src^="data:image/svg"]') : []) { const real = inks.get(i.getAttribute('src')!); if (real) { i.setAttribute('src', real.src); if (real.text) i.setAttribute('data-text', real.text); any = true } }
   for (const bar of doc.querySelectorAll('span[data-secret][data-ref]')) {
     const real = held.get(bar.getAttribute('data-ref')!)
     if (real === undefined) continue
@@ -100,7 +136,8 @@ export function transformPastedHTML(html: string): string {
 const LOCKED = 'Vérifié. Tu as deux minutes pour recommencer ton geste.'
 let told = false
 export function onCopy(view: EditorView, e: ClipboardEvent, cut: boolean, copyOne: (s: Spot) => void): boolean {
-  if (!picked(view.state).length) return false
+  const ink = cut && holdsInk(view.state)
+  if (!picked(view.state).length && !ink) return false
   const one = onlySpot(view.state)
   if (cut || one) {
     if (!isOpen()) {
@@ -119,7 +156,8 @@ export function onCopy(view: EditorView, e: ClipboardEvent, cut: boolean, copyOn
 export function onDrag(view: EditorView, e: DragEvent): boolean {
   const { state } = view, at = view.posAtCoords({ left: e.clientX, top: e.clientY })?.pos ?? 0, $p = state.doc.resolve(at)
   const block = $p.depth ? [$p.before(1), $p.after(1)] : [at, at + (state.doc.nodeAt(at)?.nodeSize ?? 0)]
-  if (!picked(state).length && !spotsOf(state.doc).some((x) => x.from < block[1] && x.to > block[0])) return false
+  const inkAt = (() => { let hit = false; state.doc.nodesBetween(block[0], block[1], (n) => { if (isInk(n)) hit = true; return !hit }); return hit })()
+  if (!picked(state).length && !inkAt && !holdsInk(state) && !spotsOf(state.doc).some((x) => x.from < block[1] && x.to > block[0])) return false
   if (isOpen()) { rawNow(); return false }
   e.preventDefault()
   void allow().then((ok) => { if (ok) ctx.toast(LOCKED) })

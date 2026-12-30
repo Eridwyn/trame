@@ -669,7 +669,7 @@ export const TOPICS: Topic[] = [
     id: 'flouter', theme: 'ecrire',
     title: 'Flouter un mot de passe',
     summary: 'Cache une donnée confidentielle à l’écran, et ne la laisse jamais sortir.',
-    words: 'flou flouter masquer cacher secret confidentiel mot de passe code caviarder anonymiser donnée sensible capture image',
+    words: 'flou flouter masquer cacher secret confidentiel mot de passe code caviarder anonymiser donnée sensible capture image schéma dessin adresse ip',
     sections: [
       { title: 'Le geste', kind: 'list', rows: [
         ['Sur ordinateur', 'Sélectionne la donnée, puis clique sur l’œil barré, ou {Ctrl+Maj+X}.'],
@@ -680,8 +680,11 @@ export const TOPICS: Topic[] = [
         ['Du texte', 'Sans rien choisir, le bouton floute le mot où tu es, ou ce que tu vas écrire.'],
         ['Une colonne de tableau', 'Une colonne «Mot de passe» se floute toute seule. Pour une autre : flèche du titre, puis {Flouter la colonne}.'],
         ['Une partie d’image', 'Clique sur l’image, puis {Flouter}, et trace un rectangle.'],
+        ['Un équipement de schéma', 'Ouvre le schéma, clique sur l’équipement : à droite, sous {Flouter}, choisis {Nom}, {Adresses et détails} ou {Remarque}. Le tableau d’adressage suit.'],
+        ['Un coin de dessin', 'Clique sur le dessin, puis {Flouter}, et trace un rectangle. Dans l’outil, c’est la touche {F}, en mode {Dessin}.'],
       ] },
       { title: 'Ce qui sort de Trame', kind: 'list', rows: [
+        ['Schéma et dessin', 'L’image, le SVG, le fichier draw.io et le dossier technique partent sans la donnée. Dans l’outil, {Voir} la montre, à toi seul.'],
         ['PDF, lien, page web, paquet', 'La donnée est retirée, une barre pleine la remplace. Rien n’est récupérable dessous.'],
         ['Assistant IA', 'Il ne la reçoit pas, et ta donnée reste à sa place dans la note.'],
         ['Copier dans une autre appli', 'Une barre à la place. Recollé dans Trame, tout revient.'],
@@ -696,7 +699,7 @@ export const TOPICS: Topic[] = [
       ['Une colonne se floute alors que je n’ai rien demandé', 'C’est son titre. Flèche du titre, puis {Ne plus flouter la colonne}.'],
       ['J’ai déjà envoyé la note', 'Le flou ne change pas ce qui est parti. Révoque l’ancien lien, change le mot de passe, puis fais un nouveau lien.'],
       ['Je la vois en clair sur un autre appareil', 'Il a une version de Trame d’avant la 0.4.0. Mets-le à jour.'],
-      ['Mon schéma ne se floute pas', 'Seuls le texte, les tableaux et les images se floutent. Évite les mots de passe dans un schéma.'],
+      ['Un câble de mon schéma ne se floute pas', 'Un câble sans texte n’a rien à cacher. Les noms de ports restent lisibles : pose une zone dessus pour les retirer.'],
     ],
     see: ['pin', 'commenter', 'colonnes-tableau'],
   },

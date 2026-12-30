@@ -15,7 +15,8 @@ import { newTable, sizePicker } from '../editor/table/size'
 import { alignCells, cellsAlign } from '../editor/table-align'
 import { isOn, onModules, type ModuleId } from '../modules/modules'
 import { openCommandes } from '../modules/ui'
-import { imageHere, toggleSecret } from '../secret/act'
+import { toggleSecret } from '../secret/act'
+import { inkBlurred } from '../secret/ink'
 import { zonesOf } from '../secret/zones'
 import { spotHere } from '../secret/view'
 import { MARK } from '../secret/words'
@@ -365,7 +366,7 @@ function mediaItems(editor: Editor): Item[] {
     '|',
     { label: '▴ Replier', title: 'Replier l’image : une seule ligne dans la note (cliquer dessus pour la réafficher)', run: () => setMedia({ folded: !selectedMedia(editor)?.attrs.folded }), active: () => !!selectedMedia(editor)?.attrs.folded, enabled: () => ['image', 'drawing'].includes(selectedMedia(editor)?.type.name ?? '') },
     { ic: 'comment', label: ' Légende', title: 'Ajouter / modifier la légende', run: async () => { const n = selectedMedia(editor); if (!n) return; const t = await dialog({ title: 'Légende', input: n.attrs.caption || '', ok: 'OK' }); if (t !== null) setMedia({ caption: t.trim() || null }) } },
-    { ic: 'blur', label: ' Flouter', title: 'Flouter une zone de l’image (Ctrl+Maj+X)', run: () => toggleSecret(editor), active: () => zonesOf(selectedMedia(editor)?.attrs.cls).length > 0, enabled: () => !!imageHere(editor) },
+    { ic: 'blur', label: ' Flouter', title: 'Flouter une partie de l’image ou du dessin (Ctrl+Maj+X)', run: () => toggleSecret(editor), active: () => zonesOf(selectedMedia(editor)?.attrs.cls).length > 0 || inkBlurred(selectedMedia(editor)?.attrs.src), enabled: () => ['image', 'drawing'].includes(selectedMedia(editor)?.type.name ?? '') },
     { mod: 'dessin', ic: 'edit', label: ' Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
   ]
 }

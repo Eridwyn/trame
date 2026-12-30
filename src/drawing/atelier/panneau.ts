@@ -9,6 +9,7 @@ import { carriesData, portLabel, vlanNum, type Graph } from '../net/graph'
 import { setTrack, trackable, unwatched, type Unwatched } from '../net/relais'
 import { Sim } from '../net/sim'
 import { DROP, allVlans, groupOf, netParse, netText, vlanClean } from '../net/extra'
+import { PARTS, canBlur, hasBlur, isBlurred, isMask, partsOf, type Part } from '../net/blur'
 import { press } from './moteur'
 import type { Atelier } from './atelier'
 
@@ -81,10 +82,26 @@ export class Panneau {
     this.last = h
     const b = this.before
     this.el.innerHTML = h
+    this.veil()
     this.before = b
     this.el.scrollTop = y
     if (sig) [...this.el.querySelectorAll<HTMLElement>(a!.tagName)].filter((x) => like(x) === sig)[nth]?.focus()
     if (id) { const n = this.el.querySelector<HTMLInputElement>('#' + CSS.escape(id)); n?.focus(); if (at) try { n?.setSelectionRange(at[0], at[1]) } catch { /* pas un texte */ } }
+  }
+  /** ce que ce panneau dit d'une donnée floutée ailleurs devient une barre ; le champ demande à voir avant de se laisser modifier */
+  private veil() {
+    const { E } = this
+    if (E.shown || !hasBlur(this.at.doc)) return
+    const w = document.createTreeWalker(this.el, NodeFilter.SHOW_TEXT)
+    for (let t = w.nextNode(); t; t = w.nextNode()) { const s = t.nodeValue || '', c = E.covered(s); if (c !== s) t.nodeValue = c }
+    for (const f of this.el.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input.in,textarea.in')) {
+      const c = E.covered(f.value)
+      if (c === f.value) continue
+      f.value = c; f.setAttribute('value', c); f.readOnly = true; delete f.dataset.f
+      f.title = 'Flouté : clique pour le voir'
+      f.addEventListener('click', () => void this.at.reveal())
+    }
+    for (const x of this.el.querySelectorAll('[title],[aria-label]')) for (const k of ['title', 'aria-label']) { const s = x.getAttribute(k); if (s) { const c = E.covered(s); if (c !== s) x.setAttribute(k, c) } }
   }
   focusFirst() { const f = this.el.querySelector<HTMLInputElement>('[data-f=name],[data-f=zname],[data-f=text],[data-f=pa]'); f?.focus(); f?.select?.(); f?.scrollIntoView({ block: 'nearest' }) }
   /** au téléphone, le panneau est sous la feuille : on y va */
@@ -104,6 +121,19 @@ export class Panneau {
   }
   private acts(dup = false) { return `<div class="act">${dup ? '<button type="button" data-s="dup">Dupliquer</button>' : ''}<button type="button" class="del" data-s="del">Supprimer</button></div>` }
 
+  /** « Flouter », dans les réglages de ce qui est choisi */
+  private blurs(n: InkEl): string {
+    if (isStamp(n)) { const k = partsOf(n); return `<div class="lab">Flouter</div><div class="chips">${PARTS.map(([p, s]) => `<button type="button" data-blur="${p}" aria-pressed="${k.includes(p)}">${s}</button>`).join('')}</div>` }
+    if (!canBlur(n)) return ''
+    const on = isBlurred(n), bare = (n.t === 'rect' || n.t === 'ell') && !n.lb && !n.ns
+    return `<button type="button" class="opt full" data-blur="1" aria-pressed="${on}">${on ? 'Ne plus flouter' : bare ? 'Flouter ce qu\'il y a dessous' : n.t === 'text' || n.lb || n.lm ? 'Flouter ce texte' : 'Flouter'}</button>`
+  }
+  /** un élément flouté, tant qu'on n'a pas demandé à le voir : rien de ce qu'il contient n'est ici */
+  private closed(n: InkEl): string {
+    const { E, at } = this, e = E.esc, name = isStamp(n) && !partsOf(n).includes('name') ? at.graph().name(n) : '', T: Record<string, string> = { ink: 'Trait', text: 'Texte', rect: 'Cadre', ell: 'Cercle', line: 'Ligne', arrow: 'Flèche', img: 'Image' }
+    const what = isStamp(n) ? E.kname(n.k) : isMask(n) ? 'Zone floutée' : E.isConn(n) && (n.a1 || n.cb) ? 'Liaison' : n.t === 'rect' && n.lb && (n.ns || E.isZone(n)) ? 'Zone' : T[n.t] || 'Élément'
+    return `<h2>${e(what)}</h2>${name && name !== E.kname(n.k) ? `<p>${e(name)}</p>` : ''}<p>${isMask(n) ? 'Ce qui est dessous est retiré de tout ce qui sort de Trame.' : 'Ses données floutées ne se voient pas, et ne sortent pas de Trame.'}</p>${isMask(n) ? '' : `<button type="button" class="t main full" data-seeblur="1">${isStamp(n) ? 'Voir et modifier' : 'Voir'}</button>`}${this.blurs(n)}${this.arrange(n)}${this.acts(!isMask(n))}`
+  }
   private html(): string {
     const { E, at } = this, m = E.mode, sel = E.sel
     this.fixes = []
@@ -112,6 +142,7 @@ export class Panneau {
     if (m === 'v') return at.toolId === 'way' ? this.way() : at.toolId === 'cut' ? this.cut() : this.check()
     if (sel.length > 1) return this.many(sel)
     const n = sel[0]
+    if (n && (isMask(n) || (isBlurred(n) && !E.shown))) return this.closed(n)
     if (n) {
       const L = at.issues.filter((i) => i.at === n.id)
       return (L.length && m === 's' ? `<div class="top">${L.map((i) => this.issue(i)).join('')}</div>` : '') + (isStamp(n) ? this.node(n) : E.isConn(n) && (n.a1 || n.cb) ? this.link(n) : n.t === 'rect' && n.lb && (n.ns || E.isZone(n)) ? this.zone(n) : this.plain(n))
@@ -137,7 +168,7 @@ export class Panneau {
     const Z = at.zoneNames(), z = g.zone(n)
     if (Z.length && !isOutside(n)) h += `<label for="pf-zone">Zone</label><select class="in" id="pf-zone" data-c="zone"><option value="">Aucune</option>${Z.map((q) => `<option value="${e(q.z.id!)}"${q.z === z ? ' selected' : ''}>${e(q.name)}</option>`).join('')}</select>`
     if (!isOutside(n)) h += this.f('role', 'Rôle', p.role || '', { ph: 'AD DS, DNS, DHCP' })
-    h += this.f('note', 'Remarque, pour toi seul', p.note || '')
+    h += this.f('note', 'Remarque, pour toi seul', p.note || '') + this.blurs(n)
     if (n.ns) h += `<label class="ck gap"><input type="checkbox" data-c="pin"${n.pin ? ' checked' : ''}>Garder ici quand je range</label>`
     const more = this.f('os', 'Système, modèle', p.os || '', { ph: 'Windows Server 2022' }) +
       `<label for="pf-nl">Note liée</label><select class="in" id="pf-nl" data-c="nl">${E.noteOpts(String(n.nl || ''))}</select>${n.nl ? '<button type="button" class="lk" data-nl="1">Ouvrir la note liée</button>' : ''}`
@@ -200,7 +231,7 @@ export class Panneau {
     if (l?.trunk) h += this.f('allow', 'VLAN autorisés (vide : tous)', g.allowed(l), { ph: '10,20,30' }) + (l.fa?.trunk || l.fb?.trunk ? this.f('nat', 'VLAN natif', [l.fa, l.fb].map((f) => vlanNum(f?.native)).find(Boolean) || '', { ph: '1' }) : '')
     else if (l && [l.fa, l.fb].some((f, i) => f && isSwitch(i ? l.b : l.a))) { const f = isSwitch(l.a) && l.fa ? l.fa : l.fb!; h += this.f('acc', 'VLAN du port', vlanNum(f.vlan), { ph: '10' }) + ([l.a, l.b].some((n) => n.k === 'ipphone') || f.voice ? this.f('voi', 'VLAN voix', vlanNum(f.voice), { ph: '20' }) : '') }
     if (l) h += ([['a', l.a, l.fa], ['b', l.b, l.fb]] as const).map(([q, n, f]) => (f && (isSwitch(n) || isRouter(n) || f.off) ? `<label class="ck"><input type="checkbox" data-c="off${q}"${f.off ? ' checked' : ''}>Port éteint côté ${e(g.name(n))}</label>` : '')).join('')
-    h += this.f('lm', 'Texte sur le câble', c.lm || '', { ph: '10 Gb/s' })
+    h += this.f('lm', 'Texte sur le câble', c.lm || '', { ph: '10 Gb/s' }) + this.blurs(c)
     const o = l && [l.a, l.b].find((n) => isHost(n) && !g.zone(n)), Z = at.zoneNames()
     if (o && Z.length) h += `<div class="lab">Dans quelle zone mettre ${e(g.name(o))} ?</div><div class="chips">${Z.map((q) => `<button type="button" data-vz="${e(q.z.id!)}">${e(q.name)}</button>`).join('')}</div>`
     if (!c.ns) h += `<div class="lab">Tracé</div><div class="seg">${press('rt', 'straight', c.rt || 'straight', 'Droit') + press('rt', 'elbow', c.rt || 'straight', 'Coudé') + press('rt', 'curve', c.rt || 'straight', 'Courbe')}</div>${(c.wp as unknown[] | undefined)?.length || c.s1 || c.s2 ? '<button type="button" class="lk" data-a="straighten">Remettre le tracé d\'origine</button>' : ''}<div class="lab">Couleur</div>${this.colors(E.INK_COLORS, c.c || '', 'ec')}${this.heads(c)}`
@@ -211,7 +242,7 @@ export class Panneau {
   private zone(z: InkEl) {
     const t = zoneText(z), g = this.at.graph(), k = g.members(z).length
     return `<h2>Zone</h2><p>${z.ns ? `Elle entoure ${k > 1 ? `ses ${k} équipements` : k ? 'son équipement' : 'ses équipements'} et grandit avec ${k === 1 ? 'lui' : 'eux'}.` : 'Un cadre autour de tes équipements.'}</p>${this.f('zname', 'Nom', t.name, { ph: 'VLAN 10 Compta' })}${this.f('znet', 'Réseau', t.net, { ph: '192.168.10.0/24' })}<div class="lab">Couleur</div>${this.colors(ZONE_COLORS, z.c || '', 'ec')}` +
-      (z.ns ? '' : this.shape(z)) + this.arrange(z) + this.acts()
+      this.blurs(z) + (z.ns ? '' : this.shape(z)) + this.arrange(z) + this.acts()
   }
   private shape(q?: InkEl) {
     const S = this.E.S, f = q ? !!q.f : S.fill, d = q ? !!q.dash : S.dash
@@ -226,7 +257,7 @@ export class Panneau {
     if (q.t !== 'img' && q.t !== 'legend') h += '<div class="lab">Couleur</div>' + this.colors(q.hl ? E.HL_COLORS2 : E.INK_COLORS, q.c || '', 'ec') + this.sizes(q.t === 'text' ? 'text' : q.hl ? 'hl' : 'ink', q.t === 'text' ? Math.round((Number(q.fs) / u - 8) / 3) : Math.round((q.w || 0) / u))
     if (q.t === 'rect' || q.t === 'ell') h += this.shape(q)
     if (q.t === 'line' || q.t === 'arrow') h += this.heads(q) + `<label class="ck gap"><input type="checkbox" data-c="dash"${q.dash ? ' checked' : ''}>Trait en pointillés</label>`
-    return h + this.arrange(q) + this.acts(true)
+    return h + this.blurs(q) + this.arrange(q) + this.acts(true)
   }
   private sizes(g: string, v: number) { return `<div class="lab">${g === 'text' ? 'Taille' : 'Épaisseur'}</div><div class="seg">${SIZES[g].map(([k, s]) => press('w', k, v, s)).join('')}</div>` }
   /** réglages de l'outil de dessin en cours */
@@ -235,6 +266,7 @@ export class Panneau {
     const P = this.at.doc.els.some((e) => e.t === 'stamp') ? 'Par-dessus le schéma, sans jamais le déplacer. Ce que tu traces près d\'un équipement le suit quand il bouge.' : 'À main levée ou avec des formes, au stylet, à la souris ou au doigt.'
     if (t === 'select') { this.idle = innerWidth <= 900; return `<h2>Dessin</h2><p>${P}</p><p>Clique sur un trait, une forme ou un texte pour le régler.</p><button type="button" class="opt full" data-page="stylet">Réglages du stylet</button>` }
     if (t === 'eraser') return `<h2>Gomme</h2><p>Elle n'efface que ton dessin, jamais les équipements ni les câbles.</p>${this.sizes('eraser', S.size.eraser)}<div class="lab">Effacer</div><div class="seg">${press('er', 'stroke', S.eraseMode, 'Le trait entier') + press('er', 'part', S.eraseMode, 'Le passage')}</div>`
+    if (t === 'mask') return '<h2>Flouter une zone</h2><p>Glisse sur ce qu\'il faut cacher. Dans la note, dans un PDF, un lien ou une image, il ne reste qu\'un aplat : ce qui est dessous n\'y est plus.</p><p>Pour un texte ou un équipement, choisis-le plutôt, puis « Flouter ».</p>'
     const g = t === 'hl' ? 'hl' : t === 'text' ? 'text' : 'ink', T: Record<string, string> = { pen: 'Stylo', hl: 'Surligneur', text: 'Texte', arrow: 'Flèche', line: 'Ligne', rect: 'Cadre', ell: 'Cercle', dia: 'Losange', rrect: 'Cadre' }
     return `<h2>${T[t] || 'Dessin'}</h2><p>${P}</p><div class="lab">Couleur</div>${this.colors(t === 'hl' ? E.HL_COLORS2 : E.INK_COLORS, t === 'hl' ? S.hlColor : S.color, 'pc')}${this.sizes(g, S.size[t === 'pen' ? 'pen' : t === 'hl' ? 'hl' : t === 'text' ? 'text' : 'shape'])}` +
       (['rect', 'ell', 'dia', 'rrect'].includes(t) ? this.shape() : '') + (t === 'arrow' ? this.heads() : '') + (['arrow', 'line'].includes(t) ? `<label class="ck gap"><input type="checkbox" data-c="dash"${S.dash ? ' checked' : ''}>Trait en pointillés</label>` : '') +
@@ -247,6 +279,7 @@ export class Panneau {
     if (N.length > 1) h += '<div class="lab">Aligner</div><div class="grid2"><button type="button" class="opt" data-ln="h">En ligne</button><button type="button" class="opt" data-ln="v">En colonne</button></div>'
     else if (sel.length > 1) h += `<div class="lab">Aligner</div><div class="grid2">${[['L', 'À gauche'], ['R', 'À droite'], ['T', 'En haut'], ['B', 'En bas'], ['CX', 'Centrer'], ['CY', 'Au milieu']].map(([k, s]) => `<button type="button" class="opt" data-al="${k}">${s}</button>`).join('')}</div>`
     if (H.length && Z.length) h += `<label for="pf-gz">Mettre ${H.length > 1 ? `les ${H.length} machines` : 'la machine'} dans</label><select class="in" id="pf-gz" data-c="gzone"><option value="">Choisir une zone</option>${Z.map((q) => `<option value="${e(q.z.id!)}">${e(q.name)}</option>`).join('')}</select>`
+    if (sel.some(canBlur)) h += `<button type="button" class="opt full" data-blur="1">${sel.filter(canBlur).every(isBlurred) ? 'Ne plus flouter' : 'Flouter la sélection'}</button>`
     return h + this.arrange() + this.acts(true)
   }
 
@@ -433,7 +466,10 @@ export class Panneau {
     if (d.nl && n) { E.openLinked(n); return }
     if (d.relais) { const x = this.whyNot(1)[+d.relais]; if (x?.fix) at.change(x.fix.run, { tidy: false }); return }
     if (d.ports && n) { at.change(() => namePorts(at.doc, E.kname, n)); return }
-    if (d.cfg && n) { this.flush(); E.showConfig(n); return }
+    if (d.blur) { this.flush(); void at.blur(d.blur === '1' ? undefined : d.blur as Part); return }
+    if (d.seeblur) { void at.reveal(); return }
+    // une configuration cite les adresses des voisins : elle demande à voir, elle aussi
+    if (d.cfg && n) { this.flush(); void at.reveal().then((ok) => { if (ok && at.doc?.els.includes(n)) E.showConfig(n) }); return }
     if (d.cb && n) { this.cable(n, d.cb); return }
     if (d.vz && n) { const l = at.graph().links.find((x) => x.c === n), h = l && [l.a, l.b].find((x) => isHost(x)); if (h) at.putInZone([h], d.vz); return }
     if (d.ec) { this.paint(d.ec); return }

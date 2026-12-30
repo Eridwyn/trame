@@ -70,7 +70,7 @@ const noPort = (n: JSONContent) => mapText(n, (s) => (/^\s*\d+\s*(,|$)/.exec(s) 
 const tight = (s: string) => fold(s).replace(/ /g, '')
 
 /** les données d'un dessin, sans ouvrir l'outil ; `lh` : ses calques masqués, gardés à la demande */
-function dataOf(src: string, lh = false): InkDoc | null {
+export function dataOf(src: string, lh = false): InkDoc | null {
   const m = /<metadata\b[^>]*id=['"]inkdata['"][^>]*>([\s\S]*?)<\/metadata>/.exec(bodyOf(src) || '')
   if (!m) return null
   try {

@@ -1,7 +1,7 @@
 /** Dossier technique : le schéma, l'adressage, le câblage et les configurations, prêts à enregistrer en PDF. */
 import { isConn, isHost, isRouter, isStamp, isSwitch, shownIn, type InkDoc } from '../net/types'
 import { Graph, portLabel } from '../net/graph'
-import { issuesOf } from '../net/issues'
+import { issuesOf, type Issue } from '../net/issues'
 import { CABLE_LOOK, layout, pieces, svgOf, zoneText } from '../net/look'
 import { gatewayOf } from '../net/fix'
 import { VR_NAME, allVlans, netText, routesOf, vlanText, vlanList } from '../net/extra'
@@ -47,10 +47,17 @@ export class Dossier {
   }
   close() { const w = this.w; this.w = null; w?.remove(); return !!w }
 
+  /** le dossier est fait pour sortir : ce qui est flouté n'y est jamais, même montré à l'écran */
   private html(): string {
+    const { at } = this, { E } = at, { D, all } = visible(at.doc)
+    // relu sur le vrai schéma (une barre n'est pas une adresse fausse), puis ses phrases sont couvertes
+    const issues = (all ? at.issues : issuesOf(D, E.kname)).map((x) => ({ ...x, msg: E.covered(x.msg, true), why: E.covered(x.why, true) }))
+    return E.leaving(() => this.pages(issues))
+  }
+  private pages(issues: Issue[]): string {
     const { at } = this, { E } = at, esc = E.esc, sheet = this.on.has('sch') ? E.exportSVG().svg : '', v = (s: string) => this.w!.querySelector<HTMLInputElement>(s)!.value.trim(), P: string[] = []
     // après l'image : elle refait les éléments du dessin. Un calque masqué n'est cité nulle part, comme dans l'image.
-    const { D, all } = visible(at.doc), g = new Graph(D, E.kname), issues = all ? at.issues : issuesOf(D, E.kname)
+    const { D } = visible(at.doc), g = new Graph(D, E.kname)
     // une adresse ne se coupe jamais en deux
     const whole = (s: string) => s.replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?\b,?|\b(?:[\da-f]{2}[:-]){5}[\da-f]{2}\b/gi, '<span class="k">$&</span>')
     const cells = (r: string[]) => `<tr>${r.map((x) => `<td>${whole(esc(x))}</td>`).join('')}</tr>`

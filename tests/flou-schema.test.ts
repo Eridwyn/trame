@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import { fromText } from '../src/drawing/net/saisie'
+import { tidy, applyPlaces } from '../src/drawing/net/tidy'
+import { blurEl, canBlur, coverer, hasBlur, isMask, masked, soak } from '../src/drawing/net/blur'
+import { planRows, planSecrets } from '../src/drawing/net/plan'
+import type { InkDoc, InkEl } from '../src/drawing/net/types'
+import { inkBlurred } from '../src/secret/ink'
+import { equipmentOfSvg } from '../src/graph/data'
+import { BAR } from '../src/secret/words'
+
+const kind = (k?: string) => k || '?'
+const make = () => {
+  const d: InkDoc = { els: [], u: 1 }
+  const r = fromText(d, kind, 'vlan 10 Compta 192.168.10.0/24\nR1 Gi0/1 192.168.10.254/24 > SW1 Gi0/1\nPC-01 192.168.10.11/24 > SW1 Fa0/1 vlan 10\nPC-02 192.168.10.112/24 > SW1 Fa0/2 vlan 10')
+  applyPlaces(d, kind, tidy(d, kind, undefined, r.fresh))
+  return d
+}
+const node = (d: InkDoc, n: string): InkEl => d.els.find((e) => e.t === 'stamp' && e.p?.name === n)!
+const json = (d: unknown) => JSON.stringify(d, (k, v) => (k[0] === '_' ? undefined : v))
+
+describe('flou des schémas', () => {
+  it('rien de flouté : le dessin lui-même, sans copie', () => { const d = make(); expect(hasBlur(d)).toBe(false); expect(masked(d)).toBe(d) })
+  it('cache les adresses et la remarque partout, garde le nom, ne touche pas l’original', () => {
+    const d = make(), n = node(d, 'PC-01'), gw = node(d, 'PC-02')
+    n.p!.note = 'privée'; gw.p!.note = 'voir 192.168.10.11 et 192.168.10.112'
+    blurEl(n)
+    const before = json(d), out = json(masked(d))
+    expect(out).not.toMatch(/192\.168\.10\.11(?!\d)|privée/)
+    expect(out).toContain('PC-01'); expect(out).toContain('192.168.10.112'); expect(out).not.toContain('"fl"')
+    expect(json(d)).toBe(before)
+  })
+  it('le nom caché l’est aussi dans les textes qui le citent', () => {
+    const d = make(); blurEl(node(d, 'PC-01'), ['name'])
+    d.els.push({ t: 'text', id: 't', x: 0, y: -900, s: 'PC-01 à changer, pas PC-012', fs: 14, c: '#000' } as unknown as InkEl)
+    const s = masked(d).els.find((e) => e.id === 't')!.s
+    expect(s).toBe(`${BAR} à changer, pas PC-012`)
+  })
+  it('une zone emporte ce qu’elle couvre, même quand l’équipement bouge ensuite', () => {
+    const d = make(), n = node(d, 'PC-02'), x = Number(n.x), y = Number(n.y)
+    const m = { t: 'rect', id: 'm', fl: 2, f: 1, x1: x - 5, y1: y - 5, x2: x + 200, y2: y + 200, c: '#000', w: 1 } as InkEl
+    d.els.push(m); expect(isMask(m)).toBe(true)
+    soak(d, m); n.x = x + 5000
+    expect(json(masked(d))).not.toMatch(/PC-02|10\.112/)
+  })
+  it('une image qu’on ne sait pas nettoyer devient un aplat', () => {
+    const d: InkDoc = { els: [{ t: 'img', id: 'i', x: 0, y: 0, iw: 100, ih: 100, ai: 'a' } as InkEl, { t: 'rect', id: 'm', fl: 2, x1: 10, y1: 10, x2: 50, y2: 50, c: '#000', w: 1 } as InkEl], u: 1, as: { a: 'data:image/png;base64,AAAA' } }
+    expect(masked(d, [], { image: () => null }).els[0].t).toBe('rect')
+    expect(masked(d, []).els.some((e) => e.t === 'img' && e.ai === 'a' && !e._r)).toBe(false)
+  })
+  it('un câble sans texte n’a rien à flouter', () => {
+    expect(canBlur({ t: 'line', ns: 1, a1: 'x', a2: 'y' } as InkEl)).toBe(false)
+    expect(coverer([])('a')).toBe('a')
+  })
+  it('le tableau d’adressage est flouté aux mêmes endroits', () => {
+    const d = make(); blurEl(node(d, 'PC-01'))
+    const real = planRows(d, kind), hid = planSecrets(real, planRows(masked(d), kind)), of = (n: string) => real.flatMap((r, i) => (r.eq === n ? [...hid[i]] : []))
+    expect(of('PC-01')).toContain('ip'); expect(of('PC-01')).not.toContain('eq'); expect(of('PC-02')).toEqual([]); expect(of('SW1')).toEqual([])
+  })
+  it('un nom flouté n’est pas dans le graphe', () => {
+    const svg = (fl?: unknown) => `<svg><metadata id="inkdata">${JSON.stringify({ els: [{ t: 'stamp', p: { name: 'PC-01' }, fl }] })}</metadata></svg>`
+    expect([equipmentOfSvg(svg()), equipmentOfSvg(svg(['data'])), equipmentOfSvg(svg(['name']))]).toEqual([['PC-01'], ['PC-01'], []])
+  })
+  it('reconnaît un dessin flouté, pas un texte qui en parle', () => {
+    const url = (s: string) => 'data:image/svg+xml,' + encodeURIComponent(s), raw = (j: unknown) => url(`<svg><metadata>${JSON.stringify(j)}</metadata></svg>`)
+    expect(inkBlurred(raw({ els: [{ fl: 1 }] }))).toBe(true)
+    expect(inkBlurred('data:image/svg+xml;base64,' + btoa(JSON.stringify({ els: [{ fl: 1 }] })))).toBe(true)
+    expect(inkBlurred(raw({ els: [{ s: '"fl": 1' }] }))).toBe(false)
+    expect(inkBlurred(raw({ els: [{ s: 'x' }] }))).toBe(false)
+    expect(inkBlurred('asset:abc')).toBe(false)
+  })
+})

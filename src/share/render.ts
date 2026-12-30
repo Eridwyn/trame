@@ -12,6 +12,7 @@ import { netFor } from '../editor/table/view'
 import { visibleDoc } from '../editor/table/visible'
 import { maskDoc } from '../secret/mask'
 import { BAR } from '../secret/words'
+import { inkBlurred } from '../secret/ink'
 import { HIDDEN_IMAGE, zoned } from '../secret/redact'
 import { colorize, loadCodeColors } from '../editor/code'
 import * as media from '../store/media'
@@ -71,7 +72,7 @@ function colorCode(box: HTMLElement) {
 }
 
 function hideZoned(n: JSONContent): JSONContent {
-  if (zoned(n)) return { ...n, attrs: { ...n.attrs, src: HIDDEN_IMAGE, text: null } }
+  if (zoned(n) || ((n.type === 'drawing' || n.type === 'image') && inkBlurred(n.attrs?.src))) return { ...n, attrs: { ...n.attrs, src: HIDDEN_IMAGE, text: null } }
   return n.content ? { ...n, content: n.content.map(hideZoned) } : n
 }
 /** HTML du contenu d'une note, liens [[ ]] réécrits vers les ancres de la page. */

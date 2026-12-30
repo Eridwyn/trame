@@ -8,6 +8,8 @@ import type { Node as PMNode, NodeType, ResolvedPos } from '@tiptap/pm/model'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { storedForm } from '../store/externalize'
+import { blurPlan } from '../secret/plan'
+import { zonesOf, type Zone } from '../secret/zones'
 import { ctx } from './context'
 import { insertPlanAfter, planAt } from './plan'
 
@@ -83,7 +85,7 @@ function around(doc: PMNode, pos: number): [string, string] {
   return [a, b]
 }
 
-export type Placer = ((src: string, plan: string | null) => Promise<void>) & { twin?: Twin }
+export type Placer = ((src: string, plan: string | null) => Promise<void>) & { twin?: Twin; /** zones floutées de l'image de départ */ zones?: Zone[] }
 
 /** Retient le dessin (ou la photo) qu'on ouvre ; la fonction rendue met le résultat à sa place. */
 export function drawingPlacer(editor: Editor, livePos: () => number | undefined, opened: PMNode): Placer {
@@ -141,7 +143,9 @@ export function drawingPlacer(editor: Editor, livePos: () => number | undefined,
     // ouvert par « Modifier », ou note rechargée entre-temps : le curseur est peut-être ailleurs, on revient à ce dessin
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)))
     if (plan) insertPlanAfter(editor, at, plan)
+    else if (blurPlan(editor, at, src)) ctx.toast('Le tableau d’adressage, dessous, est flouté aux mêmes endroits.')
   }
   place.twin = twin
+  if (opened.type.name === 'image') place.zones = zonesOf(opened.attrs.cls)
   return place
 }
