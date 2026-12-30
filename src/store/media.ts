@@ -4,6 +4,7 @@
  */
 import * as assets from './assets'
 import { inlineSvg, svgHasRefs } from './externalize'
+import { bareSvg, inkBlurred } from '../secret/ink'
 
 const loader = (id: string) => assets.load(assets.ASSET_PREFIX + id)
 
@@ -13,6 +14,8 @@ const MAX_DRAWINGS = 60
 /** URL affichable pour une image, une vidéo ou un dessin. */
 export async function displayUrl(src: string): Promise<string> {
   if (assets.isAssetRef(src)) return assets.displayUrl(src)
+  // « Enregistrer l'image » du navigateur prend ce qui est affiché : un dessin flouté s'affiche sans ses données
+  if (inkBlurred(src)) src = bareSvg(src)
   if (!svgHasRefs(src)) return src
   const hit = drawingUrls.get(src)
   if (hit) return hit

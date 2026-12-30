@@ -69,3 +69,18 @@ describe('flou des schémas', () => {
     expect(inkBlurred('asset:abc')).toBe(false)
   })
 })
+
+describe('un équipement sous une zone floutée', () => {
+  it('son adresse n’est plus écrite ailleurs non plus', () => {
+    const doc = { els: [
+      { t: 'stamp', id: 'a', k: 'pc', x: 0, y: 0, s: 72, p: { name: 'PC-CACHE' }, ifs: [{ id: 'f1', ip: '10.0.0.7', mask: '/24' }] },
+      { t: 'stamp', id: 'b', k: 'switch', x: 500, y: 0, s: 72, p: { name: 'SW1' }, ifs: [{ id: 'f2', name: 'Gi0/1' }] },
+      { t: 'line', id: 'c', a1: 'a', a2: 'b', i1: 'f1', i2: 'f2', l1: '10.0.0.7', l2: 'Gi0/1', x1: 400, y1: 300, x2: 500, y2: 300 },
+      { t: 'text', id: 't', x: 500, y: 400, fs: 16, s: 'Appelle PC-CACHE' },
+      { t: 'rect', id: 'm', fl: 2, f: 1, x1: -10, y1: -10, x2: 120, y2: 120 },
+    ] } as unknown as InkDoc
+    const out = JSON.stringify(masked(doc).els, (k, v) => (k[0] === '_' ? undefined : v))
+    expect(out).not.toMatch(/10\.0\.0\.7|PC-CACHE/)
+    expect(out).toContain('SW1')
+  })
+})

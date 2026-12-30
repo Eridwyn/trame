@@ -64,9 +64,11 @@ export function coverer(values: Iterable<string>): (s: string) => string {
   const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${L.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?![\\p{L}\\p{N}])`, 'giu')
   return (s) => s.replace(re, BAR)
 }
+/** ce qu'on tait de cet équipement : tout, s'il est sous un rectangle (`_und`, posé par `masked`) */
+const known = (e: InkEl): Part[] => (e._und ? PARTS.map((p) => p[0]) : partsOf(e))
 /** le nom, les adresses de cet équipement : cités ailleurs dans le schéma, ils doivent s'y cacher aussi */
-function owned(e: InkEl): string[] {
-  const k = partsOf(e), out: string[] = []
+function owned(e: InkEl, k = known(e)): string[] {
+  const out: string[] = []
   if (k.includes('name') && String(e.p?.name || '').trim().length > 2) out.push(e.p!.name!)
   if (k.includes('data')) { for (const f of e.ifs || []) out.push(f.ip || '', f.vip || '', f.mac || ''); out.push(e.p?.ip || '', e.p?.mac || '') }
   return out
@@ -75,9 +77,9 @@ function owned(e: InkEl): string[] {
 export function secretsOf(doc: InkDoc): string[] {
   const out: string[] = [], long = (s: unknown) => String(s || '').split('\n').map((x) => x.trim()).filter((x) => x.length > 3)
   for (const e of doc.els) {
-    if (!isBlurred(e) || isMask(e)) continue
+    if ((!isBlurred(e) && !e._und) || isMask(e)) continue
     if (isStamp(e)) {
-      const k = partsOf(e)
+      const k = known(e)
       out.push(...owned(e))
       if (k.includes('note')) out.push(...long(e.p?.note))
       if (k.includes('data')) { out.push(...(e.ifs || []).flatMap((f) => long(f.desc)), ...(e.ssid || []).flatMap((s) => long(s.name))) }
@@ -115,20 +117,22 @@ function barStamp(e: InkEl, k: Part[], pdef: string[]) {
 /** Le dessin sans ce qui est flouté. L'original n'est jamais modifié ; ce qui n'est pas touché est partagé avec lui.
  *  Un élément refait garde dans `_r` celui qu'il remplace, et l'original caché par un rectangle reçoit `_cov`. */
 export function masked<T extends InkDoc>(doc: T, pdef: string[] = ['name', 'ip'], eye: Eye = {}): T {
-  for (const e of doc.els) delete e._cov
+  for (const e of doc.els) { delete e._cov; delete e._und }
   if (!hasBlur(doc)) return doc
   const box = (e: InkEl) => eye.box?.(e) ?? roughBox(e), first = doc.els.findIndex((e) => e.ns), u = doc.u || 1
   const masks = doc.els.flatMap((e, i) => (isMask(e) ? [{ i, r: roughBox(e) }] : []))
   const as: Record<string, string> = { ...((doc.as as Record<string, string>) || {}) }
+  // les éléments du réseau sont dessinés tous ensemble, à la place du premier
+  const above = (e: InkEl, i: number) => masks.filter((m) => m.i > (e.ns ? first : i)).map((m) => m.r)
+  if (masks.length) doc.els.forEach((e, i) => { if (isStamp(e) && above(e, i).some((m) => meet(m, box(e)))) e._und = 1 })
   const cover = coverer(doc.els.flatMap((e) => (isStamp(e) ? owned(e) : [])))
-  const copy = (e: InkEl): InkEl => { const c: InkEl = { ...e, _r: e }; for (const k of ['fl', '_p', '_h', '_b', '_cov', '_jps', '_jp']) delete c[k]; return c }
+  const copy = (e: InkEl): InkEl => { const c: InkEl = { ...e, _r: e }; for (const k of ['fl', '_p', '_h', '_b', '_cov', '_und', '_jps', '_jp']) delete c[k]; return c }
   const solid = (e: InkEl): InkEl => { const b = box(e); return { t: 'rect', id: e.id, x1: b.x, y1: b.y, x2: b.X, y2: b.Y, w: u, c: MASK_FILL, fc: MASK_FILL, f: 1, dash: 0, _r: e, ...(e.ly ? { ly: e.ly } : {}) } }
   const holes = (r: Rect, over: Rect[]) => over.filter((m) => meet(m, r)).map((m) => ({ x: Math.max(0, (m.x - r.x) / (r.X - r.x)), y: Math.max(0, (m.y - r.y) / (r.Y - r.y)), X: Math.min(1, (m.X - r.x) / (r.X - r.x)), Y: Math.min(1, (m.Y - r.y) / (r.Y - r.y)) }))
   let fresh = 0
   const hide = (e: InkEl, i: number): InkEl[] => {
     if (isMask(e)) { const c = copy(e); delete c.ai; delete c.sh; return [Object.assign(c, { t: 'rect', f: 1, fc: MASK_FILL, c: MASK_FILL, dash: 0 })] }
-    // les éléments du réseau sont dessinés tous ensemble, à la place du premier
-    const at = e.ns ? first : i, over = masks.filter((m) => m.i > at).map((m) => m.r), b = over.length ? box(e) : null, hit = b ? over.filter((m) => meet(m, b)) : []
+    const over = above(e, i), b = over.length ? box(e) : null, hit = b ? over.filter((m) => meet(m, b)) : []
     if (hit.length && !isStamp(e) && !e.ns) e._cov = 1
     let c = e
     const own = () => (c === e ? (c = copy(e)) : c)

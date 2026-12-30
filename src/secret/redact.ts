@@ -92,7 +92,7 @@ export async function solidInk(src: string): Promise<string> {
 export async function solidImages(doc: JSONContent): Promise<JSONContent> {
   if (zoned(doc)) return { ...doc, attrs: { ...doc.attrs, text: null, cls: withZones(doc.attrs!.cls, []), src: await solidUrl(doc.attrs!.src as string, doc.attrs!.cls) } }
   // un dessin, ou un dessin déposé comme une image ; ce qu'un ancien Trame aurait réenregistré en clair est refait aussi
-  if ((doc.type === 'drawing' || doc.type === 'image') && typeof doc.attrs?.src === 'string') { const src = await solidInk(doc.attrs.src); return src ? { ...doc, attrs: { ...doc.attrs, src } } : doc }
+  if ((doc.type === 'drawing' || doc.type === 'image') && typeof doc.attrs?.src === 'string') { const src = await solidInk(doc.attrs.src); return src ? { ...doc, attrs: { ...doc.attrs, src, ...(doc.type === 'image' ? { text: null } : {}) } } : doc }
   if (!doc.content) return doc
   const content = await Promise.all(doc.content.map(solidImages))
   return content.some((c, i) => c !== doc.content![i]) ? { ...doc, content } : doc

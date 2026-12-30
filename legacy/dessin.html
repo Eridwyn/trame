@@ -2129,7 +2129,8 @@ function aiSpecOf(src){
 /* l'IA n'a vu que des barres à la place des données floutées : la vraie valeur revient, jamais la barre */
 function unbar(spec,real){
   const key=o=>String(o.id||o.nom||o.name||''),lk=l=>[l.de??l.from??l.source,l.vers??l.to??l.target].join('>'),bar=v=>typeof v==='string'&&v.includes('█');
-  const fix=(o,r)=>{if(!o||typeof o!=='object')return;for(const k in o){const v=o[k];if(bar(v)){if(r&&typeof r[k]==='string')o[k]=r[k];else delete o[k]}
+  const fix=(o,r)=>{if(!o||typeof o!=='object')return;if(bar(o.ip)&&!o.masque&&r&&r.masque)o.masque=r.masque; // une adresse floutée part sans son masque
+    for(const k in o){const v=o[k];if(bar(v)){if(r&&typeof r[k]==='string')o[k]=r[k];else delete o[k]}
     else if(Array.isArray(v))v.forEach((x,i)=>{const L=r&&Array.isArray(r[k])?r[k]:[];fix(x,L.find(q=>q&&x&&q.nom&&q.nom===x.nom)||L[i])})}};
   const R=real||{},by=(L,f)=>new Map((L||[]).map(x=>[f(x),x]));
   for(const [a,b,f] of [['equipements','nodes',key],['zones','zones',key],['liens','links',lk]]){const m=by(R[a],f);for(const x of spec[a]||spec[b]||[])if(x)fix(x,m.get(f(x)))}

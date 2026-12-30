@@ -102,6 +102,8 @@ try {
   await done(f)
   src = await drawing()
   same([seen(image(src)), ['REMARQUE-PRIVEE', 'PC-02', 'TEXTE-SECRET'].every((s) => text(src).includes(s))], ['', true], 'enregistré : l’image est propre, la note garde tout')
+  const onScreen = await p.evaluate(async () => (await (await fetch(document.querySelector('.tr-drawing img').src)).text()))
+  same([seen(onScreen), onScreen.includes('SRV-01')], ['', true], '« Enregistrer l’image » du navigateur : rien, données cachées comprises')
   const under = await p.evaluate(() => [...document.querySelectorAll('.ProseMirror table .secret')].map((x) => x.textContent))
   same(await p.evaluate(() => [...document.querySelectorAll('.ProseMirror table .secret')].filter((x) => /Compta|Serveurs/.test(x.textContent)).length), 0, 'sans flouter la zone, dont le nom reste lisible')
   ok(under.includes('PC-02') && under.includes('192.168.10.12') && !under.includes('PC-01'), 'le tableau déjà posé dessous suit')
@@ -136,6 +138,14 @@ try {
   same(await f.evaluate(() => InkEngine.shown), true, 'bon PIN : tout se montre')
   await done(f)
   same(seen(image(await drawing())), '', 'terminé pendant qu’on regardait : l’image enregistrée reste propre')
+
+  // ---------- l'IA refait le schéma : elle n'a vu que des barres, et rien n'est perdu
+  const back = await p.evaluate((s) => {
+    const w = document.querySelector('iframe.ink-frame').contentWindow
+    return w.InkBlur(s).then((o) => { const spec = w.InkAI.specOf(o), seen = JSON.stringify(spec), out = w.InkAI.build(spec, s); return { seen, out, was: w.InkAI.specOf(s).equipements, now: w.InkAI.specOf(out).equipements } })
+  }, net)
+  same([seen(back.seen), seen(image(back.out))], ['', ''], 'l’IA ne voit que des barres, et l’image refaite reste floutée')
+  same(back.now, back.was, 'chaque équipement garde ses vraies données, masque compris')
 
   // ---------- une image dont une zone est floutée, puis annotée
   const png = await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 200; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 400, 200); g.fillStyle = '#f00'; g.fillRect(100, 50, 100, 50); return c.toDataURL() })

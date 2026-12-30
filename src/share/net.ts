@@ -11,26 +11,14 @@ import { planRows, type PlanRow } from '../drawing/net/plan'
 import { Graph } from '../drawing/net/graph'
 import { shownIn, type InkDoc } from '../drawing/net/types'
 import { inlineUrl, isAssetRef, load } from '../store/assets'
+import { bareSvg, bodyOf, isSvg } from '../secret/ink'
 import { solidNotes } from '../secret/redact'
 import { figureOf, type Figure } from '../drawing/bridge'
 
 export type NetNodes = Figure['nodes']
 
-const isSvg = (s: unknown): s is string => typeof s === 'string' && /^data:image\/svg\+xml/i.test(s)
-function bodyOf(src: string): string | null {
-  const i = src.indexOf(','), b = src.slice(i + 1)
-  try { return /;base64/i.test(src.slice(0, i)) ? new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))) : decodeURIComponent(b) } catch { return null }
-}
-const urlOf = (s: string) => 'data:image/svg+xml;charset=utf-8,' + s.replace(/[\r\n\t]+/g, ' ').replace(/[%#"<>&]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()).replace(/[^\x20-\x7E]+/g, encodeURIComponent)
 /** le dessin est un schéma réseau (au moins un équipement) */
 export const isNetSrc = (src: unknown) => isSvg(src) && /inkdata/.test(src) && /(%22|")t\1(?::|%3A)\1stamp\1/i.test(/;base64/i.test(src.slice(0, 60)) ? bodyOf(src) ?? '' : src)
-/** l'image sans ses données modifiables */
-export function bareSvg(src: string): string {
-  if (!isSvg(src) || (!/;base64/i.test(src.slice(0, 60)) && !src.includes('inkdata'))) return src
-  const s = bodyOf(src)
-  return s && s.includes('inkdata') ? urlOf(s.replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/g, '')) : src
-}
-
 /** la même chose pour une image rangée à part : '' si elle part telle quelle (une référence ne change jamais de contenu) */
 const bared = new Map<string, string>()
 async function bareAsset(ref: string): Promise<string> {
