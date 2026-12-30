@@ -20,7 +20,11 @@ async function wipe() {
   db.setKey(null)
   await new Promise<void>((r) => { const q = indexedDB.deleteDatabase(db.DB_NAME); q.onsuccess = q.onerror = () => r() })
 }
+/** Les magasins ouverts par un essai : leur enregistrement différé (250 ms) ne doit pas tomber dans la base de l'essai suivant. */
+const stores: NoteStore[] = []
+const newStore = () => { const s = new NoteStore(); stores.push(s); return s }
 beforeEach(async () => { await wipe(); localStorage.clear() })
+afterEach(async () => { for (const s of stores.splice(0)) { s.readOnly = false; await s.flush() } })
 afterEach(() => { vi.restoreAllMocks() })
 
 /** Chiffrement factice : « E: » + texte ; tout le reste est illisible (autre coffre). */
@@ -31,7 +35,7 @@ const fakeCrypt = (tag = 'A'): TextCrypt => ({
 
 describe('voie de sauvetage pendant la frappe (C2, M2)', () => {
   it('horloge en avance ailleurs : la note écrite ici est quand même plus récente', async () => {
-    const s = new NoteStore(); await s.load()
+    const s = newStore(); await s.load()
     const n = s.create('Général', 'T', para('départ')); await s.flush()
     // un autre appareil, horloge 10 min en avance, a écrit la note (synchro) sans que la mémoire le sache
     const there: Note = { ...s.get(n.id)!, doc: para('écrit sur B'), updated: Date.now() + 10 * 60_000 }
@@ -44,7 +48,7 @@ describe('voie de sauvetage pendant la frappe (C2, M2)', () => {
   })
 
   it('corbeille, dossier, épingle changés ailleurs (et pas ici) sont gardés', async () => {
-    const s = new NoteStore(); await s.load()
+    const s = newStore(); await s.load()
     const n = s.create('Général', 'T', para('départ')); await s.flush()
     const t = Date.now()
     await db.put('notes', { ...s.get(n.id)!, folder: 'Ailleurs', trashed: t, pinned: true, updated: s.get(n.id)!.updated + 5 } satisfies Note)
@@ -56,7 +60,7 @@ describe('voie de sauvetage pendant la frappe (C2, M2)', () => {
   })
 
   it('un changement fait ici l’emporte sur celui d’ailleurs', async () => {
-    const s = new NoteStore(); await s.load()
+    const s = newStore(); await s.load()
     const n = s.create('Général', 'T', para('départ')); await s.flush()
     await db.put('notes', { ...s.get(n.id)!, folder: 'Ailleurs', updated: s.get(n.id)!.updated + 5 } satisfies Note)
     s.update(n.id, { folder: 'Ici' }); await s.flush()
@@ -66,7 +70,7 @@ describe('voie de sauvetage pendant la frappe (C2, M2)', () => {
 
 describe('rechargement après synchro pendant la frappe (I1)', () => {
   it('la note en cours de frappe n’est pas remplacée ; la version d’ailleurs va dans l’historique', async () => {
-    const s = new NoteStore(); await s.load()
+    const s = newStore(); await s.load()
     const n = s.create('Général', 'T', para('départ')); await s.flush()
     // la synchro apporte la version de B pendant que A tape (frappe pas encore copiée dans la mémoire)
     await db.put('notes', { ...s.get(n.id)!, doc: para('écrit sur B'), updated: Date.now() + 1000 } satisfies Note)
@@ -86,7 +90,7 @@ describe('rechargement après synchro pendant la frappe (I1)', () => {
 describe('journal de secours (code.md I1, I2, test 4)', () => {
   it('un journal chiffré d’un autre coffre survit à un enregistrement réussi, mis de côté et signalé', async () => {
     localStorage.setItem('trame-journal-enc', 'B:{"x":"modif de l’autre coffre"}')
-    const s = new NoteStore(); s.crypt = fakeCrypt('A')
+    const s = newStore(); s.crypt = fakeCrypt('A')
     const seen = vi.fn(); s.onOrphan = seen
     await s.load()
     const n = s.create('Général', 'T', para('a')); await s.flush()
@@ -99,42 +103,42 @@ describe('journal de secours (code.md I1, I2, test 4)', () => {
 
   it('un journal en clair abîmé n’est jamais effacé', async () => {
     localStorage.setItem('trame-journal', '{abîmé')
-    const s = new NoteStore(); await s.load()
+    const s = newStore(); await s.load()
     const n = s.create('Général', 'T', para('a')); await s.flush()
     s.update(n.id, { doc: para('b') }); await s.flush()
     expect(localStorage.getItem(JOURNAL_ORPHAN)).toBe('{abîmé')
   })
 
   it('rejeu : si la version ne peut pas être écrite, le journal est gardé et l’erreur affichée', async () => {
-    const s = new NoteStore(); await s.load()
+    const s = newStore(); await s.load()
     const n = s.create('Général', 'T', para('dans la base')); await s.flush()
     const old: Note = { ...s.get(n.id)!, doc: para('journal précieux'), updated: s.get(n.id)!.updated - 1000 }
     localStorage.setItem('trame-journal', JSON.stringify({ [n.id]: old }))
     const spy = vi.spyOn(db, 'put').mockRejectedValue(new Error('quota'))
-    const s2 = new NoteStore(); await s2.load()
+    const s2 = newStore(); await s2.load()
     spy.mockRestore()
     expect(localStorage.getItem('trame-journal')).toContain('journal précieux')
     expect(s2.state.kind).toBe('error')
     // au lancement suivant, ça passe : la version est écrite et le journal vidé
-    const s3 = new NoteStore(); await s3.load()
+    const s3 = newStore(); await s3.load()
     expect((await s3.versions(n.id)).some((v) => JSON.stringify(v.doc).includes('journal précieux'))).toBe(true)
     expect(localStorage.getItem('trame-journal')).toBeNull()
   })
 
   it('rejeu : une version déjà présente à la même heure n’est pas écrasée', async () => {
-    const s = new NoteStore(); await s.load()
+    const s = newStore(); await s.load()
     const n = s.create('Général', 'T', para('dans la base')); await s.flush()
     const t = s.get(n.id)!.updated - 1000
     await db.put('versions', { noteId: n.id, t, title: 'T', doc: para('version existante'), why: 'Avant modification' } satisfies Version)
     localStorage.setItem('trame-journal', JSON.stringify({ [n.id]: { ...s.get(n.id)!, doc: para('journal'), updated: t } }))
-    const s2 = new NoteStore(); await s2.load()
+    const s2 = newStore(); await s2.load()
     const vs = JSON.stringify((await s2.versions(n.id)).map((v) => v.doc))
     expect(vs).toContain('version existante')
     expect(vs).toContain('journal')
   })
 
   it('fermeture, coffre ouvert : le journal chiffré préparé est écrit sans attendre', async () => {
-    const s = new NoteStore(); s.crypt = fakeCrypt('A'); await s.load()
+    const s = newStore(); s.crypt = fakeCrypt('A'); await s.load()
     const n = s.create('Général', 'T', para('a')); await s.flush()
     vi.spyOn(db, 'putMany').mockImplementation(() => new Promise(() => {})) // l'écriture ne finit jamais
     s.update(n.id, { doc: para('tapé avant de fermer') })
@@ -161,7 +165,7 @@ describe('note venue d’une version plus récente de Trame (code.md I4, test 2)
   })
 
   it('le store refuse un document vide par-dessus elle', async () => {
-    const s = new NoteStore(); await s.load()
+    const s = newStore(); await s.load()
     s.unreadable = (d) => !canRead(ed.schema, d)
     const n = s.create('Général', 'T', futur); await s.flush()
     s.update(n.id, { doc: EMPTY_DOC }); await s.flush()
@@ -179,7 +183,7 @@ describe('restauration d’un .zip dans un navigateur vierge (code.md I2, I3, te
 
   it('retrouve partages, modules, modèles, journal des dossiers et dessins', async () => {
     const v = await newVault(); await v.create('pw')
-    const s = new NoteStore(); await s.load()
+    const s = newStore(); await s.load()
     s.create('Général', 'A', para('a')); await s.flush()
     const meta: Record<string, unknown> = {
       partages: { list: [{ id: 'l1', host: 'h', src: 's', updated: 1 }] },
