@@ -103,3 +103,7 @@
 }
 @media (max-width:560px){.a-seg{width:100%}.a-seg button{flex:1}}
 @media (prefers-reduced-motion:reduce){.aide *,.aide *::before,.aide *::after{animation:none!important;transition:none!important}}
+
+/* boutons de Trame cités dans les fiches : leur icône */
+.a-k .ic{position:relative;display:inline-block;width:1.25em;height:1.25em;vertical-align:-.28em}
+.a-k .ic svg{display:block;width:100%;height:100%}

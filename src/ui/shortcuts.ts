@@ -66,6 +66,8 @@ const SECTIONS: [string, Row[]][] = [
     ['```  puis Entrée', 'Bloc de code (```powershell, ```bash, ```cisco-ios… pour la couleur)'],
     ['---', 'Ligne de séparation'],
     ['| Nom | IP |  puis Entrée', 'Tableau avec ces colonnes'],
+    ['/', 'Insérer : tableau, image, encadré, titre… (en début de ligne ou après une espace)'],
+    ['Alt+F10', 'Aller à la barre d’écriture au clavier'],
     ['[[', 'Lien vers une autre note'],
   ]],
   ['Saisie rapide dans le texte', [

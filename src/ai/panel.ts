@@ -103,7 +103,7 @@ async function buildSchemas(text: string, objs: Objs, replaced: Set<number>): Pr
   for (const b of blocks) {
     let spec: Record<string, unknown> | null = null
     try { spec = JSON.parse(b.json) } catch { try { spec = JSON.parse(b.json.replace(/\/\/[^\n]*/g, '').replace(/,\s*([}\]])/g, '$1')) } catch { /* illisible */ } }
-    if (!spec || !(spec.equipements || spec.nodes || spec.devices)) { errors.push('un schéma illisible n’a pas été dessiné'); text = text.replace(b.full, '<div class="callout warn"><p>⚠ Schéma non dessiné : format illisible.</p></div>'); continue }
+    if (!spec || !(spec.equipements || spec.nodes || spec.devices)) { errors.push('un schéma illisible n’a pas été dessiné'); text = text.replace(b.full, '<div class="callout warn"><p>Schéma non dessiné : format illisible.</p></div>'); continue }
     const rep = /(\d+)/.exec(String(spec.remplace ?? spec.replace ?? ''))
     const base = rep && objs.list[+rep[1] - 1]?.type === 'drawing' ? String(objs.list[+rep[1] - 1].attrs!.src) : null
     try {
@@ -113,7 +113,7 @@ async function buildSchemas(text: string, objs: Objs, replaced: Set<number>): Pr
       text = text.replace(b.full, `\n\n<p>[obj:${objs.list.length}]</p>\n\n`)
     } catch (e) {
       errors.push('schéma non dessiné : ' + (e instanceof Error ? e.message : e))
-      text = text.replace(b.full, '<div class="callout warn"><p>⚠ Schéma non dessiné.</p></div>')
+      text = text.replace(b.full, '<div class="callout warn"><p>Schéma non dessiné.</p></div>')
     }
   }
   return { text, errors }

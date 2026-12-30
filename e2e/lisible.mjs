@@ -56,6 +56,7 @@ try {
 
   // menu Aa : aucun bouton ne déborde ni n'en recouvre un autre
   await page.tap('.editor p')
+  await page.tap('.tb-main [title^="Insérer :"]') // ＋ : tout le reste de la barre
   await page.locator('.tb-aa>button').tap()
   await page.waitForSelector('.aa-menu.open')
   const serre = await page.$$eval('.aa-menu button', (bs) => bs.some((b, i) => { const r = b.getBoundingClientRect(); return b.scrollWidth > b.clientWidth + 1 || r.height < 44 || bs.slice(i + 1).some((x) => { const q = x.getBoundingClientRect(); return r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1 }) }))

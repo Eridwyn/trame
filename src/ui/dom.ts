@@ -1,3 +1,4 @@
+import { dress } from '../icons/icon'
 import { ctrlKey } from './keys'
 export const $ = <T extends HTMLElement = HTMLElement>(s: string, root: ParentNode = document) => root.querySelector(s) as T
 export const $$ = <T extends HTMLElement = HTMLElement>(s: string, root: ParentNode = document) => [...root.querySelectorAll(s)] as T[]
@@ -218,6 +219,7 @@ export function popMenu(x: number, y: number, items: ({ label: string; act: () =
     m.append(b)
   }
   document.body.append(m)
+  dress(m)
   const r = m.getBoundingClientRect()
   m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + 'px'
   m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + 'px'

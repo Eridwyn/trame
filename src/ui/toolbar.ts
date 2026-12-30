@@ -19,12 +19,22 @@ import { letter, ctrlKey, headingKey } from './keys'
 import { openShortcuts } from './shortcuts'
 import { closeAI } from './lazy'
 import { textMenu } from './textmenu'
+import { dress, ic, refreshIcon } from '../icons/icon'
+import type { IconName } from '../icons/drawings'
+import { wireBar, type Part, type Zone } from './bar'
+import { insertMenu, wireSlash, type Insert } from './insert'
 
 export const HL_COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#fed7aa']
 export const FG_COLORS = ['#000000', '#ffffff', '#dc2626', '#ea580c', '#16a34a', '#2563eb', '#9333ea']
 export const CELL_COLORS = ['#fef3c7', '#dcfce7', '#dbeafe', '#fce7f3', '#ffedd5', '#f3f4f6']
 
-interface Btn { label: string; title: string; run: (e: Editor, by: HTMLElement) => unknown; active?: (e: Editor) => boolean; enabled?: (e: Editor) => boolean; cls?: string; /** module qui fournit ce bouton */ mod?: ModuleId; /** seulement pour un tableau à l'ancien (ou au nouvel) aspect */ only?: 'old' | 'new' }
+interface Btn {
+  /** icône brodée, ou texte du bouton */ ic?: IconName; label?: string
+  /** nom court : grille du téléphone, menu « / » */ name?: string
+  /** où va le bouton quand la barre n'est pas complète (bar.ts) ; sans rien : avec « tout le reste » */ zone?: Zone[]
+  /** autres mots qui le trouvent dans le menu « / » */ words?: string
+  title: string; run: (e: Editor, by: HTMLElement) => unknown; active?: (e: Editor) => boolean; enabled?: (e: Editor) => boolean; cls?: string; /** module qui fournit ce bouton */ mod?: ModuleId; /** seulement pour un tableau à l'ancien (ou au nouvel) aspect */ only?: 'old' | 'new'
+}
 type Item = Btn | '|' | HTMLElement
 
 const c = (e: Editor) => e.chain().focus()
@@ -78,7 +88,7 @@ export function palette(label: string, title: string, colors: string[], apply: (
   const KEY = 'trame-pal-' + cls
   let last = (quick && localStorage.getItem(KEY)) || colors[0]
   const now = quick ? h('button', { type: 'button', innerHTML: label }) : null
-  const swatch = () => { const sw = now?.firstElementChild as HTMLElement | null; if (sw) sw.style.setProperty('--pal-last', last) }
+  const swatch = () => { const sw = now?.firstElementChild as HTMLElement | null; if (sw) { sw.style.setProperty('--pal-last', last); refreshIcon(sw) } }
   if (now) {
     const say = () => { const n = COLOR_NAMES[last.toLowerCase()] ?? last; now.title = `${title} (${n})`; now.setAttribute('aria-label', `${title} en ${n}`) }
     say(); swatch()
@@ -211,7 +221,7 @@ async function askLink(editor: Editor) {
 
 export async function askComment(editor: Editor) {
   const prev = editor.getAttributes('comment').text as string | undefined
-  const t = await dialog({ title: prev ? '💬 Modifier le commentaire' : '💬 Commenter ce passage', input: prev ?? '', placeholder: 'Ton commentaire (vide = supprimer)', ok: prev ? 'Enregistrer' : 'Ajouter' })
+  const t = await dialog({ title: prev ? 'Modifier le commentaire' : 'Commenter ce passage', input: prev ?? '', placeholder: 'Ton commentaire (vide = supprimer)', ok: prev ? 'Enregistrer' : 'Ajouter' })
   if (t === null) return
   const ch = c(editor).extendMarkRange('comment')
   if (!t.trim()) ch.unsetMark('comment').run()
@@ -234,55 +244,55 @@ function selectedMedia(editor: Editor) {
 /** Barre principale : mise en forme, listes, insertions, outils. */
 function mainItems(editor: Editor, blocks: HTMLElement): Item[] {
   return [
-    { label: '↶', title: 'Annuler (Ctrl+Z)', run: (e) => c(e).undo().run(), enabled: (e) => e.can().undo() },
-    { label: '↷', title: 'Rétablir (Ctrl+Y)', run: (e) => c(e).redo().run(), enabled: (e) => e.can().redo() },
+    { ic: 'undo', name: 'Annuler', zone: ['quick', 'phone'], title: 'Annuler (Ctrl+Z)', run: (e) => c(e).undo().run(), enabled: (e) => e.can().undo() },
+    { ic: 'redo', name: 'Rétablir', zone: ['quick'], title: 'Rétablir (Ctrl+Y)', run: (e) => c(e).redo().run(), enabled: (e) => e.can().redo() },
     '|',
     blocks,
     '|',
-    { label: '<b>B</b>', title: 'Gras (Ctrl+B)', run: (e) => c(e).toggleBold().run(), active: (e) => e.isActive('bold') },
-    { label: '<i>I</i>', title: 'Italique (Ctrl+I)', run: (e) => c(e).toggleItalic().run(), active: (e) => e.isActive('italic') },
-    { label: '<u>U</u>', title: 'Souligné (Ctrl+U)', run: (e) => c(e).toggleUnderline().run(), active: (e) => e.isActive('underline') },
-    { label: '<s>S</s>', title: 'Barré', run: (e) => c(e).toggleStrike().run(), active: (e) => e.isActive('strike') },
-    { label: '<code>&lt;/&gt;</code>', title: 'Code dans le texte (Ctrl+E)', run: (e) => c(e).toggleCode().run(), active: (e) => e.isActive('code') },
-    { label: 'x²', title: 'Exposant', run: (e) => c(e).toggleSuperscript().run(), active: (e) => e.isActive('superscript') },
-    { label: 'x₂', title: 'Indice', run: (e) => c(e).toggleSubscript().run(), active: (e) => e.isActive('subscript') },
+    { ic: 'bold', name: 'Gras', zone: ['light', 'phone'], title: 'Gras (Ctrl+B)', run: (e) => c(e).toggleBold().run(), active: (e) => e.isActive('bold') },
+    { ic: 'italic', name: 'Italique', zone: ['light'], title: 'Italique (Ctrl+I)', run: (e) => c(e).toggleItalic().run(), active: (e) => e.isActive('italic') },
+    { ic: 'under', name: 'Souligné', zone: ['light', 'phone'], title: 'Souligné (Ctrl+U)', run: (e) => c(e).toggleUnderline().run(), active: (e) => e.isActive('underline') },
+    { ic: 'strike', name: 'Barré', zone: ['light'], title: 'Barré', run: (e) => c(e).toggleStrike().run(), active: (e) => e.isActive('strike') },
+    { ic: 'code', name: 'Code', title: 'Code dans le texte (Ctrl+E)', run: (e) => c(e).toggleCode().run(), active: (e) => e.isActive('code') },
+    { ic: 'sup', name: 'Exposant', title: 'Exposant', run: (e) => c(e).toggleSuperscript().run(), active: (e) => e.isActive('superscript') },
+    { ic: 'sub', name: 'Indice', title: 'Indice', run: (e) => c(e).toggleSubscript().run(), active: (e) => e.isActive('subscript') },
     textMenu(editor),
-    palette('<span class="fg">A</span>', 'Couleur du texte', FG_COLORS, (col) => markColor(editor, 'textStyle', col), 'fgpal', true, 'Auto'),
-    { label: '💬', title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
-    palette('<span class="hl">✎</span>', 'Surligner', HL_COLORS, (col) => markColor(editor, 'highlight', col), 'hlpal', true),
-    { label: '⌫<small>A</small>', title: 'Effacer la mise en forme', run: (e) => c(e).unsetAllMarks().run() },
+    palette(ic('fg'), 'Couleur du texte', FG_COLORS, (col) => markColor(editor, 'textStyle', col), 'fgpal', true, 'Auto'),
+    { ic: 'comment', name: 'Commenter', zone: ['light'], title: 'Commenter le passage sélectionné (annotation en marge)', run: (e) => askComment(e), active: (e) => e.isActive('comment'), enabled: (e) => !e.state.selection.empty || e.isActive('comment') },
+    palette(ic('hl'), 'Surligner', HL_COLORS, (col) => markColor(editor, 'highlight', col), 'hlpal', true),
+    { ic: 'clear', name: 'Effacer', title: 'Effacer la mise en forme', run: (e) => c(e).unsetAllMarks().run() },
     '|',
-    { label: alignIcon('left'), title: 'Aligner à gauche (Ctrl+Maj+L)', run: (e) => c(e).setTextAlign('left').run(), active: (e) => e.isActive({ textAlign: 'left' }) },
-    { label: alignIcon('center'), title: 'Centrer (Ctrl+Maj+E)', run: (e) => c(e).setTextAlign('center').run(), active: (e) => e.isActive({ textAlign: 'center' }) },
-    { label: alignIcon('right'), title: 'Aligner à droite (Ctrl+Maj+R)', run: (e) => c(e).setTextAlign('right').run(), active: (e) => e.isActive({ textAlign: 'right' }) },
-    { label: alignIcon('justify'), title: 'Justifier (Ctrl+Maj+J)', run: (e) => c(e).setTextAlign('justify').run(), active: (e) => e.isActive({ textAlign: 'justify' }) },
+    { ic: 'left', name: 'À gauche', title: 'Aligner à gauche (Ctrl+Maj+L)', run: (e) => c(e).setTextAlign('left').run(), active: (e) => e.isActive({ textAlign: 'left' }) },
+    { ic: 'center', name: 'Centrer', title: 'Centrer (Ctrl+Maj+E)', run: (e) => c(e).setTextAlign('center').run(), active: (e) => e.isActive({ textAlign: 'center' }) },
+    { ic: 'right', name: 'À droite', title: 'Aligner à droite (Ctrl+Maj+R)', run: (e) => c(e).setTextAlign('right').run(), active: (e) => e.isActive({ textAlign: 'right' }) },
+    { ic: 'justify', name: 'Justifier', title: 'Justifier (Ctrl+Maj+J)', run: (e) => c(e).setTextAlign('justify').run(), active: (e) => e.isActive({ textAlign: 'justify' }) },
     '|',
-    { label: '•', title: 'Liste à puces', run: (e) => c(e).toggleBulletList().run(), active: (e) => e.isActive('bulletList') },
-    { label: '1.', title: 'Liste numérotée', run: (e) => c(e).toggleOrderedList().run(), active: (e) => e.isActive('orderedList') },
-    { label: '☑', title: 'Liste de tâches', run: (e) => c(e).toggleTaskList().run(), active: (e) => e.isActive('taskList') },
-    { label: '⇤', title: 'Désindenter (Maj+Tab)', run: (e) => c(e).liftListItem(e.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
-    { label: '⇥', title: 'Indenter (Tab)', run: (e) => c(e).sinkListItem(e.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
+    { ic: 'ul', name: 'Liste à puces', words: 'points', zone: ['insert'], title: 'Liste à puces', run: (e) => c(e).toggleBulletList().run(), active: (e) => e.isActive('bulletList') },
+    { ic: 'ol', name: 'Liste numérotée', words: 'chiffres', zone: ['insert'], title: 'Liste numérotée', run: (e) => c(e).toggleOrderedList().run(), active: (e) => e.isActive('orderedList') },
+    { ic: 'task', name: 'Tâches', words: 'cases cocher todo liste', zone: ['insert', 'phone'], title: 'Liste de tâches', run: (e) => c(e).toggleTaskList().run(), active: (e) => e.isActive('taskList') },
+    { ic: 'outdent', name: 'Reculer', title: 'Désindenter (Maj+Tab)', run: (e) => c(e).liftListItem(e.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
+    { ic: 'indent', name: 'Décaler', title: 'Indenter (Tab)', run: (e) => c(e).sinkListItem(e.isActive('taskItem') ? 'taskItem' : 'listItem').run() },
     '|',
-    { label: '❝', title: 'Citation', run: (e) => c(e).toggleBlockquote().run(), active: (e) => e.isActive('blockquote') },
-    { label: '💡', title: 'Encadré info', run: (e) => c(e).toggleCallout('info').run(), active: (e) => e.isActive('callout', { kind: 'info' }) },
-    { label: '⚠️', title: 'Encadré attention', run: (e) => c(e).toggleCallout('warn').run(), active: (e) => e.isActive('callout', { kind: 'warn' }) },
-    { label: '✅', title: 'Encadré validé', run: (e) => c(e).toggleCallout('ok').run(), active: (e) => e.isActive('callout', { kind: 'ok' }) },
-    { label: '▸', title: 'Bloc dépliant : la première ligne reste visible, le reste se replie (sur la sélection : la met dedans)', run: (e) => c(e).toggleFoldBlock().run(), active: (e) => e.isActive('foldBlock') },
-    { label: '―', title: 'Séparateur', run: (e) => c(e).setHorizontalRule().run() },
+    { ic: 'quote', name: 'Citation', zone: ['insert'], title: 'Citation', run: (e) => c(e).toggleBlockquote().run(), active: (e) => e.isActive('blockquote') },
+    { ic: 'info', name: 'Encadré info', words: 'astuce bulle', zone: ['insert'], title: 'Encadré info', run: (e) => c(e).toggleCallout('info').run(), active: (e) => e.isActive('callout', { kind: 'info' }) },
+    { ic: 'warn', name: 'Encadré attention', words: 'alerte bulle', zone: ['insert'], title: 'Encadré attention', run: (e) => c(e).toggleCallout('warn').run(), active: (e) => e.isActive('callout', { kind: 'warn' }) },
+    { ic: 'ok', name: 'Encadré validé', words: 'bulle', zone: ['insert'], title: 'Encadré validé', run: (e) => c(e).toggleCallout('ok').run(), active: (e) => e.isActive('callout', { kind: 'ok' }) },
+    { ic: 'fold', name: 'Bloc dépliant', words: 'replier', zone: ['insert'], title: 'Bloc dépliant : la première ligne reste visible, le reste se replie (sur la sélection : la met dedans)', run: (e) => c(e).toggleFoldBlock().run(), active: (e) => e.isActive('foldBlock') },
+    { ic: 'hr', name: 'Séparateur', words: 'ligne trait', zone: ['insert', 'only-insert'], title: 'Séparateur', run: (e) => c(e).setHorizontalRule().run() },
     '|',
-    { label: '▦', title: 'Insérer un tableau : choisis sa taille', run: (e, b) => sizePicker(b, (rows, cols) => { leaveDrawing(e, true, true); newTable(e, rows, cols) }) },
-    { label: '🖼', title: 'Insérer une image (ou colle / glisse une capture)', run: async (e) => { const f = await pickFiles('image/*'); if (f.length) insertFiles(e, f) } },
-    { mod: 'dessin', label: '✏️', title: 'Dessin / schéma (Alt+D)', run: (e) => ctx.editDrawing(null, (src, plan) => insertNewDrawing(e, src, plan)) },
-    { mod: 'video', label: '🎬', title: 'Vidéo YouTube', run: (e) => askVideo(e) },
-    { mod: 'pdf', label: '📄', title: 'Insérer un PDF : pages en images (annotables), texte, ou pièce jointe', run: async (e) => { const [f] = await pickFiles('application/pdf,.pdf', false); if (f) await importPdf(e, f) } },
-    { mod: 'pdf', label: '📎', title: 'Joindre un fichier PDF ou une vidéo (sans conversion)', run: async (e) => { const f = await pickFiles('application/pdf,video/*'); if (f.length) insertFiles(e, f, true) } },
-    { label: '🔗', title: 'Lien web (Ctrl+K)', run: (e) => askLink(e), active: (e) => e.isActive('link') },
-    { label: '📝', title: 'Lien vers une note (ou tape [[ )', run: (e) => c(e).insertContent('[[').run() },
-    { label: '📑', title: 'Sommaire dans la note : la liste numérotée des titres, cliquable et toujours à jour (aussi dans le PDF et les partages)', run: (e) => c(e).insertSommaire().run() },
+    { ic: 'table', name: 'Tableau', zone: ['insert', 'only-insert', 'phone'], title: 'Insérer un tableau : choisis sa taille', run: (e, b) => sizePicker(b, (rows, cols) => { leaveDrawing(e, true, true); newTable(e, rows, cols) }) },
+    { ic: 'image', name: 'Image', words: 'photo capture', zone: ['insert', 'only-insert'], title: 'Insérer une image (ou colle / glisse une capture)', run: async (e) => { const f = await pickFiles('image/*'); if (f.length) insertFiles(e, f) } },
+    { mod: 'dessin', ic: 'schema', name: 'Dessin, schéma', words: 'reseau', zone: ['insert', 'only-insert'], title: 'Dessin / schéma (Alt+D)', run: (e) => ctx.editDrawing(null, (src, plan) => insertNewDrawing(e, src, plan)) },
+    { mod: 'video', ic: 'video', name: 'Vidéo', words: 'youtube', zone: ['insert', 'only-insert'], title: 'Vidéo YouTube', run: (e) => askVideo(e) },
+    { mod: 'pdf', ic: 'pdf', name: 'PDF', words: 'document', zone: ['insert', 'only-insert'], title: 'Insérer un PDF : pages en images (annotables), texte, ou pièce jointe', run: async (e) => { const [f] = await pickFiles('application/pdf,.pdf', false); if (f) await importPdf(e, f) } },
+    { mod: 'pdf', ic: 'attach', name: 'Joindre', words: 'fichier piece', zone: ['insert', 'only-insert'], title: 'Joindre un fichier PDF ou une vidéo (sans conversion)', run: async (e) => { const f = await pickFiles('application/pdf,video/*'); if (f.length) insertFiles(e, f, true) } },
+    { ic: 'link', name: 'Lien web', words: 'adresse url', zone: ['light', 'insert'], title: 'Lien web (Ctrl+K)', run: (e) => askLink(e), active: (e) => e.isActive('link') },
+    { ic: 'note', name: 'Lien vers une note', zone: ['insert', 'only-insert'], title: 'Lien vers une note (ou tape [[ )', run: (e) => c(e).insertContent('[[').run() },
+    { ic: 'toc', name: 'Sommaire', words: 'titres plan', zone: ['insert', 'only-insert'], title: 'Sommaire dans la note : la liste numérotée des titres, cliquable et toujours à jour (aussi dans le PDF et les partages)', run: (e) => c(e).insertSommaire().run() },
     '|',
-    { mod: 'reseau', label: '🧰', title: 'Outils réseau : calcul IP, VLSM, ports, OSI, masques, mémos (Alt+O)', run: (e) => openTools(e) },
-    { mod: 'commandes', label: '🧩', title: 'Commandes à variables : tes modèles de commandes et de configs (Alt+M)', run: (e) => openCommandes(e) },
-    { mod: 'ia', label: '✨', title: 'Assistant IA : rédiger, résumer, schéma, tuto depuis les captures, questions à tes notes (Alt+I)', run: () => ctx.openAI() },
+    { mod: 'reseau', ic: 'tools', name: 'Outils réseau', words: 'calcul ip vlsm', zone: ['insert', 'quick'], title: 'Outils réseau : calcul IP, VLSM, ports, OSI, masques, mémos (Alt+O)', run: (e) => openTools(e) },
+    { mod: 'commandes', ic: 'cmd', name: 'Commandes', words: 'modeles config', zone: ['insert', 'quick'], title: 'Commandes à variables : tes modèles de commandes et de configs (Alt+M)', run: (e) => openCommandes(e) },
+    { mod: 'ia', ic: 'ai', name: 'Assistant IA', zone: ['insert', 'quick'], title: 'Assistant IA : rédiger, résumer, schéma, tuto depuis les captures, questions à tes notes (Alt+I)', run: () => ctx.openAI() },
   ]
 }
 
@@ -302,14 +312,14 @@ function tableItems(editor: Editor): Item[] {
     '|',
     { only: 'old', label: 'En-tête ligne', title: 'Première ligne en en-tête', run: (e) => c(e).toggleHeaderRow().run() },
     { only: 'old', label: 'En-tête col.', title: 'Première colonne en en-tête', run: (e) => c(e).toggleHeaderColumn().run() },
-    palette('🎨', 'Couleur de fond des cellules', CELL_COLORS, (col) => c(editor).setCellAttribute('background', col).run(), 'cellpal'),
+    palette(ic('paint'), 'Couleur de fond des cellules', CELL_COLORS, (col) => c(editor).setCellAttribute('background', col).run(), 'cellpal'),
     '|',
     { only: 'old', label: '⇔ Centrer', title: 'Centrer le tableau dans la page (sa largeur s’ajuste au contenu ; gardé dans le PDF)', run: (e) => c(e).updateAttributes('table', { align: e.getAttributes('table').align === 'center' ? null : 'center' }).run(), active: (e) => e.getAttributes('table').align === 'center' },
     '|',
-    { label: alignIcon('left'), title: 'Contenu des cellules à gauche', run: (e) => alignCells(e, null), active: (e) => cellsAlign(e) === null },
-    { label: alignIcon('center'), title: 'Contenu des cellules centré horizontalement', run: (e) => alignCells(e, 'center'), active: (e) => cellsAlign(e) === 'center' },
-    { label: alignIcon('right'), title: 'Contenu des cellules à droite', run: (e) => alignCells(e, 'right'), active: (e) => cellsAlign(e) === 'right' },
-    { only: 'old', label: alignIcon('justify'), title: 'Contenu des cellules justifié', run: (e) => alignCells(e, 'justify'), active: (e) => cellsAlign(e) === 'justify' },
+    { ic: 'left', title: 'Contenu des cellules à gauche', run: (e) => alignCells(e, null), active: (e) => cellsAlign(e) === null },
+    { ic: 'center', title: 'Contenu des cellules centré horizontalement', run: (e) => alignCells(e, 'center'), active: (e) => cellsAlign(e) === 'center' },
+    { ic: 'right', title: 'Contenu des cellules à droite', run: (e) => alignCells(e, 'right'), active: (e) => cellsAlign(e) === 'right' },
+    { only: 'old', ic: 'justify', title: 'Contenu des cellules justifié', run: (e) => alignCells(e, 'justify'), active: (e) => cellsAlign(e) === 'justify' },
     '|',
     { only: 'old', label: '⤒', title: 'Contenu des cellules en haut', run: (e) => c(e).setCellAttribute('valign', null).run(), active: (e) => e.isActive('tableCell', { valign: null }) || e.isActive('tableHeader', { valign: null }) },
     { only: 'old', label: '⇕', title: 'Contenu des cellules centré verticalement', run: (e) => c(e).setCellAttribute('valign', 'middle').run(), active: (e) => e.isActive('tableCell', { valign: 'middle' }) || e.isActive('tableHeader', { valign: 'middle' }) },
@@ -318,7 +328,7 @@ function tableItems(editor: Editor): Item[] {
     { only: 'old', label: '🗑 Tableau', title: 'Supprimer tout le tableau', run: (e) => c(e).deleteTable().run(), cls: 'warn' },
     // au téléphone, le clavier n'a pas Maj+Entrée
     { label: '↵', title: 'Aller à la ligne dans la case (Maj+Entrée)', run: (e) => c(e).splitBlock().run(), cls: 'touch-only' },
-    { label: '⋯', title: 'Tout ce que ce tableau sait faire', run: (e, b) => tableMenu(e, b) },
+    { ic: 'more', title: 'Tout ce que ce tableau sait faire', run: (e, b) => tableMenu(e, b) },
   ]
 }
 
@@ -339,31 +349,47 @@ function mediaItems(editor: Editor): Item[] {
     { label: '100 %', title: 'Pleine largeur', run: () => setMedia({ width: '100%', small: false }) },
     { label: 'Auto', title: 'Taille d’origine', run: () => setMedia({ width: null, small: false }) },
     '|',
-    { label: alignIcon('left'), title: 'À gauche', run: () => setMedia({ align: null }), active: () => !selectedMedia(editor)?.attrs.align },
-    { label: alignIcon('center'), title: 'Centrée', run: () => setMedia({ align: 'center' }), active: () => selectedMedia(editor)?.attrs.align === 'center' },
-    { label: alignIcon('right'), title: 'À droite', run: () => setMedia({ align: 'right' }), active: () => selectedMedia(editor)?.attrs.align === 'right' },
+    { ic: 'left', title: 'À gauche', run: () => setMedia({ align: null }), active: () => !selectedMedia(editor)?.attrs.align },
+    { ic: 'center', title: 'Centrée', run: () => setMedia({ align: 'center' }), active: () => selectedMedia(editor)?.attrs.align === 'center' },
+    { ic: 'right', title: 'À droite', run: () => setMedia({ align: 'right' }), active: () => selectedMedia(editor)?.attrs.align === 'right' },
     '|',
     { label: '▴ Replier', title: 'Replier l’image : une seule ligne dans la note (cliquer dessus pour la réafficher)', run: () => setMedia({ folded: !selectedMedia(editor)?.attrs.folded }), active: () => !!selectedMedia(editor)?.attrs.folded, enabled: () => ['image', 'drawing'].includes(selectedMedia(editor)?.type.name ?? '') },
-    { label: '💬 Légende', title: 'Ajouter / modifier la légende', run: async () => { const n = selectedMedia(editor); if (!n) return; const t = await dialog({ title: 'Légende', input: n.attrs.caption || '', ok: 'OK' }); if (t !== null) setMedia({ caption: t.trim() || null }) } },
-    { mod: 'dessin', label: '✏️ Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
+    { ic: 'comment', label: ' Légende', title: 'Ajouter / modifier la légende', run: async () => { const n = selectedMedia(editor); if (!n) return; const t = await dialog({ title: 'Légende', input: n.attrs.caption || '', ok: 'OK' }); if (t !== null) setMedia({ caption: t.trim() || null }) } },
+    { mod: 'dessin', ic: 'edit', label: ' Annoter', title: 'Dessiner sur l’image / modifier le dessin', run: () => { const n = selectedMedia(editor); if (!n || !['image', 'drawing'].includes(n.type.name)) return; const dom = editor.view.nodeDOM(editor.state.selection.from) as HTMLElement | null; dom?.querySelector('img')?.dispatchEvent(new MouseEvent('dblclick')) } },
   ]
+}
+
+/** Styles de paragraphe du menu « / », avant les insertions. */
+function titleInserts(editor: Editor): Insert[] {
+  return ([1, 2, 3] as const).map((level) => ({ ic: 'title' as const, name: 'Titre ' + level, words: 'h' + level, run: () => { c(editor).setHeading({ level }).run() } }))
 }
 
 export function buildToolbar(root: HTMLElement, editor: Editor) {
   const bs = blockSelect(editor)
   const mainBar = h('div', { class: 'tb-row' })
+  const parts: Part[] = []
   const tableBar = h('div', { class: 'tb-row' })
   const mediaBar = h('div', { class: 'tb-row' })
-  const hint = h('div', { class: 'tb-hint', innerHTML: 'Astuces : <kbd>[[</kbd> lien vers une note · <span data-mod="dessin"><kbd>Alt+D</kbd> dessin · </span><span data-mod="commandes"><kbd>Alt+M</kbd> commandes · </span> <kbd>Ctrl+K</kbd> lien web · colle une capture avec <kbd>Ctrl+V</kbd> · clic dans un tableau pour ses outils' })
+  const hint = h('div', { class: 'tb-hint', innerHTML: '<span class="light-only"><kbd>/</kbd> pour insérer · sélectionne du texte pour le mettre en forme · </span><kbd>[[</kbd> lien vers une note · <span data-mod="dessin"><kbd>Alt+D</kbd> dessin · </span><span data-mod="commandes"><kbd>Alt+M</kbd> commandes · </span> <kbd>Ctrl+K</kbd> lien web · colle une capture avec <kbd>Ctrl+V</kbd> · clic dans un tableau pour ses outils' })
   hint.prepend(h('a', { href: '#', class: 'tb-allkeys', textContent: '⌨ Raccourcis (F1)', title: 'Tous les raccourcis clavier et la saisie rapide', onclick: (e: Event) => { e.preventDefault(); openShortcuts() } }), ' · ')
   const ctxRow = h('div', { class: 'tb-ctx' }, tableBar, mediaBar, hint)
   const syncs: (() => void)[] = [bs.sync]
   let off = false
+  const inserts: Insert[] = titleInserts(editor)
   const fill = (bar: HTMLElement, items: Item[]) => {
     for (const it of items) {
-      if (it === '|') { bar.append(h('span', { class: 'sep' })); continue }
-      if (it instanceof HTMLElement) { bar.append(it); continue }
-      const b = h('button', { type: 'button', innerHTML: it.label, title: it.title, class: it.cls ?? '' })
+      if (it === '|' || it instanceof HTMLElement) {
+        const el = it === '|' ? h('span', { class: 'sep' }) : it
+        bar.append(el)
+        if (bar === mainBar) parts.push({ el, zone: it === '|' ? ['sep'] : it === bs.el || it.classList.contains('tb-aa') || it.classList.contains('fgpal') ? ['light'] : ['light', 'phone'] })
+        continue
+      }
+      const b = h('button', { type: 'button', innerHTML: (it.ic ? ic(it.ic) : '') + (it.label ?? ''), title: it.title, class: it.cls ?? '' })
+      if (it.name) b.dataset.name = it.name
+      if (bar === mainBar) {
+        parts.push({ el: b, zone: it.zone ?? [] })
+        if (it.zone?.includes('insert')) inserts.push({ ic: it.ic!, name: it.name!, words: it.words ?? '', mod: it.mod, run: (by) => { void it.run(editor, by) } })
+      }
       // le nom lu doit contenir le texte visible (x², 1.…) : sinon la commande vocale « clique x² » échoue
       const txt = b.textContent ?? '', vis = txt.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
       b.setAttribute('aria-label', txt.length > 1 && vis && !new RegExp(`(^|[^\\p{L}\\p{N}])${vis}($|[^\\p{L}\\p{N}])`, 'iu').test(it.title.replace(/\([^)]*\)/g, '')) ? `${it.title} ${txt}` : it.title)
@@ -382,6 +408,9 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   fill(tableBar, tableItems(editor))
   fill(mediaBar, mediaItems(editor))
   root.append(mainBar, ctxRow)
+  const bar = wireBar(root, editor, mainBar, ctxRow, parts, (by) => insertMenu(by, editor, inserts))
+  wireSlash(editor, inserts)
+  dress(root)
 
   // modules coupés : leurs boutons disparaissent, et un séparateur qui n'isole plus rien aussi
   const tidy = (bar: HTMLElement) => {
@@ -394,10 +423,11 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
   }
   const applyModules = () => {
     for (const b of root.querySelectorAll<HTMLElement>('[data-mod]')) b.hidden = !isOn(b.dataset.mod as ModuleId)
-    for (const bar of [mainBar, mediaBar]) tidy(bar)
+    for (const row of [mainBar, mediaBar]) tidy(row)
   }
   applyModules()
   onModules(applyModules)
+  bar.onArrange(applyModules)
 
   const sync = () => {
     syncs.forEach((f) => f())
@@ -407,6 +437,7 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     mediaBar.hidden = !m
     if (m) (mediaBar.firstChild as HTMLElement).textContent = { image: 'Image', drawing: 'Dessin', video: 'Vidéo', youtube: 'Vidéo' }[m.type.name] ?? ''
     hint.hidden = !tableBar.hidden || !mediaBar.hidden
+    bar.place()
   }
   editor.on('transaction', sync)
   sync()
@@ -445,13 +476,4 @@ export function buildToolbar(root: HTMLElement, editor: Editor) {
     if (l === 'd' && isOn('dessin')) { e.preventDefault(); ctx.editDrawing(null, (src, plan) => insertNewDrawing(editor, src, plan)) }
   })
   return { setOff }
-}
-
-function alignIcon(kind: 'left' | 'center' | 'right' | 'justify') {
-  const rows = { left: [14, 10, 14, 8], center: [14, 10, 14, 10], right: [14, 10, 14, 8], justify: [14, 14, 14, 14] }[kind]
-  const lines = rows.map((w, i) => {
-    const x = kind === 'center' ? (16 - w) / 2 + 1 : kind === 'right' ? 15 - w : 1
-    return `<rect x="${x}" y="${2 + i * 3.5}" width="${w}" height="1.8" rx=".9"/>`
-  }).join('')
-  return `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">${lines}</svg>`
 }

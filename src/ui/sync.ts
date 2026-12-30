@@ -3,6 +3,7 @@
  * Quand : à l'ouverture, quelques secondes après chaque enregistrement, toutes les minutes, et au
  * retour sur l'onglet.
  */
+import { setIcon } from '../icons/icon'
 import * as db from '../store/db'
 import { critical } from './critical'
 import { h, dialog, toast } from './dom'
@@ -301,7 +302,7 @@ export class SyncManager {
     if (!b) return
     const s = this.status, l = this.localStatus
     const bad = (x: Status) => x.kind === 'error' || x.kind === 'reconnect'
-    b.textContent = bad(s) || bad(l) ? '⚠' : s.kind === 'busy' || l.kind === 'busy' ? '⟳' : '☁'
+    setIcon(b, bad(s) || bad(l) ? 'warn' : s.kind === 'busy' || l.kind === 'busy' ? 'sync' : 'cloud')
     b.classList.toggle('off', s.kind === 'off' && l.kind === 'off')
     b.classList.toggle('bad', bad(s) || bad(l))
     const hm = (t: number) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })

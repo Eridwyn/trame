@@ -8,6 +8,7 @@ import { openModules, openCommandes } from '../modules/ui'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { FONTS, TEXT_SIZES, saveFonts, savedFont, savedSize } from './fonts'
 import { openThemes } from './apparence'
+import { BAR_MODES, saveBar, savedBar } from './bar'
 import { saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENTS, TEXT_WIDTHS, type Bg } from './themes'
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
@@ -95,6 +96,15 @@ export function appCommands(): Command[] {
       },
     },
     {
+      name: 'barre', icon: '▤', label: 'Barre d’écriture : légère (sur le texte sélectionné) ou complète', also: ['outils', 'boutons', 'mise-en-forme'],
+      args: BAR_MODES.map(([id, l]) => ({ name: id, label: 'Barre ' + l.toLowerCase() })),
+      run: (_a, arg) => {
+        const m = BAR_MODES.find(([id]) => id === fold(arg))
+        if (m) { saveBar(m[0]); toast(`Barre d’écriture : ${m[1].toLowerCase()}`); return }
+        saveBar(savedBar() === 'legere' ? 'complete' : 'legere')
+      },
+    },
+    {
       name: 'taille', icon: '🔠', label: 'Taille du texte des notes : petite, normale, grande, très grande', also: ['police', 'zoom', 'agrandir', 'texte'],
       args: [...TEXT_SIZES.map(([id, l]) => ({ name: id, label: 'Taille : ' + l })), ...FONTS.map(([id, l]) => ({ name: id, label: 'Police : ' + l }))],
       run: (_a, arg) => {
@@ -148,7 +158,7 @@ export function appCommands(): Command[] {
 }
 
 /** Commandes qui se font sur la note, donc dans sa fenêtre séparée ; les autres partent dans la fenêtre principale. */
-const HERE = new Set(['theme', 'largeur', 'taille', 'tout-replier', 'tout-deplier', 'bloc-depliant', 'sommaire', 'dessin', 'calcul-ip', 'ipv6', 'commandes', 'ia', 'epingler', 'versions', 'partager', 'corbeille', 'chercher', 'verrouiller', 'raccourcis'])
+const HERE = new Set(['theme', 'largeur', 'barre', 'taille', 'tout-replier', 'tout-deplier', 'bloc-depliant', 'sommaire', 'dessin', 'calcul-ip', 'ipv6', 'commandes', 'ia', 'epingler', 'versions', 'partager', 'corbeille', 'chercher', 'verrouiller', 'raccourcis'])
 export const soloCommands = (solo: { ask(op: string, ...args: unknown[]): void }): Command[] =>
   appCommands().map((c) => (HERE.has(c.name) ? c : { ...c, run: (_a, arg) => solo.ask('command', c.name, arg) }))
 

@@ -4,6 +4,8 @@
  * à droite la règle en direct. Les réglages eux-mêmes sont dans backdrop.ts (zones) et themes.ts (fond, accent).
  */
 import { h, dialog, toast } from './dom'
+import { BAR_MODES, saveBar, savedBar } from './bar'
+import { dress, ic } from '../icons/icon'
 import { ctx } from '../editor/context'
 import { FONTS, TEXT_SIZES, saveFonts, savedFont, savedSize, fontStack } from './fonts'
 import {
@@ -248,7 +250,7 @@ function textOptions(render: () => void): HTMLElement {
   const fontRow = choice('tp-ff', 'Police des notes', FONTS.map(([id, l]) => [id, l] as [string, string]), ff, (id) => aa((i) => { i.style.fontFamily = fontStack(id as never) }), (id) => saveFonts(id as never, fs))
   const twRow = choice('tp-tw', 'Largeur du texte des notes', TEXT_WIDTHS.map(([w, l]) => [w, l] as [string, string]), tw,
     (w) => { const i = h('span', { class: 'tp-wico tp-wico-' + w }); i.setAttribute('aria-hidden', 'true'); return i }, (w) => saveTextWidth(w as never), (w) => TEXT_WIDTHS.find(([x]) => x === w)![2])
-  const d = h('details', { class: 'ap-fold' }, h('summary', { textContent: 'Texte des notes, couleur des boutons et des liens' }),
+  const d = h('details', { class: 'ap-fold' }, h('summary', { textContent: 'Texte des notes, couleur des boutons et des liens, barre' }),
     h('div', { class: 'tp-label', textContent: 'Couleur des boutons' }), accRow,
     h('div', { class: 'tp-label', textContent: 'Couleur des liens dans les notes' }), linkRow,
     h('p', { class: 'tp-hint', textContent: 'Liens web et liens vers une note. Sur un fond sombre ou clair, Trame éclaircit ou fonce un peu la couleur s’il le faut pour qu’elle reste lisible.' }),
@@ -257,6 +259,10 @@ function textOptions(render: () => void): HTMLElement {
     h('p', { class: 'tp-hint', textContent: 'Pour un seul passage : sélectionne-le, puis le bouton Aa de la barre. Ce réglage-ci vaut pour cet appareil.' }),
     h('div', { class: 'tp-label', textContent: 'Largeur du texte des notes' }), twRow,
     h('p', { class: 'tp-hint', textContent: 'Si le sommaire n’a plus la place à côté du texte, il passe dans le bouton 📑 Sommaire.' }))
+  d.append(h('div', { class: 'tp-label', textContent: 'Barre d’écriture (sur ordinateur)' }),
+    choice('tp-bar', 'Barre d’écriture', BAR_MODES.map(([id, l]) => [id, l] as [string, string]), savedBar(),
+      (id) => { const i = h('span', { innerHTML: ic(id === 'complete' ? 'justify' : 'bold') }); i.setAttribute('aria-hidden', 'true'); dress(i); return i }, (id) => saveBar(id as never), (id) => BAR_MODES.find(([x]) => x === id)![2]),
+    h('p', { class: 'tp-hint', textContent: 'Légère : elle apparaît quand tu sélectionnes du texte, et / dans la note insère le reste. Complète : tous les boutons en haut. Au téléphone, la barre est en bas.' }))
   if (openFold) d.open = true
   d.addEventListener('toggle', () => { openFold = d.open })
   return d

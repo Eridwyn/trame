@@ -6,6 +6,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### En bref
 
+- **Des icônes brodées.** Chaque bouton a maintenant sa forme et sa couleur, cousues point par point. Ouvre un panneau : le fil quitte les autres icônes pour venir broder la sienne, puis repart quand tu le fermes.
+- **Une barre d'écriture qui vient à toi.** Sur ordinateur, elle apparaît au-dessus du texte sélectionné, et laisse toute la place à la note le reste du temps. Tu préfères tous les boutons en haut ? Réglages, Apparence, « Barre d'écriture » : Complète.
+- **Tape / pour insérer** un tableau, une image, un encadré, un schéma ou un titre, sans quitter le clavier.
+- **Au téléphone, la barre passe en bas**, sous le pouce. ＋ ouvre tout le reste, avec les noms.
 - **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État », « Fait » ou « Adresse IP » en haut d'une colonne : totaux, vraies dates, pastilles, cases à cocher et icônes arrivent tout seuls. Le texte de ta note ne change pas, et une colonne mal devinée revient en texte d'un clic.
 - **Trier, filtrer, déplacer** : une petite flèche sur chaque titre, une poignée sur chaque ligne et chaque colonne.
 - **Continuer une suite** en tirant le coin d'une case : adresses, noms, ports, VLAN et dates suivent.
@@ -22,6 +26,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### Détails
 
+- Les encadrés portent leur icône, dans la note, au PDF et dans les pages partagées.
+- Le menu / ne s'ouvre ni dans le code ni sur un chemin comme /etc, et Entrée ne choisit rien tant qu'aucune lettre n'est tapée.
+- Barre légère : Échap la ferme, Alt+F10 y place le clavier. La commande /barre passe de l'une à l'autre.
+- Si ton appareil demande moins d'animations, les icônes ne bougent pas.
 - Tirer un trait entre deux colonnes ne bouge plus les autres, et la dernière colonne se règle aussi.
 - ▦ propose la taille du tableau.
 - Au téléphone, tirer vers le bas le coin d'une case remplit les cases vides, et le menu d'un titre propose « Remplir en dessous ».

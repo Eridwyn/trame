@@ -181,7 +181,7 @@ const palette = (cmd: string, label: string): Step[] => [
 ]
 const CLIP: Step[] = [{ ...LIST, done: (c) => LIST.done!(c) || !!q('.overlay') }, { at: '#clipBtn', text: '§ {📥}, à côté de «Nouvelle note».' }]
 const AI = '.ai-panel:not([hidden])'
-const AI_OPEN: Step = { at: tool('Assistant IA'), text: '§ {✨}, au bout de la barre d’outils.' }
+const AI_OPEN: Step = { at: tool('Assistant IA'), text: '§ {✨}, dans la barre d’outils.' }
 const AI_KEY: Step = { when: () => shown(q(`${AI} .ai-warn button`)), must: true, done: () => !shown(q(`${AI} .ai-warn button`)), at: `${AI} .ai-warn button`, text: 'L’assistant n’est pas encore branché : on commence par là.', go: 'ia-brancher' }
 const moduleOff = (id: string, name: string) => () => (q(`[data-mod="${id}"]`)?.hidden ? `Le module «${name}» est coupé. Rallume-le dans {⚙ Réglages et outils}, {🧩 Modules}.` : null)
 
@@ -282,8 +282,8 @@ export const GUIDES: Record<string, Guide> = {
   raccourcis: { name: 'Voir les raccourcis', after: '{F1} ouvre la même liste.', steps: [...SETTINGS, setting('keysBtn', '⌨ Raccourcis')] },
 
   // ---------- Schémas et réseau
-  schema: { yours: true, name: 'Dessiner un schéma', after: 'L’outil est ouvert. Choisis un équipement dans la liste, donne-lui un nom, puis {Terminer} le met dans la note.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {✏️}, dans la barre d’outils.' }] },
-  'clavier-schema': { yours: true, name: 'Écrire un réseau au clavier', after: 'L’outil est ouvert. Choisis {Clavier}, puis écris une ligne par câble : {PC-01 > SW1}. L’aide-mémoire, dessous, a des exemples et des réseaux tout prêts.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {✏️}, dans la barre d’outils.' }] },
+  schema: { yours: true, name: 'Dessiner un schéma', after: 'L’outil est ouvert. Choisis un équipement dans la liste, donne-lui un nom, puis {Terminer} le met dans la note.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {🖧}, dans la barre d’outils.' }] },
+  'clavier-schema': { yours: true, name: 'Écrire un réseau au clavier', after: 'L’outil est ouvert. Choisis {Clavier}, puis écris une ligne par câble : {PC-01 > SW1}. L’aide-mémoire, dessous, a des exemples et des réseaux tout prêts.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {🖧}, dans la barre d’outils.' }] },
   simuler: NET('Simuler un trajet ou une panne', 'Simuler', 'Choisis les deux machines, et Trame suit le chemin. {Et si je coupe ?} essaie une panne.', 'L’outil est ouvert. Dessine ton réseau, puis passe en mode {Vérifier}.'),
   'dossier-technique': NET('Sortir un dossier technique', 'Dossier', 'Coche ce que tu veux dedans, puis {Enregistrer en PDF}.', 'L’outil est ouvert. Dessine ton réseau, puis {Plus} › «Dossier technique».'),
   'fiche-schema': NET('Lire un schéma', 'VLAN', 'Le schéma ne montre plus que les VLAN ; {Tout} revient. Pour la fiche d’un équipement, passe la souris dessus, ou touche-le.', 'L’outil est ouvert. Dessine ton réseau, puis {Terminer} : dans la note, chaque équipement a sa fiche.'),

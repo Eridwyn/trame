@@ -2,6 +2,8 @@
  * Mise en page des fiches de l'aide, en HTML : la même pour le site (scripts/aide.mjs, à la fabrication) et pour le
  * panneau « ? » de Trame (panel.ts). Aucun style en ligne : le site les interdit (Content-Security-Policy).
  */
+import type { IconName } from '../icons/drawings'
+import { flatIcon } from '../icons/flat'
 import { THEMES, TOPICS, type Device, type Section, type Theme, type Topic } from './topics'
 
 export interface RenderOptions {
@@ -23,11 +25,22 @@ export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
   .replace(/«[ \u00a0]?/g, '«' + NB).replace(/[ \u00a0]?»/g, NB + '»').replace(/ ([?!:;])/g, NB + '$1')
 /** Du texte à recopier : aucune espace n'est changée. */
 const raw = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+/** Les boutons cités dans les fiches, avec l'icône qu'ils ont dans Trame. */
+const ICONS: Record<string, IconName> = {
+  '✏️': 'edit', '🖧': 'schema', '⋯': 'more', '☰': 'menu', '☁': 'cloud', '📤': 'share', '✨': 'ai', '📥': 'inbox', '🎨': 'paint', '✎': 'hl', '🧰': 'tools', '🧩': 'cmd',
+  '📑': 'toc', '💬': 'comment', '💡': 'info', '⚠️': 'warn', '✅': 'ok', '▦': 'table', '📄': 'pdf', '☑': 'task', '🗂': 'files', '🖼': 'image', '🔎': 'find', '🕘': 'versions',
+  '📝': 'note', '📌': 'pin', '🔒': 'lock', '▸': 'fold', A: 'fg', '←': 'back', '➕': 'plus', '🔗': 'link', '📁': 'folder',
+}
+/** L'icône seule, ou devant le nom : {📤 Partager}. Hors de Trame (site), c'est ce dessin simple qui reste. */
+const withIcon = (t: string) => {
+  const m = t.match(/^(\S+)( Partager| Versions(?: précédentes)?| Légende| Changer de dossier…)?$/), n = m && ICONS[m[1]]
+  return n ? `<span class="ic" data-ic="${n}">${flatIcon(n)}</span>${m[2] ?? ''}` : t
+}
 /** Texte d'une fiche : {x} devient un bouton ou une touche, ⦃ ⦄ de vraies accolades. */
 export const rich = (s: string) => esc(s)
-  .replace(/\{([^{}]+)\}/g, '<span class="a-k">$1</span>')
+  .replace(/\{([^{}]+)\}/g, (_, t: string) => `<span class="a-k">${withIcon(t)}</span>`)
   .replace(/⦃/g, '{').replace(/⦄/g, '}')
-  .replace(/(<span class="a-k">[^<]*<\/span>)([.,])/g, '<span class="a-nw">$1$2</span>')
+  .replace(/(<span class="a-k">(?:<span class="ic"[^>]*><svg.*?<\/svg><\/span>)?[^<]*<\/span>)([.,])/g, '<span class="a-nw">$1$2</span>')
 
 /** Le logo, dessiné en traits pour pouvoir bouger (humeurs : voir aide.css). */
 export const logo = (mood = '') => `<svg class="a-lg ${mood}" viewBox="0 0 64 64" aria-hidden="true"><g class="bo"><path class="pg" d="M13 6H41L54 19V55Q54 58 51 58H13Q10 58 10 55V9Q10 6 13 6Z"/><path class="fo" d="M41 6V17Q41 19 43 19H54Z"/><path class="we" pathLength="1" d="M18 25H46"/><path class="we w2" pathLength="1" d="M18 34H46"/><path class="we w3" pathLength="1" d="M18 43H37"/><path class="ga" d="M30 22.6V27.4M30 40.6V45.4"/><path class="wa" pathLength="1" d="M30 17V51"/><path class="ga g2" d="M30 30.7V37.3"/><path class="ov" d="M27.4 34H32.6"/></g></svg>`

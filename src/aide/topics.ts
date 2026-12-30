@@ -515,7 +515,7 @@ export const TOPICS: Topic[] = [
         ['Direct ou Drive', 'Qui envoie la note : ton appareil, ou ton Google Drive.'],
         ['À jour ou figé', '«À jour» suit tes modifications.'],
         ['🔒 et PDF', 'Un mot de passe est demandé, le PDF est autorisé.'],
-        ['{📋} et {▦}', 'Copier le lien de nouveau, ou afficher le QR code d’un lien direct.'],
+        ['{📋} et {▦ QR}', 'Copier le lien de nouveau, ou afficher le QR code d’un lien direct.'],
       ] },
     ],
     tips: [
@@ -629,7 +629,7 @@ export const TOPICS: Topic[] = [
     summary: 'Laisse une remarque sur un bout de texte, sans le modifier.',
     words: 'commentaire annotation remarque marge bulle noter relire',
     pc: {
-      where: 'barre d’outils, bouton {💬}, à côté des couleurs',
+      where: 'sélectionne du texte : bouton {💬}',
       steps: [
         ['Sélectionne le passage, puis clique sur {💬}.', 'Un passage sélectionné et le bouton 💬 entouré'],
         ['Écris ton commentaire et clique sur {Ajouter}.', 'La fenêtre « Commenter ce passage »'],
@@ -637,10 +637,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis fais glisser la barre d’outils jusqu’à {💬}',
+      where: '{✏️}, {➕} en bas, puis {💬}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Appuie longuement sur un mot, étends la sélection, puis touche {💬}. Fais glisser la barre vers la gauche si tu ne le vois pas.', 'Le passage sélectionné et le bouton 💬'],
+        ['Appuie longuement sur un mot, étends la sélection, puis touche {➕} en bas et {💬}.', 'Le passage sélectionné et le bouton 💬'],
         ['Écris ton commentaire et touche {Ajouter}.', 'La fenêtre du commentaire'],
         ['Le passage devient jaune, avec une petite bulle.', 'Le passage commenté'],
         ['Pour relire le commentaire, touche le passage jaune. Il s’ouvre juste dessous, même sans {✏️}.', 'Le commentaire ouvert dans une bulle, sous le passage'],
@@ -661,7 +661,7 @@ export const TOPICS: Topic[] = [
     trouble: [
       ['Le bouton 💬 est grisé', 'Il faut d’abord sélectionner du texte, ou placer le curseur dans un passage déjà commenté.'],
       ['Au téléphone, rien ne s’ouvre quand je touche', 'Vise le texte jaune, pas la marge à côté. Un second toucher ailleurs referme la bulle.'],
-      ['Je n’ai pas la barre d’outils', 'Au téléphone, touche {✏️}. Sur ordinateur, regarde si la note est dans la corbeille ou si Trame est déjà ouverte dans un autre onglet : elle est alors en lecture seule.'],
+      ['Je n’ai pas la barre d’outils', 'Au téléphone, touche {✏️}. Sur ordinateur, elle apparaît quand tu sélectionnes du texte. Sinon, regarde si la note est dans la corbeille ou si Trame est déjà ouverte dans un autre onglet : elle est alors en lecture seule.'],
     ],
     see: ['encadre', 'couleur-texte'],
   },
@@ -671,7 +671,7 @@ export const TOPICS: Topic[] = [
     summary: 'Pour quelques mots, ou pour toutes tes notes d’un coup.',
     words: 'grand petit écriture caractère fonte agrandir texte police taille gros lisible',
     pc: {
-      where: 'barre d’outils, bouton {Aa}',
+      where: 'sélectionne du texte : bouton {Aa}',
       steps: [
         ['Sélectionne le texte, puis clique sur {Aa}.', 'Le texte sélectionné et le bouton Aa entouré'],
         ['Choisis une taille ou une police.', 'Le menu des tailles et des polices, « Grand » entouré'],
@@ -679,10 +679,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis fais glisser la barre jusqu’à {Aa}',
+      where: '{✏️}, {➕} en bas, puis {Aa}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Sélectionne le texte, puis touche {Aa}.', 'Le bouton Aa entouré'],
+        ['Sélectionne le texte, puis touche {➕} en bas et {Aa}.', 'Le bouton Aa entouré'],
         ['Choisis une taille ou une police.', 'Le menu des tailles et des polices'],
         ['Seul le texte choisi change.', 'Le passage agrandi'],
       ],
@@ -711,7 +711,7 @@ export const TOPICS: Topic[] = [
     summary: 'Faire ressortir un mot, au surligneur ou en couleur.',
     words: 'couleur surligneur fluo rouge jaune stabilo texte marquer',
     pc: {
-      where: 'barre d’outils, boutons {A} et {✎}',
+      where: 'sélectionne du texte : boutons {A} et {✎}',
       steps: [
         ['Sélectionne le texte. {✎} surligne, {A} colore les lettres.', 'Le texte sélectionné et le bouton Surligner entouré'],
         ['La petite flèche {▾} à côté ouvre les couleurs.', 'La palette du surligneur ouverte'],
@@ -719,7 +719,7 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis fais glisser la barre jusqu’à {A} et {✎}',
+      where: '{✏️}, puis {✎} en bas ; {A} est dans {➕}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
         ['Sélectionne le texte. {✎} surligne, {A} colore les lettres.', 'Le bouton Surligner entouré'],
@@ -746,17 +746,17 @@ export const TOPICS: Topic[] = [
     summary: 'Un cadre de couleur pour une info, un avertissement ou un point validé.',
     words: 'bulle attention info astuce validé cadre bloc important avertissement',
     pc: {
-      where: 'barre d’outils, boutons {💡} {⚠️} {✅}',
+      where: 'tape {/encadré} dans la note, ou {➕} en haut',
       steps: [
-        ['Clique dans la ligne à encadrer, puis sur {💡}, {⚠️} ou {✅}.', 'Le bouton ⚠️ entouré dans la barre d’outils'],
+        ['Clique dans la ligne à encadrer, tape {/encadré}, puis choisis {💡}, {⚠️} ou {✅}.', 'Le bouton ⚠️ entouré dans la barre d’outils'],
         ['La ligne passe dans l’encadré.', 'La phrase dans un encadré orange'],
       ],
     },
     tel: {
-      where: '{✏️}, puis fais glisser la barre jusqu’à {💡} {⚠️} {✅}',
+      where: '{✏️}, {➕} en bas, puis {💡} {⚠️} {✅}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Touche la ligne à encadrer, puis {💡}, {⚠️} ou {✅}.', 'Le bouton ⚠️ entouré'],
+        ['Touche la ligne à encadrer, {➕} en bas, puis {💡}, {⚠️} ou {✅}.', 'Le bouton ⚠️ entouré'],
         ['La ligne passe dans l’encadré.', 'La phrase dans un encadré orange'],
       ],
     },
@@ -799,7 +799,7 @@ export const TOPICS: Topic[] = [
     },
     sections: [
       { title: 'Plier autre chose qu’un titre', kind: 'list', rows: [
-        ['Quelques lignes', 'Sélectionne-les et clique sur {▸} dans la barre d’outils. La première ligne reste visible.'],
+        ['Quelques lignes', 'Sélectionne-les et clique sur {⋯}, puis {▸}. La première ligne reste visible.'],
         ['Une image ou un schéma', 'Clique dessus, puis {▴ Replier}. Il ne reste qu’une ligne.'],
         ['Toute la note', '{Ctrl+K}, puis {/tout-replier} ou {/tout-deplier}.'],
       ] },
@@ -810,7 +810,7 @@ export const TOPICS: Topic[] = [
       ['Rien n’est caché aux autres', 'Le PDF, la page web et les liens montrent tout.'],
     ],
     trouble: [
-      ['Je n’ai pas de flèche', 'Elle n’existe que pour les vrais titres. Choisis {Titre 1} à {Titre 4} dans la liste {Texte} de la barre d’outils.'],
+      ['Je n’ai pas de flèche', 'Elle n’existe que pour les vrais titres. Choisis {Titre 1} à {Titre 4} dans la liste {Texte} de la barre, ou tape {/titre}.'],
       ['Le pliage s’arrête trop tôt', 'Il va jusqu’au prochain titre de même niveau. Mets les sous-parties en titre plus petit.'],
       ['Un passage a disparu', 'Il est sans doute sous un titre plié. {/tout-deplier} montre tout.'],
     ],
@@ -842,7 +842,7 @@ export const TOPICS: Topic[] = [
       { title: 'Mettre une image dans une note', kind: 'list', rows: [
         ['Une capture d’écran', '{Ctrl+V} juste après l’avoir prise.'],
         ['Un fichier', 'Glisse-le dans la note, ou clique sur {🖼}.'],
-        ['Une photo au téléphone', 'Touche {✏️}, puis {🖼} dans la barre.'],
+        ['Une photo au téléphone', 'Touche {✏️}, {➕} en bas, puis {🖼}.'],
       ] },
     ],
     tips: [
@@ -860,26 +860,32 @@ export const TOPICS: Topic[] = [
   {
     id: 'titres', theme: 'ecrire',
     title: 'Faire des titres et des listes',
-    summary: 'Avec la barre d’outils, ou en tapant un signe au début de la ligne.',
-    words: 'titre liste puce numero numerote case cocher tache citation markdown raccourci gras italique barre separateur',
+    summary: 'Avec la barre d’écriture, ou en tapant un signe au début de la ligne.',
+    words: 'barre ecriture legere complete icones inserer slash titre liste puce numero numerote case cocher tache citation markdown raccourci gras italique barre separateur',
     pc: {
-      where: 'dans la barre d’outils, liste {Texte}',
+      where: 'tape {/titre} dans la note, ou sélectionne la ligne : liste {Texte}',
       steps: [
-        ['Clique dans la ligne, puis ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
+        ['Sélectionne la ligne, puis ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
         ['Choisis {Titre 2}. La ligne devient un titre.', 'La ligne est devenue un titre'],
         ['Pour une liste, tape un tiret et une espace. Chaque Entrée ajoute un point, deux Entrée arrêtent la liste.', 'Une liste à puces sous le texte'],
       ],
     },
     tel: {
-      where: '{✏️}, puis liste {Texte} dans la barre',
+      where: '{✏️}, {➕} en bas, puis la liste {Texte}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Touche la ligne, puis ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
+        ['Touche la ligne, puis {➕} en bas, et ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
         ['Choisis {Titre 2}. La ligne devient un titre.', 'La ligne est devenue un titre'],
         ['Pour une liste, tape un tiret et une espace.', 'Une liste à puces sous le texte'],
       ],
     },
     sections: [
+      { title: 'La barre d’écriture', kind: 'list', rows: [
+        ['Elle vient à toi', 'Sur PC, sélectionne du texte : la barre apparaît juste au-dessus. {⋯} montre le reste.'],
+        ['Insérer', 'Tape {/} au début d’une ligne ou après une espace, puis les premières lettres : {/tableau}, {/image}, {/encadré}… {➕} ouvre la même liste.'],
+        ['Au téléphone', 'Elle est en bas, sous le pouce. {➕} ouvre tout le reste.'],
+        ['Tout garder en haut', '{⚙ Réglages et outils}, {🎨 Apparence}, puis «Barre d’écriture» : {Complète}.'],
+      ] },
       { title: 'À taper au début d’une ligne', kind: 'table', rows: [
         ['Tu tapes', 'Tu obtiens'],
         ['{#} à {####} puis espace', 'Un titre, du plus grand au plus petit'],
@@ -905,6 +911,7 @@ export const TOPICS: Topic[] = [
       ['De vrais titres', 'Ils se plient, et ils forment le sommaire de la note.'],
     ],
     trouble: [
+      ['La barre cache ce que je lis', '{Échap} la ferme. Elle revient à la prochaine sélection.'],
       ['Le signe reste affiché', 'Il faut être tout au début de la ligne, et taper l’espace après.'],
       ['Un raccourci fait autre chose', 'Certains navigateurs gardent des touches pour eux. Dans Vivaldi, autorise les raccourcis du site à passer en premier.'],
     ],
@@ -973,7 +980,7 @@ export const TOPICS: Topic[] = [
         ['Une colonne', 'Fais glisser de haut en bas.'],
         ['Tout le tableau', 'Fais glisser d’un coin à l’autre.'],
         ['Juste les titres', '{⋯}, puis {Première ligne en en-tête} : un fond discret, sans choisir de couleur.'],
-        ['Le texte, pas la case', 'Utilise {A} dans la barre d’outils du haut.'],
+        ['Le texte, pas la case', 'Sélectionne-le, puis utilise {A}.'],
       ] },
     ],
     tips: [
@@ -994,19 +1001,19 @@ export const TOPICS: Topic[] = [
     summary: 'Ajouter ou enlever des lignes et des colonnes.',
     words: 'insérer créer supprimer rangée ajouter ligne colonne tableau nouveau',
     pc: {
-      where: '{▦} pour créer, puis la barre «Tableau»',
+      where: 'tape {/tableau} pour créer, puis la barre «Tableau»',
       steps: [
-        ['Place le curseur où tu le veux et clique sur {▦}. Choisis sa taille sur le petit quadrillage.', 'Le bouton ▦ entouré'],
+        ['Place le curseur où tu le veux et tape {/tableau}, puis Entrée. Choisis sa taille sur le petit quadrillage.', 'Le bouton ▦ entouré'],
         ['Écris. {Tab} passe à la case suivante, {Entrée} à celle du dessous. {↓＋} ajoute une ligne sous celle où tu es.', 'Le bouton ↓＋ entouré dans la barre Tableau'],
         ['{→＋} ajoute une colonne à droite.', 'Le bouton →＋ entouré'],
         ['Le tableau a grandi.', 'Le tableau avec une ligne et une colonne de plus'],
       ],
     },
     tel: {
-      where: '{✏️}, puis {▦}, puis la barre «Tableau»',
+      where: '{✏️}, {▦} en bas, puis la barre «Tableau»',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais glisser la barre jusqu’à {▦}, touche-le et choisis la taille.', 'Le bouton ▦ entouré'],
+        ['Touche {▦}, en bas, et choisis la taille.', 'Le bouton ▦ entouré'],
         ['Touche une case. {↓＋} ajoute une ligne dessous.', 'Le bouton ↓＋ entouré'],
         ['{→＋} ajoute une colonne à droite.', 'Le bouton →＋ entouré'],
         ['Le tableau a grandi.', 'Le tableau agrandi'],
@@ -1270,7 +1277,7 @@ export const TOPICS: Topic[] = [
     ],
     trouble: [
       ['La liste s’est fermée', 'Efface les crochets et retape {[[}. {Échap} la ferme aussi.'],
-      ['Je ne trouve pas les crochets au clavier', 'Sur un clavier français, fais {AltGr+5} deux fois. Le bouton {📝} de la barre d’outils les tape pour toi.'],
+      ['Je ne trouve pas les crochets au clavier', 'Sur un clavier français, fais {AltGr+5} deux fois. Ou tape {/lien}, puis choisis {📝}.'],
       ['Le lien est rouge et barré', 'La note a été supprimée. Si elle est encore dans la corbeille, restaure-la et le lien remarche.'],
     ],
     see: ['chercher', 'sommaire'],
@@ -1331,7 +1338,7 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {☑} dans la barre, ou tape {[]}',
+      where: '{✏️}, puis {☑} dans la barre du bas, ou tape {[]}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
         ['Tape {[]} puis un espace : une case apparaît. Écris la tâche et ajoute {📅} suivi de la date.', 'Une tâche avec sa date'],
@@ -1369,17 +1376,17 @@ export const TOPICS: Topic[] = [
     summary: 'La liste cliquable de tes titres, toujours à jour.',
     words: 'table des matières titres plan sommaire numéroté chapitre',
     pc: {
-      where: 'barre d’outils, bouton {📑}',
+      where: 'tape {/sommaire} dans la note',
       steps: [
-        ['Place le curseur où tu veux le sommaire, puis clique sur {📑}.', 'Le bouton Sommaire entouré'],
+        ['Place le curseur où tu veux le sommaire, puis tape {/sommaire} et Entrée.', 'Le bouton Sommaire entouré'],
         ['Il se remplit avec tes titres. Un clic sur une ligne y mène.', 'Le sommaire numéroté dans la note'],
       ],
     },
     tel: {
-      where: '{✏️}, puis {📑} vers la fin de la barre',
+      where: '{✏️}, {➕} en bas, puis {📑}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Place le curseur, puis fais glisser la barre jusqu’à {📑}.', 'Le bouton Sommaire entouré'],
+        ['Place le curseur, puis touche {➕} en bas et {📑}.', 'Le bouton Sommaire entouré'],
         ['Il se remplit avec tes titres. En lecture, touche une ligne pour y aller.', 'Le sommaire numéroté'],
       ],
     },
@@ -1711,9 +1718,9 @@ export const TOPICS: Topic[] = [
     summary: 'Pose tes équipements ou écris ton réseau : Trame range, câble et choisit les adresses.',
     words: 'dessin réseau équipement ip routeur switch câble liaison interface vlan zone ranger simuler dossier couche survol',
     pc: {
-      where: 'barre d’outils, bouton {✏️}, ou {Alt+D}',
+      where: '{Alt+D}, ou tape {/dessin} dans la note',
       steps: [
-        ['Clique sur {✏️} pour ouvrir l’outil.', 'Le bouton ✏️ entouré dans la barre d’outils'],
+        ['Fais {Alt+D}, ou tape {/dessin} : {🖧} ouvre l’outil.', 'Le bouton ✏️ entouré dans la barre d’outils'],
         ['Clique sur un équipement à gauche, ou glisse-le sur la feuille.', 'La liste des équipements, le switch entouré'],
         ['Donne-lui un nom et une adresse, à droite. Un PC a déjà sa carte réseau, avec son DNS et le DHCP.', 'Les réglages du PC : nom, carte réseau, adresse et DNS'],
         ['Choisis {Relier}, puis clique sur un équipement et sur celui à relier.', 'Le switch relié à un PC'],
@@ -1722,9 +1729,9 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️} en haut, puis {✏️} dans la barre d’outils',
+      where: '{✏️} en haut, {➕} en bas, puis {🖧}',
       steps: [
-        ['Passe en modification, puis fais glisser la barre jusqu’à {✏️} Dessin.', 'Le bouton ✏️ Dessin entouré'],
+        ['Passe en modification, puis touche {➕} en bas et {🖧}.', 'Le bouton ✏️ Dessin entouré'],
         ['Touche un équipement dans la liste au-dessus de la feuille : il se pose.', 'La liste des équipements, le switch entouré'],
         ['Donne-lui un nom et une adresse, sous la feuille. Un PC a déjà sa carte réseau, avec son DNS et le DHCP.', 'Les réglages du PC : nom, carte réseau, adresse et DNS'],
         ['Touche l’icône {Relier} (deux carrés reliés), puis un équipement et celui à relier.', 'Le switch relié à un PC'],
@@ -1806,7 +1813,7 @@ export const TOPICS: Topic[] = [
     tips: [
       ['Les pastilles sur le schéma', 'Rouge : une erreur. Orange : un conseil. Clique dessus pour lire.'],
       ['Ça ne bloque rien', 'Tu peux terminer le dessin même avec des erreurs, si c’est voulu.'],
-      ['Calculer un réseau', '{🧰} dans la barre d’outils ouvre le calcul IP et le découpage en sous-réseaux.'],
+      ['Calculer un réseau', '{🧰}, en haut de la note, ouvre le calcul IP et le découpage en sous-réseaux.'],
     ],
     trouble: [
       ['Il ne signale rien alors que c’est faux', 'Trame ne contrôle que ce qui est rempli. Vérifie que l’adresse et le masque sont bien remplis.'],
@@ -2063,7 +2070,7 @@ export const TOPICS: Topic[] = [
     summary: 'Masque, plage, découpage et VLSM, puis le résultat dans la note.',
     words: 'calcul ip masque cidr vlsm sous-reseau ports osi ajouter port perso memo tableau vlan tcp broadcast plage hotes wildcard decouper',
     pc: {
-      where: 'bouton {🧰} de la barre, ou {Alt+O}',
+      where: 'bouton {🧰} en haut de la note, ou {Alt+O}',
       steps: [
         ['Dans ta note, clique sur {🧰}.', 'Le bouton Outils réseau entouré'],
         ['Tape une adresse. Masque, réseau, broadcast et plage s’affichent aussitôt.', 'Le calcul pour 192.168.50.0/24'],
@@ -2074,10 +2081,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {🧰} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {🧰}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais défiler la barre, puis touche {🧰}.', 'Le bouton Outils réseau entouré'],
+        ['Touche {➕} en bas, puis {🧰}.', 'Le bouton Outils réseau entouré'],
         ['Tape une adresse. Masque, réseau, broadcast et plage s’affichent aussitôt.', 'Le calcul pour 192.168.50.0/24'],
         ['Pour des tailles différentes, ouvre {📐 VLSM}.', 'L’onglet VLSM entouré'],
         ['Donne le réseau, puis un besoin par ligne.', 'Trois besoins et leur plan'],
@@ -2115,7 +2122,7 @@ export const TOPICS: Topic[] = [
     summary: 'Tes commandes habituelles, avec des trous à remplir.',
     words: 'bibliotheque commandes variables modeles cisco vlan ssh powershell script copier reutiliser',
     pc: {
-      where: 'bouton {🧩} de la barre, ou {Alt+M}',
+      where: 'bouton {🧩} en haut de la note, ou {Alt+M}',
       steps: [
         ['Clique sur {🧩}.', 'Le bouton Commandes entouré'],
         ['Choisis un modèle, par exemple «VLAN + port en accès».', 'Le modèle entouré dans la liste'],
@@ -2124,10 +2131,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {🧩} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {🧩}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais défiler la barre, puis touche {🧩}.', 'Le bouton Commandes entouré'],
+        ['Touche {➕} en bas, puis {🧩}.', 'Le bouton Commandes entouré'],
         ['Choisis un modèle.', 'Le modèle entouré dans la liste'],
         ['Remplis les cases.', 'Les cases remplies'],
         ['Plus bas, {📋 Copier} ou {📥 Insérer dans la note}.', 'Le bouton Copier entouré'],
@@ -2290,18 +2297,18 @@ export const TOPICS: Topic[] = [
     summary: 'Ses pages dans ta note, à surligner et à annoter.',
     words: 'pdf inserer annoter surligner pages cours joindre piece jointe texte',
     pc: {
-      where: 'bouton {📄} de la barre',
+      where: 'tape {/pdf} dans la note',
       steps: [
-        ['Place-toi où tu veux le PDF, puis clique sur {📄} et choisis le fichier.', 'Le bouton Insérer un PDF entouré'],
+        ['Place-toi où tu veux le PDF, tape {/pdf} puis Entrée, et choisis le fichier.', 'Le bouton Insérer un PDF entouré'],
         ['Choisis les pages, puis {🖼 Pages (annotables)}.', '« Pages (annotables) » entouré'],
         ['Les pages sont dans la note, avec le PDF d’origine à côté.', 'La note avec la page du PDF'],
       ],
     },
     tel: {
-      where: '{✏️}, puis {📄} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {📄}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais défiler la barre, touche {📄} et choisis le fichier.', 'Le bouton Insérer un PDF entouré'],
+        ['Touche {➕} en bas, puis {📄}, et choisis le fichier.', 'Le bouton Insérer un PDF entouré'],
         ['Choisis les pages, puis {🖼 Pages (annotables)}.', '« Pages (annotables) » entouré'],
         ['Les pages sont dans la note.', 'La note avec la page du PDF'],
       ],
@@ -2364,7 +2371,7 @@ export const TOPICS: Topic[] = [
     summary: 'Trame se sert de ton compte IA, ou d’une IA gratuite sur ton PC.',
     words: 'ia intelligence artificielle claude openai chatgpt ollama cle api brancher configurer gratuit abonnement prix',
     pc: {
-      where: 'bouton {✨} de la barre, ou {Alt+I}',
+      where: 'bouton {✨} en haut de la note, ou {Alt+I}',
       steps: [
         ['Clique sur {✨}.', 'Le bouton Assistant entouré'],
         ['La première fois, clique sur {Réglages}.', 'Le bouton Réglages entouré'],
@@ -2373,10 +2380,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {✨} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {✨}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais défiler la barre jusqu’au bout, puis touche {✨}.', 'Le bouton Assistant entouré'],
+        ['Touche {➕} en bas, puis {✨}.', 'Le bouton Assistant entouré'],
         ['La première fois, touche {Réglages}.', 'Le bouton Réglages entouré'],
         ['Choisis ton fournisseur.', 'Les réglages de l’IA'],
         ['Colle ta clé, puis {Tester et lister les modèles}. Si c’est bon, {Enregistrer}.', 'Le bouton Tester entouré'],
@@ -2419,7 +2426,7 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {✨} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {✨}',
       steps: [
         ['Ouvre l’assistant avec {✨}, puis choisis une action, par exemple {📌 Résumé}.', 'L’action Résumé entourée'],
         ['Précise ta demande si tu veux, puis {Générer}.', 'Le bouton Générer entouré'],

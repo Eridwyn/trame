@@ -180,14 +180,14 @@ export function openTools(editor: Editor, start?: Tab, q?: string) {
       result = list.length ? { title: '🔌 Ports courants', html } : null
     } else if (tab === 'osi') {
       const html = table(['#', 'Couche OSI', 'TCP/IP', 'PDU', 'Protocoles / adressage', 'Matériel'], OSI.map((r) => r.map((x, i) => (i < 2 ? `<b>${x}</b>` : String(x)))))
-        + '<div class="callout info"><p>💡 Moyen mnémotechnique (1 → 7) : <b>P</b>our <b>L</b>es <b>R</b>éseaux, <b>T</b>out <b>S</b>e <b>P</b>asse <b>A</b>utomatiquement</p></div>'
+        + '<div class="callout info"><p>Moyen mnémotechnique (1 → 7) : <b>P</b>our <b>L</b>es <b>R</b>éseaux, <b>T</b>out <b>S</b>e <b>P</b>asse <b>A</b>utomatiquement</p></div>'
       out.innerHTML = html
       result = { title: '🧱 Modèle OSI / TCP-IP', html }
     } else {
       const rows = []
       for (let p = 8; p <= 32; p++) { const n = 2 ** (32 - p); rows.push([`<b>/${p}</b>`, i2ip(maskOf(p)), n.toLocaleString('fr-FR'), (p >= 31 ? (p === 32 ? 1 : 2) : n - 2).toLocaleString('fr-FR')]) }
       const html = table(['CIDR', 'Masque', 'Adresses', 'Hôtes utilisables'], rows)
-        + '<div class="callout info"><p>💡 Plages privées : <b>10.0.0.0/8</b> · <b>172.16.0.0/12</b> · <b>192.168.0.0/16</b> — APIPA : 169.254.0.0/16 — Loopback : 127.0.0.0/8</p></div>'
+        + '<div class="callout info"><p>Plages privées : <b>10.0.0.0/8</b> · <b>172.16.0.0/12</b> · <b>192.168.0.0/16</b> — APIPA : 169.254.0.0/16 — Loopback : 127.0.0.0/8</p></div>'
       out.innerHTML = html
       result = { title: '🎭 Masques CIDR', html }
     }

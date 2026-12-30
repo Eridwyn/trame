@@ -12,6 +12,8 @@ import { closeThread, wireThread } from '../thread/watch'
 import { ctx, repaintNoteLinks } from '../editor/context'
 import { hasDrawing, leaveDrawing, twinOf, type Placer } from '../editor/place-drawing'
 import { commitCaption } from '../editor/views'
+import { dress, ic, setIcon } from '../icons/icon'
+import { wireStitches } from '../icons/thread'
 import { buildToolbar, askComment } from './toolbar'
 import { wireComments, closeComment } from './comment-pop'
 import { newNoteFolder } from './newfolder'
@@ -477,9 +479,9 @@ export class App {
   <header class="sr-only"><h1>Trame</h1></header>
   <div class="side" role="complementary" aria-label="Dossiers et notes">
     <div class="sgrip" id="sgrip" title="Glisser pour élargir · double-clic : largeur normale / large"></div>
-    <div class="brand"><button class="brand-home" id="homeBtn" title="Accueil : tableau de bord" aria-label="Trame : accueil"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span></button><button class="beta" id="verBtn" type="button" title="Quoi de neuf dans cette version de Trame" aria-label="Version ${appVersion} : quoi de neuf">v${appVersion}</button><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">☁</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">🔒</button></span></div>
+    <div class="brand"><button class="brand-home" id="homeBtn" title="Accueil : tableau de bord" aria-label="Trame : accueil"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span></button><button class="beta" id="verBtn" type="button" title="Quoi de neuf dans cette version de Trame" aria-label="Version ${appVersion} : quoi de neuf">v${appVersion}</button><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">${ic('cloud')}</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">${ic('lock')}</button></span></div>
     <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="Rechercher dans toutes les notes, ou / pour une commande" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot. / en tête : les commandes (/synchro, /theme…)" autocomplete="off"><div class="pal-list side-pal" id="qPal" hidden></div></div>
-    <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)" aria-label="Nouvelle note">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Alt+E)" aria-label="Explorateur pleine page">🗂</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF" aria-label="Capturer une page web ou un document">📥</button></div>
+    <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)" aria-label="Nouvelle note">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Alt+E)" aria-label="Explorateur pleine page">${ic('files')}</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF" aria-label="Capturer une page web ou un document">${ic('inbox')}</button></div>
     <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier" aria-label="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
     <div class="section-title" id="listTitle">Notes</div>
@@ -495,20 +497,20 @@ export class App {
   <main class="main">
     <div id="banners"></div>
     <div class="topbar">
-      <button class="iconbtn phone-only" id="listBtn" title="Liste des notes" aria-label="Liste des notes">☰</button>
-      <button class="iconbtn navbtn" id="backBtn" title="Note précédente (Alt+←, bouton Précédent de la souris)" aria-label="Note précédente" disabled>←</button><button class="iconbtn navbtn desk-only" id="fwdBtn" title="Note suivante (Alt+→, bouton Suivant de la souris)" aria-label="Note suivante" disabled>→</button>
-      <select id="noteFolder" title="Dossier de la note" aria-label="Dossier de la note"></select>
-      <button class="iconbtn" id="pinBtn" title="Épingler en haut de la liste" aria-label="Épingler en haut de la liste">📌</button>
-      <button class="iconbtn" id="findBtn" title="Chercher dans la note (Ctrl+F), remplacer (Ctrl+H)" aria-label="Chercher dans la note">🔎</button>
-      <button class="iconbtn" id="tocBtn" title="Sommaire" aria-label="Sommaire" hidden>📑<span class="lbl"> Sommaire</span></button>
-      <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note" aria-label="Versions">🕘<span class="lbl"> Versions</span></button>
-      <button class="iconbtn" id="detachBtn" title="Ouvrir dans une nouvelle fenêtre" aria-label="Ouvrir dans une nouvelle fenêtre" hidden>${WINDOW_ICON}</button>
-      <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF" aria-label="Partager">📤<span class="lbl"> Partager</span></button>
+      <button class="iconbtn phone-only" id="listBtn" title="Liste des notes" aria-label="Liste des notes">${ic('menu')}</button>
+      <button class="iconbtn navbtn" id="backBtn" title="Note précédente (Alt+←, bouton Précédent de la souris)" aria-label="Note précédente" disabled>${ic('back')}</button><button class="iconbtn navbtn desk-only" id="fwdBtn" title="Note suivante (Alt+→, bouton Suivant de la souris)" aria-label="Note suivante" disabled>${ic('next')}</button>
+      <span class="fold-ic">${ic('folder')}</span><select id="noteFolder" title="Dossier de la note" aria-label="Dossier de la note"></select>
+      <button class="iconbtn" id="pinBtn" title="Épingler en haut de la liste" aria-label="Épingler en haut de la liste">${ic('pin')}</button>
+      <button class="iconbtn" id="findBtn" title="Chercher dans la note (Ctrl+F), remplacer (Ctrl+H)" aria-label="Chercher dans la note">${ic('find')}</button>
+      <button class="iconbtn" id="tocBtn" title="Sommaire" aria-label="Sommaire" hidden>${ic('toc')}<span class="lbl"> Sommaire</span></button>
+      <button class="iconbtn" id="versionsBtn" title="Versions précédentes de la note" aria-label="Versions">${ic('versions')}<span class="lbl"> Versions</span></button>
+      <button class="iconbtn" id="detachBtn" title="Ouvrir dans une nouvelle fenêtre" aria-label="Ouvrir dans une nouvelle fenêtre" hidden>${ic('window')}</button>
+      <button class="iconbtn" id="shareBtn" title="Partager cette note, ses notes liées ou son dossier : page web, paquet chiffré ou PDF" aria-label="Partager">${ic('share')}<span class="lbl"> Partager</span></button>
       <button class="iconbtn trashbtn" id="delBtn" title="Supprimer la note : mise à la corbeille, annulable (Ctrl+Maj+Suppr)" aria-label="Supprimer la note"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm-3 6h12l-1 12H7L6 9zm4 2v8h1.6v-8H10zm2.4 0v8H14v-8h-1.6z"/></svg><span class="lbl"> Supprimer</span></button>
       <span class="status" id="status" aria-live="off"></span>
       <button class="iconbtn" id="backBtnMain" title="Fermer cette fenêtre et rouvrir la note dans la fenêtre principale" hidden>↙<span class="lbl-back"> Ramener dans Trame</span></button>
-      <button class="iconbtn phone-only" id="moreBtn" title="Plus d’actions sur la note" aria-label="Plus d’actions sur la note" aria-haspopup="menu">⋯</button>
-      <button class="iconbtn phone-only" id="editBtn" title="Modifier la note" aria-label="Modifier la note">✏️</button>
+      <button class="iconbtn phone-only" id="moreBtn" title="Plus d’actions sur la note" aria-label="Plus d’actions sur la note" aria-haspopup="menu">${ic('more')}</button>
+      <button class="iconbtn phone-only" id="editBtn" title="Modifier la note" aria-label="Modifier la note">${ic('edit')}</button>
     </div>
     <div class="toolbar" id="toolbar" role="toolbar" aria-label="Mise en forme"></div>
     <div id="findHost"></div>
@@ -529,6 +531,8 @@ export class App {
   </main>
 </div>`
     document.body.classList.toggle('solo', !!this.solo)
+    dress(document.body)
+    wireStitches()
     $('#backBtnMain').hidden = !this.solo
     $('#backBtnMain').onclick = () => void this.solo?.back()
     $('#detachBtn').hidden = !!this.solo || !windowsOk()
@@ -742,7 +746,7 @@ export class App {
     document.body.classList.toggle('editing', ok)
     const b = $('#editBtn') as HTMLButtonElement
     b.classList.toggle('on', this.editing)
-    b.textContent = this.editing ? '✓' : '✏️'
+    setIcon(b, this.editing ? 'done' : 'edit')
     b.title = this.editing ? 'Terminer (lecture)' : 'Modifier la note'
     b.setAttribute('aria-label', b.title)
     // sans note modifiable, la barre de mise en forme est grisée et ignorée au clavier
@@ -1190,8 +1194,8 @@ export class App {
           ? [{ label: 'Montrer sa fenêtre', icon: WINDOW_ICON, act: () => void this.windows!.front(id) }, { label: '↙ Ramener ici', act: () => void this.windows!.close(id).then(() => this.open(id)) }, null]
           : [{ label: 'Ouvrir dans une nouvelle fenêtre', icon: WINDOW_ICON, act: () => void this.windows!.detach(id) }, null]
         : [{ label: '↗ Ouvrir', act: () => this.open(id) }, null]),
-      ro ? null : { label: n.pinned ? '📌 Désépingler' : '📌 Épingler en haut de la liste', act: () => { this.store.update(id, { pinned: !this.store.get(id)?.pinned }); this.renderTop() } },
-      { label: '📤 Partager', act: () => openShare(this, id) },
+      ro ? null : { label: n.pinned ? 'Désépingler' : 'Épingler en haut de la liste', icon: ic('pin'), act: () => { this.store.update(id, { pinned: !this.store.get(id)?.pinned }); this.renderTop() } },
+      { label: 'Partager', icon: ic('share'), act: () => openShare(this, id) },
       ...(ro ? [] : [null, { label: '🗑 Mettre à la corbeille', danger: true, act: () => void this.trashFromList(id) }]),
     ])
   }
@@ -1215,10 +1219,10 @@ export class App {
     const click = (id: string) => () => $(id).click()
     const r = $('#moreBtn').getBoundingClientRect()
     popMenu(r.right - 240, r.bottom + 4, [
-      can('#pinBtn') ? { label: n.pinned ? '📌 Désépingler' : '📌 Épingler en haut de la liste', act: click('#pinBtn') } : null,
-      can('#noteFolder') ? { label: '📁 Changer de dossier…', act: () => void this.pickNoteFolder() } : null,
-      can('#versionsBtn') ? { label: '🕘 Versions précédentes', act: click('#versionsBtn') } : null,
-      can('#shareBtn') ? { label: '📤 Partager', act: click('#shareBtn') } : null,
+      can('#pinBtn') ? { label: n.pinned ? 'Désépingler' : 'Épingler en haut de la liste', icon: ic('pin'), act: click('#pinBtn') } : null,
+      can('#noteFolder') ? { label: 'Changer de dossier…', icon: ic('folder'), act: () => void this.pickNoteFolder() } : null,
+      can('#versionsBtn') ? { label: 'Versions précédentes', icon: ic('versions'), act: click('#versionsBtn') } : null,
+      can('#shareBtn') ? { label: 'Partager', icon: ic('share'), act: click('#shareBtn') } : null,
       { label: '❔ Aide', act: () => this.run('aide') },
       ...(can('#delBtn') ? [null, { label: n.trashed ? '🗑 Supprimer définitivement' : '🗑 Mettre à la corbeille', act: click('#delBtn'), danger: true }] : []),
     ])
@@ -1545,7 +1549,7 @@ export class App {
     const n = this.current
     const sel = $('#noteFolder') as HTMLSelectElement
     sel.innerHTML = ''
-    for (const f of [...new Set([...this.store.folders, ...(n ? [n.folder] : [])])]) sel.append(h('option', { value: f, textContent: '📁 ' + f }))
+    for (const f of [...new Set([...this.store.folders, ...(n ? [n.folder] : [])])]) sel.append(h('option', { value: f, textContent: f }))
     if (n) sel.value = n.folder
     $('#detachBtn').toggleAttribute('disabled', !n || !!n.trashed || this.readOnly)
     for (const id of ['#noteFolder', '#pinBtn', '#versionsBtn', '#delBtn']) ($(id) as HTMLButtonElement).disabled = !n || this.readOnly
