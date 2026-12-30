@@ -260,6 +260,12 @@ try {
   const asked = JSON.stringify(sent.slice(before))
   same([found(asked), asked.includes('Sortie')], ['', true], 'IA, questions à mes notes : rien')
 
+  // ---------- un dessin enregistré avec l'ancien rectangle noir, ou refait en clair par un ancien Trame
+  const old = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text(net).replace(/(<\/metadata>)[\s\S]*$/, "$1<rect width='400' height='200' fill='#1c1f26'/><text y='20'>192.168.20.11</text></svg>"))
+  await open(JSON.stringify([{ type: 'drawing', attrs: { src: old } }, { type: 'paragraph' }]))
+  const shown = await p.waitForFunction(() => { const s = document.querySelector('.tr-drawing img')?.src ?? ''; return s && decodeURIComponent(s) }).then((h) => h.jsonValue())
+  same([shown.includes('radialGradient'), found(shown)], [true, ''], 'un ancien dessin flouté s’affiche avec le nouveau flou, sans rien montrer')
+
   // ---------- au téléphone
   const ph = await (await b.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true, colorScheme: 'dark' })).newPage()
   ph.setDefaultTimeout(8000); ph.on('pageerror', (e) => errors.push(e.message))

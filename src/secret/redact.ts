@@ -7,7 +7,7 @@ import type { JSONContent } from '@tiptap/core'
 import type { Note } from '../model'
 import * as media from '../store/media'
 import { blurredInk } from '../drawing/bridge'
-import { inkBlurred } from './ink'
+import { bareSvg, inkBlurred } from './ink'
 import { withZones, zonesOf, type Zone } from './zones'
 
 /** image grise à la place de celle qu'on n'a pas pu nettoyer */
@@ -87,6 +87,12 @@ export async function solidInk(src: string): Promise<string> {
     if (inks.size > 12) inks.delete(inks.keys().next().value!)
   }
   return p
+}
+/** un dessin flouté dont l'image date d'avant l'aspect verre dépoli, ou refaite en clair par un ancien Trame : redessiné pour l'écran */
+export async function shownInk(src: string): Promise<string> {
+  if (!inkBlurred(src) || /id=(?:'|"|%27|%22)fz/.test(bareSvg(src))) return src
+  const s = await solidInk(src)
+  return s && s !== HIDDEN_IMAGE ? s : src
 }
 /** remplace chaque image floutée par sa copie nettoyée (les mots des zones s'en vont : il n'y a plus rien dessous) */
 export async function solidImages(doc: JSONContent): Promise<JSONContent> {

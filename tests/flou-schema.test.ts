@@ -4,6 +4,7 @@ import { tidy, applyPlaces } from '../src/drawing/net/tidy'
 import { blurEl, canBlur, coverer, hasBlur, isMask, masked, soak } from '../src/drawing/net/blur'
 import { planRows, planSecrets } from '../src/drawing/net/plan'
 import type { InkDoc, InkEl } from '../src/drawing/net/types'
+import { barLine, glass, glassSVG, type Frost } from '../src/drawing/net/frost'
 import { inkBlurred } from '../src/secret/ink'
 import { equipmentOfSvg } from '../src/graph/data'
 import { BAR } from '../src/secret/words'
@@ -46,6 +47,21 @@ describe('flou des schémas', () => {
     const d: InkDoc = { els: [{ t: 'img', id: 'i', x: 0, y: 0, iw: 100, ih: 100, ai: 'a' } as InkEl, { t: 'rect', id: 'm', fl: 2, x1: 10, y1: 10, x2: 50, y2: 50, c: '#000', w: 1 } as InkEl], u: 1, as: { a: 'data:image/png;base64,AAAA' } }
     expect(masked(d, [], { image: () => null }).els[0].t).toBe('rect')
     expect(masked(d, []).els.some((e) => e.t === 'img' && e.ai === 'a' && !e._r)).toBe(false)
+  })
+  it('le flou se dessine sans rien savoir de ce qu’il cache', () => {
+    const at = (inside: number[]) => { const d = { els: [{ t: 'ink', id: 'i', w: 3, c: '#ff0000', pts: [0, 50, 1, 20, 50, 1, ...inside, 180, 50, 1, 200, 50, 1] }, { t: 'rect', id: 'm', fl: 2, x1: 50, y1: 0, x2: 150, y2: 100, c: '#000', w: 1 }], u: 1 } as unknown as InkDoc; return masked(d) }
+    const out = at([60, 50, 1, 100, 20, 1, 140, 50, 1]), other = at([60, 50, 1, 80, 90, 1, 120, 10, 1, 140, 50, 1])
+    expect(json(out)).toBe(json(other))
+    const runs = out.els.filter((e) => e.t === 'ink').map((e) => e.pts as number[]), fz = out.els.at(-1)!.fz as Frost
+    expect(runs.map((r) => [r[0], r.at(-3)])).toEqual([[0, 50], [150, 200]]) // les traits touchent le bord
+    expect(fz.s.map((q) => q.slice(0, 5))).toEqual([[50, 50, 1, 0, '#ff0000'], [150, 50, -1, 0, '#ff0000']])
+    const svg = glassSVG([glass({ x: 50, y: 0, X: 150, Y: 100 }, fz)])
+    expect(svg).toContain('radialGradient'); expect(svg).not.toMatch(/NaN|undefined/)
+  })
+  it('une ligne en partie floutée garde ses mots', () => {
+    expect(barLine('Gi0/1', 0, 0, 12)).toBeNull()
+    const L = barLine(`VLAN 20 ${BAR} fin`, 0, 0, 12)!
+    expect([L.words.map((w) => w.s), L.pills.length]).toEqual([['VLAN 20 ', ' fin'], 1])
   })
   it('un câble sans texte n’a rien à flouter', () => {
     expect(canBlur({ t: 'line', ns: 1, a1: 'x', a2: 'y' } as InkEl)).toBe(false)

@@ -409,14 +409,30 @@ const bakedImgs=new Map();
 function bakeImg(src,H){ // l'image avec ces parties pleines ; null si on n'y arrive pas
   const key=hashStr(src)+JSON.stringify(H);if(bakedImgs.has(key))return bakedImgs.get(key);
   let im=imgCache.get(src);if(!im&&bgImg&&doc&&src===doc.img)im=bgImg;if(!im||!im.complete||!im.naturalWidth)return null;
-  try{const W=im.naturalWidth,Ht=im.naturalHeight,cv=document.createElement('canvas');cv.width=W;cv.height=Ht;const c=cv.getContext('2d');c.drawImage(im,0,0,W,Ht);c.fillStyle=window.TrameNet.MASK_FILL;
+  try{const W=im.naturalWidth,Ht=im.naturalHeight,cv=document.createElement('canvas');cv.width=W;cv.height=Ht;const c=cv.getContext('2d');c.drawImage(im,0,0,W,Ht);c.fillStyle='#8b8ea0';
     for(const h of H){const x=Math.floor(h.x*W),y=Math.floor(h.y*Ht);c.fillRect(x,y,Math.ceil(h.X*W)-x,Math.ceil(h.Y*Ht)-y)}
     const out=cv.toDataURL('image/webp',.92);if(!/^data:image\/(webp|png)/.test(out))return null;
     bakedImgs.set(key,out);if(bakedImgs.size>8)bakedImgs.delete(bakedImgs.keys().next().value);return out}catch(e){console.warn('Dessin : image non masquée',e);return null}
 }
+/* les couleurs d'une photo juste autour d'une zone, jamais dessous */
+const tones=new Map();
+function toneAt(r){
+  const N=window.TrameNet,L=[];if(doc.img&&bgImg)L.push([bgImg,doc.ix||0,doc.iy||0,doc.iw,doc.ih]);
+  for(const e of doc.els)if(e.t==='img'&&!e.fl){const im=imgCache.get((doc.as||{})[e.ai]);if(im)L.push([im,e.x,e.y,e.iw,e.ih])}
+  const T=L.filter(([im,x,y,w,h])=>im.complete&&im.naturalWidth&&x<r.X&&x+w>r.x&&y<r.Y&&y+h>r.y);if(!T.length)return null;
+  const M=doc.els.filter(isMask).map(abox),key=[r,...M].map(b=>[b.x,b.y,b.X,b.Y].map(Math.round)).join()+T.map(t=>hashStr(t[0].src)+t.slice(1).map(Math.round)).join();if(tones.has(key))return tones.get(key);
+  const m=Math.max(6*U1(),Math.min(r.X-r.x,r.Y-r.y)*.18),X=r.x-m,Y=r.y-m,W=r.X-r.x+2*m,H=r.Y-r.y+2*m,n=48;let out=null;
+  try{const cv=document.createElement('canvas');cv.width=cv.height=n;const c=cv.getContext('2d',{willReadFrequently:true});c.scale(n/W,n/H);c.translate(-X,-Y);for(const [im,x,y,w,h] of T)c.drawImage(im,x,y,w,h);
+    const e=1.5*Math.max(W,H)/n;for(const b of M)c.clearRect(b.x-e,b.y-e,b.X-b.x+2*e,b.Y-b.y+2*e);
+    const d=c.getImageData(0,0,n,n).data,S=[0,1,2,3].map(()=>[0,0,0,0]);
+    for(let j=0;j<n;j++)for(let i=0;i<n;i++){const k=(j*n+i)*4;if(d[k+3]<250)continue;const q=S[j<n/2?(i<n/2?0:1):(i<n/2?3:2)];q[0]+=d[k];q[1]+=d[k+1];q[2]+=d[k+2];q[3]++}
+    const all=S.reduce((a,q)=>a.map((v,i)=>v+q[i]),[0,0,0,0]);if(all[3])out=S.map(q=>{const p=q[3]?q:all;return '#'+[0,1,2].map(i=>Math.round(p[i]/p[3]).toString(16).padStart(2,'0')).join('')})
+  }catch(e){console.warn('Dessin : couleurs autour de la zone illisibles',e)}
+  tones.set(key,out);if(tones.size>60)tones.delete(tones.keys().next().value);return out;
+}
 const lblBox=e=>{if(e.ns){const b=bbox(e),t=28*U1(),q=NL&&NL.Z.find(z=>(z.z._r||z.z)===e);return q&&q.low?{x:b.x,y:b.Y-t,X:b.X,Y:b.Y}:{x:b.x,y:b.y,X:b.X,Y:b.y+t}}
   const {cx,y0,fs}=lblPos(e),w=lblW(e);return {x:cx-w/2,y:y0-fs,X:cx+w/2,Y:y0+fs*(lblLines(e).length-1)*1.25+fs*.3}};
-const eye=()=>({box:bbox,label:lblBox,path:connSamplesOf,...(BAKE?{image:bakeImg}:{})});
+const eye=()=>({box:bbox,label:lblBox,path:connSamplesOf,tone:toneAt,image:BAKE?bakeImg:s=>s});
 const connSamplesOf=e=>e.ns&&e._np?e._np:connSamples(e);
 /* une copie à part, sans rien de flouté : pour tout ce qui quitte l'outil */
 function outDoc(){
@@ -449,6 +465,16 @@ function lay(D,k){
 const isNet=e=>!!e.ns||e.t==='stamp'||e.t==='legend'||(e.t==='rect'&&!!e.lb&&isZone(e))||(isConn(e)&&!!(e.cb||e.a1||e.a2)&&(!!e.cb||doc.els.some(q=>q.t==='stamp'&&(q.id===e.a1||q.id===e.a2))));
 const zoneNs=e=>!!e.ns&&e.t==='rect';
 const zoneFull=e=>zoneNs(e)&&doc.els.some(q=>q.zn===e.id);
+/* une ligne dont une partie est floutée : du verre à la place ; faux : rien à cacher, à écrire normalement */
+function writeBar(c,s,x,y,fs,fw,a,col,halo){
+  const N=window.TrameNet,L=N.barLine(s,x,y,fs,fw,a,/^#[\da-f]{6}$/i.test(col||'')?col:undefined);if(!L)return false;
+  N.glassDraw(c,L.pills);c.textAlign='left';for(const q of L.words){if(halo)c.strokeText(q.s,q.x,y);c.fillText(q.s,q.x,y)}return true;
+}
+/* la même en SVG : `at` = les attributs communs du texte */
+function barSVG(s,x,y,fs,fw,a,col,at){
+  const N=window.TrameNet,L=N.barLine(s,x,y,fs,fw,a,/^#[\da-f]{6}$/i.test(col||'')?col:undefined);if(!L)return null;
+  return N.glassSVG(L.pills)+L.words.map(q=>`<text x='${f1(q.x)}' y='${f1(y)}' font-family='Segoe UI, system-ui, sans-serif' font-size='${f1(fs)}' font-weight='${fw}' fill='${col}' ${at||''} style='white-space:pre'>${xmlEsc(q.s)}</text>`).join('');
+}
 function drawPieces(c,G){
   c.save();c.scale(U1(),U1());c.lineCap='round';c.lineJoin='round';c.textBaseline='alphabetic';
   for(const g of G)for(const p of g.P){const o=g.o==null?1:g.o;
@@ -459,7 +485,7 @@ function drawPieces(c,G){
     else if(p.k==='icon'){const e=p.el;c.save();c.globalAlpha=o;c.translate(p.x,p.y);c.scale(p.s/64,p.s/64);if(e.rot){c.translate(32,32);c.rotate(e.rot*Math.PI/180);c.translate(-32,-32)}
       if(e.ai){const im=assetImg(e.ai),ar=e.ar||1,w=ar>=1?64:64*ar,h=ar>=1?64/ar:64;if(im)c.drawImage(im,(64-w)/2,(64-h)/2,w,h)}
       else{c.strokeStyle=p.stroke;c.lineWidth=3;c.setLineDash([]);c.stroke(stampPath(e.k))}c.restore()}
-    else{c.globalAlpha=o*(p.fo==null?1:p.fo);c.fillStyle=p.fill||'#1d2033';c.font=`${p.fw||400} ${p.fs}px ${FONT}`;c.textAlign=p.a==='middle'?'center':p.a==='end'?'right':'left';c.fillText(p.s,p.x,p.y)}}
+    else{c.globalAlpha=o*(p.fo==null?1:p.fo);c.fillStyle=p.fill||'#1d2033';c.font=`${p.fw||400} ${p.fs}px ${FONT}`;writeBar(c,p.s,p.x,p.y,p.fs,p.fw,p.a,p.fill)||(c.textAlign=p.a==='middle'?'center':p.a==='end'?'right':'left',c.fillText(p.s,p.x,p.y))}}
   c.restore();
 }
 function iconSVG(e){const r=e.rot?` transform='rotate(${e.rot} 32 32)'`:'';
@@ -683,10 +709,11 @@ function lblPos(el){ // centre horizontal + ligne de base de la 1re ligne
 function drawLabel(c,el){
   if(el._nolb)return;const {cx,y0,fs}=lblPos(el);c.save();c.font=`600 ${fs}px ${FONT}`;c.textAlign='center';c.textBaseline='alphabetic';
   c.lineJoin='round';c.strokeStyle='rgba(255,255,255,.92)';c.lineWidth=fs*.28;c.fillStyle=el._vc||el.c;
-  lblLines(el).forEach((l,i)=>{const y=y0+i*fs*1.25;c.strokeText(l,cx,y);c.fillText(l,cx,y)});c.restore();
+  lblLines(el).forEach((l,i)=>{const y=y0+i*fs*1.25;if(writeBar(c,l,cx,y,fs,600,'middle',c.fillStyle,1))c.textAlign='center';else{c.strokeText(l,cx,y);c.fillText(l,cx,y)}});c.restore();
 }
 function labelSVG(el){
-  const {cx,y0,fs}=lblPos(el);
+  const {cx,y0,fs}=lblPos(el),BL=lblLines(el),halo=`stroke='#ffffff' stroke-opacity='.92' stroke-width='${f1(fs*.28)}' stroke-linejoin='round' paint-order='stroke'`,col=el._vc||el.c;
+  if(BL.some(l=>barSVG(l,0,0,fs,600)!=null))return BL.map((l,i)=>barSVG(l,cx,y0+i*fs*1.25,fs,600,'middle',col,halo)??`<text text-anchor='middle' x='${f1(cx)}' y='${f1(y0+i*fs*1.25)}' font-family='Segoe UI, system-ui, sans-serif' font-weight='600' font-size='${f1(fs)}' fill='${col}' ${halo}>${xmlEsc(l)}</text>`).join('');
   return `<text text-anchor='middle' font-family='Segoe UI, system-ui, sans-serif' font-weight='600' font-size='${f1(fs)}' fill='${el._vc||el.c}' stroke='#ffffff' stroke-opacity='.92' stroke-width='${f1(fs*.28)}' stroke-linejoin='round' paint-order='stroke' style='white-space:pre'>`+
     lblLines(el).map((l,i)=>`<tspan x='${f1(cx)}' y='${f1(y0+i*fs*1.25)}'>${xmlEsc(l)||' '}</tspan>`).join('')+`</text>`;
 }
@@ -1121,7 +1148,8 @@ small{display:block;color:#64748b;font-size:7pt;text-transform:uppercase;letter-
 function drawEl(c,el){
   if(el._hide)return;
   c.save();c.lineCap='round';c.lineJoin='round';
-  if(isMask(el)&&SHOWN){c.globalAlpha=.16;c.fillStyle='#4343bf';c.fill(P2(el));c.globalAlpha=1;c.strokeStyle='#4343bf';c.lineWidth=2/view.z;c.setLineDash([7/view.z,5/view.z]);c.stroke(P2(el));c.restore();return}
+  if(isMask(el)){c.globalAlpha=.16;c.fillStyle='#4343bf';c.fill(P2(el));c.globalAlpha=1;c.strokeStyle='#4343bf';c.lineWidth=2/view.z;c.setLineDash([7/view.z,5/view.z]);c.stroke(P2(el));c.restore();return}
+  if(el.fz){const N=window.TrameNet;N.glassDraw(c,[N.glass(abox(el),el.fz,U1())]);c.restore();return}
   if(el.t==='ink'){
     if(el.hl){c.globalAlpha=.4;c.globalCompositeOperation='multiply';c.strokeStyle=el.c;c.lineWidth=el.w;c.stroke(P2(el))}
     else if(el.pr){c.fillStyle=el.c;c.fill(P2(el))}
@@ -1136,7 +1164,7 @@ function drawEl(c,el){
     if(el.t==='arrow'){c.setLineDash([]);c.fillStyle=el.c;c.fill(el._h||(el._h=new Path2D(headD(el))))}
   }else if(el.t==='text'){
     c.fillStyle=el.c;c.font=`${el.fs}px ${FONT}`;c.textBaseline='alphabetic';
-    textLines(el).forEach((l,i)=>c.fillText(l,el.x,el.y+el.fs*(.95+i*1.25)));
+    textLines(el).forEach((l,i)=>writeBar(c,l,el.x,el.y+el.fs*(.95+i*1.25),el.fs,400,'',el.c)||c.fillText(l,el.x,el.y+el.fs*(.95+i*1.25)));
   }else if(el.t==='stamp'){
     if(el.rot){c.translate(el.x+el.s/2,el.y+el.s/2);c.rotate(el.rot*Math.PI/180);c.translate(-el.s/2,-el.s/2)}else c.translate(el.x,el.y);
     const k=el.s/64;c.scale(k,k);
@@ -1163,15 +1191,15 @@ function drawConnLabels(c,el){
   for(const L of connLabels(el)){c.save();c.setLineDash([]);c.font=`600 ${L.fs}px ${FONT}`;c.textAlign='center';c.textBaseline='alphabetic';
     if(L.box){const w=c.measureText(L.s).width+L.fs*.8,h=L.fs*1.45;c.fillStyle='#ffffff';c.strokeStyle=el.c;c.lineWidth=Math.max(1,L.fs*.07);
       c.beginPath();c.rect(L.x-w/2,L.y-L.fs*1.07,w,h);c.fill();c.stroke()}
-    else{c.lineJoin='round';c.strokeStyle='rgba(255,255,255,.95)';c.lineWidth=L.fs*.32;c.strokeText(L.s,L.x,L.y)}
-    c.fillStyle=el.c;c.fillText(L.s,L.x,L.y);c.restore()}
+    else{c.lineJoin='round';c.strokeStyle='rgba(255,255,255,.95)';c.lineWidth=L.fs*.32;if(!L.s.includes('██████'))c.strokeText(L.s,L.x,L.y)}
+    c.fillStyle=el.c;if(!writeBar(c,L.s,L.x,L.y,L.fs,600,'middle',el.c,!L.box))c.fillText(L.s,L.x,L.y);c.restore()}
 }
 function connLabelsSVG(el){
   let s='';const F=`font-family='Segoe UI, system-ui, sans-serif' font-weight='600' text-anchor='middle'`;
   for(const L of connLabels(el)){
     if(L.box){lx.save();lx.setTransform(1,0,0,1,0,0);lx.font=`600 ${L.fs}px ${FONT}`;const w=lx.measureText(L.s).width+L.fs*.8;lx.restore();
-      s+=`<rect x='${f1(L.x-w/2)}' y='${f1(L.y-L.fs*1.07)}' width='${f1(w)}' height='${f1(L.fs*1.45)}' fill='#ffffff' stroke='${el.c}' stroke-width='${f1(Math.max(1,L.fs*.07))}'/><text x='${f1(L.x)}' y='${f1(L.y)}' ${F} font-size='${f1(L.fs)}' fill='${el.c}'>${xmlEsc(L.s)}</text>`}
-    else s+=`<text x='${f1(L.x)}' y='${f1(L.y)}' ${F} font-size='${f1(L.fs)}' fill='${el.c}' stroke='#ffffff' stroke-opacity='.95' stroke-width='${f1(L.fs*.32)}' stroke-linejoin='round' paint-order='stroke'>${xmlEsc(L.s)}</text>`}
+      s+=`<rect x='${f1(L.x-w/2)}' y='${f1(L.y-L.fs*1.07)}' width='${f1(w)}' height='${f1(L.fs*1.45)}' fill='#ffffff' stroke='${el.c}' stroke-width='${f1(Math.max(1,L.fs*.07))}'/>`+(barSVG(L.s,L.x,L.y,L.fs,600,'middle',el.c)??`<text x='${f1(L.x)}' y='${f1(L.y)}' ${F} font-size='${f1(L.fs)}' fill='${el.c}'>${xmlEsc(L.s)}</text>`)}
+    else s+=barSVG(L.s,L.x,L.y,L.fs,600,'middle',el.c,`stroke='#ffffff' stroke-opacity='.95' stroke-width='${f1(L.fs*.32)}' stroke-linejoin='round' paint-order='stroke'`)??`<text x='${f1(L.x)}' y='${f1(L.y)}' ${F} font-size='${f1(L.fs)}' fill='${el.c}' stroke='#ffffff' stroke-opacity='.95' stroke-width='${f1(L.fs*.32)}' stroke-linejoin='round' paint-order='stroke'>${xmlEsc(L.s)}</text>`}
   return s;
 }
 function drawConn(c,el){
@@ -1809,6 +1837,7 @@ function elSVG(el){if(isConn(el))return connSVG(el);if(el.t==='legend')return le
   if(el.t==='img')return `<image href='${(doc.as||{})[el.ai]||''}' x='${f1(el.x)}' y='${f1(el.y)}' width='${f1(el.iw)}' height='${f1(el.ih)}' preserveAspectRatio='none'/>`;
   if(el.t==='stamp'&&el.ai){const ar=el.ar||1,w=ar>=1?64:64*ar,h=ar>=1?64/ar:64;return `<g transform='translate(${f1(el.x)} ${f1(el.y)})${el.rot?` rotate(${el.rot} ${f1(el.s/2)} ${f1(el.s/2)})`:''} scale(${(el.s/64).toFixed(4)})'><image href='${(doc.as||{})[el.ai]||''}' x='${f1((64-w)/2)}' y='${f1((64-h)/2)}' width='${f1(w)}' height='${f1(h)}'/></g>`+(el.lb?labelSVG(el):'')}return elSVG0(el)+(el.lb&&isNode(el)?labelSVG(el):'')}
 function elSVG0(el){
+  if(el.fz){const N=window.TrameNet;return N.glassSVG([N.glass(abox(el),el.fz,U1())])}
   const lc=`stroke-linecap='round' stroke-linejoin='round'`;
   if(el.t==='ink'){
     if(el.hl)return `<path d='${pathD(el)}' fill='none' stroke='${el.c}' stroke-width='${f1(el.w)}' ${lc} stroke-opacity='.4' style='mix-blend-mode:multiply'/>`;
@@ -1821,6 +1850,7 @@ function elSVG0(el){
     if(el.t==='arrow')s+=`<path d='${headD(el)}' fill='${el.c}' stroke='${el.c}' stroke-width='${f1(el.w*.5)}' stroke-linejoin='round'/>`;
     return s;
   }
+  if(el.t==='text'&&textLines(el).some(l=>l.includes('██████')))return textLines(el).map((l,i)=>{const y=el.y+el.fs*(.95+i*1.25);return barSVG(l,el.x,y,el.fs,400,'',el.c)??`<text x='${f1(el.x)}' y='${f1(y)}' fill='${el.c}' font-family='Segoe UI, system-ui, sans-serif' font-size='${f1(el.fs)}' style='white-space:pre'>${xmlEsc(l)}</text>`}).join('');
   if(el.t==='text')return `<text x='${f1(el.x)}' fill='${el.c}' font-family='Segoe UI, system-ui, sans-serif' font-size='${f1(el.fs)}' style='white-space:pre'>`+textLines(el).map((l,i)=>`<tspan x='${f1(el.x)}' y='${f1(el.y+el.fs*(.95+i*1.25))}'>${xmlEsc(l)||' '}</tspan>`).join('')+`</text>`;
   if(el.t==='stamp')return `<g transform='translate(${f1(el.x)} ${f1(el.y)})${el.rot?` rotate(${el.rot} ${f1(el.s/2)} ${f1(el.s/2)})`:''} scale(${(el.s/64).toFixed(4)})' fill='none' stroke='${el._vc||el.c}' stroke-width='2.6' ${lc}><path d='${(STAMPS[el.k]||STAMPS.pc)[1]}'/></g>`;
   return '';

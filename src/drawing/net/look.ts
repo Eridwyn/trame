@@ -5,6 +5,7 @@
  * icône). L'écran (canvas) et l'image enregistrée (SVG) dessinent les mêmes pièces : ils ne peuvent pas diverger.
  * Coordonnées en unités du dessin divisées par `doc.u`.
  */
+import { barLine, glassSVG } from './frost'
 import { isStamp, isSwitch, isRouter, lookFull, shownIn, type InkDoc, type Iface, type InkEl, type Layer, type Look } from './types'
 import { Graph, portLabel, vlanNum, zoneAround, type Link } from './graph'
 import { maskBits, netOf } from './ip'
@@ -574,6 +575,8 @@ export function svgOf(G: Group[], icon: (el: InkEl) => string, u = 1): string {
     if (p.k === 'rect') return `<rect x='${n1(p.x)}' y='${n1(p.y)}' width='${n1(p.w)}' height='${n1(p.h)}'${at('rx', p.r)} fill='${p.fill || 'none'}'${at('fill-opacity', p.fo)}${p.stroke && p.so !== 0 ? ` stroke='${xe(p.stroke)}'${at('stroke-opacity', p.so)} stroke-width='${num(p.sw)}'` : ''}/>`
     if (p.k === 'path') return `<path d='${p.d}'${p.dx ? ` transform='translate(${num(p.dx)} ${num(p.dx)})'` : ''} fill='${xe(p.fill || 'none')}'${p.stroke ? ` stroke='${xe(p.stroke)}'${at('stroke-opacity', p.so)} stroke-width='${num(p.sw)}' stroke-linecap='round' stroke-linejoin='round'` : ''}${p.dash ? ` stroke-dasharray='${p.dash.join(' ')}'` : ''}/>`
     if (p.k === 'icon') return `<g transform='translate(${n1(p.x)} ${n1(p.y)}) scale(${num(p.s / 64)})' fill='none' stroke='${xe(p.stroke)}' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'>${icon(p.el)}</g>`
+    const L = barLine(p.s, p.x, p.y, p.fs, p.fw, p.a, p.fill)
+    if (L) return glassSVG(L.pills) + L.words.map((q) => one({ ...p, s: q.s, x: q.x, a: undefined })).join('')
     return `<text x='${n1(p.x)}' y='${n1(p.y)}'${at('text-anchor', p.a)} font-family='${FONT}' font-size='${num(p.fs)}'${p.fw && p.fw !== 400 ? ` font-weight='${p.fw}'` : ''} fill='${p.fill || '#1d2033'}'${at('fill-opacity', p.fo)}>${xe(p.s)}</text>`
   }
   const s = G.map((q) => `<g${q.kind === 'node' ? ` data-n='${xe(q.id)}'` : ''}${at('opacity', q.o)}>${q.P.map(one).join('')}</g>`).join('')

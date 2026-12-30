@@ -10,6 +10,7 @@ import { Toc } from './toc'
 import { watchTables, refitAfter } from './tablefit'
 import { closeThread, wireThread } from '../thread/watch'
 import { ctx, repaintNoteLinks } from '../editor/context'
+import { inkBlurred } from '../secret/ink'
 import { hasDrawing, leaveDrawing, twinOf, type Placer } from '../editor/place-drawing'
 import { commitCaption } from '../editor/views'
 import { dress, ic, setIcon } from '../icons/icon'
@@ -412,7 +413,7 @@ export class App {
       toast(`Note « ${title} » créée`)
       return { id: n.id, title: n.title, folder: n.folder }
     }
-    ctx.displayUrl = (src) => media.displayUrl(src)
+    ctx.displayUrl = async (src) => media.displayUrl(inkBlurred(src) ? await (await import('../secret/redact')).shownInk(src) : src)
     ctx.toast = toast
     ctx.ask = (title, value) => dialog({ title: 'Nouvelle variable', body: title, input: value, ok: 'Créer la variable' })
     ctx.openAI = () => { closeThread(); openAI(this) }

@@ -8,6 +8,7 @@
  */
 import { isConn, isStamp, type Iface, type InkDoc, type InkEl } from './types'
 import { stampLabel } from './label'
+import type { Frost, Stub } from './frost'
 import { BAR } from '../../secret/words'
 
 export const MASK_FILL = '#1c1f26'
@@ -23,6 +24,8 @@ export interface Eye {
   label?(e: InkEl): Rect
   /** le trajet d'un câble ou d'un trait droit */
   path?(e: InkEl): number[][]
+  /** les couleurs d'une photo autour de cette partie, aux quatre coins ; rien : pas de photo dessous */
+  tone?(r: Rect): string[] | null
   /** la même image, avec ces parties (de 0 à 1) pleines ; null : impossible */
   image?(src: string, holes: Rect[]): string | null
 }
@@ -44,17 +47,20 @@ function roughBox(e: InkEl): Rect {
 const roughLabel = (e: InkEl, b: Rect, u: number): Rect => (e.ns && shape(e) ? { ...b, y: Math.max(b.y, b.Y - 44 * u) } : b)
 const meet = (a: Rect, b: Rect) => a.x < b.X && a.X > b.x && a.y < b.Y && a.Y > b.y
 const within = (a: Rect, b: Rect) => a.x >= b.x && a.X <= b.X && a.y >= b.y && a.Y <= b.Y
+const round = (v: number) => Math.round(v * 100) / 100
 const grow = (r: Rect, m: number): Rect => ({ x: r.x - m, y: r.y - m, X: r.X + m, Y: r.Y + m })
 /** le segment passe-t-il dans le rectangle ? */
-function crosses(a: number[], b: number[], r: Rect): boolean {
+const crosses = (a: number[], b: number[], r: Rect) => !!through(a, b, r)
+/** la partie du segment qui est dans le rectangle, de 0 à 1 */
+function through(a: number[], b: number[], r: Rect): [number, number] | null {
   let t0 = 0, t1 = 1
   const dx = b[0] - a[0], dy = b[1] - a[1]
   for (const [p, q] of [[-dx, a[0] - r.x], [dx, r.X - a[0]], [-dy, a[1] - r.y], [dy, r.Y - a[1]]]) {
-    if (!p) { if (q < 0) return false; continue }
+    if (!p) { if (q < 0) return null; continue }
     const t = q / p
-    if (p < 0) { if (t > t1) return false; t0 = Math.max(t0, t) } else { if (t < t0) return false; t1 = Math.min(t1, t) }
+    if (p < 0) { if (t > t1) return null; t0 = Math.max(t0, t) } else { if (t < t0) return null; t1 = Math.min(t1, t) }
   }
-  return true
+  return [t0, t1]
 }
 
 /** remplace ces valeurs partout où elles sont écrites en entier (« 10.0.0.1 », jamais le début de « 10.0.0.12 ») */
@@ -120,20 +126,37 @@ export function masked<T extends InkDoc>(doc: T, pdef: string[] = ['name', 'ip']
   for (const e of doc.els) { delete e._cov; delete e._und }
   if (!hasBlur(doc)) return doc
   const box = (e: InkEl) => eye.box?.(e) ?? roughBox(e), first = doc.els.findIndex((e) => e.ns), u = doc.u || 1
-  const masks = doc.els.flatMap((e, i) => (isMask(e) ? [{ i, r: roughBox(e) }] : []))
+  const masks = doc.els.flatMap((e, i) => (isMask(e) ? [{ i, r: roughBox(e), e }] : [])), stubs = new Map<Rect, Stub[]>(masks.map((m) => [m.r, []]))
   const as: Record<string, string> = { ...((doc.as as Record<string, string>) || {}) }
   // les éléments du réseau sont dessinés tous ensemble, à la place du premier
   const above = (e: InkEl, i: number) => masks.filter((m) => m.i > (e.ns ? first : i)).map((m) => m.r)
   if (masks.length) doc.els.forEach((e, i) => { if (isStamp(e) && above(e, i).some((m) => meet(m, box(e)))) e._und = 1 })
   const cover = coverer(doc.els.flatMap((e) => (isStamp(e) ? owned(e) : [])))
   const copy = (e: InkEl): InkEl => { const c: InkEl = { ...e, _r: e }; for (const k of ['fl', '_p', '_h', '_b', '_cov', '_und', '_jps', '_jp']) delete c[k]; return c }
-  const solid = (e: InkEl): InkEl => { const b = box(e); return { t: 'rect', id: e.id, x1: b.x, y1: b.y, x2: b.X, y2: b.Y, w: u, c: MASK_FILL, fc: MASK_FILL, f: 1, dash: 0, _r: e, ...(e.ly ? { ly: e.ly } : {}) } }
+  const solid = (e: InkEl): InkEl => { const b = box(e); return { t: 'rect', id: e.id, x1: b.x, y1: b.y, x2: b.X, y2: b.Y, w: u, c: MASK_FILL, fc: MASK_FILL, f: 1, dash: 0, fz: { s: [] }, _r: e, ...(e.ly ? { ly: e.ly } : {}) } }
   const holes = (r: Rect, over: Rect[]) => over.filter((m) => meet(m, r)).map((m) => ({ x: Math.max(0, (m.x - r.x) / (r.X - r.x)), y: Math.max(0, (m.y - r.y) / (r.Y - r.y)), X: Math.min(1, (m.X - r.x) / (r.X - r.x)), Y: Math.min(1, (m.Y - r.y) / (r.Y - r.y)) }))
+  /** l'aspect d'une zone : les traits qui y entrent sont ajoutés quand on les rencontre */
+  const frost = (e: InkEl): Frost => { const m = masks.find((q) => q.e === e)!, q = eye.tone?.(m.r); return { s: stubs.get(m.r)!, ...(q ? { q } : {}) } }
+  /** le contour d'une forme ou le trajet d'un câble, en points */
+  const outline = (e: InkEl): number[][] => {
+    if (isConn(e)) return eye.path?.(e) ?? [[n(e.x1), n(e.y1)], [n(e.x2), n(e.y2)]]
+    if (!shape(e) || e.sh) return []
+    const r = roughBox(e), cx = (r.x + r.X) / 2, cy = (r.y + r.Y) / 2
+    return e.t === 'rect' ? [[r.x, r.y], [r.X, r.y], [r.X, r.Y], [r.x, r.Y], [r.x, r.y]] : Array.from({ length: 49 }, (_v, i) => [cx + (Math.cos(i * Math.PI / 24) * (r.X - r.x)) / 2, cy + (Math.sin(i * Math.PI / 24) * (r.Y - r.y)) / 2])
+  }
+  /** note où ce tracé entre dans la zone, avec la direction qu'il a dehors */
+  function enter(P: number[][], m: Rect, e: InkEl) {
+    const L = stubs.get(m)
+    if (!L) return
+    const add = (a: number[], b: number[], t: number) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; L.push([Math.round(a[0] + (b[0] - a[0]) * t), Math.round(a[1] + (b[1] - a[1]) * t), round((b[0] - a[0]) / d), round((b[1] - a[1]) / d), /^#[\da-f]{6}$/i.test(String(e.c)) ? String(e.c) : '#475069', n(e.w) || u]) }
+    for (let i = 1; i < P.length; i++) { const t = through(P[i - 1], P[i], grow(m, -0.01)); if (!t || t[1] - t[0] < 1e-9) continue; if (t[0] > 0) add(P[i - 1], P[i], t[0]); if (t[1] < 1) add(P[i], P[i - 1], 1 - t[1]) }
+  }
   let fresh = 0
   const hide = (e: InkEl, i: number): InkEl[] => {
-    if (isMask(e)) { const c = copy(e); delete c.ai; delete c.sh; return [Object.assign(c, { t: 'rect', f: 1, fc: MASK_FILL, c: MASK_FILL, dash: 0 })] }
+    if (isMask(e)) { const c = copy(e); delete c.ai; delete c.sh; return [Object.assign(c, { t: 'rect', f: 1, fc: MASK_FILL, c: MASK_FILL, dash: 0, fz: frost(e) })] }
     const over = above(e, i), b = over.length ? box(e) : null, hit = b ? over.filter((m) => meet(m, b)) : []
     if (hit.length && !isStamp(e) && !e.ns) e._cov = 1
+    if (hit.length && e.t !== 'ink' && !e.fl) { const P = outline(e); for (const m of hit) enter(P, m, e) }
     let c = e
     const own = () => (c === e ? (c = copy(e)) : c)
     if (e.fl) own()
@@ -182,22 +205,29 @@ export function masked<T extends InkDoc>(doc: T, pdef: string[] = ['name', 'ip']
       const url = eye.image?.(String(doc.img), h) ?? null
       ;(out as InkDoc).img = url
       // dans le doute, tout le fond est caché
-      if (!url) out.els = [{ t: 'rect', x1: r.x, y1: r.y, x2: r.X, y2: r.Y, w: u, c: MASK_FILL, fc: MASK_FILL, f: 1, dash: 0 }, ...els]
+      if (!url) out.els = [{ t: 'rect', x1: r.x, y1: r.y, x2: r.X, y2: r.Y, w: u, c: MASK_FILL, fc: MASK_FILL, f: 1, dash: 0, fz: { s: [] } }, ...els]
     }
   }
   return out
 
+  /** le trait s'arrête au bord exact de la zone, d'où il se dissout dans le verre */
   function cutInk(e: InkEl, hit: Rect[]): InkEl[] {
-    const P = e.pts as number[], R = hit.map((m) => grow(m, n(e.w))), runs: number[][] = []
-    let run: number[] = []
-    for (let i = 0; i < P.length; i += 3) {
-      const p = [P[i], P[i + 1]], gone = R.some((m) => p[0] > m.x && p[0] < m.X && p[1] > m.y && p[1] < m.Y)
-      if (gone) { if (run.length) runs.push(run); run = []; continue }
-      run.push(p[0], p[1], P[i + 2])
+    const P = e.pts as number[], at = (i: number) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], N = P.length / 3, runs: number[][] = [], pts = Array.from({ length: N }, (_v, i) => at(i))
+    const inside = (p: number[]) => hit.some((m) => p[0] >= m.x && p[0] <= m.X && p[1] >= m.y && p[1] <= m.Y)
+    for (const m of hit) enter(pts, m, e)
+    let run: number[] = N && !inside(pts[0]) ? [...pts[0]] : []
+    const close = () => { if (run.length) runs.push(run); run = [] }
+    for (let i = 1; i < N; i++) {
+      const a = pts[i - 1], b = pts[i], cut = hit.map((m) => through(a, b, m)).filter((t) => t && t[1] > t[0]).sort((p, q) => p![0] - q![0]) as [number, number][]
+      const mid = (t: number) => a.map((v, k) => v + (b[k] - v) * t)
+      let t0 = 0
+      for (const [p, q] of cut) { if (p > t0) { if (!run.length) run.push(...mid(t0)); run.push(...mid(p)) } if (q > t0) { close(); t0 = q } }
+      if (t0 < 1) { if (!run.length) run.push(...mid(t0)); run.push(...b) } else close()
     }
-    if (run.length) runs.push(run)
+    close()
     if (runs.length === 1 && runs[0].length === P.length) return [e]
-    return runs.filter((r) => r.length > 3).map((pts, j) => { const c = copy(e); (c as { pts?: unknown }).pts = pts; if (j) { delete c.id; delete c._r } return c })
+    // la courbe s'arrête à mi-chemin de ses deux derniers points : le bord est répété pour qu'elle le touche
+    return runs.filter((r) => r.length > 3).map((r0, j) => { const r = [...r0.slice(0, 3), ...r0, ...r0.slice(-3)]; const c = copy(e); (c as { pts?: unknown }).pts = r; if (j) { delete c.id; delete c._r } return c })
   }
 }
 /** un rectangle vient d'être posé : ce qu'il couvre du réseau et des textes devient flouté pour de bon, même déplacé ensuite */
