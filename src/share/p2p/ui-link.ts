@@ -46,7 +46,7 @@ export function askLinkOptions(driveName: string | null): Promise<LinkChoice | n
       h('summary', { textContent: `Bon à savoir (${LIMITS(true).length} points)` }), limits)
     const fillLimits = () => { limits.replaceChildren(...LIMITS(live.checked).map((t) => h('li', { textContent: t }))) }
     live.onchange = fillLimits; fixed.onchange = fillLimits; fillLimits()
-    pw.onchange = async () => { pwBox.hidden = !pw.checked; if (pw.checked && !pw1.value) { pw1.value = proposed = await suggestPassword(); advise() } }
+    pw.onchange = async () => { pwBox.hidden = !pw.checked; if (!pw.checked || pw1.value) return; const s = await suggestPassword(); if (!pw1.value) { pw1.value = proposed = s; advise() } } // déjà en train de taper le sien : on n'y touche pas
     gen.onclick = async () => { pw1.value = proposed = await suggestPassword(); advise() }
     const err = h('p', { class: 'warn small', role: 'alert' })
     const pwRow = h('div', {}, h('label', {}, pw, ' Protéger par un mot de passe'), pwBox)

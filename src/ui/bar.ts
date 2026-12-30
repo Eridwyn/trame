@@ -55,8 +55,14 @@ export function wireBar(root: HTMLElement, editor: Editor, row: HTMLElement, ctx
   }
   plus.onclick = () => { if (mode === 'phone') openRest(!rest.classList.contains('open')); else openInsert(plus) }
   more.onclick = () => openRest(!rest.classList.contains('open'))
-  // téléphone : un bouton de la grille fait son travail et la referme ; toucher la note aussi
-  rest.addEventListener('click', (e) => { if (mode === 'phone' && (e.target as Element).closest('button') && !(e.target as Element).closest('.tb-pal')) openRest(false) })
+  // téléphone : un bouton de la grille fait son travail et la referme (une palette : une fois la couleur choisie) ; toucher la note aussi
+  const done = () => { if (mode === 'phone' && !rest.querySelector('.pal.open,.aa-menu.open')) openRest(false) }
+  rest.addEventListener('click', (e) => {
+    if (mode === 'phone' && (e.target as Element).closest('button') && !(e.target as Element).closest('.tb-pal,.tb-aa')) openRest(false)
+  })
+  // un choix de palette se fait à l'appui (et la palette disparaît) : on referme au relâcher
+  rest.addEventListener('mousedown', (e) => { if ((e.target as Element).closest('.pal button')) addEventListener('mouseup', () => setTimeout(done), { once: true }) })
+  rest.addEventListener('change', (e) => { if (mode === 'phone' && (e.target as Element).matches('.tb-more>select')) openRest(false) })
   document.addEventListener('pointerdown', (e) => { if (mode === 'phone' && !main.contains(e.target as Node)) openRest(false) }, true)
 
   const arrange = () => {

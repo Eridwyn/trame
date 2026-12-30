@@ -6,31 +6,32 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### En bref
 
-- **Des icônes brodées.** Chaque bouton a maintenant sa forme et sa couleur, cousues point par point. Ouvre un panneau : le fil quitte les autres icônes pour venir broder la sienne, puis repart quand tu le fermes.
-- **Une barre d'écriture qui vient à toi.** Sur ordinateur, elle apparaît au-dessus du texte sélectionné, et laisse toute la place à la note le reste du temps. Tu préfères tous les boutons en haut ? Réglages, Apparence, « Barre d'écriture » : Complète.
-- **Tape / pour insérer** un tableau, une image, un encadré, un schéma ou un titre, sans quitter le clavier.
-- **Moins de cadres.** Un contour reste seulement là où il sert : un champ, ce que tu as choisi, un tableau. Le reste respire, et les fenêtres s'ouvrent en douceur. Ton appareil demande plus de contraste ou moins d'animations ? Trame suit.
-- **Au téléphone, la barre passe en bas**, sous le pouce. ＋ ouvre tout le reste, avec les noms.
-- **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État », « Fait » ou « Adresse IP » en haut d'une colonne : totaux, vraies dates, pastilles, cases à cocher et icônes arrivent tout seuls. Le texte de ta note ne change pas, et une colonne mal devinée revient en texte d'un clic.
-- **Trier, filtrer, déplacer** : une petite flèche sur chaque titre, une poignée sur chaque ligne et chaque colonne.
-- **Continuer une suite** en tirant le coin d'une case : adresses, noms, ports, VLAN et dates suivent.
-- **Colle depuis Excel ou une console** : le texte devient un vrai tableau, avec les couleurs de ses cases.
-- **Entrée passe à la case du dessous**, Maj+Entrée va à la ligne dans la case.
-- **Le fil : change une valeur, Trame la suit.** Une adresse, un nom de machine ou un prix change dans un tableau ? Trame montre où il vit ailleurs dans tes notes, avant et après. Tu coches, tu vérifies dans la note, et tout s'annule d'un coup.
-- **La valeur suivante s'affiche en gris** dans une case vide d'un tableau de réseau : Tab l'écrit, ou un deuxième toucher au téléphone.
-- **« À vérifier » sous un tableau de réseau** : adresse en double, port pris deux fois, mauvais VLAN, avec la correction en un clic.
-- **Le même tableau en fiches, par état, en calendrier, en graphique ou en organigramme**, d'un clic sous le tableau et seulement quand il s'y prête. Tire une carte d'un état ou d'un jour à l'autre : la case du tableau change.
-- **Un tableau d'équipements devient un schéma, et inversement.** Le schéma et la configuration du switch se font tout seuls. Tire une machine dans un autre VLAN : son VLAN et son adresse changent dans le tableau.
-- **Range tes notes rapides en tableau** : une machine par ligne, dans le désordre. Dans 🧰 Outils réseau, ou Ctrl+P sur le texte choisi.
-- **Croise deux colonnes de nombres**, comme le prix et la luminosité : Trame montre qui est dépassé et où est le meilleur rapport.
-- **Floute tes données confidentielles.** Un mot de passe dans le texte, une colonne de tableau, un coin de capture : l'œil barré, ou Ctrl+Maj+X. Un clic les montre quelques secondes ou les copie sans les afficher. Une colonne « Mot de passe » se floute toute seule.
-- **Floute aussi tes schémas et tes dessins.** Choisis un équipement et cache son nom, ses adresses ou sa remarque, ou trace un rectangle sur ce qui doit disparaître. Le tableau d'adressage sous le schéma suit. Un œil, en haut de l'outil, te montre tout.
-- **Ce qui est flouté ne sort pas** : dans un PDF, un lien, une page web, une image de schéma, un fichier draw.io, un dossier technique ou une demande à l'IA, la donnée est retirée et une barre pleine la remplace.
-- **Trame peut te redemander** ton mot de passe, ton PIN ou ton empreinte avant de montrer une donnée floutée : Coffre et sécurité, « Redemander avant de montrer ».
 - **Tes anciens tableaux ne changent pas** : tu choisis pour chacun, avec ⋯ dans la barre du tableau.
+- **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État » ou « Adresse IP » en haut d'une colonne : totaux, dates, pastilles et icônes arrivent tout seuls. Une colonne mal devinée revient en texte d'un clic.
+- **Trier, filtrer, déplacer, continuer une suite**, et coller depuis Excel ou une console. Entrée passe à la case du dessous, Maj+Entrée va à la ligne.
+- **Le fil : change une valeur, Trame la suit.** Une adresse, un nom ou un prix change dans un tableau ? Trame montre où il vit ailleurs dans tes notes. Tu coches, et tout s'annule d'un coup.
+- **Le même tableau en fiches, par état, en calendrier ou en graphique**, d'un clic, seulement quand il s'y prête.
+- **Un tableau d'équipements devient un schéma, et inversement**, avec la configuration du switch. Adresse en double ou port pris deux fois : Trame le signale et propose la correction.
+- **Range tes notes rapides en tableau** : une machine par ligne, dans le désordre. Dans 🧰 Outils réseau.
+- **Floute tes données confidentielles** : un mot de passe, une colonne, un coin de capture, un équipement de schéma. L'œil barré, ou Ctrl+Maj+X. Un clic les montre quelques secondes.
+- **Ce qui est flouté ne sort pas** : PDF, lien, page web ou demande à l'IA, la donnée est retirée. Attention : un appareil resté en 0.3.21 la montre en clair, mets-le à jour.
+- **Des icônes brodées**, chacune avec sa forme et sa couleur, cousues point par point.
+- **Une barre d'écriture qui vient à toi** : au-dessus du texte sélectionné sur ordinateur, sous le pouce au téléphone. Tape / pour insérer. Tous les boutons en haut ? Réglages, Apparence, « Barre d'écriture » : Complète.
+- **Moins de cadres** : un contour reste seulement là où il sert.
 
 ### Détails
 
+- Ouvre un panneau : le fil quitte les autres icônes pour venir broder la sienne, puis repart quand tu le fermes.
+- Un tableau peut aussi devenir un organigramme. Tire une carte d'un état ou d'un jour à l'autre : la case du tableau change. Tire une machine dans un autre VLAN du schéma : son VLAN et son adresse changent aussi.
+- Deux colonnes de nombres se croisent, comme le prix et la luminosité : Trame montre qui est dépassé et où est le meilleur rapport.
+- La valeur suivante s'affiche en gris dans une case vide d'un tableau de réseau : Tab l'écrit, ou un deuxième toucher au téléphone.
+- Tirer le coin d'une case continue une suite d'adresses, de noms, de ports, de VLAN ou de dates.
+- « Texte en tableau » s'ouvre aussi avec Ctrl+P sur le texte choisi.
+- Une colonne « Mot de passe » se floute toute seule. Dans un schéma, cache un nom, des adresses ou une remarque, ou trace un rectangle sur un dessin ; le tableau d'adressage suit, et un œil en haut de l'outil te montre tout.
+- La donnée floutée est aussi retirée d'une image de schéma, d'un fichier draw.io et d'un dossier technique.
+- Coffre et sécurité, « Redemander avant de montrer » : Trame redemande ton mot de passe, ton PIN ou ton empreinte avant de montrer une donnée floutée.
+- Au téléphone, ＋ ouvre tout le reste de la barre, avec les noms.
+- Ton appareil demande plus de contraste ? Les contours reviennent.
 - Les encadrés portent leur icône, dans la note, au PDF et dans les pages partagées. Celui qui commence déjà par un emoji garde le tien, sans doublon.
 - Le menu / ne s'ouvre ni dans le code ni sur un chemin comme /etc, et Entrée ne choisit rien tant qu'aucune lettre n'est tapée.
 - Barre légère : Échap la ferme, Alt+F10 y place le clavier. La commande /barre passe de l'une à l'autre.

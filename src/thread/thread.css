@@ -60,5 +60,6 @@ body.fil-open .main>:not(#banners):not(.topbar){margin-right:384px}
   .fil-row{padding-block:11px}
   .fil-row input{width:22px;height:22px}
   .fil-panel footer .btn{min-height:46px;flex:1}
+  .fil-panel footer .btn.primary{flex:3}
   body.fil-open .main .scroll{padding-bottom:58dvh}
 }
