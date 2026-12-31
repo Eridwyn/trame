@@ -12,7 +12,7 @@ import { ROOT } from './env.mjs'
 /** Tous les essais, dans l'ordre de « npm run e2e ». */
 export const TOUS = [
   'coffre', 'synchro', 'nas', 'drive', 'smoke', 'fermeture', 'dessin', 'dessin-appli', 'ecrire-sous-image', 'dessin-fermeture', 'schema', 'schema-saisie', 'interfaces', 'pdf', 'modules', 'ports', 'partage',
-  'lien', 'clipper', 'mobile', 'lisible', 'aide', 'aide-simulation', 'telephone-nas', 'explorateur', 'recherche', 'recherche-vitesse', 'ia', 'youtube',
+  'lien', 'clipper', 'mobile', 'lisible', 'aide', 'aide-simulation', 'telephone-nas', 'explorateur', 'projets', 'recherche', 'recherche-vitesse', 'ia', 'youtube',
   'dossier', 'sous-dossiers', 'barre-etroite', 'barre', 'sommaire', 'sommaire-note', 'polices', 'pliage', 'bulles', 'exports', 'raccourcis', 'stockage', 'plein', 'interface', 'securite', 'accueil', 'ouverture', 'deux-onglets', 'modeles', 'agenda', 'empreinte', 'partage-direct', 'nouveautes', 'tableaux', 'tableaux-nouveaux', 'tableaux-reseau', 'tableaux-formes', 'tableaux-schema', 'fil', 'flou', 'flou-schema', 'v0310', 'clics', 'fenetres', 'sauvegarde', 'vrai-usage',
 ]
 

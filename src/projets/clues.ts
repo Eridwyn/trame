@@ -95,10 +95,11 @@ export function decide(note: Item, projects: Known[], ix: Index, no: ReadonlySet
   for (const c of note.clues) if (c.kind !== 'net' && ix.has(c.k)) { const P = tell(c, ix.get(c.k)!); if (c.kind === 'ip') P.forEach((f) => exact.add(f + c.s.replace(/\.\d+$/, '.x'))) }
   // le réseau ne compte que si l'adresse exacte n'a pas déjà parlé
   for (const c of note.clues) if (c.kind === 'net' && ix.has(c.k)) { const w = new Map([...ix.get(c.k)!].filter(([f]) => !exact.has(f + c.s))); if (w.size) tell(c, w) }
-  const text = [vague(note.t) ? '' : note.t, ...note.lines.map((l) => l.s)].join('\n')
+  const text = [vague(note.t) ? '' : note.t, ...note.lines.map((l) => l.s)].join('\n'), low = fold(text)
   for (const p of projects) {
     const q = by.get(p.f); if (!q) continue
     for (const w of ownWords(p.name)) {
+      if (!low.includes(w)) continue // presque toujours : inutile de lire la note mot à mot
       const m = [...text.matchAll(/[\p{L}\p{N}]+/gu)].find((x) => fold(x[0]) === w && !/[\w-]$/.test(text.slice(0, x.index)) && !/^(-|\.\p{L})/u.test(text.slice(x.index + x[0].length)))
       if (m) { q.score += W.titre; q.proofs.unshift({ k: 'titre:' + w, kind: 'titre', s: m[0], at: m.index, notes: [], also: [], cuts: true }); break }
     }

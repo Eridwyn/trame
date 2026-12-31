@@ -7,6 +7,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### En bref
 
 - **Tes anciens tableaux ne changent pas** : tu choisis pour chacun, avec ⋯ dans la barre du tableau.
+- **Range tes notes par projet.** Un client, une formation, un chantier : clic droit sur un dossier (appui long au téléphone), « En faire un projet ». Écris ta note, Trame reconnaît le projet à ses machines et à ses adresses, te le propose et trouve un titre clair. Sans IA, et rien ne bouge sans ton accord.
+- **Trie tes anciennes notes d'un coup** : Ctrl+K, « Trier mes notes par projet ». Tu coches, et tout s'annule pendant 7 jours.
 - **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État » ou « Adresse IP » en haut d'une colonne : totaux, dates, pastilles et icônes arrivent tout seuls. Une colonne mal devinée revient en texte d'un clic.
 - **Trier, filtrer, déplacer, continuer une suite**, et coller depuis Excel ou une console. Entrée passe à la case du dessous, Maj+Entrée va à la ligne.
 - **Le fil : change une valeur, Trame la suit.** Une adresse, un nom ou un prix change dans un tableau ? Trame montre où il vit ailleurs dans tes notes. Tu coches, et tout s'annule d'un coup.
@@ -21,6 +23,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### Détails
 
+- Pas de projet ? Trame reste rangée comme avant.
+- La page d'un projet réunit ses schémas, ce qui reste à faire, ses tableaux et ses notes, et dit à quoi Trame le reconnaît.
+- Le fil reste dans le projet de ta note et dans ceux que tu lui lies. Ailleurs, il te dit ce qu'il a vu, sans y toucher.
+- Une machine du même nom, avec une autre adresse, chez un projet lié : le fil la décoche.
+- Les projets suivent ton coffre sur tous tes appareils, même si un dossier est renommé depuis un appareil resté en 0.3.
+- Une note montrée par un lien « toujours à jour » garde son titre quand tu la ranges.
+- « Ranger mes notes » avec l'IA laisse les projets comme ils sont.
 - Ouvre un panneau : le fil quitte les autres icônes pour venir broder la sienne, puis repart quand tu le fermes.
 - Un tableau peut aussi devenir un organigramme. Tire une carte d'un état ou d'un jour à l'autre : la case du tableau change. Tire une machine dans un autre VLAN du schéma : son VLAN et son adresse changent aussi.
 - Deux colonnes de nombres se croisent, comme le prix et la luminosité : Trame montre qui est dépassé et où est le meilleur rapport.

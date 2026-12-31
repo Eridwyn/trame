@@ -53,7 +53,8 @@ export function countByProject(app: App): Map<string, number> {
 }
 
 const SLICE = 8
-export const breathe = () => new Promise<void>((r) => setTimeout(r))
+/** rend la main à l'écran ; sans l'attente que le navigateur ajoute aux minuteries enchaînées */
+export const breathe = () => new Promise<void>((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r() }; c.port2.postMessage(0) })
 /** Un long travail en petits morceaux : l'écran et la frappe passent toujours entre deux. Faux : ce n'est plus la peine. */
 export async function inSlices<T>(L: readonly T[], each: (x: T) => void, alive: () => boolean = () => true): Promise<boolean> {
   let end = performance.now() + SLICE
