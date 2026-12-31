@@ -42,6 +42,7 @@ import { startThemes } from './themes'
 import { isDesktop } from '../platform/desktop'
 import { fmtBytes } from '../store/persist'
 import { Space, flushWhenFreed } from '../store/space'
+import * as db from '../store/db'
 import { onQuota, onOtherTabWrite } from '../store/db'
 import { openSpace } from './space'
 import { openClipper, watchClips, type Pending } from '../clip/ui'
@@ -62,6 +63,14 @@ import { appCommands, soloCommands } from './commands'
 import { loadGraphPrefsFromVault, setGraphPrefsWritable } from '../graph/prefs'
 import { peekUndo } from '../ai/organize-undo'
 import { folderTree, inFolder, normFolder, leafName, parentName, withParents, moveTarget, renamedIn, SEP } from '../clip/folder'
+
+import { sideProjects } from '../projets/side'
+import { file, FOLDER, pickPlace, wireOffer } from '../projets/offer'
+import { projectPage, sortPage, type SortTab } from '../projets/page'
+import { active, addProject, canBeProject, dropProject, isInbox, nameOf, placeForNew, project, projectOf, renameProjects, sameScope } from '../projets/projets'
+import { loadProjects } from '../projets/store'
+import { loadUndo } from '../projets/undo'
+import { LOG_KEY, type FolderLog } from '../store/folder-log'
 
 const ALL = '__all', TRASH = '__trash'
 const OPEN_KEY = 'trame-folders-open'
@@ -104,6 +113,10 @@ export class App {
   home = new Dashboard(this)
   atHome = false
   editor!: Editor
+  /** le projet où on est (barre latérale, nouvelles notes, recherche d'abord ici) */
+  scope: string | null = null
+  pageKey: string | null = null
+  private offer?: ReturnType<typeof wireOffer>
   private caretInNote = false
   current: Note | null = null
   folder = ALL
@@ -163,6 +176,8 @@ export class App {
     // audit 0.3.8 v4 (données I1) : réglages du dessin laissés en clair par Trame ≤ 0.3.8 → chiffrés
     if (!this.readOnly && !solo) await sealLooseMeta().catch((e) => console.warn('Trame : réglages du dessin', e))
     await this.store.load()
+    await this.readProjects()
+    if (!this.readOnly && !solo) await loadUndo()
     // audit 0.3.8 bis : « Annuler le dernier rangement par l'IA » reste proposé après un rechargement
     await peekUndo(!this.readOnly && !solo).catch((e) => console.warn('Trame : annulation du rangement', e))
     await loadModules()
@@ -191,7 +206,7 @@ export class App {
     onDocLoaded.add((ed) => { if (ed === this.editor) fit() })
     this.toolbar = buildToolbar($('#toolbar'), this.editor)
     wireStitches() // après la barre d'écriture : elle aussi se dessine au lancement
-    if (!solo) wireThread(this)
+    if (!solo) { wireThread(this); this.offer = wireOffer(this) }
     wireComments(this.editor, () => askComment(this.editor))
     this.find = new FindBar(() => this.editor, () => this.canEdit())
     $('#findHost').append(this.find.el)
@@ -373,6 +388,7 @@ export class App {
     this.readOnly = false
     document.getElementById('readOnlyTab')?.remove()
     setGraphPrefsWritable(true)
+    await this.readProjects(); await loadUndo()
     await migrateInlineFiles().catch((e) => console.warn('Trame : migration des fichiers', e))
     await sealLooseMeta().catch((e) => console.warn('Trame : réglages du dessin', e))
     this.applyEditable()
@@ -487,7 +503,8 @@ export class App {
     <div class="brand"><button class="brand-home" id="homeBtn" title="Accueil : tableau de bord" aria-label="Trame : accueil"><img src="icon.svg" alt="" width="30" height="30"><span>Trame</span></button><button class="beta" id="verBtn" type="button" title="Quoi de neuf dans cette version de Trame" aria-label="Version ${appVersion} : quoi de neuf">v${appVersion}</button><span class="brand-tools"><button id="sideTog" class="desk-only" title="Masquer la barre latérale (Ctrl+²)" aria-label="Masquer la barre latérale">⟨⟨</button><button id="syncBtn" class="off" title="Synchronisation" aria-label="Synchronisation">${ic('cloud')}</button><button id="lockBtn" title="Verrouiller maintenant (Ctrl+L)" aria-label="Verrouiller maintenant">${ic('lock')}</button></span></div>
     <div class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="Rechercher dans toutes les notes, ou / pour une commande" placeholder="Rechercher (Ctrl+Maj+F)…" title="Mots dans n'importe quel ordre, fautes tolérées. &quot;phrase exacte&quot;, -mot pour exclure, tag:vlan ou #vlan, dossier:linux, titre:mot. / en tête : les commandes (/synchro, /theme…)" autocomplete="off"><div class="pal-list side-pal" id="qPal" hidden></div></div>
     <div class="newrow"><button class="newbtn" id="newNote" title="Nouvelle note (Ctrl+Alt+N)" aria-label="Nouvelle note">＋<span class="lbl"> Nouvelle note</span></button><button class="newbtn clipbtn desk-only" id="xpBtn" title="Explorer mes notes en pleine page (Alt+E)" aria-label="Explorateur pleine page">${ic('files')}</button><button class="newbtn clipbtn" id="clipBtn" title="Capturer une page web, un document Word ou un PDF" aria-label="Capturer une page web ou un document">${ic('inbox')}</button></div>
-    <div class="section-title">Dossiers <button id="addFolder" title="Nouveau dossier" aria-label="Nouveau dossier">＋</button></div>
+    <div id="projets"></div>
+    <div class="section-title" id="foldersTitle">Dossiers <button id="addFolder" title="Nouveau dossier" aria-label="Nouveau dossier">＋</button></div>
     <div class="folders" id="folders"></div>
     <div class="section-title" id="listTitle">Notes</div>
     <div class="notes" id="notes"></div>
@@ -566,7 +583,7 @@ export class App {
     qPh(); phoneQuery?.addEventListener('change', qPh)
     // la lettre tapée s'affiche d'abord ; la liste suit juste après (la dernière frappe gagne)
     const qPal = attachPalette(this, q, $('#qPal'), { notes: false })
-    q.oninput = () => { if (qPal.active()) return; this.query = q.value; this.typed.schedule() }
+    q.oninput = () => { if (qPal.active()) return; this.query = q.value; if (!q.value && this.current && !this.atHome) this.scope = projectOf(this.current.folder); this.typed.schedule() }
     q.onkeydown = (e) => {
       if (qPal.active()) return // « / » : la palette gère Tab, flèches, Entrée
       if (e.key === 'Escape' && q.value) { e.preventDefault(); this.typed.cancel(); q.value = ''; this.query = ''; this.renderSide(); this.searchMarksInNote() }
@@ -684,7 +701,7 @@ export class App {
     const n = this.store.get(id)
     if (!n) { toast('Note introuvable'); return }
     if (this.current?.id === id && !this.atHome) { this.showNoteView(); if (this.query.trim()) this.searchMarksInNote(); return }
-    this.commitEditor()
+    this.commitEditor(); this.offer?.leave(this.current)
     closeComment()
     if (this.current && !this.navigating) { // ouverture normale : la note quittée devient « précédente »
       if (this.history[this.history.length - 1] !== this.current.id) this.history.push(this.current.id)
@@ -695,6 +712,8 @@ export class App {
     if (n.trashed && !fromLink) { /* consultation depuis la corbeille */ }
     this.current = n
     this.leaveHome()
+    // on entre dans le projet de la note (pas pendant une recherche : la liste ne doit pas changer d'ordre)
+    if (!this.query.trim()) { const p = projectOf(n.folder); if (p !== this.scope) { this.scope = p; this.folder = ALL } }
     $('#empty').hidden = true
     ;($('.paper') as HTMLElement).hidden = false
     ;($('#title') as HTMLTextAreaElement).value = n.title
@@ -711,7 +730,8 @@ export class App {
     this.renderSide()
     this.renderNav()
     $('#scroll').scrollTop = 0
-    if (!n.title && !isPhone()) ($('#title') as HTMLTextAreaElement).focus()
+    if (!n.title && !isPhone() && !projectOf(n.folder) && !isInbox(n.folder)) ($('#title') as HTMLTextAreaElement).focus()
+    this.offer?.hide(); this.offer?.check(isInbox(n.folder) ? 250 : 0)
   }
 
   /** Note précédente (-1) ou suivante (1) ; saute les notes supprimées entre-temps. */
@@ -863,12 +883,42 @@ export class App {
 
   // ------------------------------------------------------------------ accueil
   /** Tableau de bord : la note ouverte est enregistrée et devient « précédente » (← y revient). */
-  showHome() {
+  showHome() { if (active()) { this.scope = null; this.folder = ALL } this.toHome(null, null) }
+  /** la page d'un projet, ou le tri : à la place du tableau de bord */
+  showProject(f: string) { this.scope = f; this.folder = ALL; this.toHome('p:' + f, (el) => projectPage(this, f, el)) }
+  showSort(tab: SortTab) { this.scope = null; this.folder = ALL; this.toHome('tri', (el) => sortPage(this, tab, el)) }
+  /** la barre latérale entre dans un projet (ou en sort), sans rien ouvrir */
+  enter(f: string | null) { this.scope = f; this.folder = ALL; this.renderSide(); if (!isPhone() && !f && this.pageKey) this.showHome() }
+  async makeProject(f: string) {
+    if (this.store.readOnly) { this.store.onReadOnly?.(); return }
+    await this.firstProject(f); this.showProject(f)
+    toast(`${nameOf(f)} est maintenant un projet. Ses notes n’ont pas bougé.`, 5000)
+  }
+  async firstProject(f: string) { if (!active()) this.home.addProjects(); await addProject(f); await this.readProjects(); this.afterFiling() }
+  /** Les projets du coffre (au démarrage, après une synchro) ; ils suivent un dossier renommé sur un autre appareil. */
+  private async readProjects() {
+    const log = await db.get<FolderLog>('meta', LOG_KEY).catch(() => undefined)
+    await loadProjects(!this.readOnly && !this.solo, log, this.store.active)
+    if (!this.scope || project(this.scope)) return
+    // le projet où on était a changé de nom ou n'en est plus un
+    const was = this.pageKey === 'p:' + this.scope
+    this.scope = this.current && !this.atHome ? projectOf(this.current.folder) : null
+    if (was && this.atHome) this.showHome()
+  }
+  afterFiling() {
+    if (this.current && !this.atHome) this.scope = projectOf(this.current.folder) ?? null
+    this.renderSide(); this.renderTop()
+    if (this.current && !this.atHome) { const t = $('#title') as HTMLTextAreaElement; if (t.value !== this.current.title) { t.value = this.current.title; fitTitle() } this.offer?.check(0) }
+    if (this.atHome) this.home.render()
+  }
+  private toHome(key: string | null, page: ((el: HTMLElement) => void) | null) {
+    this.pageKey = key; this.home.page = page
+    this.offer?.hide()
     if (this.solo) { this.solo.ask('command', 'accueil'); return }
     if (!this.editor) return // démarrage pas fini (clic sur « Trame » pendant le chargement)
-    if (!isOn('tableau')) { if (!this.current) this.showEmpty(); return }
+    if (!isOn('tableau') && !page) { if (!this.current) this.showEmpty(); else this.renderSide(); return }
     closeThread()
-    this.commitEditor()
+    this.commitEditor(); this.offer?.leave(this.current)
     if (this.current && !this.current.trashed) {
       if (this.history[this.history.length - 1] !== this.current.id) this.history.push(this.current.id)
       if (this.history.length > 100) this.history.shift()
@@ -889,13 +939,13 @@ export class App {
     this.renderSide()
     this.renderNav()
     this.home.render()
-    $('#scroll').scrollTop = 0
     if (isPhone()) this.showNoteView()
+    $('#scroll').scrollTop = 0
   }
 
   private leaveHome() {
     if (!this.atHome) return
-    this.atHome = false
+    this.atHome = false; this.pageKey = null
     document.body.classList.remove('at-home')
     $('#homeBtn').removeAttribute('aria-current')
     this.home.hide()
@@ -994,6 +1044,7 @@ export class App {
       await loadModules()
       await loadBlurPrefs()
       await loadGraphPrefsFromVault().catch((e) => console.warn('Trame : réglages du graphe', e))
+      await this.readProjects()
     }
     if (!this.store.damaged.length && document.getElementById('damagedNotes')) {
       document.getElementById('damagedNotes')!.remove()
@@ -1145,11 +1196,14 @@ export class App {
     if (this.solo) { this.solo.ask('new', title); return }
     if (!this.roomToWrite()) return
     this.commitEditor()
-    const folder = newNoteFolder(this.folder !== ALL && this.folder !== TRASH ? this.folder : null, this.current?.folder, this.store.folders)
+    // choisi exprès, sinon (dès qu'il y a des projets) celui où on est ou « À ranger », sinon comme toujours
+    const picked = this.folder !== ALL && this.folder !== TRASH ? this.folder : null
+    const folder = picked ?? placeForNew(this) ?? newNoteFolder(null, this.current?.folder, this.store.folders)
     const n = this.store.create(folder, title)
     this.query = ''; ($('#q') as HTMLInputElement).value = ''
     this.open(n.id)
-    if (isPhone()) { this.setEditing(true, false); ($('#title') as HTMLTextAreaElement).focus() }
+    if (active()) { if (isPhone()) this.setEditing(true, true); else this.editor.commands.focus('start') } // le titre viendra tout seul
+    else if (isPhone()) { this.setEditing(true, false); ($('#title') as HTMLTextAreaElement).focus() }
   }
 
   private async trashCurrent(askFirst = false) {
@@ -1300,6 +1354,7 @@ export class App {
     localStorage.setItem(OPEN_KEY, JSON.stringify([...open].map((x) => renamedIn(x, f, to))))
     const p = parentName(to); if (p && !open.has(p)) toggleFolder(p)
     this.folder = renamedIn(this.folder, f, to)
+    await renameProjects(f, to); if (this.scope) { this.scope = renamedIn(this.scope, f, to); if (this.pageKey?.startsWith('p:')) this.showProject(this.scope) }
     rekeyFocus((k) => renamedIn(k, f, to)) // au clavier : le focus suit le dossier sous son nouveau nom
     await this.store.flush(); this.renderSide(); this.renderTop()
     return true
@@ -1309,10 +1364,11 @@ export class App {
     e.preventDefault()
     const p = parentName(f)
     popMenu(e.clientX, e.clientY, [
+      canBeProject(f) && !this.readOnly ? { label: '⭐ En faire un projet', act: () => void this.makeProject(f) } : null,
       { label: '📁 Nouveau sous-dossier…', act: () => void this.addFolder(f) },
       { label: '📝 Nouvelle note ici', act: () => { this.folder = f; void this.newNote() } },
       isOn('modeles') && !isTemplateFolder(f) ? { label: '📋 Nouvelle note depuis un modèle ici…', act: () => void openTemplatePicker(this, f) } : null,
-      isOn('ia') && !isTemplateFolder(f) && f !== JOURNAL && !this.readOnly ? { label: '✨ Ranger ce dossier avec l’IA…', act: () => void openOrganize(this, f) } : null,
+      isOn('ia') && !isTemplateFolder(f) && f !== JOURNAL && !projectOf(f) && !this.readOnly ? { label: '✨ Ranger ce dossier avec l’IA…', act: () => void openOrganize(this, f) } : null,
       null,
       { label: '✎ Renommer…', act: () => void this.renameFolder(f) },
       { label: '↪ Déplacer dans…', act: () => void this.pickMoveFolder(f) },
@@ -1342,6 +1398,7 @@ export class App {
     if (count) { toast(`Le dossier contient ${count} note(s) : déplace-les d'abord`); return }
     if (this.allFolders().some((x) => x !== f && inFolder(x, f))) { toast('Le dossier contient des sous-dossiers : supprime-les d\'abord'); return }
     await this.store.setFolders(this.store.folders.filter((x) => x !== f))
+    if (project(f)) { await dropProject(f); if (this.scope === f) this.showHome() }
     if (this.folder === f) this.folder = ALL
     this.renderSide()
   }
@@ -1354,13 +1411,20 @@ export class App {
     if (this.query.trim()) {
       // une recherche fouille TOUS les dossiers (dossier:nom pour restreindre) ; la corbeille à part
       const inTrash = this.folder === TRASH
-      return (this.search.run(this.query)?.hits ?? []).filter((r) => r.trashed === inTrash).map((r) => this.store.get(r.id)!).filter(Boolean)
+      const L = (this.search.run(this.query)?.hits ?? []).filter((r) => r.trashed === inTrash).map((r) => this.store.get(r.id)!).filter(Boolean)
+      // même recherche, mêmes résultats : dans un projet, les siens d'abord, puis ceux des projets liés
+      const s = this.scope
+      return s && !inTrash ? [0, 1, 2].flatMap((k) => L.filter((n) => this.near(n) === k)) : L
     }
     if (this.folder === TRASH) return [...this.store.trash].sort((a, b) => (b.trashed ?? 0) - (a.trashed ?? 0))
     let list = this.store.active
     if (this.folder !== ALL) list = list.filter((n) => n.folder === this.folder)
+    else if (this.scope) list = list.filter((n) => projectOf(n.folder) === this.scope)
     return this.sorted(list)
   }
+
+  /** 0 : dans le projet où on est ; 1 : dans un projet lié ; 2 : ailleurs */
+  near(n: Note) { return projectOf(n.folder) === this.scope ? 0 : this.scope && projectOf(n.folder) && sameScope(this.scope, n.folder) ? 1 : 2 }
 
   /** Glisser-déposer d'un dossier sur un autre (ou sur « Toutes les notes » pour le remonter au premier niveau). */
   private dragFolder: string | null = null
@@ -1421,7 +1485,12 @@ export class App {
     fBox.innerHTML = ''
     const counts = new Map<string, number>()
     for (const n of this.store.active) counts.set(n.folder, (counts.get(n.folder) ?? 0) + 1)
-    const folders = this.allFolders()
+    const scope = this.scope
+    sideProjects(this, $('#projets'))
+    // les projets ont leur place au-dessus : ils ne sont plus dans l'arbre
+    const folders = this.allFolders().filter((f) => !isInbox(f) && (scope ? f !== scope && inFolder(f, scope) : !projectOf(f)))
+    $('#foldersTitle').hidden = !!scope && !folders.length
+    $('#foldersTitle').firstChild!.textContent = scope ? 'Dans ce projet ' : 'Dossiers '
     const item = (key: string, label: string, count: number, editable: boolean) => {
       const d = h('div', { class: 'folder' + (this.folder === key ? ' active' : '') }, h('span', { class: 'fname', textContent: label }))
       if (editable) {
@@ -1439,7 +1508,8 @@ export class App {
       this.folderDrag(d, key, editable)
       fBox.append(d)
     }
-    item(ALL, '📚 Toutes les notes', this.store.active.length, false)
+    if (!scope) item(ALL, '📚 Toutes les notes', this.store.active.length, false)
+    else if (folders.length) item(ALL, 'Tout le projet', this.store.active.filter((n) => projectOf(n.folder) === scope).length, false)
     // sous-dossiers (« A / B ») rangés sous leur parent, repliables
     const rows = folderTree(folders)
     const open = openFolders()
@@ -1455,7 +1525,7 @@ export class App {
       if (r.hasChildren) tw.onclick = (e) => { e.stopPropagation(); toggleFolder(r.key); this.renderSide() }
       d.prepend(tw)
     }
-    if (this.store.trash.length) item(TRASH, '🗑 Corbeille', this.store.trash.length, false)
+    if (this.store.trash.length && !scope) item(TRASH, '🗑 Corbeille', this.store.trash.length, false)
 
     const list = this.visibleNotes()
     const searching = !!this.query.trim()
@@ -1524,7 +1594,14 @@ export class App {
       }
       nBox.append(b)
     }
-    this.stopList = appendInChunks(nBox, list.slice(0, limit), noteItem, {
+    let part = -1
+    const grouped = (n: Note) => {
+      const k = searching && scope ? this.near(n) : -1
+      if (k === part) return noteItem(n)
+      part = k
+      return h('div', { class: 'pj-grp' }, h('h4', { textContent: ['Dans ' + nameOf(scope!), 'Projets liés', 'Ailleurs dans Trame'][k] }), noteItem(n))
+    }
+    this.stopList = appendInChunks(nBox, list.slice(0, limit), grouped, {
       done: () => {
         this.stopList = null
         moreButton(limit)
@@ -1565,7 +1642,12 @@ export class App {
     $('#delBtn').setAttribute('aria-label', $('#delBtn').title)
     ;($('#moreBtn') as HTMLButtonElement).disabled = !n
     renderTemplateBar(this, $('#tplbar'))
-    $('#meta').textContent = n ? `Créée le ${new Date(n.created).toLocaleDateString('fr-FR')} · modifiée ${fmtDate(n.updated)}${n.trashed ? ' · dans la corbeille' : ''}` : ''
+    $('#meta').textContent = !n ? '' : `Créée le ${new Date(n.created).toLocaleDateString('fr-FR')} · modifiée ${fmtDate(n.updated)}${n.trashed ? ' · dans la corbeille' : ''}`
+    if (n && !n.trashed && !this.solo && active()) {
+      const p = projectOf(n.folder), b = h('button', { type: 'button', class: 'pj-where' + (p ? '' : ' none'), title: p ? 'Ouvrir la page du projet' : 'Ranger cette note', innerHTML: FOLDER }, p ? nameOf(p) : n.folder)
+      b.onclick = () => { if (p) this.showProject(p); else if (this.readOnly) this.store.onReadOnly?.(); else void pickPlace(this, 'Ranger cette note').then((f) => { if (f) void file(this, [{ id: n.id, folder: f }]) }) }
+      $('#meta').replaceChildren(b, h('span', { textContent: $('#meta').textContent ?? '' }))
+    }
   }
 
   renderStatus(pending?: string) {

@@ -244,13 +244,14 @@ export class NoteStore {
    * ce qui suffit à la synchro (nouvelle enveloppe, fusion partie par partie) et aux autres onglets.
    * Une seule écriture pour toutes les notes, un seul rafraîchissement. Rend les notes vraiment déplacées.
    */
-  async move(moves: { id: string; folder: string }[]): Promise<string[]> {
+  async move(moves: { id: string; folder: string; title?: string }[]): Promise<string[]> {
     if (this.refuse()) return []
     const done: string[] = []
     for (const m of moves) {
       const n = this.notes.get(m.id)
-      if (!n || n.folder === m.folder) continue
+      if (!n || (n.folder === m.folder && (m.title === undefined || m.title === n.title))) continue
       n.folder = m.folder
+      if (m.title !== undefined) n.title = m.title
       n.moved = Math.max(Date.now(), (n.moved ?? 0) + 1)
       this.rev.set(m.id, (this.rev.get(m.id) ?? 0) + 1)
       this.dirty.add(m.id)

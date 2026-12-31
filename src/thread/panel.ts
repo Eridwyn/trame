@@ -14,7 +14,9 @@ import { changeDoc, changeOpen, posOf, type Edit } from './change'
 import { calm, ThreadDrawing } from './draw'
 import { hits, HOLE, MAX_PLACES, replacement, type Place } from './find'
 import { showMark } from './mark'
-import { plural, THREAD, type Start } from './watch'
+import { link, projectOf } from '../projets/projets'
+import { asideRows, tieOf, type Places } from '../projets/scope'
+import { plural, findPlaces, THREAD, type Start } from './watch'
 
 const ARROW = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg>', CROSS = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>', OK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>'
 interface Row { place: Place; box: HTMLInputElement; el: HTMLElement; dot: HTMLElement; text: HTMLElement }
@@ -34,17 +36,16 @@ function excerpt(p: Place, next: string | null): (Node | string)[] {
   return [clean((a ? '…' : '') + p.line.slice(a, p.from).trimStart()), ...(next === null ? [h('mark', { textContent: value })] : [h('del', { textContent: value }), h('ins', { textContent: next })]), clean(rest.slice(0, 60) + (rest.length > 60 ? '…' : ''))]
 }
 /** `now` : ce qu'on vient d'écrire dans la case ; null : ouvert depuis le brin, on écrit la nouvelle valeur ici */
-export function openThread(app: App, start: Start, places: Place[], now: string | null) {
+export function openThread(app: App, start: Start, places: Places, now: string | null) {
   current?.close(true)
   closeAI()
   const { motif, origin } = start, old = motif.part(start.text) ?? start.text.trim(), fromCell = now === null
   let next = now === null ? null : replacement(motif, start.text, now), typed = now ?? start.text, busy = false, gone = false, seen: Row | null = null, moving = false
-  const rows: Row[] = [], many = places.length >= MAX_PLACES
+  const rows: Row[] = [], many = places.length >= MAX_PLACES, home = projectOf(app.store.get(origin.note)?.folder ?? '')
   // ------------------------------------------------------------ mise en place
-  const list = h('div', { class: 'fil-list' })
-  let group = ''
+  const list = h('div', { class: 'fil-list' }); let group = ''
   for (const place of places) {
-    if (place.note !== group) { group = place.note; list.append(h('h3', { textContent: place.note === origin.note ? 'Cette note' : place.title })) }
+    if (place.note !== group) { group = place.note; list.append(h('h3', { textContent: place.note === origin.note ? 'Cette note' : place.title }, ...tieOf(app, place.note, home))) }
     const box = h('input', { type: 'checkbox', checked: !place.why && !place.fixed, disabled: place.fixed }), dot = h('i', { class: 'fil-dot' }), text = h('span', { class: 'fil-line' })
     const why = h('small', { textContent: place.why || place.kind }), el = h('div', { class: 'fil-row' + (place.kind === 'Commande' ? ' cmd' : '') + (place.fixed ? ' fixed' : '') }, dot, box, h('span', { class: 'fil-txt' }, text, why))
     const row: Row = { place, box, el, dot, text }
@@ -57,6 +58,7 @@ export function openThread(app: App, start: Start, places: Place[], now: string 
     box.onchange = () => { refresh(); if (seen === row) mark() }
     rows.push(row); list.append(el)
   }
+  list.append(...asideRows(places, old, (p) => void link(home!, p, true).then(() => { app.afterFiling(); return findPlaces(app, start, () => !gone) }).then((L) => { if (L) openThread(app, start, L, now === null ? null : typed) }), app.readOnly))
   const n = places.length, title = h('b', { id: 'filTitle', textContent: `${motif.label} vit à ${many ? `plus de ${MAX_PLACES} autres endroits` : plural(n, 'autre endroit', 'autres endroits')}` })
   const x = h('button', { type: 'button', class: 'fil-x', title: 'Fermer (Échap)', ariaLabel: 'Fermer', innerHTML: CROSS, onclick: () => close() })
   const input = fromCell ? h('input', { type: 'text', class: 'fil-input', ariaLabel: 'La valeur, à changer partout', value: old, spellcheck: false, autocomplete: 'off', inputMode: motif.kind === 'ip' || motif.kind === 'price' ? 'decimal' : 'text', enterKeyHint: 'done' }) : null

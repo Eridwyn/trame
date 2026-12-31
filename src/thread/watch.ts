@@ -14,6 +14,8 @@ import { optionsOf } from '../editor/table/edit'
 import { cellAround, currentCell, gridFrom, isOwn, shownGrid } from '../editor/table/model'
 import { pathOf } from './change'
 import { MAX_PLACES, motifOf, placesIn, replacement, type Motif, type Origin, type Place } from './find'
+import { projectOf, sameScope } from '../projets/projets'
+import { strangers, type Places } from '../projets/scope'
 
 export const THREAD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17c5 0 4-10 9-10s3 7 7 7"/><circle cx="4" cy="17" r="2.2"/><circle cx="20" cy="14" r="2.2"/></svg>'
 const HELLO = 'trame-fil-vu'
@@ -39,11 +41,14 @@ export function startAt(doc: PMNode, at: number, note: string, text?: string): S
 
 const frame = () => new Promise<void>((r) => { setTimeout(r) })
 /** tous les endroits, la note ouverte d'abord ; par petits lots, l'écran ne se fige jamais. null : plus la peine */
-export async function findPlaces(app: App, { motif, origin }: Start, alive: () => boolean): Promise<Place[] | null> {
+export async function findPlaces(app: App, { motif, origin }: Start, alive: () => boolean): Promise<Places | null> {
   await app.search.whenReady()
   if (!alive()) return null
   const here = app.current, out = here ? placesIn({ id: here.id, title: here.title, doc: app.editor.getJSON() }, motif, origin) : []
-  const near = app.search.containing(F(motif.needle)).filter((id) => id !== here?.id).map((id) => app.store.get(id)).filter((n) => !!n && !n.trashed).sort((a, b) => b!.updated - a!.updated)
+  const found = app.search.containing(F(motif.needle)).filter((id) => id !== here?.id).map((id) => app.store.get(id)).filter((n) => !!n && !n.trashed).sort((a, b) => b!.updated - a!.updated)
+  // le fil reste dans son projet et ceux qui lui sont liés, le sien d'abord ; ce qui vit ailleurs est dit, jamais touché
+  const home = here ? projectOf(here.folder) : null, away = (n: { folder: string }) => Number(projectOf(n.folder) !== home)
+  const near = here ? found.filter((n) => sameScope(here.folder, n!.folder)).sort((a, b) => away(a!) - away(b!)) : found
   let end = performance.now() + 10
   for (const n of near) {
     out.push(...placesIn(n!, motif, origin))
@@ -53,7 +58,9 @@ export async function findPlaces(app: App, { motif, origin }: Start, alive: () =
     if (!alive()) return null
     end = performance.now() + 10
   }
-  return out.slice(0, MAX_PLACES)
+  const list: Places = out.slice(0, MAX_PLACES)
+  if (home) { const s = await strangers(app, home, motif, list, found.filter((n) => !sameScope(here!.folder, n!.folder)).map((n) => ({ p: projectOf(n!.folder) ?? '', k: () => placesIn(n!, motif, origin).length })), alive); if (!s) return null; Object.assign(list, s) }
+  return list
 }
 
 type Panel = typeof import('./panel')

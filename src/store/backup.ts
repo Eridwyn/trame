@@ -17,6 +17,7 @@ import { KEY as MEMOS_KEY, mergeMemos, type MemoStore } from '../tools/memos'
 import { KEY as PORTS_KEY, mergePorts, type PortStore } from '../tools/ports'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 import { KEY as BLUR_KEY, mergeBlur, type BlurPrefs } from '../secret/gate'
+import { KEY as PROJ_KEY, mergeProjects } from '../projets/store'
 import { KEY as GRAPH_KEY, mergeGraphPrefs, type GraphPrefs } from '../graph/prefs'
 
 /** Réglages repris d'une sauvegarde : fusionnés avec ceux d'ici comme le fait la synchro. */
@@ -29,6 +30,7 @@ const MERGED_META: Record<string, (mine: never, theirs: never) => unknown> = {
   [LOG_KEY]: (m: FolderLog | undefined, t: FolderLog) => mergeLogs(m, t),
   [BLUR_KEY]: (m: BlurPrefs | undefined, t: BlurPrefs) => mergeBlur(m, t),
   [GRAPH_KEY]: (m: GraphPrefs | undefined, t: GraphPrefs) => mergeGraphPrefs(m, t),
+  [PROJ_KEY]: (m: unknown, t: unknown) => mergeProjects(m, t),
   // audit 0.3.8 v4 (données I1) : icônes et schémas du dessin réunis par id (la sauvegarde ne remplace plus)
   [INK_ICONS]: (m: unknown, t: unknown) => mergeInkList(m, t),
   [INK_LIB]: (m: unknown, t: unknown) => mergeInkList(m, t),

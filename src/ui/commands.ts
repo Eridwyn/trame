@@ -13,6 +13,9 @@ import { saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENTS, TEXT_WIDT
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
+import { askProject, undoFiling } from '../projets/offer'
+import { active, inbox } from '../projets/projets'
+import { lastFiling } from '../projets/undo'
 import { canUndoThread, undoThread } from '../thread/watch'
 import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate, openAI, openHelp } from './lazy'
 import { chosen, turnChosen } from '../editor/table/rough'
@@ -135,6 +138,9 @@ export function appCommands(): Command[] {
     { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
     { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
     { name: 'ranger', icon: '✨', label: 'Ranger mes notes avec l’IA (plan de dossiers à cocher)', also: ['organiser', 'trier', 'classer'], mod: 'ia', when: (a) => !a.readOnly, run: (a) => void openOrganize(a) },
+    { name: 'projet', icon: '📁', label: 'Nouveau projet', also: ['client', 'projets', 'organiser'], when: (a) => !a.readOnly, run: (a) => void askProject(a) },
+    { name: 'trier', icon: '📥', label: 'Trier mes notes par projet', also: ['ranger', 'projets', 'organiser', 'classer'], when: (a) => !a.readOnly, run: (a) => a.showSort(inbox(a).length && active() ? 'ranger' : 'anciennes') },
+    { name: 'annuler-tri', icon: '↶', label: 'Annuler le dernier rangement par projet', also: ['tri', 'projets'], when: (a) => !a.readOnly && !!lastFiling(), run: (a) => void undoFiling(a) },
     { name: 'annuler-fil', icon: '↶', label: 'Annuler le dernier « Changer partout »', also: ['fil', 'partout'], when: (x) => !x.readOnly && canUndoThread(), run: () => undoThread() },
     { name: 'annuler-rangement', icon: '↶', label: 'Annuler le dernier rangement par l’IA', mod: 'ia', when: () => canUndoOrganize(), run: (a) => {
       // audit 0.3.8 bis : en lecture seule, dit pourquoi au lieu de « 0 note remise en place »

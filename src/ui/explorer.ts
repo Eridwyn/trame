@@ -3,6 +3,7 @@
  * façon explorateur de fichiers (cartes ou liste, tri, filtre, aperçu, sélection multiple,
  * glisser vers un dossier). Repris de l'ancien carnet.
  */
+import { placeForNew } from '../projets/projets'
 import type { JSONContent } from '@tiptap/core'
 import type { App } from './app'
 import type { Note } from '../model'
@@ -378,7 +379,7 @@ class Explorer {
 
   private newHere() {
     const keep = this.app.folder
-    this.app.folder = this.xf.startsWith('__') ? (this.app.current?.folder ?? this.app.store.folders[0] ?? 'Général') : this.xf
+    this.app.folder = this.xf.startsWith('__') ? (placeForNew(this.app) ?? this.app.current?.folder ?? this.app.store.folders[0] ?? 'Général') : this.xf
     this.hide()
     this.app.newNote()
     if (keep === '__all') { this.app.folder = keep; this.app.renderSide() }
