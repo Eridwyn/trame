@@ -116,6 +116,24 @@ describe('fusion partie par partie', () => {
     expect(A.store.get(id)!.folder).toBe('Réseau')
   })
 
+  // 0.3.22 : titre et texte ne se remplacent plus l'un l'autre
+  for (const [qui, titreApres] of [['après', true], ['avant', false]] as const) it(`titre changé sur A ${qui} le texte tapé sur B : les deux gardés, sans conflit`, async () => {
+    const st = new MemoryStorage()
+    const { A, B, id } = await shared(st)
+    const titre = async () => { await A.use(); A.store.update(id, { title: 'Panne DHCP sur SRV1' }); await A.store.flush() }
+    const texte = async () => { await B.use(); B.store.update(id, { doc: para('écrit au téléphone, hors ligne') }); await B.store.flush() }
+    if (titreApres) { await texte(); await tick(); await titre() } else { await titre(); await tick(); await texte() }
+    await A.sync(st)
+    const rB = await B.sync(st)
+    expect(rB.conflicts).toEqual([])
+    await A.sync(st); await B.sync(st)
+    for (const D of [A, B]) {
+      const n = D.store.get(id)!
+      expect(n.title).toBe('Panne DHCP sur SRV1')
+      expect(text(n)).toContain('écrit au téléphone')
+    }
+  })
+
   it('mise à la corbeille d’un côté, retapée de l’autre : texte gardé, note dans la corbeille', async () => {
     const st = new MemoryStorage()
     const { A, B, id } = await shared(st)
@@ -151,6 +169,25 @@ describe('mergeNotes (pure)', () => {
     const mine = { ...base, doc: para('ici'), updated: 20 }
     const theirs = { ...base, doc: para('là'), updated: 25 }
     const r = mergeNotes(mine, theirs, fingerprint(base), true)
+    expect(r.note).toBe(theirs); expect(r.lost).toBe(mine)
+  })
+  it('titre changé des deux côtés, texte d’un seul : le titre récent, le texte gardé, l’autre titre dans l’historique', () => {
+    const mine = { ...base, title: 'Titre PC', updated: 25 }
+    const theirs = { ...base, title: 'Titre tél', doc: para('là'), updated: 20 }
+    const r = mergeNotes(mine, theirs, fingerprint(base), false)
+    expect(r.note.title).toBe('Titre PC'); expect(text(r.note)).toContain('là')
+    expect(r.lost).toBe(theirs)
+  })
+  // empreinte de `base` calculée par la 0.3.21 (cinq parties, titre et texte ensemble)
+  const old = '8bbkgdpkvm.1frfh27jt6a.1omwfhr5hyy.8hdp51pp62.fejesvy25w'
+  it('base d’avant la 0.3.22 : dossier d’un côté, texte de l’autre, toujours fusionnés', () => {
+    const r = mergeNotes({ ...base, title: 'Neuf', doc: para('ici'), updated: 20 }, { ...base, folder: 'B', updated: 25 }, old, true)
+    expect(r.lost).toBeNull()
+    expect(r.note.title).toBe('Neuf'); expect(text(r.note)).toContain('ici'); expect(r.note.folder).toBe('B')
+  })
+  it('base d’avant la 0.3.22, titre d’un côté et texte de l’autre : le perdant va dans l’historique', () => {
+    const mine = { ...base, doc: para('ici'), updated: 20 }, theirs = { ...base, title: 'Neuf', updated: 25 }
+    const r = mergeNotes(mine, theirs, old, true)
     expect(r.note).toBe(theirs); expect(r.lost).toBe(mine)
   })
   it('l’ordre des clés du document ne compte pas', () => {
