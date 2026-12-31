@@ -106,6 +106,38 @@ try {
   ok(await B.evaluate(() => window.trame.sync.closeSync()) === 'envoye', 'fermeture après une modif : la modif part')
   ok(await B.evaluate(() => window.trame.sync.closeSync()) === 'a-jour', 'puis plus rien à envoyer')
 
+  // ---- 0.3.22 : synchro arrêtée sur PC 1 puis reprise dans le même dossier, titre changé entre-temps, texte sur PC 2
+  await load(A, await dump(B)); await syncAndWait(A)
+  await A.bringToFront()
+  await A.click('#syncBtn'); await A.waitForSelector('.vault-settings')
+  await A.evaluate(() => document.querySelectorAll('.vault-settings details').forEach((d) => { d.open = true }))
+  await A.click('button:has-text("Arrêter la synchro")')
+  await A.waitForFunction(() => window.trame.sync.status.kind === 'off')
+  await A.fill('#title', 'Titre du PC 1'); await A.waitForTimeout(800)
+  await B.bringToFront(); await B.waitForTimeout(50)
+  await B.click('.editor'); await B.keyboard.press('Control+End'); await B.keyboard.type(' texte du PC 2'); await B.waitForTimeout(800)
+  await syncAndWait(B)
+  await load(A, await dump(B))
+  await A.bringToFront()
+  await A.click('#syncBtn'); await A.waitForSelector('.vault-settings')
+  await A.click('.vault-settings button:has-text("Dossier…")')
+  await A.waitForFunction(() => window.trame.sync.status.kind === 'ok')
+  await A.waitForFunction(() => document.querySelector('.editor').textContent.includes('texte du PC 2'), null, { timeout: 8000 })
+  ok(await A.inputValue('#title') === 'Titre du PC 1', 'synchro reprise dans le même dossier : titre d’ici et texte de l’autre PC gardés')
+
+  // titre reçu dans la base alors qu'on tape le texte : gardé, et montré
+  await A.fill('#title', 'Titre reçu'); await A.waitForTimeout(800); await syncAndWait(A)
+  await load(B, await dump(A))
+  await B.bringToFront()
+  await B.evaluate(() => {
+    const t = window.trame, vrai = t.refreshAfterSync
+    t.refreshAfterSync = async (...a) => { t.refreshAfterSync = vrai; t.editor.commands.insertContentAt(t.editor.state.doc.content.size, 'tapé pendant'); return vrai.apply(t, a) }
+  })
+  await syncAndWait(B); await B.waitForTimeout(1000)
+  ok(await B.inputValue('#title') === 'Titre reçu' && (await B.textContent('.editor')).includes('tapé pendant'), 'titre reçu pendant la frappe : les deux à l’écran')
+  await syncAndWait(B); await load(A, await dump(B)); await syncAndWait(A); await A.waitForTimeout(500)
+  ok(await A.inputValue('#title') === 'Titre reçu' && (await A.textContent('.editor')).includes('tapé pendant'), 'et les deux sur l’autre PC')
+
   // ---- schéma ouvert sur PC 1 pendant que la même note change sur PC 2 : « Terminer » le jetait sans rien dire
   const cadre = async () => {
     await A.waitForSelector('iframe.ink-frame:not([hidden])', { timeout: 15000 })
