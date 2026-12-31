@@ -68,6 +68,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Une note a perdu un texte de cette façon ? Il est dans ses versions, sous le nom « Conflit de synchro ».
 - Le même titre, ou le même texte, changé des deux côtés : le plus récent reste, l'autre va dans les versions, comme avant.
 - Mets à jour tous tes appareils : un appareil resté en 0.3.21 suit encore l'ancienne règle.
+- Mises à jour de sécurité des composants de Trame.
 
 ## 0.3.21
 
