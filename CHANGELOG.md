@@ -2,6 +2,18 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.22
+
+### En bref
+
+- **Change un titre sur le PC pendant que tu écris sur le téléphone : la note garde les deux.** Avant, seul le changement le plus récent restait affiché, et l'autre partait dans les versions de la note.
+
+### Détails
+
+- Une note a perdu un texte de cette façon ? Il est dans ses versions, sous le nom « Conflit de synchro ».
+- Le même titre, ou le même texte, changé des deux côtés : le plus récent reste, l'autre va dans les versions, comme avant.
+- Mets à jour tous tes appareils : un appareil resté en 0.3.21 suit encore l'ancienne règle.
+
 ## 0.3.21
 
 ### En bref

@@ -42,7 +42,7 @@ import { KEY as PORTS_KEY, mergePorts, type PortStore } from '../tools/ports'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
 import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
-import { fingerprint, mergeNotes } from './merge'
+import { fingerprint, isCurrentPrint, mergeNotes } from './merge'
 import { readTrimmed } from '../store/trimmed'
 import { readPurges } from '../store/purges'
 import { expectedDeletions } from './expected'
@@ -328,8 +328,8 @@ function lostHere(here: K.VaultHeader, there: K.VaultHeader, hb: Base | undefine
 
 /**
  * Notes synchronisées avant la 0.3.2 : leur base n'a pas l'empreinte des parties (`c`), et la fusion partie par
- * partie (dossier changé d'un côté, texte de l'autre) ne peut pas se faire. Pour chaque note de la base sans
- * `c` et INCHANGÉE ici depuis cette synchro (même enveloppe), la note d'ici est exactement celle de la base :
+ * partie (dossier changé d'un côté, texte de l'autre) ne peut pas se faire. Avant la 0.3.22, le titre et le texte
+ * y comptent ensemble. Pour chaque note de la base sans `c` à jour et INCHANGÉE ici depuis cette synchro (même enveloppe), la note d'ici est exactement celle de la base :
  * son empreinte est calculée et rangée. Rien n'est écrit dans les notes (ni texte, ni heure). Une fois par
  * lancement et par endroit ; quelques notes à la fois, pour laisser la main à l'écran.
  */
@@ -338,7 +338,7 @@ async function fillPartPrints(vault: Vault, stateKey: string): Promise<void> {
   const done = `${await dbId()}\u0000${vault.header.id}\u0000${stateKey}`
   if (filledBases.has(done)) return
   const state = await readState(vault.header.id, stateKey)
-  const missing = Object.entries(state.files).filter(([n, b]) => n.startsWith('n/') && !b.c)
+  const missing = Object.entries(state.files).filter(([n, b]) => n.startsWith('n/') && !isCurrentPrint(b.c))
   if (!missing.length) { filledBases.add(done); return }
   const master = vault.masterCopy()
   const found = new Map<string, string>()
@@ -371,7 +371,7 @@ async function fillPartPrints(vault: Vault, stateKey: string): Promise<void> {
   if (found.size) {
     // relue juste avant d'écrire : seule l'empreinte s'ajoute, et seulement si la base n'a pas bougé pour cette note
     const now = await readState(vault.header.id, stateKey)
-    for (const [name, c] of found) { const b = now.files[name]; if (b && !b.c && b.l === state.files[name].l) b.c = c }
+    for (const [name, c] of found) { const b = now.files[name]; if (b && !isCurrentPrint(b.c) && b.l === state.files[name].l) b.c = c }
     await db.put('meta', now, stateKey)
   }
   filledBases.add(done)
@@ -683,7 +683,7 @@ function setBase(run: Round, name: string, l: string, r: string, note?: Note | s
 async function partsOf(run: Round, name: string, h: string, env: Uint8Array): Promise<string | undefined> {
   const { state, dataKey } = run
   const b = state.files[name]
-  if (b?.c && b.l === h) return b.c
+  if (b && isCurrentPrint(b.c) && b.l === h) return b.c
   const known = partsMemo.get(h)
   if (known) return known
   syncStats.noteOpens++
