@@ -1,8 +1,8 @@
 /**
  * Fusion d'une note modifiée sur deux appareils, partie par partie.
  *
- * Une note est vue en six parties : le titre, le texte, le dossier, la corbeille, l'épingle, et le
- * reste (réglages de modèle, provenance…). La base de la synchro garde l'empreinte de chaque partie telle
+ * Une note est vue en huit parties : le titre, le texte, le dossier, la corbeille, l'épingle, les deux réglages
+ * d'un modèle (dossier d'arrivée, titre des notes créées), et le reste (provenance…). La base de la synchro garde l'empreinte de chaque partie telle
  * qu'elle était à la dernière synchro réussie. Comparée aux deux côtés :
  *  - une partie changée d'un seul côté est reprise de ce côté (ex. : déplacée sur le PC, texte tapé sur le
  *    téléphone → la note garde les deux) ;
@@ -13,12 +13,12 @@
  */
 import type { Note } from '../model'
 
-const PARTS = 6
+const PARTS = 8
 const OLD_PARTS = 5
 const TITLE = 0, DOC = 1
 
 /** JSON aux clés triées (deux appareils peuvent ranger les clés d'un objet dans un ordre différent). */
-function stable(x: unknown): string {
+export function stable(x: unknown): string {
   if (x === undefined) return 'null'
   if (x === null || typeof x !== 'object') return JSON.stringify(x)
   if (Array.isArray(x)) return '[' + x.map(stable).join(',') + ']'
@@ -27,7 +27,7 @@ function stable(x: unknown): string {
 }
 
 /** Empreinte courte (cyrb53) : seulement pour comparer, rien de secret. */
-function hash(s: string): string {
+export function hash(s: string): string {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i)
@@ -39,10 +39,13 @@ function hash(s: string): string {
 }
 
 /** Champs de chaque partie (`rest` : tout le reste, sauf l'identifiant et les heures). */
-const FIXED = new Set(['id', 'title', 'doc', 'folder', 'trashed', 'pinned', 'updated', 'moved'])
+const TPL = ['tplFolder', 'tplTitle'] as const
+const FIXED = new Set<string>(['id', 'title', 'doc', 'folder', 'trashed', 'pinned', 'updated', 'moved', ...TPL])
 const restOf = (n: Note) => Object.fromEntries(Object.entries(n).filter(([k]) => !FIXED.has(k)))
+/** Le reste tel qu'il était compté avant la 0.3.22 (réglages d'un modèle compris). */
+const oldRest = (n: Note) => ({ ...restOf(n), tplFolder: n.tplFolder, tplTitle: n.tplTitle })
 function parts(n: Note): string[] {
-  return [stable(n.title), stable(n.doc), stable(n.folder), stable(n.trashed ?? null), stable(!!n.pinned), stable(restOf(n))]
+  return [stable(n.title), stable(n.doc), stable(n.folder), stable(n.trashed ?? null), stable(!!n.pinned), stable(n.tplFolder), stable(n.tplTitle), stable(restOf(n))]
 }
 
 /**
@@ -60,16 +63,18 @@ export function fingerprint(n: Note): string {
 export const isCurrentPrint = (c: string | undefined): c is string => !!c && c.split('.').length === PARTS
 
 /**
- * La base, partie par partie. Ancienne empreinte (titre et texte ensemble) : celui des deux côtés qui n'a touché
- * ni l'un ni l'autre donne les deux ; si aucun, on ne sait pas ('' : changés des deux côtés, l'ancienne règle).
+ * La base, partie par partie. Ancienne empreinte (titre et texte ensemble, réglages d'un modèle avec le reste) : le
+ * côté qui n'y a pas touché donne chaque partie ; si aucun, on ne sait pas ('' : changées des deux côtés).
  */
 function known(base: string, mine: Note, theirs: Note, pm: string[], pt: string[]): string[] | null {
   const b = base.split('.')
   if (b.length === PARTS) return b
   if (b.length !== OLD_PARTS) return null
-  const same = [mine, theirs].findIndex((n) => hash(stable([n.title, n.doc])) === b[0])
-  const text = same < 0 ? ['', ''] : (same ? pt : pm).slice(0, 2)
-  return [...text, ...b.slice(1)]
+  const split = (was: string, of: (n: Note) => unknown, from: number, to: number) => {
+    const same = [mine, theirs].findIndex((n) => hash(stable(of(n))) === was)
+    return same < 0 ? Array<string>(to - from).fill('') : (same ? pt : pm).slice(from, to)
+  }
+  return [...split(b[0], (n) => [n.title, n.doc], 0, 2), ...b.slice(1, 4), ...split(b[4], oldRest, 5, PARTS)]
 }
 
 /** Recopie dans `to` la partie `i` de `from`. */
@@ -80,6 +85,7 @@ function take(to: Note, from: Note, i: number) {
   else if (i === 2) t.folder = from.folder
   else if (i === 3) { if (from.trashed === undefined) delete t.trashed; else t.trashed = from.trashed }
   else if (i === 4) t.pinned = from.pinned
+  else if (i === 5 || i === 6) { const k = TPL[i - 5]; if (from[k] === undefined) delete t[k]; else t[k] = from[k] }
   else {
     for (const k of Object.keys(t)) if (!FIXED.has(k)) delete t[k]
     Object.assign(t, restOf(from))

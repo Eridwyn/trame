@@ -26,6 +26,8 @@ import type { NoteStore } from '../store/notes'
 import type { Version } from '../model'
 
 export const FOLDER_KEY = 'sync:folder'
+/** dernier dossier dont la synchro a été arrêtée : y revenir garde la base (un nom de dossier ne prouve rien) */
+export const FOLDER_LAST = 'sync:folder-last'
 /** réglages WebDAV (adresse, identifiant, mot de passe du NAS) : CHIFFRÉS comme le reste */
 export const WEBDAV_KEY = 'sync:webdav'
 /** identifiant OAuth Google (pas un secret) */
@@ -704,7 +706,8 @@ export class SyncManager {
     if (!folderSupported()) { await dialog({ title: 'Synchro par dossier', body: 'Ce navigateur ne sait pas écrire dans un dossier. Utilise Chrome ou Edge.', cancel: false }); return }
     let dir: FileSystemDirectoryHandle
     try { dir = await pickFolder() } catch { return }
-    const old = await db.get<FileSystemDirectoryHandle>('meta', FOLDER_KEY).catch(() => undefined)
+    // synchro arrêtée puis reprise dans le même dossier : ce qui avait été synchronisé compte encore (0.3.22)
+    const old = (await db.get<FileSystemDirectoryHandle>('meta', FOLDER_KEY).catch(() => undefined)) ?? (await db.get<FileSystemDirectoryHandle>('meta', FOLDER_LAST).catch(() => undefined))
     const same = !!old && (await old.isSameEntry(dir).catch(() => false))
     await db.put('meta', dir, FOLDER_KEY)
     await db.del('meta', [WEBDAV_KEY, GDRIVE_KEY])
@@ -716,6 +719,7 @@ export class SyncManager {
     if (this.refuse()) return
     // la base de la synchro est gardée (elle dit de quel endroit elle vient) : revenir au même endroit
     // plus tard ne relit rien et ne fait pas revenir ce qui a été supprimé ailleurs entre-temps
+    if (this.storage instanceof FolderStorage) await db.put('meta', this.storage.dir, FOLDER_LAST)
     const f = await forgetToken(DRIVE_ACCESS) // Google Drive : jeton effacé et révoqué chez Google (sans attendre)
     await db.del('meta', [FOLDER_KEY, WEBDAV_KEY, GDRIVE_KEY, 'sync:gtoken', NATIVE_PLUS_KEY])
     this.storage = null
@@ -973,7 +977,7 @@ export class SyncManager {
         })) : null,
         // 0.3.14 : atteignable sans attendre que le stockage soit presque plein
         this.app.freeSpace ? h('div', { class: 'lock-btns left' }, act('🗄 Alléger l’historique, notes lourdes…', async () => { this.app.freeSpace?.() })) : null))
-      if (showHow) sections.push(h('div', { class: 'sy-more' }, h('p', { class: 'muted small', textContent: 'Les fichiers synchronisés sont chiffrés et ont des noms sans signification : sans ton mot de passe, ils sont illisibles. Si une note est modifiée sur deux appareils, la plus récente gagne et l’autre version va dans l’historique.' })))
+      if (showHow) sections.push(h('div', { class: 'sy-more' }, h('p', { class: 'muted small', textContent: 'Les fichiers synchronisés sont chiffrés et ont des noms sans signification : sans ton mot de passe, ils sont illisibles. Deux changements différents sur deux appareils sont gardés tous les deux. Si le même texte est changé des deux côtés, le plus récent reste et l’autre va dans l’historique.' })))
       // navigateur : la place prise ici, à part (visible d'office seulement si elle demande une action)
       if (browser) {
         const dsc = describeStorage(browser, !!this.storage)

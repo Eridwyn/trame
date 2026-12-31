@@ -7,11 +7,15 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 ### En bref
 
 - **Change un titre sur le PC pendant que tu écris sur le téléphone : la note garde les deux.** Avant, seul le changement le plus récent restait affiché, et l'autre partait dans les versions de la note.
+- **Tes réglages aussi** : deux cases d'une même ligne de mémo, un modèle de commande, un port, tes modules, le graphe. Changés sur deux appareils, ils restent tous les deux.
 
 ### Détails
 
 - Une note a perdu un texte de cette façon ? Il est dans ses versions, sous le nom « Conflit de synchro ».
 - Le même titre, ou le même texte, changé des deux côtés : le plus récent reste, l'autre va dans les versions, comme avant.
+- Un titre qui arrive d'un autre appareil pendant que tu tapes le texte n'est plus remplacé par l'ancien.
+- Une synchro arrêtée puis reprise dans le même dossier se souvient de ce qui avait déjà été synchronisé.
+- Une icône ou un schéma retiré de ta bibliothèque ne revient plus d'un autre appareil.
 - Mets à jour tous tes appareils : un appareil resté en 0.3.21 suit encore l'ancienne règle.
 - Mises à jour de sécurité des composants de Trame.
 
