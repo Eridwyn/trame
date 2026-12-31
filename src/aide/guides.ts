@@ -277,6 +277,14 @@ export const GUIDES: Record<string, Guide> = {
   sommaire: { name: 'Ajouter un sommaire', after: 'Il se met à jour tout seul quand tu changes tes titres.', note: true, no: inNote, steps: [...EDIT, CURSOR, { at: tool('Sommaire dans la note'), text: '§ {📑}, dans la barre d’outils.' }] },
   modele: { name: 'Partir d’un modèle', after: '{/enregistrer-modele} fait un modèle de la note ouverte.', no: writable, steps: [...palette('modele', '/modele'), { at: '.tpl-card', text: 'Choisis un modèle.' }] },
   dossiers: { name: 'Créer un dossier', after: (c) => c.phone ? 'Pour y ranger une note : {⋯}, puis {📁 Changer de dossier…}.' : 'Fais glisser une note dessus pour l’y ranger. Clic droit sur un dossier pour en créer un dedans.', no: writable, steps: [LIST, { at: '#addFolder', text: '§ {＋}, à côté de «Dossiers».' }, { at: inDialog('.dlg-in'), done: filled(inDialog('.dlg-in')), text: 'Donne-lui un nom.', show: (_c, el) => type(el, 'Nouveau dossier') }, { at: button(/^(OK|Créer|Ajouter)$/), text: 'Valide.' }] },
+  projet: {
+    name: 'Créer un projet', no: writable, after: 'Écris maintenant une nouvelle note : si elle parle d’une machine ou d’une adresse de ce projet, Trame te le propose en bas.',
+    steps: [...palette('projet', '/projet'), { at: inDialog('.dlg-in:not([role=combobox])'), done: filled(inDialog('.dlg-in:not([role=combobox])')), text: 'Écris le nom du client, de la formation ou du chantier.', show: (_c, el) => type(el, 'Client Martin') }, { at: button(/^Créer$/), text: '§ {Créer}.' }],
+  },
+  'trier-projets': {
+    yours: true, name: 'Trier tes anciennes notes', no: writable, after: 'Coche ce qui te va, puis {Ranger}. Tout s’annule pendant 7 jours, depuis cette page.',
+    steps: [{ ...LIST, done: (c) => LIST.done!(c) || !!q('.overlay') || shown(q('.pj-tabs')) }, ...palette('trier', '/trier').slice(1), { at: '.pj-tabs', text: '«À ranger» montre tes notes en attente, «Mes anciens dossiers» tout le reste. Les lots proposés sont en dessous.', read: true }],
+  },
   palette: { name: 'Lancer une action au clavier', after: '{Ctrl+K} ouvre la même barre, et {Ctrl+P} depuis le texte d’une note.', steps: palette('jour', '/jour') },
   'tableau-bord': { yours: true, name: 'Composer ton tableau de bord', after: 'Fais glisser les blocs pour les déplacer, et ferme avec {✓}.', steps: [{ ...LIST, done: (c) => LIST.done!(c) || c.app.atHome }, { must: true, done: (c) => c.app.atHome && !(c.phone && view() === 'list'), at: '#homeBtn', text: '§ {Trame}, tout en haut de la liste.' }, { at: button('✎ Modifier'), text: '§ {✎ Modifier}.' }, { at: '.w-add button', text: 'Choisis ce que tu veux ajouter.' }] },
   calendrier: { yours: true, name: 'Ouvrir le calendrier', after: 'Touche un jour pour voir ce qu’il y a, ou y ajouter une tâche ou un rendez-vous.', steps: palette('agenda', '/agenda') },

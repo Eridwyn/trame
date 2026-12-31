@@ -1182,6 +1182,7 @@ export const TOPICS: Topic[] = [
     ],
     tips: [
       ['Ce qui est suivi', 'Les adresses, les noms de machines, les prix, les téléphones, les références. Pas un simple «10», ni une date.'],
+      ['Avec des projets', 'Le fil reste dans le projet de ta note et dans ceux qui lui sont liés. Ailleurs, il te dit ce qu’il a vu, sans y toucher. {Lier} l’y emmène.'],
       ['Décochés d’avance', 'Une ligne datée, ou qui parle d’une autre machine : Trame dit pourquoi, et te laisse choisir.'],
       ['Revenir en arrière', '{Tout annuler} remet toutes les notes comme avant. Une version de chacune est aussi gardée.'],
     ],
@@ -1633,6 +1634,85 @@ export const TOPICS: Topic[] = [
       ['Mon sous-dossier a disparu', 'Son dossier parent est plié. Clique sur la petite flèche.'],
     ],
     see: ['explorateur', 'ia-ranger', 'chercher'],
+  },
+  {
+    id: 'projet', theme: 'organiser',
+    title: 'Ranger ses notes par projet',
+    summary: 'Tu écris, Trame reconnaît le client ou le chantier, et te propose où ranger.',
+    words: 'projet client chantier formation organiser classer ranger proposer reconnaitre lier pourquoi a ranger titre automatique',
+    pc: {
+      where: 'clic droit sur un dossier, puis {⭐ En faire un projet}',
+      steps: [
+        ['Clic droit sur le dossier d’un client, puis {⭐ En faire un projet}. Ses notes ne bougent pas.', 'Le menu du dossier, « En faire un projet » entouré'],
+        ['Sa page s’ouvre : schémas, tâches, tableaux, notes, et ce qui le fait reconnaître.', 'La page du projet'],
+        ['Fais {＋ Nouvelle note} et écris directement. Le titre peut attendre.', 'Une note dans « À ranger », un titre proposé en couleur'],
+        ['En bas, Trame dit à qui elle ressemble. Clique sur {Ranger}.', 'Le bandeau sous la note, « Ranger » entouré'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis appuie longuement sur un dossier',
+      steps: [
+        ['Appuie longuement sur le dossier d’un client, puis {⭐ En faire un projet}. Ses notes ne bougent pas.', 'Le menu du dossier, « En faire un projet » entouré'],
+        ['Sa page s’ouvre : schémas, tâches, tableaux, notes, et ce qui le fait reconnaître.', 'La page du projet'],
+        ['Fais {＋} et écris directement. Le titre peut attendre.', 'Une note dans « À ranger », un titre proposé en couleur'],
+        ['En bas, Trame dit à qui elle ressemble. Touche {Ranger}.', 'Le bandeau sous la note, « Ranger » entouré'],
+      ],
+    },
+    sections: [
+      { title: 'Comment Trame reconnaît le projet', kind: 'list', rows: [
+        ['{Pourquoi ?}', 'Montre ce que ta note a en commun avec les notes déjà rangées : une machine, une adresse, un domaine, le nom du projet.'],
+        ['«C’est pour qui ?»', 'Le même nom existe dans deux projets : Trame te laisse choisir.'],
+        ['{Pas là}', 'Dans {Pourquoi ?} : Trame ne propose plus ce projet pour cette note.'],
+        ['«À ranger»', 'Rien de connu dans la note ? Elle attend là, et {Choisir où} la range à la main.'],
+      ] },
+    ],
+    tips: [
+      ['Sans IA', 'Trame compare tes notes entre elles, sur ton appareil. Rien ne part.'],
+      ['Le titre proposé', 'Il est en couleur tant qu’il n’est pas à toi. Écris le tien : il passe avant.'],
+      ['Lier deux projets', 'Sur la page du projet, {＋ Lier}. Le fil passe alors de l’un à l’autre.'],
+      ['Redevenir un dossier', 'Sur la page du projet, {⋯}, puis «Redevenir un simple dossier». Les notes restent dedans.'],
+    ],
+    trouble: [
+      ['Trame ne propose rien', 'Il lui faut un indice : une machine, une adresse ou le nom du projet, déjà présents dans ses notes. Plus un projet a de notes, mieux il est reconnu.'],
+      ['«En faire un projet» n’est pas dans le menu', 'Ce dossier est déjà dans un projet, ou il en contient un. Un projet ne va pas dans un autre.'],
+      ['Une donnée floutée n’aide pas', 'C’est voulu : Trame ne la lit pas.'],
+    ],
+    see: ['trier-projets', 'dossiers', 'fil'],
+  },
+  {
+    id: 'trier-projets', theme: 'organiser',
+    title: 'Trier ses anciennes notes par projet',
+    summary: 'Trame prépare les lots, tu coches, et tout s’annule pendant 7 jours.',
+    words: 'trier anciennes notes projet vrac desordre ranger lot annuler rangement dossiers truc sans titre',
+    pc: {
+      where: '{Ctrl+K}, puis {/trier}',
+      steps: [
+        ['Fais {Ctrl+K}, tape {/trier}, puis Entrée.', 'L’action /trier dans la barre'],
+        ['Un dossier ressemble à un projet ? Clique sur {En faire un projet}.', 'La liste « Ça ressemble à un projet »'],
+        ['Dans chaque lot, décoche ce qui n’y va pas.', 'Un lot avec ses cases, l’ancien titre barré et le nouveau'],
+        ['Clique sur {Ranger ces notes}. Rien ne bouge avant ce bouton.', 'Le bouton du lot entouré'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {🔍 Chercher}, puis {/trier}',
+      steps: [
+        ['Touche {🔍 Chercher}, tape {/trier}, puis touche la ligne.', 'L’action /trier dans la barre'],
+        ['Un dossier ressemble à un projet ? Touche {En faire un projet}.', 'La liste « Ça ressemble à un projet »'],
+        ['Dans chaque lot, décoche ce qui n’y va pas.', 'Un lot avec ses cases, l’ancien titre barré et le nouveau'],
+        ['Touche {Ranger ces notes}. Rien ne bouge avant ce bouton.', 'Le bouton du lot entouré'],
+      ],
+    },
+    tips: [
+      ['Tes titres', 'Seul un titre qui ne dit rien, comme «truc» ou «test 2», est remplacé. L’ancien est barré à côté du nouveau.'],
+      ['«À toi de dire»', 'La note va aussi bien dans deux projets : choisis le bon d’un clic.'],
+      ['«Rien reconnu»', 'Ces notes restent où elles sont. {Ranger…} les place à la main.'],
+      ['Une note partagée', 'Montrée par un lien «toujours à jour», elle est rangée mais garde son titre.'],
+    ],
+    trouble: [
+      ['Je veux tout remettre comme avant', '{Annuler} juste après, ou {Annuler ce rangement} en haut de cette page, pendant 7 jours. Une note déplacée ou renommée depuis reste comme elle est.'],
+      ['Trame ne reconnaît aucune note', 'Commence par faire un projet d’un dossier qui a déjà quelques notes : c’est là qu’elle apprend.'],
+    ],
+    see: ['projet', 'explorateur', 'ia-ranger'],
   },
   {
     id: 'palette', theme: 'organiser',
@@ -2661,7 +2741,7 @@ export const TOPICS: Topic[] = [
     tips: [
       ['Un seul dossier', 'Clic droit sur le dossier, puis {✨ Ranger ce dossier avec l’IA…}.'],
       ['Ce qui est envoyé', 'Les noms des dossiers, et pour chaque note son titre, son dossier et ses premiers mots.'],
-      ['Ce qui ne bouge jamais', 'Tes modèles et ton Journal.'],
+      ['Ce qui ne bouge jamais', 'Tes projets, tes modèles et ton Journal.'],
     ],
     trouble: [
       ['Le résultat ne me plaît pas', '{Ctrl+Z} juste après, ou {/annuler-rangement} dans {Ctrl+K}, remet tout comme avant.'],
