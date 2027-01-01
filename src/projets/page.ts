@@ -9,7 +9,7 @@ import { ctx } from '../editor/context'
 import { climb, ownMarks, type Likely } from './likely'
 import { betterTitle, chips, file, FOLDER, pickPlace, undoFiling } from './offer'
 import { readShared } from './shared'
-import { lastFiling } from './undo'
+import { filings, type Undo } from './undo'
 import { canBeProject, decideNote, dropProject, inbox, INBOX, inSlices, itemsOf, knownIndex, link, loose, nameOf, notesIn, project, projects, readAll } from './projets'
 import type { Decision, Guess, Item } from './clues'
 
@@ -112,13 +112,19 @@ function place(n: Note, d: Decision, to: Found) {
   else if (d.state === 'hesite') to.ask.push({ n, list: d.list })
   else { const p = d.list[0].p, pile = to.piles.get(p) ?? { p, rows: [] }; to.piles.set(p, pile); pile.rows.push({ n, g: d.list[0], title: betterTitle(n) }) }
 }
+/** un rangement qui peut encore être défait */
+function filed(app: App, u: Undo, when: string) {
+  const to = new Set(u.moves.map((m) => m.to)), k = u.moves.length
+  return h('p', { class: 'pj-note' }, `${when} : ${k} note${k > 1 ? 's' : ''}${to.size === 1 ? ` dans ${nameOf([...to][0])}` : ''}, ${fmtDate(u.t)}. `, h('button', { type: 'button', class: 'pj-see', textContent: 'Annuler ce rangement', onclick: () => void undoFiling(app, u) }))
+}
 function draw(app: App, tab: SortTab, el: HTMLElement, k: { box: number; old: number; L: number }, { piles, ask, none }: Found, F: Likely[]) {
   const ro = app.readOnly, was = (n: Note) => (n.folder === INBOX ? '' : n.folder), see = (n: Note) => h('button', { type: 'button', class: 'pj-see', textContent: 'Voir', onclick: () => app.open(n.id) })
   const tabs = h('div', { class: 'pj-tabs' }, ...(([['ranger', `À ranger (${k.box})`], ['anciennes', `Mes anciens dossiers (${k.old})`]]) as [SortTab, string][]).map(([t, label]) => { const b = h('button', { type: 'button', class: t === tab ? 'on' : '', textContent: label, onclick: () => app.showSort(t) }); b.setAttribute('aria-pressed', String(t === tab)); return b }))
-  const sure = [...piles.values()].reduce((a, p) => a + p.rows.length, 0), u = lastFiling()
+  const sure = [...piles.values()].reduce((a, p) => a + p.rows.length, 0), U = ro ? [] : filings()
   const out: Node[] = [h('div', { class: 'pj-head' }, h('div', { class: 'pj-name' }, h('h1', { textContent: 'Trier mes notes' })), tabs,
-    h('p', { class: 'pj-note', textContent: !k.L ? 'Rien à trier ici.' : `Trame reconnaît ${sure} note${sure > 1 ? 's' : ''} sur ${k.L}. Rien ne bouge sans ton accord, et tout s’annule pendant 7 jours.` }),
-    u && !ro ? h('p', { class: 'pj-note' }, `Dernier rangement : ${u.moves.length} note${u.moves.length > 1 ? 's' : ''}, ${fmtDate(u.t)}. `, h('button', { type: 'button', class: 'pj-see', textContent: 'Annuler ce rangement', onclick: () => void undoFiling(app) })) : '')]
+    h('p', { class: 'pj-note', textContent: !k.L ? 'Rien à trier ici.' : `Trame reconnaît ${sure} note${sure > 1 ? 's' : ''} sur ${k.L}. Rien ne bouge sans ton accord, et chaque rangement s’annule pendant 7 jours.` }),
+    ...U.slice(0, 3).map((u, i) => filed(app, u, i ? 'Avant' : 'Dernier rangement')),
+    U.length > 3 ? h('details', { class: 'pj-note' }, h('summary', { textContent: `Rangements plus anciens (${U.length - 3})` }), ...U.slice(3).map((u) => filed(app, u, 'Avant'))) : '')]
   if (F.length && !ro) out.push(section('Ça ressemble à un projet', h('p', { class: 'pj-note', textContent: 'Des dossiers avec leurs propres machines et adresses. En faire un projet ne déplace rien dedans.' }), ...F.map(({ f, n, s }) => h('div', { class: 'pj-line' }, h('div', { class: 'pj-t' }, h('span', { textContent: leafName(f) }), h('small', { textContent: `${n} notes · ${s} · ${f}` })), btn('En faire un projet', () => void app.makeProject(f))))))
   for (const p of [...piles.values()].sort((a, b) => b.rows.length - a.rows.length)) {
     const chosen = () => p.rows.filter((r) => !skipped.has(r.n.id)), go = btn('', () => {

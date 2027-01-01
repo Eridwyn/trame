@@ -8,13 +8,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 - **Le fil : tu changes une adresse, Trame retrouve les notes qui portent l'ancienne.** L'adresse d'un serveur a changé ? Trame te montre tous les endroits où l'ancienne est encore écrite : notes, tableaux, commandes et schémas. Tu coches ceux à corriger, et tout s'annule d'un coup. Il suit aussi un nom de machine ou un prix.
 - **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État » ou « Adresse IP » en haut d'une colonne : totaux, dates, pastilles et icônes arrivent tout seuls. Tes anciens tableaux ne changent pas : tu choisis pour chacun, avec ⋯.
-- **Range tes notes par projet.** Un client, une formation, un chantier : clic droit sur un dossier (appui long au téléphone), « En faire un projet ». Trame reconnaît ensuite où va chaque note, sans IA, et rien ne bouge sans ton accord.
+- **Range tes notes par projet.** Un client, une formation, un chantier : clic droit sur un dossier (appui long au téléphone), « En faire un projet ». Trame reconnaît ensuite les notes qui parlent de ses machines et de ses adresses, sans IA, et rien ne bouge sans ton accord.
 - **La barre d'écriture vient à toi**, au-dessus du texte sélectionné ou sous le pouce. Tu préfères tous les boutons en haut ? Réglages, Apparence, « Barre d'écriture » : Complète.
-- **Tu peux flouter un mot de passe ou une donnée confidentielle.** Mets à jour tous tes appareils : ceux restés en 0.3 la montrent en clair.
+- **Tu peux flouter un mot de passe ou une donnée confidentielle.** Mets d'abord à jour tous tes appareils : un seul resté en 0.3 la montre en clair, et peut la laisser passer dans un lien « toujours à jour ».
 
 ### Détails
 
-- **Trie tes anciennes notes d'un coup** : Ctrl+K, puis tape /trier. Tu coches, et tout s'annule pendant 7 jours.
+- **Trie tes anciennes notes d'un coup** : Ctrl+K, puis tape /trier. Tu coches, et chaque rangement s'annule pendant 7 jours.
 - **Un réseau déménage ? Ses machines suivent.** Change une adresse, choisis « Tout le réseau » : chacune garde la fin de la sienne, dans tes notes et tes schémas.
 - **Trier, filtrer, déplacer, continuer une suite**, et coller depuis Excel ou une console. Entrée passe à la case du dessous, Maj+Entrée va à la ligne.
 - Une colonne mal devinée revient en texte d'un clic. Tape / dans la note pour insérer.
@@ -22,7 +22,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Un tableau d'équipements devient un schéma, et inversement**, avec la configuration du switch. Adresse en double ou port pris deux fois : Trame le signale et propose la correction.
 - **Range tes notes rapides en tableau** : une machine par ligne, dans le désordre. Dans 🧰 Outils réseau.
 - **Floute tes données confidentielles** : un mot de passe, une colonne, un coin de capture, un équipement de schéma. L'œil barré, ou Ctrl+Maj+X. Un clic les montre quelques secondes.
-- **Ce qui est flouté ne sort pas** : PDF, lien, page web ou demande à l'IA, la donnée est retirée.
+- **Ce qui est flouté ne sort pas** : PDF, lien, page web ou demande à l'IA, la donnée est retirée, dès que tous tes appareils sont en 0.4.
 - **Des icônes brodées**, chacune avec sa forme et sa couleur, cousues point par point.
 - **Moins de cadres** : un contour reste seulement là où il sert.
 - Pas de projet ? Trame reste rangée comme avant.
@@ -33,6 +33,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Un réseau change de taille, comme /24 vers /25 ? Les masques suivent sans déplacer personne, et Trame signale les machines qui n'y tiennent plus.
 - Une donnée floutée qui porte l'ancienne valeur est signalée sans être montrée, et décochée. Coche-la : elle change et reste floutée. Avec « Redemander avant de montrer », Trame vérifie d'abord que c'est toi.
 - Le fil reste dans le projet de ta note et dans ceux que tu lui lies. Ailleurs, il te dit ce qu'il a vu, sans y toucher, et te propose de lier l'autre projet.
+- Pas encore de projet ? Le fil cherche dans tout ton carnet, écrit le dossier à côté de chaque note, et laisse décoché ce qui vient d'un autre dossier : la même adresse existe souvent chez deux clients.
 - Une machine du même nom, avec une autre adresse, chez un projet lié : le fil la décoche.
 - Les projets suivent ton coffre sur tous tes appareils, même si un dossier est renommé depuis un appareil resté en 0.3.
 - Une note montrée par un lien « toujours à jour » garde son titre quand tu la ranges.
@@ -63,7 +64,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Les lignes cachées par un filtre ne partent ni au PDF ni dans une page partagée.
 - Une note faite avec ces tableaux s'ouvre et s'enregistre sur un appareil resté en 0.3.21 sans rien perdre.
 - Une donnée floutée n'apparaît ni dans la recherche, ni dans les extraits, et le fil la cache. Copiée ailleurs, elle est remplacée par une barre ; recollée dans Trame, elle revient.
-- Un appareil resté en 0.3.21 montre les données floutées en clair, et garde la note en lecture seule : mets-le à jour.
+- Un appareil resté en 0.3 montre les données floutées en clair, et refait lui-même tes liens « toujours à jour » : une colonne ou un coin d'image flouté peut y apparaître. Mets-le à jour avant de flouter. Une note où du texte est flouté y reste en lecture seule.
 - Schéma : autour d'un switch très chargé, les câbles qui se recouvraient passent maintenant côte à côte.
 - Guides de l'aide : celui des modèles de notes ne revient plus parfois à la première étape au moment de choisir le modèle.
 

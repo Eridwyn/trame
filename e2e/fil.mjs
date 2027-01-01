@@ -117,6 +117,18 @@ try {
   same([await panel(p).count(), await p.evaluate(() => document.body.classList.contains('fil-open'))], [0, false], 'accueil : le fil se ferme')
   await ctx.close()
 
+  // ---------- sans projet : la même adresse chez un autre client
+  const cd = await b.newContext({ viewport: { width: 1360, height: 900 } }), d = await cd.newPage()
+  await ready(d)
+  await d.evaluate(() => { const a = window.trame; for (const n of a.store.active) if (n.title === 'Sauvegardes') a.store.update(n.id, { folder: 'Clients / Dupont Notaires' }) })
+  await at(d, 1, 1).click(); await pill(d).waitFor(); await pill(d).click(); await panel(d).waitFor(); await d.waitForTimeout(1200)
+  await d.screenshot({ path: 'e2e/out-fil-dossiers.png' })
+  ok((await panel(d).locator('h3').allTextContents()).includes('Sauvegardes · Clients / Dupont Notaires'), 'sans projet : le dossier est écrit à côté de la note')
+  const far = panel(d).locator('.fil-row', { hasText: 'Dans un autre dossier' })
+  same([await far.count(), await far.locator('input:checked').count(), await panel(d).locator('.fil-row input:checked').count()], [3, 0, 1], 'un autre dossier : montré, décoché ; le même dossier reste coché')
+  ok(/3 endroits sont dans un autre dossier/.test(await panel(d).locator('.fil-aside').textContent()), 'le bas du fil dit pourquoi')
+  await cd.close()
+
   // ---------- téléphone
   const ct = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
   const t = await ct.newPage()

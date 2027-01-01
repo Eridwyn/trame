@@ -43,7 +43,22 @@ export function asideRows({ aside, other }: Places, value: string, tie: (p: stri
       ...(readOnly ? [] : [h('br'), h('button', { type: 'button', class: 'btn small', textContent: `Lier ${nameOf(p)}`, onclick: () => tie(p) })]))
   })
 }
-export function tieOf(app: App, note: string, home: string | null): HTMLElement[] {
+/** hors projet, rien ne dit que deux dossiers parlent du même client */
+const apart = (app: App, note: string, from: string) => { const a = app.store.get(from), b = app.store.get(note); return !!a && !!b && a.folder !== b.folder }
+/** Sans projet, le fil cherche dans tout le carnet : une adresse, un nom de machine ou un prix vu dans un autre dossier est montré, mais décoché. */
+export function doubtFolders(app: App, from: string, motif: Motif, places: Place[]) {
+  if (motif.kind === 'code' || motif.kind === 'phone') return // ne désigne qu'une chose, où qu'elle soit
+  for (const p of places) if (!p.fixed && apart(app, p.note, from)) p.why ||= OTHER_FOLDER
+}
+const OTHER_FOLDER = 'Dans un autre dossier : peut-être un autre client.'
+/** en bas du fil : pourquoi c'est décoché, et comment ne plus avoir à le faire */
+export function folderRow(places: Place[]): HTMLElement[] {
+  const k = places.filter((p) => p.why.includes(OTHER_FOLDER)).length
+  return k ? [h('div', { class: 'fil-aside' }, `${k > 1 ? `${k} endroits sont` : 'Un endroit est'} dans un autre dossier : coche ce qui doit changer. Le même client ? Fais un projet du dossier qui réunit ses notes, et le fil saura.`)] : []
+}
+/** à côté du titre d'une note : son projet lié, ou son dossier quand rien d'autre ne dit chez qui on est */
+export function tieOf(app: App, note: string, home: string | null, from: string): HTMLElement[] {
+  if (!home) return apart(app, note, from) ? [h('span', { class: 'fil-tie', textContent: ` · ${app.store.get(note)!.folder}` })] : []
   const p = projectOf(app.store.get(note)?.folder ?? '')
   return p && p !== home ? [h('span', { class: 'fil-tie', textContent: ` · ${nameOf(p)}, projet lié` })] : []
 }

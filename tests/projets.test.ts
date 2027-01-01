@@ -15,7 +15,9 @@ import * as S from '../src/projets/store'
 import { climb, ownMarks, type Likely } from '../src/projets/likely'
 import { canBeProject, INBOX, placeForNew, projectOf, sameScope } from '../src/projets/projets'
 import { file, undoFiling } from '../src/projets/offer'
-import { keepUndo, lastFiling, loadUndo, UNDO_KEY } from '../src/projets/undo'
+import { filings, keepUndo, lastFiling, loadUndo, UNDO_KEY } from '../src/projets/undo'
+import { doubtFolders, folderRow, tieOf } from '../src/projets/scope'
+import { motifOf, type Place } from '../src/thread/find'
 import { BAR } from '../src/secret/words'
 import type { App } from '../src/ui/app'
 import type { Note } from '../src/model'
@@ -257,6 +259,38 @@ describe('ranger et défaire', () => {
     expect(store.get(a.id)).toMatchObject({ folder: INBOX, title: 'Mon titre' })
     await keepUndo({ t: Date.now() - 8 * 864e5, moves: [{ id: a.id, from: 'x', to: 'y' }] })
     await loadUndo(); expect(lastFiling()).toBeNull()
+  })
+  it('chaque rangement se défait, pas seulement le dernier, et même après une fermeture', async () => {
+    const { store, app, a, b } = await setup(), c = store.create('Général', 'Autre', para('z'))
+    await S.addProject('Brest')
+    await file(app, [{ id: a.id, folder: 'Nantes' }]); await file(app, [{ id: b.id, folder: 'Brest' }]); await file(app, [{ id: c.id, folder: 'Brest' }])
+    await loadUndo()
+    expect(filings().map((u) => u.moves[0].id)).toEqual([c.id, b.id, a.id])
+    await undoFiling(app, filings()[2])
+    expect([a, b, c].map((n) => store.get(n.id)!.folder)).toEqual([INBOX, 'Brest', 'Brest'])
+    await undoFiling(app); await loadUndo(); await undoFiling(app)
+    expect([b, c].map((n) => store.get(n.id)!.folder)).toEqual(['Général', 'Général']); expect(filings()).toEqual([])
+  })
+  it('une note rangée deux fois revient au départ, dans n’importe quel ordre', async () => {
+    const { store, app, a } = await setup(); await S.addProject('Brest')
+    await file(app, [{ id: a.id, folder: 'Nantes' }]); await file(app, [{ id: a.id, folder: 'Brest' }])
+    await undoFiling(app, filings()[1]); expect(store.get(a.id)!.folder).toBe('Brest')
+    await undoFiling(app); expect(store.get(a.id)!.folder).toBe('Nantes')
+    await undoFiling(app); expect(store.get(a.id)!.folder).toBe(INBOX)
+  })
+  it('le rangement gardé par un aperçu de la 0.4.0 (un seul) se défait aussi', async () => {
+    const { store, app, a } = await setup()
+    await store.move([{ id: a.id, folder: 'Nantes' }])
+    await db.put('meta', { t: Date.now(), moves: [{ id: a.id, from: INBOX, to: 'Nantes' }] }, UNDO_KEY)
+    await loadUndo(); await undoFiling(app); expect(store.get(a.id)!.folder).toBe(INBOX)
+  })
+  it('sans projet, le fil décoche ce qui vient d’un autre dossier, sauf ce qui ne désigne qu’une chose', async () => {
+    const { store, app, a, b } = await setup(), c = store.create(INBOX, 'à côté', para('x'))
+    const L = () => [a, b, c].map((n) => ({ note: n.id, why: '', fixed: false }) as Place), m = (v: string) => motifOf(null, v, true)!
+    const ip = L(); doubtFolders(app, a.id, m('192.168.1.10'), ip)
+    expect(ip.map((p) => !!p.why)).toEqual([false, true, false]); expect(folderRow(ip)[0].textContent).toContain('Un endroit est dans un autre dossier')
+    expect(tieOf(app, b.id, null, a.id)[0].textContent).toBe(' · Général'); expect(tieOf(app, c.id, null, a.id)).toEqual([])
+    const mac = L(); doubtFolders(app, a.id, m('aa:bb:cc:dd:ee:ff'), mac); expect(mac.every((p) => !p.why)).toBe(true); expect(folderRow(mac)).toEqual([])
   })
   it('portée du fil, place d’une nouvelle note, et l’IA laisse les projets', async () => {
     expect(placeForNew({ scope: null })).toBeNull(); expect(sameScope('A', 'B')).toBe(true) // sans projet : comme avant

@@ -21,7 +21,7 @@ import { MAX_PLACES, motifOf, placesIn, replacement, secretTexts, type Motif, ty
 import { foundIn, machines, moveOf, netMotif, sized, type Machine, type Move } from './net'
 import { followText } from './writing'
 import { nameOf, projectOf, sameScope } from '../projets/projets'
-import { strangers, type Places } from '../projets/scope'
+import { doubtFolders, strangers, type Places } from '../projets/scope'
 
 export const THREAD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17c5 0 4-10 9-10s3 7 7 7"/><circle cx="4" cy="17" r="2.2"/><circle cx="20" cy="14" r="2.2"/></svg>'
 const HELLO = 'trame-fil-vu'
@@ -105,6 +105,7 @@ export async function findPlaces(app: App, { motif, origin, hidden }: Start, ali
   }
   const list: Places = out.slice(0, most)
   if (home) { const s = await strangers(app, home, motif, list, found.filter((n) => !sameScope(here!.folder, n!.folder)).map((n) => ({ p: projectOf(n!.folder) ?? '', k: () => placesIn(n!, motif, origin).length })), alive); if (!s) return null; Object.assign(list, s) }
+  else if (here) doubtFolders(app, here.id, motif, list)
   veil(list, !!hidden)
   if (veiled) list.veiled = true
   return list

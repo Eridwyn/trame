@@ -282,7 +282,7 @@ export const GUIDES: Record<string, Guide> = {
     steps: [...palette('projet', '/projet'), { at: inDialog('.dlg-in:not([role=combobox])'), done: filled(inDialog('.dlg-in:not([role=combobox])')), text: 'Écris le nom du client, de la formation ou du chantier.', show: (_c, el) => type(el, 'Client Martin') }, { at: button(/^Créer$/), text: '§ {Créer}.' }],
   },
   'trier-projets': {
-    yours: true, name: 'Trier tes anciennes notes', no: writable, after: 'Coche ce qui te va, puis {Ranger}. Tout s’annule pendant 7 jours, depuis cette page.',
+    yours: true, name: 'Trier tes anciennes notes', no: writable, after: 'Coche ce qui te va, puis {Ranger}. Chaque rangement s’annule pendant 7 jours, depuis cette page.',
     steps: [{ ...LIST, done: (c) => LIST.done!(c) || !!q('.overlay') || shown(q('.pj-tabs')) }, ...palette('trier', '/trier').slice(1), { at: '.pj-tabs', text: '«À ranger» montre tes notes en attente, «Mes anciens dossiers» tout le reste. Les lots proposés sont en dessous.', read: true }],
   },
   palette: { name: 'Lancer une action au clavier', after: '{Ctrl+K} ouvre la même barre, et {Ctrl+P} depuis le texte d’une note.', steps: palette('jour', '/jour') },

@@ -37,7 +37,7 @@ export class PlaceList {
     let note = ''
     if (machines) for (const m of machines) this.addGroup(m)
     else for (const p of places) {
-      if (p.note !== note) { note = p.note; this.el.append(h('h3', { textContent: this.titleOf(p) }, ...tieOf(this.app, p.note, this.home))) }
+      if (p.note !== note) { note = p.note; this.el.append(h('h3', { textContent: this.titleOf(p) }, ...tieOf(this.app, p.note, this.home, this.from))) }
       this.el.append(this.addRow(p).el)
     }
     this.el.append(...foot)
@@ -45,7 +45,7 @@ export class PlaceList {
   private titleOf = (p: Place) => (p.note === this.from ? 'Cette note' : p.title)
   private addRow(place: Place, group?: Group): Row {
     const box = h('input', { type: 'checkbox', checked: !place.why && !place.fixed, disabled: place.fixed }), dot = h('i', { class: 'fil-dot' }), text = h('span', { class: 'fil-line' })
-    const tie = group ? [h('b', { textContent: this.titleOf(place) }), ...tieOf(this.app, place.note, this.home), ' · '] : []
+    const tie = group ? [h('b', { textContent: this.titleOf(place) }), ...tieOf(this.app, place.note, this.home, this.from), ' · '] : []
     const why = h('small', {}, ...tie, place.why || place.kind), el = h('div', { class: 'fil-row' + (place.kind === 'Commande' ? ' cmd' : '') + (place.fixed ? ' fixed' : '') }, dot, box, h('span', { class: 'fil-txt' }, text, why))
     const row: Row = { place, box, el, dot, text, group }
     box.setAttribute('aria-label', `Changer aussi ici : ${(place.veil ? `${place.title}, une donnée floutée` : place.line.replaceAll(HOLE, ' ').trim()).slice(0, 120)}`)
