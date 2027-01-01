@@ -16,9 +16,10 @@ import { fichesOf } from './fiche'
 import { muteHidden, reduce } from './figure'
 import { glass, glassSVG, glassDraw, barLine } from './frost'
 import { hasBlur, isMask, isBlurred, masked, coverer, secretsOf, blurEl, soak, MASK_FILL } from './blur'
+import { rewrite } from './rewrite'
 import { Atelier } from '../atelier/atelier'
 
-const api = { glass, glassSVG, glassDraw, barLine, planSecrets, hasBlur, isMask, isBlurred, masked, coverer, secretsOf, blurEl, soak, MASK_FILL, migrateDoc, ifaceForLabel, newIfaceId, lossCheck, checkDoc, endIface, zonesOf, stampLabel, endLabel, genConfig, defaultTarget, TARGETS, planRows, PLAN_COLS, PLAN_EQ, ipNum, ipStr, maskBits, isBlankNet, isNewLook, layout, pieces, settleZones, svgOf, ICON, adopt, restyle, tidy, applyPlaces, fichesOf, reduce, muteHidden }
+const api = { rewrite, glass, glassSVG, glassDraw, barLine, planSecrets, hasBlur, isMask, isBlurred, masked, coverer, secretsOf, blurEl, soak, MASK_FILL, migrateDoc, ifaceForLabel, newIfaceId, lossCheck, checkDoc, endIface, zonesOf, stampLabel, endLabel, genConfig, defaultTarget, TARGETS, planRows, PLAN_COLS, PLAN_EQ, ipNum, ipStr, maskBits, isBlankNet, isNewLook, layout, pieces, settleZones, svgOf, ICON, adopt, restyle, tidy, applyPlaces, fichesOf, reduce, muteHidden }
 declare global { interface Window { TrameNet: typeof api } }
 window.TrameNet = api
 if (window.InkEngine) window.Atelier = new Atelier(window.InkEngine)

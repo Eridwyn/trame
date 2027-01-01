@@ -21,6 +21,11 @@ body.fil-open .main>:not(#banners):not(.topbar){margin-right:384px}
 /* sur le fond sombre d'un bloc de code, l'accent d'un thème clair ne se lirait pas */
 .ProseMirror pre .fil-new,.ProseMirror pre .fil-here{background:#fff;color:#1d2033;box-shadow:none}
 .ProseMirror pre .fil-old{color:#a9b0ca}
+/* cette adresse, ou tout son réseau */
+.fil-way{display:flex;margin:0 14px 12px 36px;padding:3px;border-radius:10px;background:var(--hover)}
+.fil-way[hidden]{display:none}
+.fil-way button{flex:1;border:none;background:none;color:var(--muted);border-radius:8px;padding:6px 8px;font-size:13.5px;font-weight:600}
+.fil-way button[aria-checked=true]{background:var(--panel);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.18)}
 .fil-list{flex:1;overflow:auto;overscroll-behavior:contain;padding:0 0 12px;border-top:1px solid var(--border)}
 .fil-list h3{margin:14px 14px 2px 36px;font-size:12.5px;font-weight:650;color:var(--muted)}
 .fil-row{position:relative;display:flex;align-items:flex-start;gap:9px;padding:9px 8px 9px 36px;cursor:pointer}
@@ -36,6 +41,14 @@ body.fil-open .main>:not(#banners):not(.topbar){margin-right:384px}
 .fil-row.off .fil-line{opacity:.72}
 .fil-row.off del{text-decoration:none;color:inherit}
 .fil-row.off ins{display:none}
+.fil-say{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;border:none;background:none;color:inherit;text-align:left;padding:0 4px 0 0;font:inherit;font-size:14px;line-height:1.45}
+.fil-say .fil-line{flex:1;min-width:0;overflow-wrap:anywhere}
+.fil-say small{order:3;flex-basis:100%}
+.fil-say svg{width:14px;height:14px;flex:none;color:var(--muted);transition:transform .15s}
+.fil-machine.open .fil-say svg{transform:rotate(90deg)}
+.fil-in .fil-row{padding-left:62px}
+.fil-in .fil-dot{display:none}
+.fil-in .fil-row.cur .fil-dot{display:block;left:49px}
 .fil-view{display:flex;align-items:center;gap:2px;border:none;background:none;color:var(--muted);border-radius:8px;padding:5px 6px 5px 9px;font-size:13px;font-weight:600;flex:none}
 .fil-view svg{width:13px;height:13px}
 .fil-panel footer{display:flex;gap:8px;padding:11px 14px calc(11px + env(safe-area-inset-bottom)) 36px;border-top:1px solid var(--border)}
@@ -57,6 +70,7 @@ body.fil-open .main>:not(#banners):not(.topbar){margin-right:384px}
   .fil-panel.peek{max-height:44dvh}
   .fil-x,.fil-step{width:44px;height:44px}
   .fil-home,.fil-view{min-height:44px}
+  .fil-way button{min-height:40px}
   .fil-row{padding-block:11px}
   .fil-row input{width:22px;height:22px}
   .fil-panel footer .btn{min-height:46px;flex:1}

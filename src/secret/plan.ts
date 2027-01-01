@@ -7,7 +7,7 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { masked } from '../drawing/net/blur'
 import { planRows, planSecrets, PLAN_COLS, PLAN_EQ, type PlanRow } from '../drawing/net/plan'
 import { below, planAt } from '../editor/plan'
-import { dataOf } from '../share/net'
+import { dataOf } from '../drawing/net/read'
 import { inkBlurred } from './ink'
 
 const same = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase()

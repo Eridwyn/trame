@@ -7,6 +7,7 @@ import * as db from '../store/db'
 import type { Twin } from '../editor/place-drawing'
 import { ctx } from '../editor/context'
 import type { Fiche, Keep } from './net/fiche'
+import type { InkEdit, Rewritten } from './net/rewrite'
 import { allow, askFirst } from '../secret/gate'
 import { inkBlurred } from '../secret/ink'
 import type { Zone } from '../secret/zones'
@@ -20,6 +21,8 @@ interface InkWindow extends Window {
     open(src: string | null, notes: { id: string; title: string; folder: string }[], theme: string, view?: string, o?: { ask: boolean; zones: Zone[] }): Promise<{ src: string; plan: string | null } | null>
     /** le même dessin, image et données, sans ce qui est flouté */
     blur?(src: string): Promise<string>
+    /** les mêmes données, avec d'autres valeurs, redessinées */
+    rewrite?(src: string, edits: InkEdit[]): Promise<Rewritten | null>
     figure?(src: string, o: { keep: Keep; layer?: string }): Figure | null
     importPdf(file: File, theme: string): Promise<string | null>
     // audit 0.3.8 v5 (données C1) : absents d'un cadre plus ancien (gardé en cache) : on fait alors sans
@@ -289,6 +292,13 @@ export async function blurredInk(src: string): Promise<string> {
   const f = inkWin()?.TrameInk?.blur
   if (!f) throw new Error('module de dessin trop ancien')
   return f(src)
+}
+/** Le fil : change des valeurs d'un schéma sans ouvrir l'outil (note fermée). null : elles n'y sont plus. */
+export async function rewriteInk(src: string, edits: InkEdit[]): Promise<Rewritten | null> {
+  await ensureFrame()
+  const f = inkWin()?.TrameInk?.rewrite
+  if (!f) throw new Error('module de dessin trop ancien')
+  return f(await media.inlineUrl(src), edits)
 }
 const clean = async (src: string) => (inkBlurred(src) ? blurredInk(src) : src)
 

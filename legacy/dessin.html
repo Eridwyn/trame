@@ -2323,7 +2323,17 @@ async function blurred(src){
   try{doc=d;MARK={};sel=[];NLK='all';SHOWN=false;if(N.isNewLook(d)){N.adopt(d);N.settleZones(d)}updLinks();doc=outDoc();return svgUrl(toSVG())}
   finally{({doc,NLK,MARK,sel,NL,FACE,SHOWN}=was);if(doc&&isOpen)render()}
 }
-window.InkAI={specOf:aiSpecOf,build:aiBuild};window.InkFigure=figure;window.InkBlur=blurred;
+/* le fil : des valeurs changées dans un schéma d'une note (fermée ou non), redessiné sans ouvrir l'outil. Les vraies
+   données restent, ce qui est flouté le reste dans l'image. null : ce qui devait changer n'y est plus. */
+async function rewritten(src,edits){
+  const d=readInk(src);if(!d)throw new Error('dessin illisible');if(!d.as)d.as={};await readyImgs(d);
+  const N=window.TrameNet,was={doc,NLK,MARK,sel,NL,FACE,SHOWN};
+  for(const e of d.els)if(e.t==='stamp'&&e.kn&&!STAMPS[e.k])STAMPS[e.k]=[e.kn,''];
+  const r=N.rewrite(d,edits);if(!r.done.length)return null;
+  try{doc=d;MARK={};sel=[];NLK='all';SHOWN=false;if(N.isNewLook(d)){N.adopt(d);N.settleZones(d)}updLinks();return {src:svgUrl(toSVG()),done:r.done}}
+  finally{({doc,NLK,MARK,sel,NL,FACE,SHOWN}=was);if(doc&&isOpen)render()}
+}
+window.InkAI={specOf:aiSpecOf,build:aiBuild};window.InkFigure=figure;window.InkBlur=blurred;window.InkRewrite=rewritten;
 window.__inkTest={doc:()=>doc,toScr,editEl,planHTML,checkNet:()=>checkNet()}; // pour les essais automatiques (e2e/)
 })();
 </script>
@@ -2357,6 +2367,8 @@ window.TrameInk={
   },
   /* le dessin sans ce qui est flouté, à donner à quelqu'un d'autre */
   blur(src){return window.InkBlur(src)},
+  /* le fil : d'autres valeurs dans un schéma, sans ouvrir l'outil */
+  rewrite(src,edits){return window.InkRewrite(src,edits)},
   /* fiches et places des équipements d'un schéma (note, page web, PDF) */
   figure(src,o){return window.InkFigure(src,o)},
   /* audit 0.3.8 v5 (données C1) : des traits ne sont pas encore dans la note ? */

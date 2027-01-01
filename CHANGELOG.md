@@ -11,7 +11,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - **Trie tes anciennes notes d'un coup** : Ctrl+K, « Trier mes notes par projet ». Tu coches, et tout s'annule pendant 7 jours.
 - **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État » ou « Adresse IP » en haut d'une colonne : totaux, dates, pastilles et icônes arrivent tout seuls. Une colonne mal devinée revient en texte d'un clic.
 - **Trier, filtrer, déplacer, continuer une suite**, et coller depuis Excel ou une console. Entrée passe à la case du dessous, Maj+Entrée va à la ligne.
-- **Le fil : change une valeur, Trame la suit.** Une adresse, un nom ou un prix change dans un tableau ? Trame montre où il vit ailleurs dans tes notes. Tu coches, et tout s'annule d'un coup.
+- **Le fil : change une valeur, Trame la suit.** Une adresse, un nom ou un prix change dans un tableau, une phrase, une commande ou un schéma ? Trame montre où il vit ailleurs, schémas compris. Tu coches, et tout s'annule d'un coup.
+- **Un réseau déménage ? Ses machines suivent.** Change une adresse, choisis « Tout le réseau » : chacune garde la fin de la sienne, dans tes notes et tes schémas.
 - **Le même tableau en fiches, par état, en calendrier ou en graphique**, d'un clic, seulement quand il s'y prête.
 - **Un tableau d'équipements devient un schéma, et inversement**, avec la configuration du switch. Adresse en double ou port pris deux fois : Trame le signale et propose la correction.
 - **Range tes notes rapides en tableau** : une machine par ligne, dans le désordre. Dans 🧰 Outils réseau.
@@ -25,6 +26,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 - Pas de projet ? Trame reste rangée comme avant.
 - La page d'un projet réunit ses schémas, ce qui reste à faire, ses tableaux et ses notes, et dit à quoi Trame le reconnaît.
+- Hors d'un tableau, le fil n'ouvre rien tout seul : une petite étiquette « Changer aussi ailleurs » apparaît sous la valeur, quand tu t'arrêtes d'écrire.
+- Si la nouvelle adresse est déjà celle d'une autre machine, le fil ne propose rien : ta phrase parle simplement d'elle.
+- Un schéma changé par le fil garde ses zones floutées, et une donnée floutée n'est jamais suivie.
 - Le fil reste dans le projet de ta note et dans ceux que tu lui lies. Ailleurs, il te dit ce qu'il a vu, sans y toucher.
 - Une machine du même nom, avec une autre adresse, chez un projet lié : le fil la décoche.
 - Les projets suivent ton coffre sur tous tes appareils, même si un dossier est renommé depuis un appareil resté en 0.3.

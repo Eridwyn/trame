@@ -6,7 +6,7 @@
 import type { JSONContent } from '@tiptap/core'
 import type { Note } from '../model'
 import { KEEP, type Col, type Keep } from '../drawing/net/fiche'
-import { migrateDoc } from '../drawing/net/migrate'
+import { dataOf } from '../drawing/net/read'
 import { planRows, type PlanRow } from '../drawing/net/plan'
 import { Graph } from '../drawing/net/graph'
 import { shownIn, type InkDoc } from '../drawing/net/types'
@@ -57,17 +57,6 @@ const noIp = (n: JSONContent) => mapText(n, (s) => s.replace(/\s*\(?\b(?:\d{1,3}
 const noPort = (n: JSONContent) => mapText(n, (s) => (/^\s*\d+\s*(,|$)/.exec(s) ? s.replace(/,.*$/s, '') : ''))
 const tight = (s: string) => fold(s).replace(/ /g, '')
 
-/** les données d'un dessin, sans ouvrir l'outil ; `lh` : ses calques masqués, gardés à la demande */
-export function dataOf(src: string, lh = false): InkDoc | null {
-  const m = /<metadata\b[^>]*id=['"]inkdata['"][^>]*>([\s\S]*?)<\/metadata>/.exec(bodyOf(src) || '')
-  if (!m) return null
-  try {
-    const d = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&')) as InkDoc & { lh?: unknown }
-    if (!lh) delete d.lh
-    migrateDoc(d)
-    return d
-  } catch { return null }
-}
 /** ce que les schémas partagés contiennent de décoché : reconnu dans un tableau dont l'en-tête a été retiré ou renommé */
 export function hiddenValues(docs: InkDoc[], keep: Keep): Set<string> {
   const out = new Set<string>(), COL: [keyof Keep, (keyof PlanRow)[]][] = [['ip', ['ip', 'dns', 'vip', 'mac', 'gw', 'routes']], ['port', ['itf', 'pitf', 'cable', 'info', 'ssid']], ['role', ['os', 'role']], ['note', ['note']]]

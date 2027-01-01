@@ -481,7 +481,7 @@ export class App {
         if (there()) {
           try { await done(s, plan) } catch (e) { console.warn('Trame : dessin pas remis à sa place', e) }
           // vérifié, pas supposé : un dessin absent de la note au retour va dans une note à part
-          if (there() && hasDrawing(this.editor.state.doc, s)) { leaveDrawing(this.editor, true); ctx.focusEditor(); return }
+          if (there() && hasDrawing(this.editor.state.doc, s)) { leaveDrawing(this.editor, true); ctx.focusEditor(); if (src) ctx.drawingChanged?.(src, s); return }
         }
         into = null // pas de note où il soit enregistré : la copie de secours reste si la note à part échoue
         try { into = this.rescueDrawing(s, start?.folder ?? 'Général') } catch (e) { toast('Dessin pas enregistré : ' + (e instanceof Error ? e.message : e)) }

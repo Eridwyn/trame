@@ -1,11 +1,13 @@
 /**
- * Le fil, côté note : un petit brin sous la case touchée quand sa valeur vit aussi ailleurs, et le panneau
- * (panel.ts, chargé à ce moment-là) quand on vient de la changer. Rien n'est marqué au repos.
+ * Le fil, côté note : un petit brin sous la valeur touchée (case, phrase, commande) quand elle vit aussi ailleurs. Quand
+ * on vient de la changer, le panneau (panel.ts, chargé à ce moment-là) s'ouvre pour une case ; partout ailleurs, et après
+ * un schéma modifié, c'est encore le brin qui le propose. Rien n'est marqué au repos.
  */
+import type { JSONContent } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { CellSelection } from '@tiptap/pm/tables'
 import type { App } from '../ui/app'
-import { h, toast } from '../ui/dom'
+import { $, h, toast } from '../ui/dom'
 import { ctx } from '../editor/context'
 import { isPhone } from '../ui/phone'
 import { F } from '../ui/search'
@@ -14,6 +16,8 @@ import { optionsOf } from '../editor/table/edit'
 import { cellAround, currentCell, gridFrom, isOwn, shownGrid } from '../editor/table/model'
 import { pathOf } from './change'
 import { MAX_PLACES, motifOf, placesIn, replacement, type Motif, type Origin, type Place } from './find'
+import { machines, netMotif, type Machine, type Move } from './net'
+import { followText } from './writing'
 import { projectOf, sameScope } from '../projets/projets'
 import { strangers, type Places } from '../projets/scope'
 
@@ -21,7 +25,7 @@ export const THREAD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 1
 const HELLO = 'trame-fil-vu'
 export const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
 
-export interface Start { origin: Origin; motif: Motif; /** texte entier de la case, et la valeur suivie dedans */ text: string }
+export interface Start { origin: Origin; motif: Motif; /** texte entier de la case, et la valeur suivie dedans */ text: string; /** schéma : masque de la carte */ bits?: number; /** plusieurs adresses changées d'un coup dans un schéma */ swaps?: { start: Start; now: string }[] }
 /** la case à cette position est-elle de celles qu'on suit ? `text` : ce qu'elle contenait avant */
 export function startAt(doc: PMNode, at: number, note: string, text?: string): Start | null {
   if (!/^table(Cell|Header)$/.test(doc.nodeAt(at)?.type.name ?? '')) return null
@@ -40,29 +44,66 @@ export function startAt(doc: PMNode, at: number, note: string, text?: string): S
 }
 
 const frame = () => new Promise<void>((r) => { setTimeout(r) })
+/** données des schémas d'une note, pour y chercher ce que l'image ne montre pas (passerelle, route) */
+const inks = new WeakMap<JSONContent, string[]>()
+const inksOf = (doc: JSONContent) => {
+  let L = inks.get(doc)
+  if (!L) { const out: string[] = [], walk = (n: JSONContent) => { if (n.type === 'drawing' && typeof n.attrs?.src === 'string') out.push(n.attrs.src); n.content?.forEach(walk) }; walk(doc); inks.set(doc, L = out) }
+  return L
+}
 /** tous les endroits, la note ouverte d'abord ; par petits lots, l'écran ne se fige jamais. null : plus la peine */
-export async function findPlaces(app: App, { motif, origin }: Start, alive: () => boolean): Promise<Places | null> {
+export async function findPlaces(app: App, { motif, origin }: Start, alive: () => boolean, most = MAX_PLACES): Promise<Places | null> {
   await app.search.whenReady()
   if (!alive()) return null
   const here = app.current, out = here ? placesIn({ id: here.id, title: here.title, doc: app.editor.getJSON() }, motif, origin) : []
-  const found = app.search.containing(F(motif.needle)).filter((id) => id !== here?.id).map((id) => app.store.get(id)).filter((n) => !!n && !n.trashed).sort((a, b) => b!.updated - a!.updated)
+  const ids = new Set(app.search.containing(F(motif.needle)))
+  if (motif.kind === 'ip') for (const n of app.store.active) if (!ids.has(n.id) && inksOf(n.doc).some((x) => x.includes(motif.needle))) ids.add(n.id)
+  const found = [...ids].filter((id) => id !== here?.id).map((id) => app.store.get(id)).filter((n) => !!n && !n.trashed).sort((a, b) => b!.updated - a!.updated)
   // le fil reste dans son projet et ceux qui lui sont liés, le sien d'abord ; ce qui vit ailleurs est dit, jamais touché
   const home = here ? projectOf(here.folder) : null, away = (n: { folder: string }) => Number(projectOf(n.folder) !== home)
   const near = here ? found.filter((n) => sameScope(here.folder, n!.folder)).sort((a, b) => away(a!) - away(b!)) : found
   let end = performance.now() + 10
   for (const n of near) {
     out.push(...placesIn(n!, motif, origin))
-    if (out.length >= MAX_PLACES) break
+    if (out.length >= most) break
     if (performance.now() < end) continue
     await frame()
     if (!alive()) return null
     end = performance.now() + 10
   }
-  const list: Places = out.slice(0, MAX_PLACES)
+  const list: Places = out.slice(0, most)
   if (home) { const s = await strangers(app, home, motif, list, found.filter((n) => !sameScope(here!.folder, n!.folder)).map((n) => ({ p: projectOf(n!.folder) ?? '', k: () => placesIn(n!, motif, origin).length })), alive); if (!s) return null; Object.assign(list, s) }
   return list
 }
+export const MAX_NET = 3000
+/** tout un réseau qui déménage : ses adresses, machine par machine. `own` : les nouvelles adresses déjà écrites au départ */
+export async function findNet(app: App, s: Start, m: Move, own: string[], alive: () => boolean): Promise<{ places: Places; list: Machine[] } | null> {
+  // le départ n'est pas une valeur à chercher : tout ce qui reste de l'ancien réseau compte, même dans sa ligne
+  const origin = { ...s.origin, me: '', isKey: true, ...(s.origin.at === null ? { at: -1 } : {}) }
+  const places = await findPlaces(app, { ...s, motif: netMotif(m.from), origin }, alive, MAX_NET)
+  const there = places && (await findPlaces(app, { ...s, motif: netMotif(m.to), origin }, alive, MAX_NET))
+  if (!places || !there) return null
+  const taken = new Map<string, string>()
+  // ce que le schéma de départ contient déjà, c'est le déménagement lui-même
+  const mine = (p: Place) => s.origin.at === null && p.note === s.origin.note && p.path.join() === s.origin.path.join()
+  for (const p of there) { if (mine(p)) continue; const ip = p.line.slice(p.from, p.from + p.size); if (!own.includes(ip)) taken.set(ip, taken.get(ip) || p.who || '') }
+  return { places, list: machines(places, m, s.origin.note, taken) }
+}
+/** plusieurs adresses changées d'un coup dans un schéma : chacune avec ses endroits */
+export async function findSwaps(app: App, s: Start, alive: () => boolean): Promise<{ places: Places; list: Machine[] } | null> {
+  const all: Places = [], list: Machine[] = []
+  for (const { start, now } of s.swaps!) {
+    const L = await findPlaces(app, start, alive)
+    if (!L) return null
+    const to = replacement(start.motif, start.text, now)!, own = L.map((p) => ({ ...p, to }))
+    if (own.length) list.push({ ip: start.motif.part(start.text)!, to, who: start.origin.isKey ? '' : start.origin.me, places: own })
+    all.push(...own)
+    for (const [k, v] of L.aside ?? []) (all.aside ??= new Map()).set(k, (all.aside.get(k) ?? 0) + v)
+  }
+  return { places: all, list }
+}
 
+export interface Shown { start: Start; places: Place[]; at: number; /** dans un texte : fin de la valeur */ to?: number; /** ce qu'on vient d'écrire ; rien : on n'a fait que la toucher */ now?: string }
 type Panel = typeof import('./panel')
 let panel: Panel | null = null
 /** rien à fermer ni à annuler tant que le panneau n'a jamais servi */
@@ -76,12 +117,18 @@ const openPanel = async (app: App, s: Start, places: Place[], now: string | null
 /** à brancher une fois l'éditeur prêt (jamais dans une fenêtre séparée : elle ne connaît que sa note) */
 export function wireThread(app: App) {
   const ed = app.editor
-  let was: { at: number; text: string } | null = null, turn = 0, timer: ReturnType<typeof setTimeout> | undefined, shown: { start: Start; places: Place[]; at: number } | null = null, queued = 0
+  let was: { at: number; text: string } | null = null, turn = 0, timer: ReturnType<typeof setTimeout> | undefined, shown: Shown | null = null, queued = 0
   const pill = h('button', { type: 'button', class: 'fil-pill', hidden: true })
   pill.addEventListener('mousedown', (e) => e.preventDefault())
-  pill.onclick = () => { const s = shown; if (!s) return; hide(); void openPanel(app, s.start, s.places, null) }
+  pill.onclick = () => { const s = shown; if (!s) return; hide(); text.drop(); void openPanel(app, s.start, s.places, s.now ?? null) }
   document.body.append(pill)
 
+  /** plus tard, si rien n'a bougé entre-temps */
+  const later = (wait: number, f: (alive: () => boolean) => Promise<void>) => {
+    clearTimeout(timer)
+    const mine = ++turn
+    timer = setTimeout(() => void f(() => mine === turn), wait)
+  }
   const hide = () => { shown = null; pill.hidden = true; turn++; clearTimeout(timer) }
   const cellAt = () => {
     const s = ed.state.selection
@@ -93,18 +140,35 @@ export function wireThread(app: App) {
 
   const place = () => {
     queued = 0
-    const dom = shown && ed.view.nodeDOM(shown.at)
-    if (!(dom instanceof HTMLElement) || document.querySelector('.overlay')) { pill.hidden = true; return }
-    const c = dom.getBoundingClientRect(), wrap = dom.closest('.tableWrapper')?.getBoundingClientRect() ?? c, area = (dom.closest('.scroll') ?? document.documentElement).getBoundingClientRect()
-    const last = dom.parentElement === dom.closest('tbody')?.lastElementChild
+    const at = shown && shown.at <= ed.state.doc.content.size ? shown : null, dom = at && ed.view.nodeDOM(at.at)
+    if (!at || document.querySelector('.overlay,.ink-frame:not([hidden])') || (at.to === undefined && !(dom instanceof HTMLElement))) { pill.hidden = true; return }
     pill.hidden = false
-    // à cheval sur le bas de la case ; sur la dernière ligne, au-dessus : dessous, il y a le + et les totaux
-    const top = last ? c.top - pill.offsetHeight / 2 : c.bottom - pill.offsetHeight / 2, left = Math.max(c.left, wrap.left) + 6
-    pill.hidden = top < area.top || top > area.bottom - 20 || c.right < wrap.left + 20 || c.left > wrap.right - 20
+    if (at.to !== undefined) {
+      // sous la valeur, sans la couvrir
+      const a = ed.view.coordsAtPos(at.at), z = ed.view.coordsAtPos(at.to, -1), area = $('#scroll').getBoundingClientRect(), top = z.bottom + 3
+      pill.hidden = z.top < area.top || top > area.bottom - 20
+      pill.style.left = `${Math.max(area.left + 6, Math.min(z.top > a.bottom ? area.left + 6 : a.left, area.right - pill.offsetWidth - 6))}px`; pill.style.top = `${top}px`
+      return
+    }
+    const el = dom as HTMLElement, c = (el.querySelector('img') ?? el).getBoundingClientRect(), wrap = el.closest('.tableWrapper')?.getBoundingClientRect() ?? c, area = (el.closest('.scroll') ?? document.documentElement).getBoundingClientRect(), net = el.matches('.tr-media')
+    const last = el.parentElement === el.closest('tbody')?.lastElementChild
+    // sur un schéma : en bas à droite, jamais sous un message. Dans un tableau : à cheval sur le bas de la case ; sur la dernière ligne, au-dessus : dessous, il y a le + et les totaux
+    const top = net ? Math.min(c.bottom - pill.offsetHeight / 2, area.bottom - pill.offsetHeight - 84) : last ? c.top - pill.offsetHeight / 2 : c.bottom - pill.offsetHeight / 2, left = net ? Math.max(c.left, c.right - pill.offsetWidth - 10) : Math.max(c.left, wrap.left) + 6
+    pill.hidden = top < (net ? Math.max(area.top, c.top) : area.top) || top > area.bottom - 20 || c.right < wrap.left + 20 || c.left > wrap.right - 20
     pill.style.left = `${Math.min(left, area.right - pill.offsetWidth - 6)}px`; pill.style.top = `${top}px`
   }
   const soon = () => { if (shown) queued ||= requestAnimationFrame(place) }
   addEventListener('scroll', soon, true); addEventListener('resize', soon)
+
+  const show = (x: Shown, label: string) => {
+    shown = x
+    let long = x.now !== undefined
+    if (!long) try { long = !localStorage.getItem(HELLO); localStorage.setItem(HELLO, '1') } catch { /* stockage du navigateur refusé : l'étiquette courte suffit */ }
+    pill.innerHTML = THREAD
+    pill.append(h('span', { textContent: long ? label : String(x.places.length) }))
+    pill.title = label; pill.setAttribute('aria-label', x.now === undefined ? label + ' : les voir' : label)
+    pill.classList.remove('in'); place(); void pill.offsetWidth; pill.classList.add('in')
+  }
 
   /** la case touchée : combien d'autres endroits ? cherché quand la main s'arrête */
   const look = (at: number) => {
@@ -115,14 +179,7 @@ export function wireThread(app: App) {
         const note = app.current?.id, start = note && cellAt() === at ? startAt(ed.state.doc, at, note) : null
         const places = start && (await findPlaces(app, start, () => mine === turn))
         if (!places?.length || !start || mine !== turn || document.body.classList.contains('fil-open')) return
-        shown = { start, places, at }
-        const label = `Vit à ${plural(places.length, 'autre endroit', 'autres endroits')}`
-        let first = false
-        try { first = !localStorage.getItem(HELLO); localStorage.setItem(HELLO, '1') } catch { /* stockage du navigateur refusé : l'étiquette courte suffit */ }
-        pill.innerHTML = THREAD
-        pill.append(h('span', { textContent: first ? label : String(places.length) }))
-        pill.title = label; pill.setAttribute('aria-label', label + ' : les voir')
-        pill.classList.remove('in'); place(); void pill.offsetWidth; pill.classList.add('in')
+        show({ start, places, at }, `Vit à ${plural(places.length, 'autre endroit', 'autres endroits')}`)
       })()
     }, 260)
   }
@@ -142,21 +199,27 @@ export function wireThread(app: App) {
     toast(`« ${start.motif.part(left.text)} » vit aussi à ${plural(places.length, 'autre endroit', 'autres endroits')}.`, 9000, { label: 'Changer aussi', keys: false, run: () => void openPanel(app, start, places, now) })
   }
 
+  const text = followText(app, { shown: () => shown, show, hide, place, later, inCell: () => cellAt() !== null })
+
   ed.on('transaction', ({ transaction: tr }) => {
     if (!tr.docChanged && !tr.selectionSet) return
-    if (tr.getMeta('trame-load')) { was = null; hide(); return }
-    if (tr.getMeta('trame-fil')) { if (was) was = { at: tr.mapping.map(was.at), text: '' }; hide(); return } // changé par le fil : pas une nouvelle valeur à suivre
+    if (tr.getMeta('trame-load')) { was = null; text.reset(); hide(); return }
+    if (tr.getMeta('trame-fil')) { if (was) was = { at: tr.mapping.map(was.at), text: '' }; text.reset(); hide(); return } // changé par le fil : pas une nouvelle valeur à suivre
     if (was && tr.docChanged) { const m = tr.mapping.mapResult(was.at, 1); was = m.deletedAfter ? null : { at: m.pos, text: was.text } }
+    if (tr.docChanged) text.map(tr)
     const at = cellAt()
     if (was && was.at !== at) { void leave(was); was = null }
-    if (at === null) { hide(); return }
+    if (at === null) { text.follow(tr.docChanged); return }
+    text.leave()
     if (!was) was = { at, text: textAt(at) }
     if (tr.docChanged || shown?.at !== at) hide()
     if (!shown) look(at)
   })
   ctx.valueChanged = (at, text) => void leave({ at, text })
   ed.on('blur', () => setTimeout(() => {
-    if (ed.isDestroyed || ed.view.hasFocus() || !was || document.querySelector('.ctxmenu')) return
+    if (ed.isDestroyed || ed.view.hasFocus()) return
+    text.blur()
+    if (!was || document.querySelector('.ctxmenu')) return
     const left = was
     was = { at: left.at, text: textAt(left.at) }
     void leave(left)

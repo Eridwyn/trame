@@ -1152,7 +1152,7 @@ export const TOPICS: Topic[] = [
     id: 'fil', theme: 'tableaux',
     title: 'Changer une valeur partout',
     summary: 'Une adresse change ? Trame te montre où elle vit dans tes autres notes.',
-    words: 'fil remplacer partout adresse ip nom prix autres notes commandes endroits mettre à jour propager',
+    words: 'fil changer réseau vlan schéma phrase commande passerelle remplacer partout adresse ip nom prix autres notes commandes endroits mettre à jour propager',
     pc: {
       where: 'dans un tableau : change une valeur, puis {Entrée}',
       steps: [
@@ -1178,6 +1178,12 @@ export const TOPICS: Topic[] = [
     sections: [
       { title: 'Sans rien changer d’abord', kind: 'list', rows: [
         ['Le petit brin sous la case', 'Il apparaît quand tu touches une valeur qui vit aussi ailleurs, avec le nombre d’endroits. Clique dessus pour les voir.'],
+      ] },
+      { title: 'Ailleurs que dans un tableau', kind: 'list', rows: [
+        ['Dans une phrase ou une commande', 'Change une adresse : quand tu t’arrêtes d’écrire, {Changer aussi ailleurs} apparaît dessous. Sans clic, rien ne se passe.'],
+        ['Dans un schéma', 'Change une adresse dans l’outil, puis {Terminer} : la même étiquette apparaît sur le schéma.'],
+        ['Les schémas suivent', 'Ceux de tes autres notes changent aussi, passerelles comprises, sans les ouvrir.'],
+        ['Tout un réseau', 'L’adresse change de réseau ? Choisis {Tout le réseau} : chaque machine garde la fin de son adresse, et tu coches machine par machine.'],
       ] },
     ],
     tips: [

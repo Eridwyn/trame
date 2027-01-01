@@ -1,10 +1,14 @@
 /**
  * Le fil : où vit AUSSI la valeur d'une case. Les autres notes (texte, listes, commandes, tableaux), le reste de la
- * note ouverte et les étiquettes des schémas. Fonctions pures : rien n'est écrit ici (voir change.ts).
+ * note ouverte et les schémas (leurs fiches, zones et textes). Fonctions pures : rien n'est écrit ici (voir change.ts).
  */
 import type { JSONContent } from '@tiptap/core'
 import { decimals, device, eur, fold, isIp, isPrice, num } from '../editor/table/values'
 import { blurredCells, isSecret } from '../secret/mask'
+import { bodyOf } from '../secret/ink'
+import { dataOf } from '../drawing/net/read'
+import { isMask } from '../drawing/net/blur'
+import { slotsOf } from '../drawing/net/rewrite'
 import type { Role } from '../editor/table/options'
 
 // ---------------------------------------------------------------- la valeur suivie
@@ -13,6 +17,8 @@ export interface Motif {
   /** ce qui peut toucher la valeur sans que ce soit elle (« 10.0.0.1 » dans « 10.0.0.12 ») */
   before: RegExp
   after: RegExp
+  /** le bout trouvé convient-il ? (une adresse d'un réseau) */
+  ok?(found: string): boolean
   /** bout de texte, plié comme l'index de recherche, que contient forcément une note concernée */
   needle: string
   /** la partie suivie de ce qu'on a écrit dans la case (une adresse sans son masque) ; null : plus la même sorte de valeur */
@@ -62,7 +68,7 @@ export function replacement(m: Motif, old: string, now: string): string | null {
 }
 export function hits(m: Motif, text: string): { at: number; size: number }[] {
   const out: { at: number; size: number }[] = []
-  for (const x of text.matchAll(m.re)) if (!m.before.test(text.slice(0, x.index)) && !m.after.test(text.slice(x.index + x[0].length))) out.push({ at: x.index, size: x[0].length })
+  for (const x of text.matchAll(m.re)) if (m.ok?.(x[0]) !== false && !m.before.test(text.slice(0, x.index)) && !m.after.test(text.slice(x.index + x[0].length))) out.push({ at: x.index, size: x[0].length })
   return out
 }
 
@@ -82,13 +88,21 @@ export interface Place {
   from: number
   /** décoché d'office : pourquoi */
   why: string
-  /** montré, mais pas changé d'ici (étiquette d'un schéma) */
+  /** montré, mais pas changé d'ici (image d'un schéma dont les données manquent) */
   fixed: boolean
+  /** schéma : où la valeur est rangée dans ses données ; `block` est alors cette valeur entière */
+  ink?: string[]
+  /** la machine à qui est cette adresse, quand l'endroit le dit */
+  who?: string
+  /** ce qui la remplace ici, quand ce n'est pas partout la même chose */
+  to?: string
 }
 export interface Origin {
   note: string
-  /** case de départ : son tableau, puis sa rangée et son rang */
+  /** case de départ : son tableau, puis sa rangée et son rang ; sinon le bloc de texte, ou le schéma */
   path: number[]
+  /** parti d'une phrase ou d'une commande : place de la valeur dans le bloc. Parti d'un schéma : null (les adresses de ses fiches viennent d'y être écrites) */
+  at?: number | null
   /** nom de la ligne (« SW-02 »), et s'il s'agit de la case elle-même */
   me: string
   isKey: boolean
@@ -110,43 +124,53 @@ const machine = (text: string, me: string) => (text.match(/[\p{L}][\p{L}\p{N}]*(
 function doubt(m: Motif, o: Origin, title: string, line: string, around: string): string {
   if (DATED_LINE.test(fold(line))) return 'Ligne datée : peut-être à garder telle quelle.'
   if (DATED_TITLE.test(fold(title))) return 'Note datée : peut-être à garder telle quelle.'
-  if (o.isKey || m.kind === 'code' || m.kind === 'phone' || (o.me && has(around, o.me))) return ''
+  if (o.isKey || (o.at !== undefined && !o.me && m.kind === 'ip') || m.kind === 'code' || m.kind === 'phone' || (o.me && has(around, o.me))) return ''
   const other = o.others.find((n) => has(around, n)) ?? (m.kind === 'ip' ? machine(around, o.me) : undefined)
   if (other) return `Cette ligne parle de ${other}.`
   return m.kind === 'price' ? (o.me ? `Même prix, mais rien ne parle de ${o.me}.` : 'Même prix, peut-être autre chose.') : ''
 }
 const startsWith = (path: number[], head: number[]) => head.every((x, i) => path[i] === x)
-const svgOf = (src: unknown): string => {
-  if (typeof src !== 'string') return ''
-  const i = src.indexOf(',')
-  try { return src.slice(0, i).includes('base64') ? new TextDecoder().decode(Uint8Array.from(atob(src.slice(i + 1)), (c) => c.charCodeAt(0))) : decodeURIComponent(src.slice(i + 1)) } catch { return '' /* dessin illisible : rien à montrer */ }
-}
+const svgOf = (src: unknown): string => (typeof src === 'string' ? bodyOf(src) ?? '' : '')
 const plain = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+
+/** ce que l'image d'un schéma montre, ligne par ligne */
+export const drawnText = (src: unknown) => [...svgOf(src).matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((x) => plain(x[1]))
 
 /** tous les endroits d'une note */
 export function placesIn(note: { id: string; title: string; doc: JSONContent }, m: Motif, o: Origin): Place[] {
-  const out: Place[] = [], own = note.id === o.note, held = new Set<JSONContent>(), title = note.title || 'Sans titre'
-  const add = (kind: Place['kind'], path: number[], block: string, around: string | null, fixed = false) => {
-    for (const h of hits(m, block)) {
-      const a = block.lastIndexOf('\n', h.at - 1) + 1, z = block.indexOf('\n', h.at + h.size), line = block.slice(a, z < 0 ? undefined : z)
-      const why = fixed ? 'À changer dans le schéma.' : doubt(m, o, title, line, around ?? line)
-      out.push({ note: note.id, title, kind, path, at: h.at, size: h.size, block, line, from: h.at - a, why, fixed })
+  const out: Place[] = [], own = note.id === o.note, loose = o.at !== undefined, held = new Set<JSONContent>(), title = note.title || 'Sans titre'
+  interface More { fixed?: boolean; ink?: string[]; lead?: string; tail?: string; who?: string }
+  const add = (kind: Place['kind'], path: number[], block: string, around: string | null, x: More = {}) => {
+    const L = hits(m, block), start = own && loose && !x.ink && path.length === o.path.length && startsWith(path, o.path)
+    for (const h of L) {
+      if (start && h.at === o.at) continue
+      const a = block.lastIndexOf('\n', h.at - 1) + 1, z = block.indexOf('\n', h.at + h.size), text = block.slice(a, z < 0 ? undefined : z), lead = x.lead ?? '', line = lead + text + (x.tail ?? '')
+      const why = x.fixed ? 'À changer dans le schéma.' : doubt(m, o, title, line, around ?? line)
+      // la première adresse d'une ligne est celle de la machine nommée ; les suivantes sont souvent sa passerelle
+      const first = m.kind === 'ip' && !x.ink && !/(?:\d{1,3}\.){3}\d{1,3}/.test((kind === 'Tableau' ? around! : line).split(block.slice(h.at, h.at + h.size))[0])
+      const who = x.ink ? x.who : first ? (kind === 'Tableau' ? around!.split(' · ')[0].trim().replace(/^[\d./]+$/, '') : kind === 'Texte' ? machine(line, '') : '') : ''
+      out.push({ note: note.id, title, kind, path, at: h.at, size: h.size, block, line, from: lead.length + h.at - a, why, fixed: !!x.fixed, ...(x.ink ? { ink: x.ink } : {}), ...(who ? { who } : {}) })
+    }
+  }
+  const drawing = (src: unknown, path: number[]) => {
+    const d = typeof src === 'string' ? dataOf(src, true) : null
+    if (!d) { for (const t of new Set(drawnText(src))) add('Schéma', path, t, t, { fixed: true }); return }
+    for (const s of slotsOf(d, d.els.some(isMask) ? drawnText(src).join('\n') : '')) {
+      const mine = s.who && s.keys[0].endsWith('.ip'), loud = /\.(s|note|desc|lm|lb|role)$/.test(s.keys[0])
+      if (mine && own && o.at === null && path.join() === o.path.join()) continue
+      add('Schéma', path, s.value, mine ? s.who : loud ? null : '', { ink: s.keys, lead: s.lead, tail: s.tail, who: mine ? s.who : '' })
     }
   }
   const walk = (n: JSONContent, path: number[], row: string | null) => {
-    if (own && path.length === o.path.length && startsWith(path, o.path)) return
+    if (own && !loose && path.length === o.path.length && startsWith(path, o.path)) return
     if (isTextBlock(n)) {
       const text = blockText(n)
       if (n.type === 'codeBlock') add('Commande', path, text, text)
       // le même prix sur une autre ligne du même tableau : sans rapport
-      else if (!(own && m.kind === 'price' && row !== null && startsWith(path, o.path.slice(0, -2)) && !has(row, o.me))) add(row === null ? 'Texte' : 'Tableau', path, text, row)
+      else if (!(own && !loose && m.kind === 'price' && row !== null && startsWith(path, o.path.slice(0, -2)) && !has(row, o.me))) add(row === null ? 'Texte' : 'Tableau', path, text, row)
       return
     }
-    if (n.type === 'drawing') {
-      const seen = new Set<string>()
-      for (const x of svgOf(n.attrs?.src).matchAll(/<text[^>]*>([^<]*)<\/text>/g)) { const t = plain(x[1]); if (!seen.has(t)) { seen.add(t); add('Schéma', path, t, t, true) } }
-      return
-    }
+    if (n.type === 'drawing') { drawing(n.attrs?.src, path); return }
     // une case d'une colonne floutée ne se montre pas ici, pas même comme ligne d'à côté
     if (n.type === 'table') for (const c of blurredCells(n)) held.add(c)
     if (held.has(n)) return
@@ -158,3 +182,36 @@ export function placesIn(note: { id: string; title: string; doc: JSONContent }, 
 const deep = (n: JSONContent): string => (isTextBlock(n) ? blockText(n) : (n.content ?? []).map(deep).join(' '))
 const rowText = (n: JSONContent, held: ReadonlySet<JSONContent>) => (n.content ?? []).filter((c) => !held.has(c)).map(deep).join(' · ')
 export const MAX_PLACES = 300
+
+// ---------------------------------------------------------------- une valeur changée au fil d'un texte
+/** ce qui se reconnaît dans une phrase ou une commande : une valeur qui ne désigne qu'une chose */
+const TOKENS: [RegExp, Role | null][] = [
+  [/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?(?!\d|\.\d)/g, 'ip'],
+  [/(?<![\da-f:-])[\da-f]{2}([:-])(?:[\da-f]{2}\1){4}[\da-f]{2}(?![\da-f:-])/gi, null],
+  [/[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[a-z]{2,}/gi, null],
+  [/(?<![\d+])(?:\+33|0)[\s.]?\d(?:[\s.-]?\d\d){4}(?!\d)/g, null],
+  [/(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f.]?\d{3})*(?:,\d{1,2})?[ \u00a0\u202f]?€/g, 'prix'],
+  [/(?<![\p{L}\p{N}_-])\p{L}[\p{L}\p{N}]*(?:[-_][\p{L}\p{N}]+)+(?![\p{L}\p{N}_-])/gu, 'nom'],
+]
+const fits = (role: Role | null, v: string) => (role === 'ip' ? v.split('/')[0].split('.').every((x) => Number(x) < 256) && Number(v.split('/')[1] ?? 0) <= 32 : role !== 'nom' || (/\d/.test(v) && device(v) !== null))
+export interface Token { at: number; text: string; role: Role | null }
+/** la valeur à cet endroit d'un texte (`a` à `b` compris) */
+export function tokenAt(s: string, a: number, b = a): Token | null {
+  for (const [re, role] of TOKENS) for (const x of s.matchAll(re)) if (x.index <= a && x.index + x[0].length >= b && fits(role, x[0])) return { at: x.index, text: x[0], role }
+  return null
+}
+/** la valeur changée entre deux états d'un même texte ; null : autre chose a bougé, ou ce n'est pas une valeur qu'on suit */
+export function changedToken(a: string, b: string): { old: string; now: string; at: number; role: Role | null } | null {
+  let p = 0, s = 0
+  while (p < a.length && p < b.length && a[p] === b[p]) p++
+  while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++
+  const x = tokenAt(a, p, a.length - s), y = x && tokenAt(b, p, b.length - s)
+  return x && y && x.at === y.at && x.role === y.role && x.text !== y.text ? { old: x.text, now: y.text, at: y.at, role: y.role } : null
+}
+/** de quoi suivre une valeur lue dans un texte : de quelle machine parle la ligne */
+export function textOrigin(note: string, path: number[], block: string, t: Token): { origin: Origin; motif: Motif } | null {
+  const motif = motifOf(t.role, t.text, t.role === 'nom')
+  if (!motif) return null
+  const a = block.lastIndexOf('\n', t.at - 1) + 1, z = block.indexOf('\n', t.at), line = block.slice(a, z < 0 ? undefined : z), name = t.role === 'nom'
+  return { motif, origin: { note, path, at: t.at, me: name ? t.text : machine(line, '') ?? '', isKey: name, others: [] } }
+}
