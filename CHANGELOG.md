@@ -12,6 +12,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 - Juste avant de remplacer ou de supprimer une note sur ton stockage, Trame vérifie qu'un autre appareil ne vient pas de la changer.
 - Mets à jour tous tes appareils : la protection est complète quand ils l'ont tous.
+- Mise à jour de sécurité d'un composant de Trame.
 
 ## 0.3.22
 
