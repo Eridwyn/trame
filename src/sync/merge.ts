@@ -59,6 +59,11 @@ export function fingerprint(n: Note): string {
   return f
 }
 
+/** Empreinte du titre et du texte seulement : reconnaître un texte envoyé d'ici (engine.ts, Base.s). */
+export const textPrint = (n: Pick<Note, 'title' | 'doc'>): string => `${hash(stable(n.title))}.${hash(stable(n.doc))}`
+/** La même, tirée d'une empreinte complète d'aujourd'hui. */
+export const textPart = (c: string | undefined): string | undefined => (isCurrentPrint(c) ? c.split('.').slice(0, 2).join('.') : undefined)
+
 /** Une empreinte au format d'aujourd'hui (sinon : à recalculer dès que la note de la base est sous la main). */
 export const isCurrentPrint = (c: string | undefined): c is string => !!c && c.split('.').length === PARTS
 

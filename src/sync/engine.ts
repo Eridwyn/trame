@@ -44,7 +44,7 @@ import { KEY as BLUR_KEY, mergeBlur, type BlurPrefs } from '../secret/gate'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
 import { KEY as LINKS_KEY, mergeLinks, withRemoved, type LinkStore } from '../share/links'
 import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
-import { fingerprint, isCurrentPrint, mergeNotes, stable } from './merge'
+import { fingerprint, isCurrentPrint, mergeNotes, stable, textPart, textPrint } from './merge'
 import { mergeSetting, printOf, TREE_KEYS, type Print } from './settings'
 import { readTrimmed } from '../store/trimmed'
 import { readPurges } from '../store/purges'
@@ -67,6 +67,11 @@ interface Base {
   l: string; r: string; p?: string[]; c?: string
   /** (réglages) empreinte de chaque élément à cette synchro, pour la fusion (settings.ts) */
   m?: Print
+  /**
+   * (notes) derniers textes écrits ICI et envoyés (textPrint) : si l'un d'eux revient comme version perdante d'un
+   * conflit tranché sur un autre appareil, c'est celui-ci qu'il faut prévenir (announceLost)
+   */
+  s?: string[]
   /** (en-tête du coffre) repère de la clé de secours et du mot de passe à cette synchro : `rec.pw` */
   k?: string
 }
@@ -107,6 +112,11 @@ export interface SyncReport {
   deleted: number
   /** titres des notes modifiées des deux côtés (la version perdante est dans l'historique) */
   conflicts: string[]
+  /**
+   * textes perdants, par note : `t` est l'heure de la version gardée ; `here` : il avait été écrit sur CET appareil
+   * (conflit tranché ici, ou sur un autre appareil qui nous renvoie la version)
+   */
+  lost: { id: string; t: number; title: string; here: boolean }[]
   /** notes changées ici par la synchro (pour rafraîchir l'affichage) */
   changedNotes: string[]
   /** fichiers refusés (abîmés, modifiés à la main, d'un autre coffre) */
@@ -256,7 +266,7 @@ async function sealedEnv(store: db.StoreName, key: IDBValidKey, rec: unknown): P
 const keptCache = new Map<string, { sig: string; ids: Set<string> }>()
 
 export async function syncOnce(vault: Vault, st: Storage, hooks: SyncHooks, stateKey = STATE_KEY): Promise<SyncReport> {
-  const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false, headerLost: [], quick: false }
+  const rep: SyncReport = { up: 0, down: 0, deleted: 0, conflicts: [], lost: [], changedNotes: [], rejected: [], postponed: 0, headerAdopted: false, headerLost: [], quick: false }
   if (!vault.header || !vault.unlocked) throw new db.LockedError()
   // audit 0.3.8 : l'onglet en lecture seule ne synchronise jamais (la synchro écrit dans la base sans passer par NoteStore)
   if (vault.isReadOnly()) throw new db.ReadOnlyError()
@@ -676,6 +686,7 @@ function setBase(run: Round, name: string, l: string, r: string, note?: Note | s
     if (p.length) b.p = p
     const c = typeof note === 'string' ? note : note ? fingerprint(note) : undefined
     if (c) { b.c = c; rememberParts(l, c) }
+    if (old?.s) b.s = old.s
   }
   state.files[name] = b
 }
@@ -701,8 +712,34 @@ async function upload(run: Round, name: string, L: Local, note?: Note) {
   if (!got) return // effacé ici entre-temps : vu au prochain passage
   hooks.busy?.()
   const parts = note ?? (name.startsWith('n/') ? await partsOf(run, name, got.hash, got.env) : undefined)
+  const was = run.state.files[name]?.c
   setBase(run, name, got.hash, await st.write(name, got.env), parts)
+  if (name.startsWith('n/')) rememberSent(run.state.files[name], was)
   rep.up++
+}
+
+/** textes envoyés d'ici gardés par note : le dernier, et ceux qu'un autre appareil a remplacés entre-temps */
+const SENT_KEEP = 3
+/** Le texte qui part a-t-il été écrit ici (`was` : la note telle qu'elle était à la dernière synchro) ? On le retient. */
+function rememberSent(b: Base, was: string | undefined) {
+  const now = textPart(b.c), before = textPart(was)
+  if (!now || now === before) return // rangée, épinglée… : le texte n'est pas d'ici
+  // écrit à la suite de notre propre texte : il le remplace, sinon il s'ajoute (l'autre a pu être écrasé)
+  b.s = [...(b.s ?? []).filter((x) => x !== before && x !== now), now].slice(-SENT_KEEP)
+}
+
+/** écrit sans « ici » ni « l'autre » : la même version se lit sur tous les appareils */
+const CONFLICT_WHY = 'Conflit de synchro : texte remplacé par un plus récent'
+/** versions d'un texte écarté : par la synchro (libellés d'avant compris), ou par ce qu'on tapait à ce moment-là (store/notes.ts) */
+const REPLACED = /^(Conflit de synchro|Modifiée sur un autre appareil|Modifiée ailleurs)/
+/** Une version arrive d'un autre appareil : est-ce un texte écrit ici, qui a perdu un conflit tranché là-bas ? */
+async function announceLost(run: Round, v: Version): Promise<void> {
+  if (!REPLACED.test(v.why ?? '')) return
+  const b = run.state.files[await memoName(run.vault.header.id, run.names, 'notes', v.noteId)]
+  const print = b?.s?.length ? textPrint(v) : ''
+  if (!b?.s?.includes(print)) return
+  b.s = b.s.filter((x) => x !== print)
+  run.rep.lost.push({ id: v.noteId, t: v.t, title: v.title || 'Sans titre', here: true })
 }
 
 /** `L` : ce qu'il y avait ici en début de passage (absent : rien) ; changé depuis → tour suivant. */
@@ -718,6 +755,7 @@ async function download(run: Round, name: string, L?: Local): Promise<boolean> {
   await storeRaw(store, rec.k, data, rec.v)
   setBase(run, name, await sha(data), remote.get(name)!, store === 'notes' ? (rec.v as Note) : undefined)
   if (store === 'notes') rep.changedNotes.push(rec.k)
+  else if (store === 'versions') await announceLost(run, rec.v as Version)
   else if (store === 'meta') rep.changedNotes.push('') // dossiers, modules, modèles : l'écran doit les relire
   rep.down++
   return true
@@ -1119,11 +1157,14 @@ async function resolveNote(run: Round, name: string, L: Local, { rec, data }: Re
     : { note: theirsWins ? theirs : mine, lost: theirsWins ? mine : theirs }
   if (lost) {
     // le texte perdant va TOUJOURS dans l'historique (une version par conflit, jamais à la place d'une autre)
+    const t = await freeVersionT(run, id, lost.updated)
     await db.put('versions', {
-      noteId: id, t: await freeVersionT(run, id, lost.updated), saved: Date.now(), title: lost.title, doc: lost.doc,
-      why: lost === mine ? 'Conflit de synchro : version de cet appareil' : 'Conflit de synchro : version de l’autre appareil',
+      noteId: id, t, saved: Date.now(), title: lost.title, doc: lost.doc,
+      why: CONFLICT_WHY,
     } satisfies Version)
     rep.conflicts.push(mine.title || theirs.title || 'Sans titre')
+    rep.lost.push({ id, t, title: mine.title || theirs.title || 'Sans titre', here: lost === mine })
+    if (lost === mine && base) delete base.s // dit ici même : pas une seconde fois quand l'historique d'ailleurs arrivera
   }
   if (result === theirs) {
     if ((await stillHere(L)) !== true) { rep.postponed++; return true }

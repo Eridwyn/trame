@@ -109,7 +109,7 @@ describe('fusion partie par partie', () => {
     await B.use()
     expect(text(B.store.get(id))).toContain('texte de B')
     const vs = await B.store.versions(id)
-    expect(vs.some((v) => v.why === 'Conflit de synchro : version de l’autre appareil' && text(v).includes('texte de A'))).toBe(true)
+    expect(vs.some((v) => v.why === 'Conflit de synchro : texte remplacé par un plus récent' && text(v).includes('texte de A'))).toBe(true)
     await A.sync(st)
     await A.use()
     expect(text(A.store.get(id))).toContain('texte de B')

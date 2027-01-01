@@ -26,6 +26,7 @@ import { critical } from './critical'
 import { syncCommandNotes } from './cmd-sync'
 import { openImport } from './import'
 import { openVersions } from './versions'
+import { showLost, tellLost } from './lost'
 import { openDrawing, drawingPending, finishDrawing, backupDrawing, readDrafts, forgetDrafts, type Draft } from '../drawing/bridge'
 import { storedForm } from '../store/externalize'
 import { sealLooseMeta } from '../drawing/ink-prefs'
@@ -189,6 +190,7 @@ export class App {
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
     this.store.isEditing = (id) => this.isEditing(id)
+    this.store.onReplaced = (id, t) => void this.tellLost([{ id, t, title: this.store.get(id)?.title || 'Sans titre', here: false }]).catch((e) => console.warn('Trame : textes remplacés', e))
     this.store.onTaken = (id, f) => {
       const n = this.store.get(id)
       if (!n || this.current?.id !== id) return
@@ -298,6 +300,7 @@ export class App {
 
   /** Ce que seul l'onglet qui écrit fait : synchro, ménage des liens partagés. */
   private startWriting() {
+    void showLost(this).catch((e) => console.warn('Trame : textes remplacés', e))
     void this.sync.start().then(() => {
       // coffre tout neuf : proposer tout de suite où le ranger (Drive, NAS, dossier)
       if (localStorage.getItem(OFFER_SYNC)) { localStorage.removeItem(OFFER_SYNC); void this.sync.offerFirstSync() }
@@ -664,6 +667,8 @@ export class App {
   private damagedBanner(n: number) {
     this.banner(`⚠ ${n > 1 ? `${n} notes sont illisibles` : 'Une note est illisible'} (enregistrement abîmé ou rangé avec une ancienne clé). Les autres notes vont bien. ${n > 1 ? 'Elles sont gardées telles quelles' : 'Elle est gardée telle quelle'} : pour ${n > 1 ? 'les' : 'la'} retrouver, restaure une sauvegarde (⚙ Réglages et outils).`, 'error', 'damagedNotes')
   }
+
+  tellLost(lost: Parameters<typeof tellLost>[1]) { return tellLost(this, lost) }
 
   private waiting: HTMLElement[] = []
   banner(msg: string, kind: 'warn' | 'error', id?: string, action?: { label: string; run: () => void }) {

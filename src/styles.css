@@ -697,6 +697,12 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
 .ver-item:hover{background:var(--hover)}
 .ver-item.on{background:var(--accent-soft);border-color:var(--accent)}
 .ver-preview{overflow:auto;border:1px solid var(--border);border-radius:10px;padding:10px 18px}
+.both-body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;height:58vh;margin-top:10px}
+.both-body section{display:flex;flex-direction:column;min-height:0}
+.both-body h4,.both-body section>p{margin:0 0 4px}
+.both-body .ver-preview{flex:1;min-height:0}
+.both-body .editor{min-height:0}
+.both-body .differs{border-left:3px solid var(--accent);margin-left:-11px;padding-left:8px}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(calc(100% + 24px));background:var(--text);color:var(--bg);padding:10px 18px;border-radius:10px;font-size:14px;z-index:2100;transition:transform .2s;width:max-content;max-width:min(640px,92vw)}
 /* téléphone : au-dessus de la barre d'écriture, et du clavier */
 [data-bar="phone"] #toast{bottom:calc(68px + env(safe-area-inset-bottom) + var(--kb,0px));transform:translateX(-50%) translateY(calc(100% + 90px + env(safe-area-inset-bottom) + var(--kb,0px)))}
@@ -763,6 +769,7 @@ a.notelink.ProseMirror-selectednode{outline:2px solid var(--accent)}
   .ver-item{flex:none;width:min(62vw,230px);min-height:44px;border-color:var(--border)}
   .ver-preview{padding:8px 12px}
   .ver-preview .editor{min-height:0}
+  .both-body{grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr));gap:10px;height:60dvh}
   .banner{padding:10px 12px}
   .toolbar .tb-select{min-height:44px;flex:none}
   .toolbar .tb-ctx{min-height:0;margin-top:0;padding-top:0;border-top:none}

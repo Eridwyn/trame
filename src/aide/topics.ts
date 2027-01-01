@@ -2795,7 +2795,7 @@ export const TOPICS: Topic[] = [
     ],
     tips: [
       ['Personne d’autre ne peut lire', 'Tout est chiffré avant de partir. Sans ton mot de passe, le stockage ne contient que des fichiers illisibles.'],
-      ['Modifiée sur deux appareils', 'Si la même note change des deux côtés, la plus récente gagne. L’autre reste dans les versions précédentes.'],
+      ['Modifiée sur deux appareils', 'Si le même texte change des deux côtés, le plus récent reste. L’appareil dont le texte a été remplacé te prévient : {Voir les deux versions} les montre ensemble, et tu peux reprendre la tienne.'],
       ['Sans Internet', 'Tu continues à écrire. Tout part au retour de la connexion.'],
       ['Partager, c’est autre chose', 'La synchro est pour tes appareils. Pour donner une note à quelqu’un, envoie un lien.'],
     ],

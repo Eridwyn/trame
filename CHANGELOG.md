@@ -37,6 +37,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Les projets suivent ton coffre sur tous tes appareils, même si un dossier est renommé depuis un appareil resté en 0.3.
 - Une note montrée par un lien « toujours à jour » garde son titre quand tu la ranges.
 - « Ranger mes notes » avec l'IA laisse les projets comme ils sont.
+- **Le même texte changé sur deux appareils ?** Le plus récent reste, et Trame te prévient là où ton texte a été remplacé. Un bouton montre les deux versions, et tu peux reprendre la tienne.
 - Un schéma changé sur un autre appareil pendant que tu le modifies : Trame garde le tien, te le dit, et range l'autre dans 🕘 Versions.
 - Une mise à jour prête alors que Trame est encore verrouillée est proposée dès que tu l'ouvres.
 - Ouvre un panneau : le fil quitte les autres icônes pour venir broder la sienne, puis repart quand tu le fermes.

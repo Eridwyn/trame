@@ -67,6 +67,8 @@ export interface SyncHost {
   newRecovery?(): void
   /** « Libérer de la place » (stockage du navigateur presque plein ou plein). */
   freeSpace?(): void
+  /** Le même texte a changé sur deux appareils : prévenir, et pouvoir voir les deux (lost.ts). */
+  tellLost?(lost: SyncReport['lost']): Promise<void>
   spaceLevel?(): 'ok' | 'near' | 'full'
   /** Une note est-elle affichée (on relit alors l'endroit plus souvent, pour voir vite les modifs d'ailleurs) ? */
   noteOpen?(): boolean
@@ -607,13 +609,17 @@ export class SyncManager {
    */
   private async showPartial(e: unknown) {
     const part = reportOf(e)
-    if (part) await this.refreshChanged(part).catch((err) => console.warn('Trame : rafraîchissement après synchro interrompue', err))
+    if (part) await this.refreshChanged(part).then(() => this.app.tellLost?.(part.lost)).catch((err) => console.warn('Trame : rafraîchissement après synchro interrompue', err))
   }
 
   /** Ce qui suit une synchro réussie : rafraîchir, prévenir des conflits, ménage. */
   private async after(rep: SyncReport, from: string) {
     await this.refreshChanged(rep)
-    if (rep.conflicts.length) toast(conflictMessage(rep.conflicts), 9000)
+    // tranchés par la synchro : dit avec les deux textes sous la main ; le reste vient d'un outil de synchro
+    const copies = [...rep.conflicts]
+    for (const x of rep.lost) { const i = copies.indexOf(x.title); if (i >= 0) copies.splice(i, 1) }
+    if (copies.length) toast(conflictMessage(copies), 9000)
+    await this.app.tellLost?.(rep.lost)
     if (rep.headerAdopted) toast(rep.headerLost.includes('password')
       ? 'Le mot de passe a aussi été changé sur un autre appareil, juste avant la synchro : c’est celui de l’autre appareil qui compte maintenant, c’est lui qu’il faudra saisir ici.'
       : 'Ton mot de passe a été changé sur un autre appareil : c’est le nouveau qu’il faudra saisir ici.', 9000)
