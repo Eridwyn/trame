@@ -20,7 +20,7 @@ import { allow } from '../secret/gate'
 import { writeAll } from './write'
 import type { JSONContent } from '@tiptap/core'
 import { link, projectOf } from '../projets/projets'
-import { asideRows, type Places } from '../projets/scope'
+import { asideRows, folderRow, type Places } from '../projets/scope'
 import { plural, findNet, findPlaces, findSwaps, MAX_NET, moveFor, THREAD, type Start } from './watch'
 export { canUndoThread, undoThread } from './write'
 
@@ -68,6 +68,7 @@ function originEdit(app: App, { origin: o, motif, text: was }: Start, old: strin
 /** en bas de la liste : ce que le fil n'a pas touché, et de quoi l'y amener. Sans vérification, il dit qu'il n'a pas regardé le flou, pas ce qu'il y a */
 function footOf(app: App, L: Places, value: string, home: string | null, again: () => void): HTMLElement[] {
   const foot = asideRows(L, value, (p) => void link(home!, p, true).then(() => { app.afterFiling(); again() }), app.readOnly)
+  foot.push(...folderRow(L))
   if (L.veiled) foot.unshift(h('div', { class: 'fil-aside' }, 'Des données floutées portent peut-être aussi cette valeur.', h('br'), h('button', { type: 'button', class: 'btn small', textContent: 'Vérifier', onclick: () => void allow().then((yes) => { if (yes) again() }) })))
   return foot
 }

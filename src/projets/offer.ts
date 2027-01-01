@@ -11,7 +11,7 @@ import { clues, linesOf, vague, type Decision, type Guess, type Proof } from './
 import { canBeProject, decideNote, guessTitle, INBOX, isInbox, knownIndex, nameOf, project, projects, readAll, refuse } from './projets'
 import { refusedFor } from './store'
 import { isShared, readShared } from './shared'
-import { keepUndo, lastFiling, type Undone } from './undo'
+import { dropUndo, filings, keepUndo, lastFiling, type Undone } from './undo'
 
 const KIND: Record<string, string> = { ip: 'Adresse', net: 'Même réseau', dom: 'Domaine', nom: 'Machine', titre: 'Nom du projet' }
 export const chips = (g: Guess, n = 3) => [...new Set(g.proofs.map((p) => p.s))].slice(0, n).join(' · ')
@@ -19,7 +19,7 @@ export const FOLDER = '<svg class="pj-svg" viewBox="0 0 20 20" aria-hidden="true
 
 // ---------------------------------------------------------------- ranger
 export interface Filing { id: string; folder: string; title?: string }
-/** Range d'un coup : une seule écriture, sans version ni nouvelle date. L'annulation est gardée 7 jours. */
+/** Range d'un coup : une seule écriture, sans version ni nouvelle date. Chaque rangement se défait pendant 7 jours. */
 export async function file(app: App, L: Filing[], say?: string) {
   if (app.store.readOnly) { app.store.onReadOnly?.(); return }
   app.commitEditor()
@@ -36,20 +36,19 @@ export async function file(app: App, L: Filing[], say?: string) {
   if (!u.moves.length) return
   await keepUndo(u)
   app.afterFiling()
-  toast(say ?? `Rangée dans ${nameOf(L[0].folder)}.`, 9000, { label: 'Annuler', anywhere: true, run: () => { if (lastFiling() === u) void undoFiling(app) } })
+  toast(say ?? `Rangée dans ${nameOf(L[0].folder)}.`, 9000, { label: 'Annuler', anywhere: true, run: () => void undoFiling(app, u) })
 }
-/** Remet le dernier rangement comme avant. Une note déplacée ou renommée depuis n'est pas touchée. */
-export async function undoFiling(app: App) {
-  const u = lastFiling()
-  if (!u) { toast('Rien à annuler'); return }
+/** Remet un rangement comme avant (le dernier, si rien n'est dit). Une note déplacée ou renommée depuis n'est pas touchée. */
+export async function undoFiling(app: App, u = lastFiling()) {
+  if (!u || !filings().includes(u)) { toast('Rien à annuler'); return }
   if (app.store.readOnly) { app.store.onReadOnly?.(); return }
   app.commitEditor()
   const back = u.moves.flatMap((m) => {
     const n = app.store.get(m.id)
     return n && !n.trashed && n.folder === m.to ? [{ id: m.id, folder: m.from, title: m.was !== undefined && n.title === m.now ? m.was : undefined }] : []
   })
-  const k = (await app.store.move(back)).length
-  await keepUndo(null)
+  const done = new Set(await app.store.move(back)), k = done.size
+  await dropUndo(u, done)
   app.afterFiling()
   toast(k === u.moves.length ? 'Tout est revenu comme avant.' : `${k} note${k > 1 ? 's' : ''} sur ${u.moves.length} remise${k > 1 ? 's' : ''} en place : les autres ont bougé depuis.`, 5000)
 }

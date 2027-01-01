@@ -710,7 +710,7 @@ export const TOPICS: Topic[] = [
     trouble: [
       ['Une colonne se floute alors que je n’ai rien demandé', 'C’est son titre. Flèche du titre, puis {Ne plus flouter la colonne}.'],
       ['J’ai déjà envoyé la note', 'Le flou ne change pas ce qui est parti. Révoque l’ancien lien, change le mot de passe, puis fais un nouveau lien.'],
-      ['Je la vois en clair sur un autre appareil', 'Il a une version de Trame d’avant la 0.4.0. Mets-le à jour.'],
+      ['Je la vois en clair sur un autre appareil', 'Il a une version de Trame d’avant la 0.4.0. Mets-le à jour : tant qu’il ne l’est pas, il peut aussi laisser la donnée passer dans un lien «toujours à jour».'],
       ['Un câble de mon schéma ne se floute pas', 'Un câble sans texte n’a rien à cacher. Les noms de ports restent lisibles : pose une zone dessus pour les retirer.'],
     ],
     see: ['pin', 'commenter', 'colonnes-tableau'],
@@ -1191,6 +1191,7 @@ export const TOPICS: Topic[] = [
     tips: [
       ['Ce qui est suivi', 'Les adresses, les noms de machines, les prix, les téléphones, les références. Pas un simple «10», ni une date.'],
       ['Avec des projets', 'Le fil reste dans le projet de ta note et dans ceux qui lui sont liés. Ailleurs, il te dit ce qu’il a vu, sans y toucher. {Lier} l’y emmène.'],
+      ['Sans projet', 'Le fil cherche dans tout ton carnet et écrit le dossier de chaque note. Ce qui vient d’un autre dossier est décoché : c’est peut-être un autre client.'],
       ['Décochés d’avance', 'Une ligne datée, ou qui parle d’une autre machine : Trame dit pourquoi, et te laisse choisir.'],
       ['Une donnée floutée', 'Le fil dit où elle est, sans la montrer. Décochée d’avance ; si tu la coches, elle change et reste floutée.'],
       ['Revenir en arrière', '{Tout annuler} remet toutes les notes comme avant. Une version de chacune est aussi gardée.'],
@@ -1692,7 +1693,7 @@ export const TOPICS: Topic[] = [
   {
     id: 'trier-projets', theme: 'organiser',
     title: 'Trier ses anciennes notes par projet',
-    summary: 'Trame prépare les lots, tu coches, et tout s’annule pendant 7 jours.',
+    summary: 'Trame prépare les lots, tu coches, et chaque rangement s’annule pendant 7 jours.',
     words: 'trier anciennes notes projet vrac desordre ranger lot annuler rangement dossiers truc sans titre',
     pc: {
       where: '{Ctrl+K}, puis {/trier}',
@@ -1719,7 +1720,7 @@ export const TOPICS: Topic[] = [
       ['Une note partagée', 'Montrée par un lien «toujours à jour», elle est rangée mais garde son titre.'],
     ],
     trouble: [
-      ['Je veux tout remettre comme avant', '{Annuler} juste après, ou {Annuler ce rangement} en haut de cette page, pendant 7 jours. Une note déplacée ou renommée depuis reste comme elle est.'],
+      ['Je veux tout remettre comme avant', '{Annuler} juste après, ou {Annuler ce rangement} en haut de cette page : chacun y reste 7 jours. Une note déplacée ou renommée depuis reste comme elle est.'],
       ['Trame ne reconnaît aucune note', 'Commence par faire un projet d’un dossier qui a déjà quelques notes : c’est là qu’elle apprend.'],
     ],
     see: ['projet', 'explorateur', 'ia-ranger'],
