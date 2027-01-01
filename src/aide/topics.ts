@@ -1654,7 +1654,7 @@ export const TOPICS: Topic[] = [
       steps: [
         ['Clic droit sur le dossier d’un client, puis {⭐ En faire un projet}. Ses notes ne bougent pas.', 'Le menu du dossier, « En faire un projet » entouré'],
         ['Sa page s’ouvre : schémas, tâches, tableaux, notes, et ce qui le fait reconnaître.', 'La page du projet'],
-        ['Fais {＋ Nouvelle note} et écris directement. Le titre peut attendre.', 'Une note dans « À ranger », un titre proposé en couleur'],
+        ['Reviens à {‹ Tout Trame}, fais {＋ Nouvelle note} et écris directement. Le titre peut attendre.', 'Une note dans « À ranger », un titre proposé en couleur'],
         ['En bas, Trame dit à qui elle ressemble. Clique sur {Ranger}.', 'Le bandeau sous la note, « Ranger » entouré'],
       ],
     },
@@ -1663,7 +1663,7 @@ export const TOPICS: Topic[] = [
       steps: [
         ['Appuie longuement sur le dossier d’un client, puis {⭐ En faire un projet}. Ses notes ne bougent pas.', 'Le menu du dossier, « En faire un projet » entouré'],
         ['Sa page s’ouvre : schémas, tâches, tableaux, notes, et ce qui le fait reconnaître.', 'La page du projet'],
-        ['Fais {＋} et écris directement. Le titre peut attendre.', 'Une note dans « À ranger », un titre proposé en couleur'],
+        ['Fais {☰}, {‹ Tout Trame}, puis {＋ Nouvelle note}. Écris directement, le titre peut attendre.', 'Une note dans « À ranger », un titre proposé en couleur'],
         ['En bas, Trame dit à qui elle ressemble. Touche {Ranger}.', 'Le bandeau sous la note, « Ranger » entouré'],
       ],
     },
@@ -1678,6 +1678,7 @@ export const TOPICS: Topic[] = [
     tips: [
       ['Sans IA', 'Trame compare tes notes entre elles, sur ton appareil. Rien ne part.'],
       ['Le titre proposé', 'Il est en couleur tant qu’il n’est pas à toi. Écris le tien : il passe avant.'],
+      ['Depuis la page du projet', '{＋ Nouvelle note} range la note droit dans ce projet, sans rien demander.'],
       ['Lier deux projets', 'Sur la page du projet, {＋ Lier}. Le fil passe alors de l’un à l’autre.'],
       ['Redevenir un dossier', 'Sur la page du projet, {⋯}, puis «Redevenir un simple dossier». Les notes restent dedans.'],
     ],

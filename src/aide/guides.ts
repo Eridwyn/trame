@@ -278,7 +278,7 @@ export const GUIDES: Record<string, Guide> = {
   modele: { name: 'Partir d’un modèle', after: '{/enregistrer-modele} fait un modèle de la note ouverte.', no: writable, steps: [...palette('modele', '/modele'), { at: '.tpl-card', text: 'Choisis un modèle.' }] },
   dossiers: { name: 'Créer un dossier', after: (c) => c.phone ? 'Pour y ranger une note : {⋯}, puis {📁 Changer de dossier…}.' : 'Fais glisser une note dessus pour l’y ranger. Clic droit sur un dossier pour en créer un dedans.', no: writable, steps: [LIST, { at: '#addFolder', text: '§ {＋}, à côté de «Dossiers».' }, { at: inDialog('.dlg-in'), done: filled(inDialog('.dlg-in')), text: 'Donne-lui un nom.', show: (_c, el) => type(el, 'Nouveau dossier') }, { at: button(/^(OK|Créer|Ajouter)$/), text: 'Valide.' }] },
   projet: {
-    name: 'Créer un projet', no: writable, after: 'Écris maintenant une nouvelle note : si elle parle d’une machine ou d’une adresse de ce projet, Trame te le propose en bas.',
+    name: 'Créer un projet', no: writable, after: 'Reviens à {‹ Tout Trame} et écris une nouvelle note : si elle parle d’une machine ou d’une adresse de ce projet, Trame te le propose en bas.',
     steps: [...palette('projet', '/projet'), { at: inDialog('.dlg-in:not([role=combobox])'), done: filled(inDialog('.dlg-in:not([role=combobox])')), text: 'Écris le nom du client, de la formation ou du chantier.', show: (_c, el) => type(el, 'Client Martin') }, { at: button(/^Créer$/), text: '§ {Créer}.' }],
   },
   'trier-projets': {
