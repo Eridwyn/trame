@@ -1,7 +1,7 @@
 // Le fil hors des tableaux, dans la vraie application : une phrase, une commande, un schéma (note fermée, flou, passerelle),
 // tout un réseau machine par machine, tout annuler, téléphone : node e2e/fil-etendu.mjs (après build VITE_E2E=1)
 import { preview } from 'vite'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { MDP, ouvrirCoffre, reglage } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 const srv = await preview({ root: ROOT, preview: { port: PORT, strictPort: true } })
 const b = await launch()
@@ -162,6 +162,18 @@ try {
     await done(p, g)
     await c.close()
   })
+  /** au milieu de cette machine, sur l'image du schéma */
+  const machine = async (p, name) => {
+    await p.waitForFunction(() => document.querySelector('.tr-drawing img')?.naturalWidth > 0)
+    await p.locator('.tr-drawing img').first().scrollIntoViewIfNeeded()
+    return p.evaluate(async (name) => {
+      const i = document.querySelector('.tr-drawing img'), r = i.getBoundingClientRect(), d = new DOMParser().parseFromString(await (await fetch(i.src)).text(), 'image/svg+xml'), t = [...d.querySelectorAll('text')].find((x) => x.textContent === name), g = document.importNode(d.documentElement, true)
+      g.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;visibility:hidden`; document.body.append(g)
+      const q = [...g.querySelectorAll('text')].find((x) => x.textContent === t.textContent).getBoundingClientRect(); g.remove()
+      return [q.left + q.width / 2, q.top + q.height / 2]
+    }, name)
+  }
+  const form = (p) => p.locator('.netedit')
   await part('flou', async () => {
     const { c, p } = await fresh()
     await drawn(p, 'Salle 2')
@@ -171,13 +183,103 @@ try {
     const a = await ink(p, 'Salle 2'); ok(!a.seen.includes('192.168.10.20') && a.eq['SRV-1'][0] === '192.168.10.20', 'SRV-1 floutée dans le schéma')
     await open(p, 'Adresses')
     await p.locator('.ProseMirror td').nth(3).click(); await p.keyboard.press('End'); await type(p, 5, '21/24'); await p.keyboard.press('Enter'); await panel(p).waitFor()
-    ok(!(await panel(p).locator('h3').allTextContents()).includes('Salle 2'), 'une donnée floutée n’apparaît pas dans le fil')
-    await panel(p).locator('.btn', { hasText: 'Laisser' }).click(); await shut(p)
+const hid = panel(p).locator('.fil-row', { hasText: 'Floutée' })
+    same([await hid.count(), await hid.locator('input').isChecked(), (await hid.locator('.fil-line').textContent()).trim()], [1, false, 'SRV-1 · ••••••'], 'la copie floutée est signalée, cachée et décochée')
+    await p.screenshot({ path: 'e2e/out-fil2-h1.png' })
+    await hid.click(); ok(!/192\.168/.test(await hid.innerHTML()), 'cochée, elle ne se montre pas davantage')
+    await go(p).click(); await shut(p)
+    const w = await ink(p, 'Salle 2'); same([w.eq['SRV-1'][0], /192\.168\.10\.2[01]/.test(w.seen)], ['192.168.10.21', false], 'elle a changé, et reste floutée')
+    await p.locator('.toast-act').click(); await p.waitForTimeout(700); same((await ink(p, 'Salle 2')).src === a.src, true, 'Tout annuler la rend aussi')
     // une autre machine du même schéma change : le flou reste un flou
     await p.locator('.ProseMirror td').nth(1).click(); await p.keyboard.press('End'); await type(p, 5, '12/24'); await p.keyboard.press('Enter'); await panel(p).waitFor()
     await go(p).click(); await shut(p)
     const z = await ink(p, 'Salle 2')
     same([z.eq['PC-10'][0], z.eq['SRV-1'][0], z.seen.includes('192.168.10.12'), /192\.168\.10\.20/.test(z.seen), /"fl":/.test(decodeURIComponent(z.src))], ['192.168.10.12', '192.168.10.20', true, false, true], 'note fermée redessinée : la donnée floutée le reste dans l’image, la vraie n’est pas perdue')
+    await c.close()
+  })
+  /** rend flou ce texte, dans cette note */
+  const blur = (p, title, t) => p.evaluate(({ title, t }) => {
+    const a = window.trame, n = a.store.active.find((n) => n.title === title), cut = (x) => (x.type === 'text' && x.text.includes(t) ? [x.text.slice(0, x.text.indexOf(t)), t, x.text.slice(x.text.indexOf(t) + t.length)].map((s, i) => ({ type: 'text', text: s, ...(i === 1 ? { marks: [{ type: 'secret' }] } : {}) })).filter((y) => y.text) : [x.content ? { ...x, content: x.content.flatMap(cut) } : x])
+    a.open(n.id); a.editor.commands.setContent(cut(a.editor.getJSON())[0]); a.commitEditor()
+  }, { title, t })
+  const marked = (p, title) => p.evaluate((t) => { const a = window.trame; a.commitEditor(); const out = [], w = (x) => { if (x.marks?.some((m) => m.type === 'secret')) out.push(x.text); x.content?.forEach(w) }; w(a.store.active.find((n) => n.title === t).doc); return out }, title)
+  const silent = async (p, m) => ok(!/192\.168\.10\.\d/.test(await p.evaluate(() => [...document.querySelectorAll('.fil-panel,.fil-pill,#toast')].map((x) => x.outerHTML).join())), m)
+  await part('flou-texte', async () => {
+    const { c, p } = await fresh()
+    await blur(p, 'Sauvegardes', '192.168.10.10'); await blur(p, 'Plan', '192.168.10.0/24')
+    // d'une phrase en clair vers une copie floutée
+    await open(p, 'Notes'); await caret(p, 'en 192.168.10.10'); await type(p, 2, '77'); await pill(p).waitFor(); await pill(p).click(); await panel(p).waitFor()
+    const hid = panel(p).locator('.fil-row', { hasText: 'Floutée' }); same([await hid.count(), await hid.locator('input:checked').count()], [2, 0], 'dans une phrase et une commande : signalées, décochées')
+    ok(!/192\.168/.test((await hid.evaluateAll((L) => L.map((x) => x.innerHTML))).join()) && /PC-10 \(/.test(await hid.first().textContent()), 'sa ligne, sans la valeur')
+    await hid.first().locator('.fil-view').click(); await p.waitForTimeout(700)
+    same([await p.inputValue('#title'), await p.locator('.fil-new').count(), await p.locator('.ProseMirror .secret-off').count() > 0], ['Sauvegardes', 0, true], '« Voir » y mène sans rien dévoiler')
+    await p.screenshot({ path: 'e2e/out-fil2-h2.png' })
+    for (const k of [0, 1]) await hid.nth(k).locator('input').check(); await go(p).click(); await shut(p)
+    same(await marked(p, 'Sauvegardes'), ['192.168.10.77', '192.168.10.77'], 'changée dans la note ouverte : toujours floutée')
+    await p.locator('.toast-act').click(); await p.waitForTimeout(700); same(await marked(p, 'Sauvegardes'), ['192.168.10.10', '192.168.10.10'], 'Tout annuler : floutée aussi')
+    // d'une valeur floutée vers les autres
+    await p.locator('.ProseMirror .secret').first().click(); await p.locator('.secret-on').waitFor(); await caret(p, '192.168.10.10'); await p.keyboard.press('ArrowLeft'); await p.keyboard.press('Backspace'); await p.keyboard.type('5')
+    await pill(p).waitFor(); await pill(p).click(); await panel(p).waitFor(); await silent(p, 'parti d’une valeur floutée : ni l’ancienne ni la nouvelle dans le fil')
+    ok(/Cette donnée floutée vit à/.test(await panel(p).textContent()), 'et il le dit')
+    same([await panel(p).locator('.fil-row input:checked').count(), await panel(p).locator('.fil-row', { hasText: 'En clair ici' }).count() > 2], [1, true], 'sa copie floutée est cochée ; là où elle est en clair : décoché, avec la raison')
+    await p.screenshot({ path: 'e2e/out-fil2-h3.png' })
+    await c.close()
+  })
+  await part('flou-case', async () => {
+    const { c, p } = await fresh({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })
+    await p.evaluate((d) => { const a = window.trame; a.newNote('Codes'); a.editor.commands.setContent(d); a.commitEditor(); a.setEditing(true) }, doc(table([['Équipement', 'Mot de passe'], ['PC-10', '192.168.10.10'], ['SRV-1', 'autre']])))
+    await p.evaluate(() => { const e = window.trame.editor; let at = 0; e.state.doc.descendants((n, pos) => { if (n.isText && n.text === '192.168.10.10') at = pos }); e.chain().focus().setTextSelection(at + 2).run(); e.view.dispatch(e.state.tr.insertText('192.168.10.88', at, at + 13)); e.commands.setTextSelection(at - 12) })
+    const t = p.locator('#toast', { hasText: 'Cette donnée floutée vit aussi' }); await t.waitFor(); await silent(p, 'case d’une colonne floutée : le message ne dit pas la valeur')
+    await p.locator('.toast-act').tap(); await panel(p).waitFor(); await p.waitForTimeout(600); await p.screenshot({ path: 'e2e/out-fil2-h6.png' }); await silent(p, 'le fil non plus')
+    same(await panel(p).locator('.fil-row input:checked').count(), 0, 'rien de coché d’avance en clair')
+    const q = await panel(p).boundingBox(); ok(q.x >= 0 && q.x + q.width <= 390, 'rien ne dépasse')
+    await c.close()
+  })
+  await part('flou-verif', async () => {
+    const { c, p } = await fresh()
+    await p.evaluate(() => { const a = window.trame; for (const t of ['Adresses', 'Plan', 'Journal']) a.store.update(a.store.active.find((n) => n.title === t).id, { doc: { type: 'doc', content: [{ type: 'paragraph' }] } }) })
+    await blur(p, 'Sauvegardes', '192.168.10.10')
+    await p.evaluate(() => { const a = window.trame, n = a.store.active.find((n) => n.title === 'Sauvegardes'), d = structuredClone(n.doc); d.content.splice(1); a.open(n.id); a.editor.commands.setContent(d); a.commitEditor() })
+    await reglage(p, '#vaultBtn'); await p.getByLabel('Redemander avant de montrer une donnée floutée').check(); await p.waitForTimeout(150)
+    await p.getByRole('button', { name: 'Fermer', exact: true }).last().click(); if (await p.locator('.overlay').count()) await p.keyboard.press('Escape')
+    await p.evaluate(() => { const a = window.trame; a.open(a.store.active.find((n) => n.title === 'Notes').id); a.editor.commands.setContent('<p>Le poste est en 192.168.10.10 ici</p>'); a.commitEditor() })
+    await caret(p, 'en 192.168.10.10'); await type(p, 2, '77'); await pill(p).waitFor()
+    same(await pill(p).textContent(), 'Vérifier aussi ce qui est flouté', 'option active : il dit qu’il n’a pas regardé, rien de plus')
+    await caret(p, 'en 192.168.10.77'); await type(p, 2, '78'); await pill(p).waitFor(); await pill(p).click()
+    const who = p.locator('.dlg', { hasText: 'C’est bien toi' }); await who.waitFor(); same(await panel(p).count(), 0, 'la vérification d’abord')
+    await who.locator('input').fill(MDP); await p.keyboard.press('Enter'); await panel(p).waitFor()
+    same(await panel(p).locator('.fil-row', { hasText: 'Floutée' }).count(), 1, 'puis l’endroit, toujours caché'); ok(!/192\.168/.test(await panel(p).locator('.fil-row').innerHTML()), 'sans sa valeur')
+    await c.close()
+  })
+  await part('taille', async () => {
+    const { c, p } = await fresh()
+    await open(p, 'Plan'); await p.evaluate(() => { const a = window.trame, n = a.store.active.find((n) => n.title === 'Notes'); a.store.update(n.id, { doc: { type: 'doc', content: [{ type: 'codeBlock', content: [{ type: 'text', text: 'ip address 192.168.10.20 255.255.255.0\nping 192.168.10.20' }] }] } }) })
+    await caret(p, '192.168.10.0/24'); await type(p, 1, '5'); await pill(p).waitFor(); await pill(p).click(); await panel(p).locator('.fil-machine').first().waitFor(); await p.waitForTimeout(900)
+    await p.screenshot({ path: 'e2e/out-fil2-h4.png' })
+    same(await panel(p).locator('.fil-change').textContent(), '192.168.10.0/24 devient 192.168.10.0/25', '/24 vers /25')
+    const r1 = panel(p).locator('.fil-machine', { hasText: 'R1' })
+    same([await r1.locator('input').isDisabled(), /Ne tient pas dans 192\.168\.10\.0\/25/.test(await r1.textContent())], [true, true], 'celle qui n’y tient plus : dite, pas devinée')
+    const was = await ink(p, 'Plan'); await go(p).click(); await shut(p)
+    const masks = async () => { const s = (await ink(p, 'Plan')).src, e = JSON.parse(await p.evaluate((s) => new DOMParser().parseFromString(decodeURIComponent(s.slice(s.indexOf(',') + 1)), 'image/svg+xml').getElementById('inkdata').textContent, s)).els; return Object.fromEntries(e.filter((x) => x.t === 'stamp' && x.ifs?.[0]?.ip).map((x) => [x.p.name, x.ifs[0].ip + x.ifs[0].mask])) }
+    same(await masks(), { R1: '192.168.10.254/24', 'PC-10': '192.168.10.10/25', 'SRV-1': '192.168.10.20/25' }, 'schéma : les masques suivent, personne ne bouge')
+    same([await text(p, 'Notes'), (await text(p, 'Adresses')).includes('192.168.10.20/25')], ['ip address 192.168.10.20 255.255.255.128\nping 192.168.10.20|', true], 'commande et tableau aussi')
+    await p.locator('.toast-act').click(); await p.waitForTimeout(700); same((await ink(p, 'Plan')).src === was.src, true, 'Tout annuler')
+    // depuis la fiche d'une machine, et depuis une case
+    await p.mouse.click(...await machine(p, 'PC-10')); await form(p).locator('input').fill('192.168.10.10/25'); await p.keyboard.press('Enter'); await pill(p).waitFor(); await pill(p).click(); await panel(p).locator('.fil-machine').first().waitFor()
+    same(await panel(p).locator('.fil-change').textContent(), '192.168.10.0/24 devient 192.168.10.0/25', 'un masque changé dans une fiche le propose aussi')
+    await panel(p).locator('.btn', { hasText: 'Laisser' }).click(); await shut(p)
+    await open(p, 'Adresses'); await p.locator('.ProseMirror td').nth(1).click(); await p.keyboard.press('End'); await type(p, 1, '5'); await p.keyboard.press('Enter'); await panel(p).locator('.fil-machine').first().waitFor()
+    same(await panel(p).locator('.fil-change').textContent(), '192.168.10.0/24 devient 192.168.10.0/25', 'une case aussi')
+    await c.close()
+  })
+  await part('lier', async () => {
+    const { c, p } = await fresh()
+    await p.evaluate(async () => { const a = window.trame; for (const n of a.store.active) a.store.update(n.id, { folder: n.title === 'Notes' ? 'Lyon' : 'Nantes' }); for (const f of ['Lyon', 'Nantes']) await a.makeProject(f); const n = a.store.active.find((n) => n.title === 'Notes'); a.open(n.id); a.editor.commands.setContent('<p>Le poste est en 192.168.10.10 ici</p>'); a.commitEditor() })
+    await caret(p, 'en 192.168.10.10'); await type(p, 2, '77'); await pill(p).waitFor()
+    same(await pill(p).textContent(), 'Vit aussi chez Nantes', 'rien dans son projet, mais ailleurs : c’est dit')
+    await pill(p).click(); await panel(p).waitFor(); await p.waitForTimeout(600); await p.screenshot({ path: 'e2e/out-fil2-h5.png' })
+    await panel(p).getByRole('button', { name: 'Lier Nantes' }).click(); await panel(p).locator('h3', { hasText: 'Sauvegardes' }).waitFor()
+    ok(!(await go(p).isDisabled()), 'une fois liés : les endroits à cocher')
     await c.close()
   })
   await part('projets', async () => {
@@ -232,18 +334,6 @@ try {
     console.log('écrit en', Date.now() - t, 'ms, plus long blocage', await p.evaluate(() => window.__long), 'ms,', await p.locator('#toast').textContent())
     await c.close()
   })
-  /** au milieu de cette machine, sur l'image du schéma */
-  const machine = async (p, name) => {
-    await p.waitForFunction(() => document.querySelector('.tr-drawing img')?.naturalWidth > 0)
-    await p.locator('.tr-drawing img').first().scrollIntoViewIfNeeded()
-    return p.evaluate(async (name) => {
-      const i = document.querySelector('.tr-drawing img'), r = i.getBoundingClientRect(), d = new DOMParser().parseFromString(await (await fetch(i.src)).text(), 'image/svg+xml'), t = [...d.querySelectorAll('text')].find((x) => x.textContent === name), g = document.importNode(d.documentElement, true)
-      g.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;visibility:hidden`; document.body.append(g)
-      const q = [...g.querySelectorAll('text')].find((x) => x.textContent === t.textContent).getBoundingClientRect(); g.remove()
-      return [q.left + q.width / 2, q.top + q.height / 2]
-    }, name)
-  }
-  const form = (p) => p.locator('.netedit')
   await part('fiche', async () => {
     const { c, p } = await fresh()
     await open(p, 'Plan'); let at = await machine(p, 'PC-10')
@@ -253,11 +343,17 @@ try {
     await p.mouse.click(...at); await form(p).waitFor()
     same([await form(p).locator('input').inputValue(), await p.locator('.netcard:not(.netedit):not([hidden])').count()], ['192.168.10.10/24', 0], 'au clic : son adresse se change dans la fiche, une seule fiche à l’écran')
     ok(/^PC-10/.test(await form(p).textContent()), 'le nom de la machine en tête')
-    await p.waitForTimeout(450); await p.screenshot({ path: 'e2e/out-fil2-f1.png' })
+    await p.screenshot({ path: 'e2e/out-fil2-f1.png' })
+    const field = form(p).locator('input'), kept = () => p.evaluate(() => [document.activeElement?.className.includes('ProseMirror'), window.trame.editor.state.selection.node?.type.name])
+    same(await kept(), [true, 'drawing'], 'le clavier reste au schéma')
+    await p.keyboard.press('Delete'); await p.waitForTimeout(200)
+    same([await p.locator('.tr-drawing').count(), await form(p).count()], [0, 0], 'Suppr retire le schéma, comme avant')
+    await p.keyboard.press('Control+z'); await p.waitForTimeout(400); at = await machine(p, 'PC-10'); await p.mouse.click(...at); await form(p).waitFor()
+    await field.click()
     await p.keyboard.type('192.168.10'); await p.keyboard.press('Enter')
     ok(/Écris une adresse/.test(await form(p).textContent()), 'pas une adresse : dit, rien d’enregistré')
     await p.keyboard.press('Escape'); same([await form(p).count(), (await ink(p, 'Plan')).eq['PC-10'][0]], [0, '192.168.10.10'], 'Échap referme sans rien changer')
-    await p.mouse.click(...at); await p.waitForTimeout(450); await p.keyboard.type('192.168.20.10'); await p.keyboard.press('Enter'); await pill(p).waitFor()
+    await p.mouse.click(...at); await form(p).locator('input').click(); await p.keyboard.type('192.168.20.10'); await p.keyboard.press('Enter'); await pill(p).waitFor()
     const i = await ink(p, 'Plan'); ok(i.eq['PC-10'][0] === '192.168.20.10' && i.seen.includes('192.168.20.10'), 'le schéma a changé, données et image')
     await p.screenshot({ path: 'e2e/out-fil2-f2.png' })
     await pill(p).click(); await panel(p).waitFor(); await panel(p).getByRole('radio', { name: 'Tout le réseau' }).click(); await panel(p).locator('.fil-machine').first().waitFor(); await go(p).click(); await shut(p)
@@ -277,7 +373,7 @@ try {
     await done(p, f); await p.waitForTimeout(500)
     await p.mouse.click(...await machine(p, 'SRV-1')); await p.waitForTimeout(700)
     same(await form(p).count(), 0, 'une adresse floutée ne s’ouvre pas dans la fiche')
-    await p.mouse.click(...await machine(p, 'PC-10')); await form(p).waitFor(); await p.waitForTimeout(400); await p.keyboard.type('192.168.10.12'); await p.keyboard.press('Enter'); await p.waitForTimeout(900)
+    await p.mouse.click(...await machine(p, 'PC-10')); await form(p).locator('input').click(); await p.keyboard.type('192.168.10.12'); await p.keyboard.press('Enter'); await p.waitForTimeout(900)
     const z = await ink(p, 'Plan'); same([z.eq['PC-10'][0], z.eq['SRV-1'][0], /192\.168\.10\.20/.test(z.seen)], ['192.168.10.12', '192.168.10.20', false], 'sa voisine change, le flou reste un flou')
     await c.close()
   })

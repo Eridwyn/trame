@@ -12,7 +12,6 @@ import { slotsOf, type InkEdit } from '../drawing/net/rewrite'
 import { isStamp } from '../drawing/net/types'
 import { drawnText } from '../thread/find'
 import { h } from '../ui/dom'
-import { isPhone } from '../ui/phone'
 import { ctx } from './context'
 
 interface Field { /** nom de la carte réseau, s'il y en a plusieurs */ name: string; key: string; ip: string; mask: string }
@@ -53,15 +52,15 @@ export function openEdit(editor: Editor, src: string, at: () => number | undefin
   const [name, type, ...others] = rest.children
   form.append(name, type, ...F.map((x, i) => h('label', {}, x.name ? `Adresse de ${x.name}` : 'Adresse', inputs[i])), hint, ok, ...others)
   form.setAttribute('role', 'dialog'); form.setAttribute('aria-label', `Adresse de ${f.name}`)
-  let gone = false, busy = false, timer: ReturnType<typeof setTimeout> | undefined
+  let gone = false, busy = false
   const view = window.visualViewport
   // au téléphone, le clavier prend le bas de l'écran : la fiche reste au-dessus
   const place = () => placeCard(form, box(), innerWidth, view ? view.offsetTop + view.height : innerHeight)
   const outside = (e: PointerEvent) => { if (!form.contains(e.target as Node)) close() }
   const close = () => {
     if (gone) return
-    gone = true; shut = null; clearTimeout(timer); form.remove()
-    document.removeEventListener('pointerdown', outside, true); removeEventListener('scroll', place, true); removeEventListener('resize', place); view?.removeEventListener('resize', place)
+    gone = true; shut = null; form.remove()
+    document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', key, true); removeEventListener('scroll', place, true); removeEventListener('resize', place); view?.removeEventListener('resize', place)
   }
   const save = async () => {
     if (busy) return
@@ -80,12 +79,12 @@ export function openEdit(editor: Editor, src: string, at: () => number | undefin
     } catch (e) { ctx.toast('Adresse pas modifiée : ' + (e instanceof Error ? e.message : String(e))); close() }
   }
   form.onsubmit = (e) => { e.preventDefault(); void save() }
-  form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); ctx.focusEditor() } })
+  const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); ctx.focusEditor() } }
   document.body.append(form)
   place()
-  document.addEventListener('pointerdown', outside, true); addEventListener('scroll', place, true); addEventListener('resize', place); view?.addEventListener('resize', place)
+  document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', key, true); addEventListener('scroll', place, true); addEventListener('resize', place); view?.addEventListener('resize', place)
   shut = close
-  // un double-clic ouvre l'outil : le champ n'attrape le curseur qu'après
-  if (!isPhone()) timer = setTimeout(() => { inputs[0].focus(); inputs[0].select() }, 320)
+  // le clavier reste au schéma (Suppr, Ctrl+C) tant qu'on n'a pas choisi le champ ; y entrer prend toute l'adresse
+  for (const i of inputs) i.addEventListener('focus', () => i.select())
   return true
 }

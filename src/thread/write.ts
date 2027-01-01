@@ -46,7 +46,7 @@ export async function writeAll(app: App, edits: Edit[]): Promise<boolean> {
     await dialog({ title: 'Rien n’a été changé', body: 'Trame n’a pas pu garder une copie des notes avant : ' + (e instanceof Error ? e.message : String(e)), ok: 'D’accord', cancel: false })
     return false
   }
-  const { undo, missed, away } = await write(app, edits), k = undo.length, others = notesOf(undo, app)
+  const { undo, missed, away } = await write(app, edits), k = undo.filter((e) => !e.side).length, others = notesOf(undo, app)
   const left = away.length ? ` « ${away[0]} » est ouverte dans une autre fenêtre : rien n’y a changé.` : missed ? ` ${plural(missed, 'endroit avait', 'endroits avaient')} changé entre-temps : laissé${missed > 1 ? 's' : ''} tel${missed > 1 ? 's' : ''} quel${missed > 1 ? 's' : ''}.` : ''
   if (!k) { toast('Rien n’a été changé.' + left, 8000); return false }
   const back = async () => {
@@ -54,7 +54,7 @@ export async function writeAll(app: App, edits: Edit[]): Promise<boolean> {
     lastUndo = null
     if (!app.roomToWrite()) return
     const r = await write(app, undo)
-    toast(r.missed ? `${plural(r.undo.length, 'endroit remis', 'endroits remis')} comme avant. ${plural(r.missed, 'autre a', 'autres ont')} changé depuis : regarde les versions de la note.` : 'Tout est revenu comme avant.', r.missed ? 9000 : 4000)
+    toast(r.missed ? `${plural(r.undo.filter((e) => !e.side).length, 'endroit remis', 'endroits remis')} comme avant. ${plural(r.missed, 'autre a', 'autres ont')} changé depuis : regarde les versions de la note.` : 'Tout est revenu comme avant.', r.missed ? 9000 : 4000)
   }
   lastUndo = back
   toast(`${plural(k, 'endroit mis à jour', 'endroits mis à jour')}${others ? `, dans ${plural(others, 'autre note', 'autres notes')}` : ''}.${left}`, 12000, { label: 'Tout annuler', run: () => void back(), anywhere: true })

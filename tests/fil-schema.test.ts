@@ -50,6 +50,9 @@ describe('le fil dans les schémas', () => {
     node(d, 'PC-02').p!.note = 'copie de 192.168.10.11'
     blurEl(pc)
     expect(JSON.stringify(slotsOf(d))).not.toMatch(/192\.168\.10\.11(?!\d)/)
+    const all = slotsOf(d, '', true), hid = all.filter((x) => x.hid)
+    expect(hid.find((x) => x.value === '192.168.10.11')).toMatchObject({ who: 'PC-01', tail: '' })
+    expect(JSON.stringify(all.map(({ lead, tail, who }) => [lead, tail, who]))).not.toContain('192.168.10.11"')
     const m = make(); m.els.push({ t: 'rect', fl: 2, x1: -9999, y1: -9999, x2: 9999, y2: 9999 })
     expect(slotsOf(m)).toEqual([])
     const h = make(); h.lh = ['5']; node(h, 'PC-01').ly = 5
@@ -61,6 +64,9 @@ describe('le fil dans les schémas', () => {
     expect(renumbered(a, b)).toEqual([{ old: '192.168.10.11', now: '192.168.20.11', who: 'PC-01', name: false, mask: '/24' }, { old: 'PC-02', now: 'PC-03', who: 'PC-03', name: true }])
     blurEl(node(b, 'PC-01'))
     expect(renumbered(a, b).length).toBe(1)
+    expect(renumbered(a, b, '', '', true).filter((x) => x.hid).map((x) => x.now)).toEqual(['192.168.20.11'])
+    const c = structuredClone(a); node(c, 'PC-02').ifs![0].mask = '/25'
+    expect(renumbered(a, c)).toEqual([{ old: '192.168.10.112', now: '192.168.10.112', who: 'PC-02', name: false, mask: '/24', to: '/25' }])
   })
   it('la fiche : une adresse, avec ou sans son masque', () => {
     const f = { name: '', key: '3.ifs.0', ip: '10.0.0.9', mask: '/24' }, out = (t: string, x = f) => editsFor(x, t)?.map((e) => [e.keys[0], e.text])

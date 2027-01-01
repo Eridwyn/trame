@@ -15,6 +15,7 @@ import { noteBody } from '../src/share/render'
 import { HIDDEN_IMAGE } from '../src/secret/redact'
 import { applyHunks, diff, legend, parseAnswer, slimNodes, toHtml, type Objs } from '../src/ai/markers'
 import { placesIn, motifOf } from '../src/thread/find'
+import { changeDoc } from '../src/thread/change'
 import type { Note } from '../src/model'
 
 const schema = getSchema(schemaExtensions())
@@ -116,6 +117,20 @@ describe('retiré de tout ce qui sort', () => {
     expect(JSON.stringify(row)).not.toContain('Zx9')
     const two = placesIn(note(doc(p(t('abc', 'secret'), ' 10.0.0.5'))), m, o)
     expect(two[0].at).toBe(4)
+  })
+  it('le fil, à la demande : un endroit flouté est signalé sans être écrit dans ce qui se montre, et le reste flouté une fois changé', () => {
+    const m = motifOf('ip', '10.0.0.5', false)!, o = { note: 'X', path: [0], me: '', isKey: false, others: [] }
+    const seen = (L: ReturnType<typeof placesIn>) => JSON.stringify(L.map(({ line, who, why, title }) => ({ line, who, why, title })))
+    const d = doc(p('PC-10 voir ', t('10.0.0.5', 'secret'), ' ici'), table([['Nom', 'Mdp'], ['SRV-1', '10.0.0.5']]), p('à moitié 10.0', t('.0.5', 'secret'), '.'))
+    const L = placesIn(note(d), m, o, true)
+    expect(L.map((x) => x.secret)).toEqual([true, true, true])
+    expect(seen(L)).not.toMatch(/10\.0|0\.5/)
+    expect(L[1].line).toMatch(/^SRV-1 · /)
+    const r = changeDoc(d, L.map((x) => ({ note: 'N', path: x.path, at: x.at, size: x.size, block: x.block, text: '10.0.9.9' })))
+    expect(r.missed).toBe(0)
+    expect(placesIn(note(r.doc), motifOf('ip', '10.0.9.9', false)!, o)).toHaveLength(0)
+    expect(placesIn(note(r.doc), motifOf('ip', '10.0.9.9', false)!, o, true)).toHaveLength(3)
+    expect(r.doc.content![0].content).toEqual(p('PC-10 voir ', t('10.0.9.9', 'secret'), ' ici').content)
   })
 })
 

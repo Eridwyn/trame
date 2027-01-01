@@ -29,8 +29,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Dans la note, clique sur une machine d'un schéma : son adresse se change dans sa fiche, sans ouvrir l'outil.
 - Hors d'un tableau, le fil n'ouvre rien tout seul : une petite étiquette « Changer aussi ailleurs » apparaît sous la valeur, quand tu t'arrêtes d'écrire.
 - Si la nouvelle adresse est déjà celle d'une autre machine, le fil ne propose rien : ta phrase parle simplement d'elle.
-- Un schéma changé par le fil garde ses zones floutées, et une donnée floutée n'est jamais suivie.
-- Le fil reste dans le projet de ta note et dans ceux que tu lui lies. Ailleurs, il te dit ce qu'il a vu, sans y toucher.
+- Un réseau change de taille, comme /24 vers /25 ? Les masques suivent sans déplacer personne, et Trame signale les machines qui n'y tiennent plus.
+- Une donnée floutée qui porte l'ancienne valeur est signalée sans être montrée, et décochée. Coche-la : elle change et reste floutée. Avec « Redemander avant de montrer », Trame vérifie d'abord que c'est toi.
+- Le fil reste dans le projet de ta note et dans ceux que tu lui lies. Ailleurs, il te dit ce qu'il a vu, sans y toucher, et te propose de lier l'autre projet.
 - Une machine du même nom, avec une autre adresse, chez un projet lié : le fil la décoche.
 - Les projets suivent ton coffre sur tous tes appareils, même si un dossier est renommé depuis un appareil resté en 0.3.
 - Une note montrée par un lien « toujours à jour » garde son titre quand tu la ranges.
@@ -57,7 +58,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Dans un long tableau qui tient en largeur, les titres restent en haut de l'écran ; ils reviennent aussi en haut de chaque page du PDF. Dans un tableau plus large que l'écran, c'est la première colonne qui reste visible.
 - Les lignes cachées par un filtre ne partent ni au PDF ni dans une page partagée.
 - Une note faite avec ces tableaux s'ouvre et s'enregistre sur un appareil resté en 0.3.21 sans rien perdre.
-- Une donnée floutée n'apparaît ni dans la recherche, ni dans les extraits, ni dans le fil. Copiée ailleurs, elle est remplacée par une barre ; recollée dans Trame, elle revient.
+- Une donnée floutée n'apparaît ni dans la recherche, ni dans les extraits, et le fil la cache. Copiée ailleurs, elle est remplacée par une barre ; recollée dans Trame, elle revient.
 - Un appareil resté en 0.3.21 montre les données floutées en clair, et garde la note en lecture seule : mets-le à jour.
 - Schéma : autour d'un switch très chargé, les câbles qui se recouvraient passent maintenant côte à côte.
 - Guides de l'aide : celui des modèles de notes ne revient plus parfois à la première étape au moment de choisir le modèle.

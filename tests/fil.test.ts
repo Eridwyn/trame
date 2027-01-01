@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { JSONContent } from '@tiptap/core'
 import { hits, motifOf, placesIn, replacement, type Origin } from '../src/thread/find'
+import { machines, movedIp, moveOf, netMotif, sized } from '../src/thread/net'
 import { changeDoc, type Edit } from '../src/thread/change'
 
 const p = (...t: (string | JSONContent)[]): JSONContent => ({ type: 'paragraph', content: t.map((x) => (typeof x === 'string' ? { type: 'text', text: x } : x)) })
@@ -67,5 +68,29 @@ describe('le fil : écrire et défaire', () => {
     const c = changeDoc(doc(p('x'), p('le 192.168.10.10')), E)
     expect(c.missed).toBe(1)
     expect(c.doc).toEqual(doc(p('x'), p('le 10.0.0.7')))
+  })
+})
+
+describe('le fil : un réseau change de taille', () => {
+  const go = (a: string, b: string, text: string) => {
+    const m = moveOf(a, b)!, o: Origin = { note: 'X', path: [0], at: -1, me: '', isKey: true, others: [] }
+    return machines(placesIn(note(doc(p(text))), netMotif(m.from, sized(m)), o), m, 'X', new Map()).map((x) => [x.ip, x.places[0].fixed ? null : x.places[0].to])
+  }
+  it('réduit sur place : personne ne bouge, les masques suivent, et qui n’y tient plus est signalé', () => {
+    expect(go('192.168.10.0/24', '192.168.10.0/25', '192.168.10.0/24 ; 192.168.10.10/24 ; 192.168.10.20 ; 192.168.10.200/24 ; 192.168.10.127 ; 192.168.10.64/26')).toEqual([
+      ['192.168.10.0', '192.168.10.0/25'], ['192.168.10.10', '192.168.10.10/25'], ['192.168.10.127', null], ['192.168.10.200', null]])
+  })
+  it('le masque écrit en entier dans une commande, et son inverse', () => {
+    expect(go('10.0.0.0/24', '10.0.0.0/25', 'ip address 10.0.0.1 255.255.255.0 puis network 10.0.0.0 0.0.0.255 et 10.0.0.9 255.255.255.192')).toEqual([['10.0.0.0', '10.0.0.0 0.0.0.127'], ['10.0.0.1', '10.0.0.1 255.255.255.128']])
+  })
+  it('agrandi : les adresses restent', () => {
+    expect(go('10.0.0.128/25', '10.0.0.0/24', '10.0.0.128/25, 10.0.0.130/25, 10.0.0.255')).toEqual([['10.0.0.128', '10.0.0.0/24'], ['10.0.0.130', '10.0.0.130/24']])
+  })
+  it('ailleurs et plus petit : la fin est gardée, si elle y tient', () => {
+    const m = moveOf('10.0.0.0/24', '10.0.5.128/25')!
+    expect([movedIp(m, '10.0.0.10'), movedIp(m, '10.0.0.200'), movedIp(m, '10.0.0.255')]).toEqual(['10.0.5.138', null, '10.0.5.255'])
+  })
+  it('une faute de frappe ne fait pas un réseau', () => {
+    for (const [a, b] of [['192.168.10.0/24', '192.168.10.0/2'], ['192.168.10.128/25', '192.168.10.128/24'], ['10.0.0.0/24', '10.0.1.5/25'], ['10.0.0.5/24', '10.0.0.6/24'], ['10.0.0.0/24', '10.0.0.0/24']]) expect(moveOf(a, b), `${a} ${b}`).toBeNull()
   })
 })

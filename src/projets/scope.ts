@@ -6,7 +6,7 @@ import { linesOf } from './clues'
 import { inSlices, nameOf, notesIn, projectOf } from './projets'
 
 /** les endroits trouvés, et ce qui vit hors de portée : `aside` projet → endroits, `other` projet → adresse de l'homonyme */
-export type Places = Place[] & { aside?: Map<string, number>; other?: Map<string, string> }
+export type Places = Place[] & { aside?: Map<string, number>; other?: Map<string, string>; /** des données floutées n'ont pas été regardées : il faut d'abord vérifier que c'est bien la personne */ veiled?: boolean }
 
 /** les adresses écrites juste après ce nom dans un projet */
 async function addressesOf(app: App, p: string, motif: Motif, alive: () => boolean): Promise<Set<string> | null> {
@@ -39,7 +39,7 @@ export function asideRows({ aside, other }: Places, value: string, tie: (p: stri
   return [...aside ?? []].map(([p, k]) => {
     if (!p) return h('div', { class: 'fil-aside' }, `Et ${spots(k)} dans des notes pas encore rangées dans un projet : le fil les laisse.`)
     const ip = other?.get(p)
-    return h('div', { class: 'fil-aside' }, `« ${value} » existe aussi chez ${nameOf(p)} (${spots(k)}${ip ? `, en ${ip}` : ''}). Ce projet n’est pas lié : le fil n’y touche pas.`,
+    return h('div', { class: 'fil-aside' }, `${value} existe aussi chez ${nameOf(p)} (${spots(k)}${ip ? `, en ${ip}` : ''}). Ce projet n’est pas lié : le fil n’y touche pas.`,
       ...(readOnly ? [] : [h('br'), h('button', { type: 'button', class: 'btn small', textContent: `Lier ${nameOf(p)}`, onclick: () => tie(p) })]))
   })
 }

@@ -1152,7 +1152,7 @@ export const TOPICS: Topic[] = [
     id: 'fil', theme: 'tableaux',
     title: 'Changer une valeur partout',
     summary: 'Une adresse change ? Trame te montre où elle vit dans tes autres notes.',
-    words: 'fil changer réseau vlan schéma phrase commande passerelle remplacer partout adresse ip nom prix autres notes commandes endroits mettre à jour propager',
+    words: 'fil flou floutée masque taille lier projet changer réseau vlan schéma phrase commande passerelle remplacer partout adresse ip nom prix autres notes commandes endroits mettre à jour propager',
     pc: {
       where: 'dans un tableau : change une valeur, puis {Entrée}',
       steps: [
@@ -1184,11 +1184,14 @@ export const TOPICS: Topic[] = [
         ['Dans un schéma', 'Touche une machine et change son adresse dans sa fiche, ou passe par l’outil puis {Terminer} : la même étiquette apparaît sur le schéma.'],
         ['Les schémas suivent', 'Ceux de tes autres notes changent aussi, passerelles comprises, sans les ouvrir.'],
         ['Tout un réseau', 'L’adresse change de réseau ? Choisis {Tout le réseau} : chaque machine garde la fin de son adresse, et tu coches machine par machine.'],
+        ['Un réseau change de taille', '/24 devient /25 ? Les masques suivent, sans déplacer personne. Une machine qui n’y tient plus est signalée : à toi de la placer.'],
+        ['Un autre projet', 'Si la valeur vit dans un projet pas encore lié, le fil te le dit. {Lier} l’ajoute, puis tu coches.'],
       ] },
     ],
     tips: [
       ['Ce qui est suivi', 'Les adresses, les noms de machines, les prix, les téléphones, les références. Pas un simple «10», ni une date.'],
       ['Décochés d’avance', 'Une ligne datée, ou qui parle d’une autre machine : Trame dit pourquoi, et te laisse choisir.'],
+      ['Une donnée floutée', 'Le fil dit où elle est, sans la montrer. Décochée d’avance ; si tu la coches, elle change et reste floutée.'],
       ['Revenir en arrière', '{Tout annuler} remet toutes les notes comme avant. Une version de chacune est aussi gardée.'],
     ],
     trouble: [

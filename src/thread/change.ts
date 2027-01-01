@@ -6,22 +6,25 @@ import type { JSONContent } from '@tiptap/core'
 import type { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { closeHistory } from '@tiptap/pm/history'
-import { blockText, isTextBlock } from './find'
+import { isSecret } from '../secret/mask'
+import { MARK } from '../secret/words'
+import { isTextBlock, rawText } from './find'
 import type { InkEdit, Rewritten } from '../drawing/net/rewrite'
 
-export interface Edit { note: string; path: number[]; at: number; size: number; /** texte du bloc avant */ block: string; text: string; /** dans un schéma : où la valeur est rangée dans ses données */ ink?: string[]; /** pour défaire : le schéma entier d'avant, tant qu'il est encore celui qu'on a écrit */ back?: { now: string; src: string } }
+export interface Edit { note: string; path: number[]; at: number; size: number; /** texte du bloc avant */ block: string; text: string; /** dans un schéma : où la valeur est rangée dans ses données */ ink?: string[]; /** écrit avec un autre, compté avec lui (le masque d'une adresse) */ side?: true; /** pour défaire : le schéma entier d'avant, tant qu'il est encore celui qu'on a écrit */ back?: { now: string; src: string } }
 
-/** remplace un bout du texte d'un bloc ; la nouvelle valeur prend la mise en forme du début de l'ancienne */
+/** remplace un bout du texte d'un bloc ; la nouvelle valeur prend la mise en forme du début de l'ancienne, et reste floutée si l'ancienne l'était, même à moitié */
 export function splice(content: JSONContent[], at: number, size: number, text: string): JSONContent[] {
   const out: JSONContent[] = []
-  let p = 0, put = false
+  let p = 0, put = false, q = 0
+  const under = content.filter((n) => { const a = q; q += n.type === 'text' ? n.text?.length ?? 0 : 1; return n.type === 'text' && a < at + size && q > at }), like = under.find(isSecret) ?? under[0]
   for (const n of content) {
     const s = n.type === 'text' ? n.text ?? '' : null, len = s === null ? 1 : s.length, a = Math.max(0, at - p), b = Math.min(len, at + size - p)
     if (s === null || b <= 0 || a >= len) out.push(n)
     else {
-      const next = s.slice(0, a) + (put ? '' : text) + s.slice(b)
+      const own = n === like || put, parts = own ? [{ ...n, text: s.slice(0, a) + (put ? '' : text) + s.slice(b) }] : [{ ...n, text: s.slice(0, a) }, { ...like, text }, { ...n, text: s.slice(b) }]
       put = true
-      if (next) out.push({ ...n, text: next })
+      out.push(...parts.filter((x) => x.text))
     }
     p += len
   }
@@ -42,7 +45,7 @@ const after = (L: Edit[]) => L.reduce((t, e) => t.slice(0, e.at) + e.text + t.sl
 function inverse(L: Edit[]): Edit[] {
   const block = after(L)
   let shift = 0
-  return [...L].reverse().map((e) => { const x: Edit = { note: e.note, path: e.path, at: e.at + shift, size: e.text.length, block, text: e.block.slice(e.at, e.at + e.size), ...(e.ink ? { ink: e.ink } : {}) }; shift += e.text.length - e.size; return x })
+  return [...L].reverse().map((e) => { const x: Edit = { note: e.note, path: e.path, at: e.at + shift, size: e.text.length, block, text: e.block.slice(e.at, e.at + e.size), ...(e.ink ? { ink: e.ink } : {}), ...(e.side ? { side: e.side } : {}) }; shift += e.text.length - e.size; return x })
 }
 export interface Changed<T> { doc: T; undo: Edit[]; missed: number }
 
@@ -79,7 +82,7 @@ export function changeDoc(doc: JSONContent, edits: Edit[], drawn: Redrawn[] = []
   let missed = putInks(edits, drawn, srcIn(doc), (r) => { doc = edited(doc, r.path, 0, (n) => ({ ...n, attrs: { ...n.attrs, src: r.now } })) }, undo)
   for (const L of byBlock(edits.filter((e) => !e.ink))) {
     const n = nodeAt(doc, L[0].path)
-    if (!n || !isTextBlock(n) || blockText(n) !== L[0].block) { missed += L.length; continue }
+    if (!n || !isTextBlock(n) || rawText(n) !== L[0].block) { missed += L.length; continue }
     doc = edited(doc, L[0].path, 0, (b) => { let content = b.content ?? []; for (const e of L) content = splice(content, e.at, e.size, e.text); return { ...b, content } })
     undo.push(...inverse(L))
   }
@@ -112,8 +115,14 @@ export function changeOpen(editor: Editor, edits: Edit[], drawn: Redrawn[] = [])
   let missed = putInks(edits, drawn, srcOpen(editor), (r) => { tr.setNodeAttribute(nodePos(state.doc, r.path)!, 'src', r.now) }, undo)
   for (const L of byBlock(edits.filter((e) => !e.ink))) {
     const pos = posOf(state.doc, L[0].path), n = pos === null ? null : state.doc.resolve(pos).parent
-    if (pos === null || !n || blockText(n.toJSON() as JSONContent) !== L[0].block) { missed += L.length; continue }
-    for (const e of L) tr.insertText(e.text, tr.mapping.map(pos) + e.at, tr.mapping.map(pos) + e.at + e.size)
+    if (pos === null || !n || rawText(n.toJSON() as JSONContent) !== L[0].block) { missed += L.length; continue }
+    for (const e of L) {
+      // la mise en forme est reprise à la main : l'éditeur laisserait tomber le flou (et un lien) au bord de l'ancienne valeur
+      const at = tr.mapping.map(pos) + e.at, under: PMNode[] = []
+      n.nodesBetween(e.at, e.at + e.size, (x) => { if (x.isText) under.push(x) })
+      const like = under.find((x) => x.marks.some((m) => m.type.name === MARK)) ?? under[0]
+      if (e.text) tr.replaceWith(at, at + e.size, state.schema.text(e.text, like?.marks)); else tr.delete(at, at + e.size)
+    }
     undo.push(...inverse(L))
   }
   if (tr.docChanged) editor.view.dispatch(tr.setMeta('trame-fil', true))
