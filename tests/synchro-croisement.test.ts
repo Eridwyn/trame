@@ -88,6 +88,21 @@ describe('deux appareils envoient la même note en même temps', () => {
     for (const D of [A, B]) expect((await D.sync(st)).postponed).toBe(0)
   })
 
+  for (const [mine, theirs] of [['title', 'doc'], ['doc', 'title']] as const) it(`${mine} changé sur A et envoyé, ${theirs} changé sur B : les deux restent, aucune fausse alerte`, async () => {
+    const { st, A, B, id } = await shared()
+    const patch = (k: 'title' | 'doc', w: string) => (k === 'title' ? { title: 'titre de ' + w } : { doc: para('texte de ' + w) })
+    await A.use(); A.store.update(id, patch(mine, 'A')); await A.store.flush(); await tick()
+    await B.use(); B.store.update(id, patch(theirs, 'B')); await B.store.flush()
+    const told: string[] = []
+    for (const D of [A, B, A, B]) told.push(...(await D.sync(st)).conflicts)
+    for (const D of [A, B]) {
+      const n = JSON.stringify([D.store.get(id)!.title, D.store.get(id)!.doc])
+      expect(n).toContain('de A')
+      expect(n).toContain('de B')
+    }
+    expect(told).toEqual([])
+  })
+
   it('chacun son tour, sans se croiser : aucune alerte, aucune version en plus', async () => {
     const { st, A, B, id } = await shared()
     for (let i = 0; i < 3; i++) for (const [D, E] of [[A, B], [B, A]] as const) {

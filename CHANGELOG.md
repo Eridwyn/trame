@@ -6,12 +6,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### En bref
 
-- **Deux appareils qui envoient la même note au même moment ne perdent plus de texte.** Avant, le texte de l'un pouvait disparaître sans laisser de trace. Maintenant, le plus récent reste dans la note, l'autre est dans ses versions, et Trame te le dit.
+- **Tu modifies la même note sur deux appareils en même temps ? Trame garde les deux textes.** Le plus récent s'affiche, l'autre reste dans la note, sous 🕘 Versions, et un message te prévient. Avant, il arrivait que l'un des deux disparaisse quand les deux appareils l'envoyaient au même moment.
 
 ### Détails
 
-- Juste avant de remplacer ou de supprimer une note sur ton stockage, Trame vérifie qu'un autre appareil ne vient pas de la changer.
-- Mets à jour tous tes appareils : la protection est complète quand ils l'ont tous.
+- Mets Trame à jour sur tous tes appareils. Tant que l'un d'eux garde l'ancienne version, ce cas rare peut encore arriver.
+- Avant de remplacer ou de supprimer une note là où tes appareils se synchronisent (dossier, NAS ou Google Drive), Trame vérifie qu'un autre appareil ne vient pas de la modifier.
 - Mise à jour de sécurité d'un composant de Trame.
 
 ## 0.3.22

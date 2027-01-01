@@ -70,6 +70,8 @@ interface Base {
   m?: Print
   /** (notes) heure d'envoi, quand cette base vient d'un envoi d'ici : l'autre appareil ne l'a peut-être pas vu (keepUnseen) */
   o?: number
+  /** (notes) ce que nos envois ont changé depuis la dernière note reçue : t le titre, d le texte */
+  w?: string
   /** (en-tête du coffre) repère de la clé de secours et du mot de passe à cette synchro : `rec.pw` */
   k?: string
 }
@@ -440,7 +442,7 @@ interface Round {
   /** enregistrements illisibles ici que le stockage n'a pas pu remplacer : ni envoyés, ni effacés (voir healDamaged) */
   readonly damaged: Set<string>
   /** notes d'ici, déjà envoyées, remplacées dans ce passage par celle d'un autre appareil (voir keepUnseen) */
-  readonly replaced: { mine: Note; sent: number }[]
+  readonly replaced: { mine: Note; sent: number; title: boolean; doc: boolean }[]
   /** un tour de plus est nécessaire */
   again: boolean
 }
@@ -706,8 +708,9 @@ async function upload(run: Round, name: string, L: Local, note?: Note) {
   if (!got) return // effacé ici entre-temps : vu au prochain passage
   hooks.busy?.()
   const parts = note ?? (name.startsWith('n/') ? await partsOf(run, name, got.hash, got.env) : undefined)
-  setBase(run, name, got.hash, await st.write(name, got.env), parts)
-  if (name.startsWith('n/')) run.state.files[name].o = Date.now()
+  const r = await st.write(name, got.env), was = run.state.files[name]
+  setBase(run, name, got.hash, r, parts)
+  if (name.startsWith('n/')) markSent(run.state.files[name], was)
   rep.up++
 }
 
@@ -725,19 +728,28 @@ async function changedThere(run: Round, name: string): Promise<boolean> {
   return true
 }
 
+/** Retient l'heure d'un envoi, et si le titre ou le texte y a changé (sans empreinte d'avant : les deux, par prudence). */
+function markSent(b: Base, was: Base | undefined): void {
+  const now = b.c?.split('.'), old = isCurrentPrint(was?.c) ? was!.c!.split('.') : undefined
+  const changed = (i: number, k: string) => !now || !old || now[i] !== old[i] || !!was?.w?.includes(k)
+  b.o = Date.now()
+  b.w = (changed(0, 't') ? 't' : '') + (changed(1, 'd') ? 'd' : '')
+}
+
 const DAY = 864e5
 /**
  * Une note envoyée d'ici vient d'être remplacée par celle d'un autre appareil. Cet appareil avait-il vu la nôtre ?
  * Oui s'il en a gardé une photo (« Avant modification », ou un conflit réglé là-bas) : elle est dans les versions,
- * arrivées elles aussi. Sinon les deux envois se sont croisés, et notre texte n'est plus nulle part : il rejoint
+ * arrivées elles aussi. Titre et texte sont cherchés à part : il a pu garder l'un avec son propre changement de
+ * l'autre. Sinon les deux envois se sont croisés, et notre texte n'est plus nulle part : il rejoint
  * l'historique. Au-delà d'un jour, la photo a pu être éclaircie : le texte est gardé aussi, sans parler de conflit.
  */
 async function keepUnseen(run: Round): Promise<void> {
   const { rep } = run
-  for (const { mine, sent } of run.replaced) {
-    const was = stable([mine.title, mine.doc])
+  for (const { mine, sent, title, doc } of run.replaced) {
+    const was = stable(mine.doc)
     const all = await db.getAllByIndex<Version>('versions', 'byNote', mine.id)
-    if (all.some((v) => stable([v.title, v.doc]) === was)) continue
+    if ((!title || all.some((v) => v.title === mine.title)) && (!doc || all.some((v) => stable(v.doc) === was))) continue
     const sure = Date.now() - sent < DAY
     await db.put('versions', {
       noteId: mine.id, t: await freeVersionT(run, mine.id, mine.updated), saved: Date.now(), title: mine.title, doc: mine.doc,
@@ -1146,7 +1158,12 @@ async function resolveNote(run: Round, name: string, L: Local, { rec, data }: Re
     // note : NoteStore.update prend au moins l'heure précédente + 1, même si l'horloge de l'appareil retarde.)
     // Sinon (copie plus ancienne apparue là-bas) : traitée comme un conflit, la perdante va dans l'historique.
     if ((await stillHere(L)) !== true) { rep.postponed++; return false }
-    if (base.o !== undefined && stable([mine.title, mine.doc]) !== stable([theirs.title, theirs.doc])) run.replaced.push({ mine, sent: base.o })
+    if (base.o !== undefined) {
+      // seulement ce qui a été écrit ici et que cette note remplace vraiment
+      const title = !!base.w?.includes('t') && mine.title !== theirs.title
+      const doc = !!base.w?.includes('d') && stable(mine.doc) !== stable(theirs.doc)
+      if (title || doc) run.replaced.push({ mine, sent: base.o, title, doc })
+    }
     await storeRaw('notes', id, data, theirs)
     setBase(run, name, dh, remote.get(name)!, theirs)
     rep.changedNotes.push(id)
