@@ -668,13 +668,13 @@ export const TOPICS: Topic[] = [
   {
     id: 'flouter', theme: 'ecrire',
     title: 'Flouter un mot de passe',
-    summary: 'Cache une donnée confidentielle à l’écran, et ne la laisse jamais sortir.',
+    summary: 'Cache une donnée confidentielle à l’écran et dans ce que tu partages. Mets d’abord tous tes appareils à jour.',
     words: 'flou flouter masquer cacher secret confidentiel mot de passe code caviarder anonymiser donnée sensible capture image schéma dessin adresse ip',
     pc: {
       where: 'sélectionne la donnée : bouton œil barré, ou {Ctrl+Maj+X}',
       steps: [
         ['Sélectionne la donnée, puis clique sur l’œil barré.', 'La donnée sélectionnée et le bouton Flouter entouré'],
-        ['Elle est cachée, à l’écran comme dans tout ce qui sort de Trame.', 'La donnée floutée dans la note'],
+        ['Elle est cachée à l’écran, et retirée de ce que tu partages. Dans ta note, elle est toujours là.', 'La donnée floutée dans la note'],
         ['Passe dessus : {Voir} la montre quelques secondes, {Copier} la copie sans l’afficher, {Ne plus flouter} enlève le flou.', 'Le petit menu du flou, « Voir » entouré'],
       ],
     },
@@ -683,7 +683,7 @@ export const TOPICS: Topic[] = [
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
         ['Appuie longuement sur la donnée, puis touche l’œil barré, en bas.', 'La donnée sélectionnée et le bouton Flouter entouré'],
-        ['Elle est cachée, à l’écran comme dans tout ce qui sort de Trame.', 'La donnée floutée dans la note'],
+        ['Elle est cachée à l’écran, et retirée de ce que tu partages. Dans ta note, elle est toujours là.', 'La donnée floutée dans la note'],
         ['Touche le flou : {Voir} la montre quelques secondes, {Copier} la copie sans l’afficher.', 'Le petit menu du flou, « Voir » entouré'],
       ],
     },
@@ -697,9 +697,9 @@ export const TOPICS: Topic[] = [
       ] },
       { title: 'Ce qui sort de Trame', kind: 'list', rows: [
         ['Schéma et dessin', 'L’image, le SVG, le fichier draw.io et le dossier technique partent sans la donnée. Dans l’outil, {Voir} la montre, à toi seul.'],
-        ['PDF, lien, page web, paquet', 'La donnée est retirée, une barre pleine la remplace, ou du flou dans un dessin. Rien n’est récupérable dessous.'],
+        ['PDF, lien, page web, paquet', 'La donnée est retirée de la copie envoyée, une barre pleine la remplace, ou du flou dans un dessin. Rien n’est récupérable dessous.'],
         ['Assistant IA', 'Il ne la reçoit pas, et ta donnée reste à sa place dans la note.'],
-        ['Copier dans une autre appli', 'Une barre à la place. Recollé dans Trame, tout revient.'],
+        ['Copier dans une autre appli', 'Le bouton {Copier} du flou donne la vraie donnée. Un passage copié à la souris porte une barre à sa place ; recollé dans Trame, tout revient.'],
       ] },
     ],
     tips: [
@@ -1142,8 +1142,7 @@ export const TOPICS: Topic[] = [
       ['Pareil au PDF', 'Le PDF et la page partagée montrent la même chose que ta note.'],
     ],
     trouble: [
-      ['Trame a mal deviné ma colonne', 'Passe sur son titre, clique sur la petite flèche, puis {Laisser en texte}. Trame ne la devinera plus.'],
-      ['Ma colonne reste en texte', 'Trame attend que le contenu suive. Tu peux choisir toi-même : flèche du titre, puis {Type de la colonne…}.'],
+      ['Ma colonne reste en texte', 'Trame attend que les cases correspondent au titre, par exemple des nombres sous «Prix». Tu peux choisir toi-même : flèche du titre, puis {Type de la colonne…}.'],
       ['Rien ne se passe dans un ancien tableau', 'Clique dedans, {⋯}, puis {Passer au nouvel aspect}.'],
     ],
     see: ['fil', 'trier-tableau', 'lignes-colonnes', 'couleur-tableau'],
@@ -1157,10 +1156,10 @@ export const TOPICS: Topic[] = [
       where: 'dans un tableau : change une adresse, un nom ou un prix, puis {Entrée}',
       steps: [
         ['Change l’adresse dans son tableau, puis {Entrée}.', 'La nouvelle adresse dans la case'],
-        ['Si l’ancienne est écrite ailleurs, Trame ouvre le fil et montre chaque endroit, avant et après.', 'Le fil relie la case aux autres endroits'],
+        ['Si l’ancienne est écrite ailleurs, Trame ouvre le fil : la liste des endroits à corriger, avant et après.', 'Le fil relie la case aux autres endroits'],
         ['{Voir} ouvre la note sans fermer le fil. Décoche ce qui ne doit pas changer.', 'Une autre note ouverte, le fil toujours à côté'],
         ['Clique sur {Changer ces endroits}. Rien ne change avant ce bouton.', '« Changer ces 2 endroits » entouré'],
-        ['C’est à jour partout.', 'La note à jour'],
+        ['C’est à jour partout où tu as coché.', 'La note à jour'],
       ],
     },
     tel: {
@@ -1172,7 +1171,7 @@ export const TOPICS: Topic[] = [
         ['Le fil montre chaque endroit, avant et après.', 'Le fil relie la case aux autres endroits'],
         ['{Voir} ouvre la note sans fermer le fil. Décoche ce qui ne doit pas changer.', 'Une autre note ouverte au-dessus du fil'],
         ['Touche {Changer ces endroits}. Rien ne change avant ce bouton.', '« Changer ces 2 endroits » entouré'],
-        ['C’est à jour partout.', 'La note à jour, et « Tout annuler »'],
+        ['C’est à jour partout où tu as coché.', 'La note à jour, et « Tout annuler »'],
       ],
     },
     sections: [
@@ -1198,7 +1197,7 @@ export const TOPICS: Topic[] = [
     ],
     trouble: [
       ['Le fil ne s’ouvre pas', 'Il part d’un tableau au nouvel aspect. Pour un ancien : {⋯}, puis {Passer au nouvel aspect}.'],
-      ['Un schéma n’est pas cochable', 'Le fil te montre où il est. L’adresse se change dans le schéma lui-même.'],
+      ['Un dessin n’est pas cochable', 'Un texte écrit à la main sur un dessin, ou un très ancien schéma : le fil te montre où il est. Ouvre-le pour changer l’adresse.'],
     ],
     see: ['colonnes-tableau', 'ancienne-version'],
   },
@@ -1236,7 +1235,7 @@ export const TOPICS: Topic[] = [
       ] },
       { title: 'Croiser deux colonnes', kind: 'list', rows: [
         ['{Croisé}', 'Prix et luminosité, prix et note… Chaque ligne devient un point, et Trame dit où est le meilleur rapport.'],
-        ['Les points en creux', 'Un autre fait au moins aussi bien partout : ils sont dépassés.'],
+        ['Les points en creux', 'Un autre choix est aussi bon ou meilleur sur les deux colonnes.'],
         ['Choisir les colonnes', 'Dès trois colonnes de nombres, deux listes en haut du graphique.'],
       ] },
     ],
@@ -1302,7 +1301,7 @@ export const TOPICS: Topic[] = [
   {
     id: 'texte-en-tableau', theme: 'tableaux',
     title: 'Ranger des notes rapides en tableau',
-    summary: 'Une machine par ligne, dans le désordre : Trame en fait un tableau.',
+    summary: 'Une machine par ligne, nom, adresse et port dans l’ordre que tu veux : Trame en fait un tableau.',
     words: 'texte vrac ranger convertir transformer notes rapides tableau inventaire liste',
     pc: {
       where: '{Ctrl+P}, puis {/texte-en-tableau}',
@@ -1686,14 +1685,14 @@ export const TOPICS: Topic[] = [
     trouble: [
       ['Trame ne propose rien', 'Il lui faut un indice : une machine, une adresse ou le nom du projet, déjà présents dans ses notes. Plus un projet a de notes, mieux il est reconnu.'],
       ['«En faire un projet» n’est pas dans le menu', 'Ce dossier est déjà dans un projet, ou il en contient un. Un projet ne va pas dans un autre.'],
-      ['Une donnée floutée n’aide pas', 'C’est voulu : Trame ne la lit pas.'],
+      ['Une donnée floutée n’aide pas', 'C’est voulu : Trame ne s’en sert pas pour ranger.'],
     ],
     see: ['trier-projets', 'dossiers', 'fil'],
   },
   {
     id: 'trier-projets', theme: 'organiser',
     title: 'Trier ses anciennes notes par projet',
-    summary: 'Trame prépare les lots, tu coches, et chaque rangement s’annule pendant 7 jours.',
+    summary: 'Trame prépare les lots, tu coches, et tu as 7 jours pour annuler.',
     words: 'trier anciennes notes projet vrac desordre ranger lot annuler rangement dossiers truc sans titre',
     pc: {
       where: '{Ctrl+K}, puis {/trier}',
