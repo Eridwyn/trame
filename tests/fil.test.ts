@@ -46,6 +46,12 @@ describe('le fil : endroits', () => {
     expect(L[5].line).toBe('ssh 192.168.10.10')
     expect(found(doc(p('192.168.10.10')), ip, from, '2026-12-29 · mardi 29 décembre')[0].why).toMatch(/^Note datée/)
   })
+  it('un compte rendu qui commence par sa date ne se change pas à moitié', () => {
+    const L = found(doc(p(''), p('12/01 : 192.168.10.10 en panne'), p('PC-10 redémarré'), code('ping 192.168.10.10')))
+    expect(L.map((x) => x.why)).toEqual(['Ligne datée : peut-être à garder telle quelle.', 'Note datée : peut-être à garder telle quelle.'])
+    // une date plus bas ne date pas toute la note
+    expect(found(doc(p('PC-10 : 192.168.10.10'), p('12/01 : vu')))[0].why).toBe('')
+  })
   it('jamais la case de départ ; schéma montré mais pas modifiable', () => {
     const d = doc({ type: 'table', content: [row('Nom', 'IP'), row('PC-10', '192.168.10.10')] }, p('192.168.10.10'))
     expect(placesIn({ id: 'A', title: '', doc: d }, ip, from).map((x) => x.path)).toEqual([[1]])

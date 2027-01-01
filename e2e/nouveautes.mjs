@@ -2,7 +2,7 @@
 // badge « nouvelle version ». node e2e/nouveautes.mjs (après une fabrication e2e, voir e2e/run.mjs)
 import { preview } from 'vite'
 import { readFileSync } from 'node:fs'
-import { ouvrirCoffre } from './coffre-ui.mjs'
+import { ouvrirCoffre, MDP } from './coffre-ui.mjs'
 import { ROOT, PORT, launch } from './env.mjs'
 
 const version = JSON.parse(readFileSync(`${ROOT}/package.json`, 'utf8')).version
@@ -57,6 +57,14 @@ try {
   ok(badge && await badge.isHidden(), 'badge caché tant qu’il n’y a rien')
   await page.evaluate(() => { const b = document.getElementById('majBadge'); b.hidden = false; b.textContent = '⬆ Trame 0.3.9 disponible' })
   await page.screenshot({ path: 'e2e/out-nouveautes-2.png' })
+
+  // prête pendant que Trame est encore verrouillée : proposée dès l'ouverture, pas perdue
+  await page.reload()
+  await page.waitForSelector('#lockScreen input[type=password]')
+  await page.evaluate(() => { window.trame.banner('Une nouvelle version de Trame est prête. ', 'warn') })
+  await page.fill('#lockScreen input[type=password]', MDP)
+  await page.click('#lockScreen .btn.primary')
+  ok(await page.waitForSelector('#banners .banner:has-text("nouvelle version")', { timeout: 20000 }).then(() => true, () => false), 'mise à jour prête avant le mot de passe : proposée une fois Trame ouverte')
   ok(errors.length === 0, 'aucune erreur de page' + (errors.length ? ' : ' + errors.join(' | ') : ''))
   console.log('\nNOUVEAUTÉS OK')
 } catch (e) {

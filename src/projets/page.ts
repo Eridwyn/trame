@@ -4,8 +4,9 @@ import type { Note } from '../model'
 import type { JSONContent } from '@tiptap/core'
 import { dialog, fmtDate, fold, h, toast } from '../ui/dom'
 import { openTasks } from '../ui/dashboard'
-import { inFolder, leafName, SEP } from '../clip/folder'
+import { leafName, SEP } from '../clip/folder'
 import { ctx } from '../editor/context'
+import { climb, ownMarks, type Likely } from './likely'
 import { betterTitle, chips, file, FOLDER, pickPlace, undoFiling } from './offer'
 import { readShared } from './shared'
 import { lastFiling } from './undo'
@@ -142,20 +143,10 @@ function draw(app: App, tab: SortTab, el: HTMLElement, k: { box: number; old: nu
   })))
   el.replaceChildren(h('div', { class: 'pj-page pj-sort' }, ...out))
 }
-interface Likely { f: string; n: number; s: string }
-/** les dossiers hors projet qui ont leurs propres machines : le plus bas de chaque branche où au moins 3 notes les partagent */
+/** les dossiers hors projet qui ont leurs propres machines */
 async function likely(app: App, alive: () => boolean): Promise<Likely[]> {
   const by = new Map<string, Item[]>(), all = app.allFolders(), out: Likely[] = []
   for (const i of itemsOf(app)) if (!i.p) { const f = app.store.get(i.id)!.folder, L = by.get(f); if (L) L.push(i); else by.set(f, [i]) }
-  await inSlices(all, (f) => {
-    if (!canBeProject(f)) return
-    const L = [...by].flatMap(([x, l]) => (inFolder(x, f) ? l : []))
-    if (L.length < 3 || L.length > 60) return
-    if (!by.has(f) && all.filter((x) => x.startsWith(f + SEP) && !x.slice(f.length + SEP.length).includes(SEP)).length < 2) return
-    const seen = new Map<string, { s: string; n: number }>()
-    for (const i of L) for (const c of i.clues) if (c.kind === 'nom' || c.kind === 'dom') { const k = seen.get(c.k); if (k) k.n++; else seen.set(c.k, { s: c.s, n: 1 }) }
-    const S = [...seen.values()].filter((x) => x.n > 1).sort((a, b) => b.n - a.n)
-    if (S.length >= 2) out.push({ f, n: L.length, s: S.slice(0, 3).map((x) => x.s).join(', ') })
-  }, alive)
-  return out.filter((o) => !out.some((x) => x !== o && inFolder(x.f, o.f)))
+  await inSlices(all, (f) => { const x = canBeProject(f) ? ownMarks(f, by, all) : null; if (x) out.push(x) }, alive)
+  return alive() ? climb(out, by, all, canBeProject) : []
 }

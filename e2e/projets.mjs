@@ -141,6 +141,27 @@ try {
   await tel.tap('.pj-offer .btn.primary')
   await tel.waitForFunction(() => window.trame.current.folder === 'Boulot / Brest')
   ok(true, 'téléphone : rangée d’un toucher')
+
+  // ---- douze clients : la liste des notes garde sa place, sur ordinateur comme au téléphone
+  for (const [q, name] of [[page, 'ordinateur'], [tel, 'téléphone']]) {
+    await q.evaluate(async () => {
+      const a = window.trame, L = Array.from({ length: 12 }, (_, i) => `Clients / Client ${i + 1}`)
+      await a.store.setFolders([...a.store.folders, ...L, ...L.map((f) => f + ' / Interventions')])
+      for (const f of L) { a.store.create(f + ' / Interventions', 'Visite chez ' + f, { type: 'doc', content: [{ type: 'paragraph' }] }); await a.makeProject(f) }
+      a.enter(null)
+    })
+    if (name === 'téléphone') { await q.evaluate(() => { document.body.dataset.view = 'list' }); await q.waitForSelector('#notes .note-item') }
+    for (const height of name === 'ordinateur' ? [860, 812, 600] : [760, 780, 560]) {
+      await q.setViewportSize({ width: q.viewportSize().width, height })
+      const m = await q.evaluate(() => { const H = (s) => Math.round(document.querySelector(s).clientHeight); return { projets: H('#projets'), dossiers: H('#folders'), notes: H('#notes') } })
+      ok(m.notes >= height * 0.2 && m.projets > 100 && m.dossiers > 60, `${name}, ${height} px de haut, 12 projets : chaque liste reste lisible ${JSON.stringify(m)}`)
+    }
+    await q.locator('#notes .note-item').first().click()
+    ok(await q.evaluate(() => !!window.trame.current && !window.trame.atHome), name + ' : une note s’ouvre depuis la liste')
+  }
+  await page.setViewportSize({ width: 1400, height: 860 })
+  await page.evaluate(() => window.trame.enter('Clients / Client 1'))
+  ok((await page.locator('#folders .fname').allTextContents()).includes('📁 Interventions'), 'dans un projet, un sous-dossier est montré par son nom, pas par tout son chemin')
   ok(!errors.length, 'aucune erreur de page ' + errors.join(' | '))
   console.log('\nPROJETS OK')
 } catch (e) { console.error(e); process.exitCode = 1; if (SHOT) for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: SHOT + '/echec.png' }).catch(() => {}) } finally { await browser.close(); await srv.close() }

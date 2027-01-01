@@ -12,6 +12,7 @@ import { record, LOG_KEY, type FolderLog } from '../src/store/folder-log'
 import { candidates, parsePlan } from '../src/ai/organize'
 import { clues, decide, indexOf, itemOf, titleFrom, vague } from '../src/projets/clues'
 import * as S from '../src/projets/store'
+import { climb, ownMarks, type Likely } from '../src/projets/likely'
 import { canBeProject, INBOX, placeForNew, projectOf, sameScope } from '../src/projets/projets'
 import { file, undoFiling } from '../src/projets/offer'
 import { keepUndo, lastFiling, loadUndo, UNDO_KEY } from '../src/projets/undo'
@@ -121,6 +122,15 @@ class Device {
   }
 }
 describe('synchro', () => {
+  it('une note rangée dans un projet pendant que l’autre appareil le renomme : elle le rejoint', () => {
+    const log: FolderLog = record(record({}, [], ['Clients / Malo', 'Clients / Malo / Visites', 'Cours'], 1), ['Clients / Malo', 'Clients / Malo / Visites', 'Cours'], ['Clients / Saint-Malo', 'Clients / Saint-Malo / Visites', 'Cours'], 5)
+    const inP = (f: string) => f.startsWith('Clients / Saint-Malo')
+    const notes = [{ id: 'a', folder: 'Clients / Malo' }, { id: 'b', folder: 'Clients / Malo / Visites' }, { id: 'c', folder: 'Clients / Malo / Neuf' }, { id: 'd', folder: 'Cours' }, { id: 'e', folder: 'Clients / Saint-Malo' }]
+    expect(S.strays(log, notes, inP)).toEqual([{ id: 'a', folder: 'Clients / Saint-Malo' }, { id: 'b', folder: 'Clients / Saint-Malo / Visites' }, { id: 'c', folder: 'Clients / Saint-Malo / Neuf' }])
+    // refait depuis, ou simplement supprimé : on n’y touche pas
+    expect(S.strays({ ...log, 'Clients / Malo': { t: 9 }, 'Clients / Malo / Visites': { t: 9 } }, notes, inP)).toEqual([])
+    expect(S.strays({ Cours: { t: 9, del: true } }, notes, () => true)).toEqual([])
+  })
   it('projets et liens faits de chaque côté : réunis, et chiffrés là-bas ; dossier renommé sur l’autre : suivi', async () => {
     const st = new MemoryStorage()
     const A = await new Device().use(); await A.vault.init(); await A.vault.create('pw'); await A.store.load()
@@ -176,10 +186,46 @@ describe('reconnaître', () => {
     const it = itemOf({ id: 'x', title: '', doc }, null)
     expect(it.clues).toEqual([]); expect(titleFrom(it.lines.map((l) => l.s).join('\n'))).toBe('code'); expect(titleFrom(BAR)).toBe('')
   })
+  it('un projet au nom composé est reconnu en entier, et « Saint » tout seul ne prouve rien', () => {
+    const K = [{ f: 'Saint-Malo', name: 'Saint-Malo', links: [] }, { f: 'Brest', name: 'Brest', links: [] }]
+    expect(decide(N('x', null, '', 'Passage à Saint-Malo ce matin'), K, indexOf([])).list[0]?.p).toBe('Saint-Malo')
+    for (const t of ['Passage à Saint-Malo-Sud', 'Passage à Saint Nazaire', 'PC-SAINT-MALO2']) expect(decide(N('x', null, '', t), K, indexOf([])).state, t).toBe('rien')
+  })
+  it('le titre proposé ne répète jamais un mot de passe', () => {
+    for (const [t, want] of [['mdp wifi Auray : Bonjour2026', 'mdp wifi Auray'], ['mot de passe box = Azerty!12', 'mot de passe box'], ['mdp Bonjour2026 chez Auray', 'mdp chez Auray'], ['code portail : 4512B', 'code portail'], ['Réunion : 14 h', 'Réunion : 14 h']]) expect(titleFrom(t)).toBe(want)
+  })
   it('titres et mots banals', () => {
     expect(titleFrom('SRV1 redémarre tout seul depuis hier')).toBe('Redémarrages sur SRV1')
     expect(vague('test 2')).toBe(true); expect(vague('Baie de brassage')).toBe(false)
     expect(clues('VLAN10 et 8.8.8.8, SHA-256, IPV6')).toEqual([])
+  })
+})
+
+describe('« Ça ressemble à un projet »', () => {
+  const look = (notes: [string, string][]) => {
+    const by = new Map<string, ReturnType<typeof itemOf>[]>(), all = new Set<string>()
+    notes.forEach(([f, t], i) => { by.set(f, [...(by.get(f) ?? []), itemOf({ id: String(i), title: '', doc: para(t) }, null)]); const p = f.split(' / '); p.forEach((_, k) => all.add(p.slice(0, k + 1).join(' / '))) })
+    const L = [...all]
+    return climb(L.map((f) => ownMarks(f, by, L)).filter((x): x is Likely => !!x), by, L, () => true).map((x) => x.f).sort()
+  }
+  const client = (f: string, x: string, n: number): [string, string][] => [
+    [f, `SRV-${x} 10.${n}.0.5`], [f, `SW-${x} 10.${n}.0.2 et SRV-${x}`],
+    ...[1, 2, 3, 4].map((i): [string, string] => [f + ' / Interventions', `visite ${i} : SRV-${x} 10.${n}.0.5, SW-${x}`]),
+  ]
+  it('le dossier du client, pas son sous-dossier « Interventions » ; ni le dossier de tous les clients', () => {
+    expect(look([...client('Boulot / Clients / Nantes', 'NANTES', 1), ...client('Boulot / Clients / Brest', 'BREST', 2), ['Boulot', 'congés']])).toEqual(['Boulot / Clients / Brest', 'Boulot / Clients / Nantes'])
+  })
+  it('les mêmes noms chez tout le monde (SRV1, SW1) ne réunissent pas deux clients', () => {
+    const c = (f: string, n: number): [string, string][] => [[f, `SRV1 10.${n}.0.5`], ...[1, 2, 3].map((i): [string, string] => [f + ' / Interventions', `visite ${i} : SRV1 10.${n}.0.5 et SW1 10.${n}.0.2`])]
+    expect(look([...c('Clients / Nantes', 1), ...c('Clients / Brest', 2)])).toEqual(['Clients / Brest', 'Clients / Nantes'])
+  })
+  it('peu de notes, un seul nom en commun : deux clients', () => {
+    expect(look([['B / Nantes', 'SRV1 192.168.10.5, NAS-NANTES'], ['B / Nantes', 'NAS-NANTES et SRV1'], ['B / Nantes', 'SRV1, NAS-NANTES'], ['B / Brest', 'SRV1 192.168.20.5, SW-BREST'], ['B / Brest', 'SW-BREST, SRV1'], ['B / Brest', 'SW-BREST 192.168.20.2']])).toEqual(['B / Brest', 'B / Nantes'])
+  })
+  it('un gros client reste un projet, et un sous-dossier qui n’a rien à voir reste seul', () => {
+    const big = Array.from({ length: 70 }, (_, i): [string, string] => ['Nantes / Notes', `SRV-NANTES 10.1.0.5 jour ${i}`])
+    expect(look([...big, ...client('Nantes', 'NANTES', 1)])).toEqual(['Nantes'])
+    expect(look([['Pro', 'congés'], ['Pro', 'paie'], ...client('Pro / Brest', 'BREST', 2)])).toEqual(['Pro / Brest'])
   })
 })
 

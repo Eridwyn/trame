@@ -7,7 +7,7 @@ vi.mock('../src/ui/dom', async (orig) => ({
   dialog: vi.fn(async (o: { title: string }) => { shown.push(o.title); return 'ok' }),
 }))
 
-const { cmpVersion, newsSince, whatsNewOnStart, whatsNewLater, updateBadge, SEEN, appVersion } = await import('../src/ui/whatsnew')
+const { cmpVersion, newsSince, whatsNewOnStart, whatsNewLater, updateBadge, lateBadge, SEEN, appVersion } = await import('../src/ui/whatsnew')
 const list = (await import('virtual:nouveautes')).default
 
 beforeEach(() => { shown.length = 0; localStorage.clear() })
@@ -74,6 +74,18 @@ describe('quoi de neuf', () => {
     expect(b.textContent).toContain('Nouvelle version')
     updateBadge(null)
     expect(b.hidden).toBe(true)
+  })
+})
+
+describe('mise à jour prête pendant que Trame est verrouillée', () => {
+  it('le badge attend que la barre latérale existe', () => {
+    document.body.innerHTML = '<div id="lockScreen"></div>'
+    const run = vi.fn()
+    updateBadge('', run)
+    document.body.innerHTML = '<button id="majBadge" hidden></button>'
+    lateBadge()
+    const b = document.getElementById('majBadge') as HTMLButtonElement
+    expect(b.hidden).toBe(false); b.click(); expect(run).toHaveBeenCalledOnce()
   })
 })
 

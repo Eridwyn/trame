@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import { showWhatsNew, whatsNewLater, appVersion } from './whatsnew'
+import { showWhatsNew, whatsNewLater, appVersion, lateBadge } from './whatsnew'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { isPhone, phoneQuery, setView, view } from './phone'
 import { NoteStore, sameJSON } from '../store/notes'
@@ -68,7 +68,7 @@ import { sideProjects } from '../projets/side'
 import { file, FOLDER, pickPlace, wireOffer } from '../projets/offer'
 import { projectPage, sortPage, type SortTab } from '../projets/page'
 import { active, addProject, canBeProject, dropProject, isInbox, nameOf, placeForNew, project, projectOf, renameProjects, sameScope } from '../projets/projets'
-import { loadProjects } from '../projets/store'
+import { loadProjects, strays } from '../projets/store'
 import { loadUndo } from '../projets/undo'
 import { LOG_KEY, type FolderLog } from '../store/folder-log'
 
@@ -155,6 +155,7 @@ export class App {
       this.store.crypt = this.vault
     }
     this.layout()
+    $('#banners').append(...this.waiting.splice(0)); lateBadge()
     this.wireSpace()
     this.store.onOrphan = () => this.banner('⚠ Un journal de secours n’a pas pu être lu (il vient d’un autre coffre, ou il est abîmé). Il est gardé à part dans ce navigateur (« trame-journal-orphelin ») : rien n’est effacé.', 'warn', 'journalOrphan')
     // une fenêtre séparée n'écrit pas elle-même : elle confie ses modifications à la principale (solo-store.ts)
@@ -462,6 +463,7 @@ export class App {
     syncCodeCmd(); onModules(syncCodeCmd)
     ctx.isMainEditor = (e) => e === this.editor
     ctx.goToHeading = (i) => { this.toc.refresh(); return this.toc.go(i) }
+    ctx.keepVersion = async (why) => { this.commitEditor(); if (this.current) await this.store.snapshot(this.current.id, why) }
     ctx.editDrawing = (src, done, view) => {
       if (this.readOnly) { toast('Lecture seule'); return }
       // audit 0.3.8 v6 (données M1) : la note ne serait pas enregistrée (commitEditor l'ignore), le dessin serait perdu
@@ -663,13 +665,15 @@ export class App {
     this.banner(`⚠ ${n > 1 ? `${n} notes sont illisibles` : 'Une note est illisible'} (enregistrement abîmé ou rangé avec une ancienne clé). Les autres notes vont bien. ${n > 1 ? 'Elles sont gardées telles quelles' : 'Elle est gardée telle quelle'} : pour ${n > 1 ? 'les' : 'la'} retrouver, restaure une sauvegarde (⚙ Réglages et outils).`, 'error', 'damagedNotes')
   }
 
+  private waiting: HTMLElement[] = []
   banner(msg: string, kind: 'warn' | 'error', id?: string, action?: { label: string; run: () => void }) {
     if (id) document.getElementById(id)?.remove()
     const b = h('div', { class: 'banner ' + kind, textContent: msg })
     if (action) { const x = h('button', { type: 'button', class: 'btn small', textContent: action.label }); x.onclick = action.run; b.append(x) }
     if (kind === 'error') b.setAttribute('role', 'alert') // arrêt de synchro, échec d'enregistrement : annoncés tout de suite
     if (id) b.id = id
-    $('#banners').append(b)
+    const box = document.getElementById('banners')
+    if (box) box.append(b); else this.waiting.push(b) // Trame encore verrouillée : montré dès qu'elle s'ouvre
     return b
   }
 
@@ -905,6 +909,7 @@ export class App {
   private async readProjects() {
     const log = await db.get<FolderLog>('meta', LOG_KEY).catch(() => undefined)
     await loadProjects(!this.readOnly && !this.solo, log, this.store.active)
+    if (log && !this.readOnly && !this.solo) await this.store.move(strays(log, this.store.active, (f) => projectOf(f) !== null))
     if (!this.scope || project(this.scope)) return
     // le projet où on était a changé de nom ou n'en est plus un
     const was = this.pageKey === 'p:' + this.scope
@@ -1051,7 +1056,7 @@ export class App {
       await loadBlurPrefs()
       await loadGraphPrefsFromVault().catch((e) => console.warn('Trame : réglages du graphe', e))
       await this.readProjects()
-    }
+    } else if (ids.length && active()) await this.readProjects() // une note rangée là-bas dans un projet renommé ici
     if (!this.store.damaged.length && document.getElementById('damagedNotes')) {
       document.getElementById('damagedNotes')!.remove()
       toast('Les notes illisibles ont été retrouvées')
@@ -1523,7 +1528,7 @@ export class App {
     const hidden = new Set<string>()
     for (const r of rows) {
       if (r.parent && (hidden.has(r.parent) || !open.has(r.parent))) { hidden.add(r.key); continue }
-      item(r.key, '📁 ' + r.label, counts.get(r.key) ?? 0, true)
+      item(r.key, '📁 ' + (scope && inFolder(r.label, scope) ? r.label.slice(scope.length + SEP.length) : r.label), counts.get(r.key) ?? 0, true)
       const d = fBox.lastElementChild as HTMLElement
       d.style.paddingLeft = 10 + r.depth * 14 + 'px'
       d.title = r.key

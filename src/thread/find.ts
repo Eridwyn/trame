@@ -128,10 +128,20 @@ const DATED_TITLE = new RegExp(`\\b\\d{1,2}(?:er)? (?:${MONTHS})\\b|\\b\\d{1,2}[
 const has = (text: string, name: string) => name.length > 1 && new RegExp(`(?<![\\p{L}\\p{N}_-])${rx(name)}(?![\\p{L}\\p{N}_])(?!-[\\p{L}\\p{N}])`, 'iu').test(text)
 const machine = (text: string, me: string) => (text.match(/[\p{L}][\p{L}\p{N}]*(?:[-_][\p{L}\p{N}]+)+|[\p{L}]{2,}\d{1,3}\b/gu) ?? []).find((w) => device(w) !== null && w.toLowerCase() !== me.toLowerCase())
 
+const DATED = 'Note datée : peut-être à garder telle quelle.'
+/** compte rendu : sa première ligne commence par une date. Le changer à moitié serait pire que tout laisser. */
+function datedNote(doc: JSONContent): boolean {
+  for (const n of doc.content ?? []) {
+    if (!isTextBlock(n)) return false
+    const t = blockText(n).trim()
+    if (t) return DATED_LINE.test(fold(t))
+  }
+  return false
+}
 /** pourquoi un endroit n'est pas coché d'avance ; '' : il l'est */
 function doubt(m: Motif, o: Origin, title: string, line: string, around: string): string {
   if (DATED_LINE.test(fold(line))) return 'Ligne datée : peut-être à garder telle quelle.'
-  if (DATED_TITLE.test(fold(title))) return 'Note datée : peut-être à garder telle quelle.'
+  if (DATED_TITLE.test(fold(title))) return DATED
   if (o.isKey || (o.at !== undefined && !o.me && m.kind === 'ip') || m.kind === 'code' || m.kind === 'phone' || (o.me && has(around, o.me))) return ''
   const other = o.others.find((n) => has(around, n)) ?? (m.kind === 'ip' ? machine(around, o.me) : undefined)
   if (other) return `Cette ligne parle de ${other}.`
@@ -146,7 +156,7 @@ export const drawnText = (src: unknown) => [...svgOf(src).matchAll(/<text[^>]*>(
 
 /** tous les endroits d'une note ; `all` : ceux qui sont floutés aussi, signalés par `secret` */
 export function placesIn(note: { id: string; title: string; doc: JSONContent }, m: Motif, o: Origin, all = false): Place[] {
-  const out: Place[] = [], own = note.id === o.note, loose = o.at !== undefined, held = new Set<JSONContent>(), title = note.title || 'Sans titre'
+  const out: Place[] = [], own = note.id === o.note, loose = o.at !== undefined, held = new Set<JSONContent>(), title = note.title || 'Sans titre', dated = datedNote(note.doc)
   interface More { fixed?: boolean; ink?: string[]; lead?: string; tail?: string; who?: string; mask?: Place['mask']; /** le même texte, sans ce qui y est flouté */ shown?: string }
   const add = (kind: Place['kind'], path: number[], block: string, around: string | null, x: More = {}) => {
     const L = hits(m, block), shown = x.shown ?? block, start = own && loose && !x.ink && path.length === o.path.length && startsWith(path, o.path)
@@ -156,7 +166,7 @@ export function placesIn(note: { id: string; title: string; doc: JSONContent }, 
       if (secret && !all) continue
       const said = secret ? shown.slice(0, h.at) + HOLE.repeat(h.size) + shown.slice(h.at + h.size) : shown
       const a = said.lastIndexOf('\n', h.at - 1) + 1, z = said.indexOf('\n', h.at + h.size), text = said.slice(a, z < 0 ? undefined : z), lead = x.lead ?? '', line = lead + text + (x.tail ?? '')
-      const why = x.fixed ? 'À changer dans le schéma.' : doubt(m, o, title, line, around ?? line)
+      const why = x.fixed ? 'À changer dans le schéma.' : doubt(m, o, title, line, around ?? line) || (dated ? DATED : '')
       // la première adresse d'une ligne est celle de la machine nommée ; les suivantes sont souvent sa passerelle
       const first = m.kind === 'ip' && !secret && !x.ink && !/(?:\d{1,3}\.){3}\d{1,3}/.test((kind === 'Tableau' ? around! : line).split(block.slice(h.at, h.at + h.size))[0])
       const who = x.ink ? x.who : first ? (kind === 'Tableau' ? around!.split(' · ')[0].trim().replace(/^[\d./]+$/, '') : kind === 'Texte' ? machine(line, '') : '') : ''

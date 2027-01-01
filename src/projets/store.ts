@@ -81,6 +81,29 @@ export function movedTo(f: string, log: FolderLog, since: number): string | null
   return to ? renamedIn(f, root, to) : null
 }
 
+/**
+ * Rangées ici dans un projet qu'un autre appareil renommait au même moment, des notes resteraient seules dans l'ancien
+ * dossier : elles rejoignent le nouveau. Seulement si l'ancien n'existe plus, et si le nouveau est dans un projet.
+ */
+export function strays(log: FolderLog, notes: readonly Where[], inProject: (f: string) => boolean): Where[] {
+  const to = new Map<string, string | null>(), find = (f: string) => {
+    let at = f
+    for (let i = 0; i < 20; i++) { // plusieurs renommages de suite
+      let old = at
+      while (!log[old] && old.includes(SEP)) old = old.slice(0, old.lastIndexOf(SEP)) // un sous-dossier que le journal n'a jamais vu
+      const x = movedTo(old, log, 0)
+      if (!x || x === old) break
+      at = renamedIn(at, old, x)
+    }
+    return at !== f && !log[at]?.del && inProject(at) ? at : null
+  }
+  return notes.flatMap(({ id, folder }) => {
+    if (!to.has(folder)) to.set(folder, find(folder))
+    const x = to.get(folder)
+    return x ? [{ id, folder: x }] : []
+  })
+}
+
 /** Où sont passées ses notes ? Le journal ne garde que le dernier nom : après deux renommages, elles seules le savent. */
 function byNotes(p: ProjectRec, at: Map<string, string>): string | null {
   const votes = new Map<string, number>()

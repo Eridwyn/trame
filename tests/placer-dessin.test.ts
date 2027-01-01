@@ -126,12 +126,24 @@ describe('note changée par la synchro pendant que le dessin est ouvert', () => 
     await finish('v2')
     expect(shape()).toEqual(['dessin:venu', 'dessin:v2', 'fin'])
   })
-  it('même dessin modifié ailleurs : le dernier qui termine gagne (inchangé)', async () => {
+  it('même dessin modifié ailleurs : le dernier qui termine gagne, mais c’est dit, et l’autre est gardé avant', async () => {
     make(note(para('intro'), drawing('v1')))
-    const finish = open()
+    const finish = open(), kept: string[] = []
+    ctx.keepVersion = async (why) => { kept.push(why + ' | ' + shape().join()) }
     loadDoc(editor, note(para('intro'), drawing('vB')))
     await finish('vA')
     expect(shape()).toEqual(['intro', 'dessin:vA'])
+    expect(kept).toEqual(['Conflit : schéma changé ailleurs pendant que tu le modifiais | intro,dessin:vB'])
+    expect(said.join()).toMatch(/aussi été changé ailleurs.*Versions/)
+  })
+  it('garder l’autre dessin échoue : le nôtre va à la fin, rien n’est écrasé', async () => {
+    make(note(para('intro'), drawing('v1')))
+    const finish = open()
+    ctx.keepVersion = async () => { throw new Error('plein') }
+    loadDoc(editor, note(para('intro'), drawing('vB')))
+    await finish('vA')
+    expect(shape()).toEqual(['intro', 'dessin:vB', 'dessin:vA'])
+    expect(said.join()).toMatch(/rien n’est remplacé/)
   })
   it('deux schémas identiques : seul celui qui était ouvert est remplacé ; dans le doute, ajout à la fin', async () => {
     const D = drawing, P = para, two = [P('avant'), D('v1'), P('après'), D('v1')]

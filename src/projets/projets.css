@@ -1,7 +1,16 @@
 /* ranger par projet */
 .pj-svg{width:17px;height:17px;display:block;fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5;stroke-linejoin:round}
 .pj-ic{flex:none;display:grid;place-items:center}
-#projets{padding:0 8px 6px}
+#projets{padding:0 8px 6px;flex:none;max-height:28vh;overflow-y:auto}
+/* beaucoup de projets : chaque liste défile chez elle, celle des notes garde toujours sa place */
+#projets:not(:empty)~.folders{flex:none;max-height:18vh}
+#projets:not(:empty)~.notes{min-height:25vh}
+@media (max-width:760px),(max-height:620px){
+  .side:has(#projets:not(:empty)){overflow-y:auto}
+  .side:has(#projets:not(:empty)) .side-foot{position:sticky;bottom:0;background:var(--side);z-index:2}
+  #projets{max-height:25vh}
+  #projets:not(:empty)~.folders{max-height:14vh}
+}
 #projets .section-title{padding:8px 10px 4px}
 .pj-side{outline-offset:-2px}
 .pj-side.box .pj-ic,.pj-side.up .pj-ic{display:none}

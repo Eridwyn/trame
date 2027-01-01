@@ -22,7 +22,7 @@ const NAME = /(?<![\p{L}\p{N}_.@/-])\p{L}[\p{L}\p{N}]*(?:[-_][\p{L}\p{N}]+)+(?![
 const MACHINE = /^(srv|serv|serveur|sw|switch|rt|rtr|routeur|r|nas|pc|imp|print|cop|ap|wifi|borne|fw|parefeu|dc|ad|vm|esx|pve|hv|bkp|backup|sonde|cam|tel|box|dns|dhcp|web|sql|bdd|mail|ups|ond)[a-z]*\d*([-_].+)?$/
 const COMMON = /^(vlan|win|windows|office|sha|md|aes|ipv|cat|rj|usb|port|raid|wpa|http|tls|smb|gi|fa|te|eth|ens|kb|cve|dhcpv)[-_]?\d/
 const BANAL = new Set(['8.8.8.8', '8.8.4.4', '1.1.1.1', '1.0.0.1', '9.9.9.9']), SITES = /(^|\.)(google|microsoft|cisco|github|windows|synology|debian|ubuntu|gmail|outlook|lafibre)\./
-const GENERIC = new Set(['client', 'clients', 'projet', 'site', 'infra', 'commune', 'commun', 'cabinet', 'boutique', 'garage', 'agence', 'societe', 'ecole', 'reseau', 'interne', 'maison', 'travail', 'cours', 'divers'])
+const GENERIC = new Set(['client', 'clients', 'projet', 'site', 'infra', 'commune', 'commun', 'cabinet', 'boutique', 'garage', 'agence', 'societe', 'ecole', 'reseau', 'interne', 'maison', 'travail', 'cours', 'divers', 'saint', 'sainte'])
 /** réseaux de box, les mêmes partout : l'adresse seule ne prouve pas grand-chose */
 const BOX = /^(192\.168\.[01]|10\.0\.0)\./
 const W: Record<Kind, number> = { ip: 4, dom: 5, nom: 3, titre: 4, net: 2 }
@@ -81,7 +81,8 @@ export function indexOf(items: Item[]): Index {
   for (const n of items) if (n.p) for (const c of n.clues) { let q = m.get(c.k); if (!q) m.set(c.k, q = new Map()); const L = q.get(n.p); if (L) L.push(n); else q.set(n.p, [n]) }
   return m
 }
-const ownWords = (name: string) => fold(name).split(/[^a-z\d]+/).filter((w) => w.length > 3 && !GENERIC.has(w))
+/** les mots d'un nom de projet ; « Saint-Malo » compte aussi en entier */
+const ownWords = (name: string) => [...fold(name).match(/[a-z\d]+(?:-[a-z\d]+)+/g) ?? [], ...fold(name).split(/[^a-z\d]+/)].filter((w) => w.length > 3 && !GENERIC.has(w))
 
 export function decide(note: Item, projects: Known[], ix: Index, no: ReadonlySet<string> = new Set()): Decision {
   const by = new Map(projects.filter((p) => !no.has(p.f)).map((p) => [p.f, { p: p.f, score: 0, proofs: [] as Proof[] }])), links = new Map(projects.map((p) => [p.f, p.links])), exact = new Set<string>()
@@ -100,7 +101,7 @@ export function decide(note: Item, projects: Known[], ix: Index, no: ReadonlySet
     const q = by.get(p.f); if (!q) continue
     for (const w of ownWords(p.name)) {
       if (!low.includes(w)) continue // presque toujours : inutile de lire la note mot à mot
-      const m = [...text.matchAll(/[\p{L}\p{N}]+/gu)].find((x) => fold(x[0]) === w && !/[\w-]$/.test(text.slice(0, x.index)) && !/^(-|\.\p{L})/u.test(text.slice(x.index + x[0].length)))
+      const m = [...text.matchAll(w.includes('-') ? /[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+/gu : /[\p{L}\p{N}]+/gu)].find((x) => fold(x[0]) === w && !/[\w-]$/.test(text.slice(0, x.index)) && !/^(-|\.\p{L})/u.test(text.slice(x.index + x[0].length)))
       if (m) { q.score += W.titre; q.proofs.unshift({ k: 'titre:' + w, kind: 'titre', s: m[0], at: m.index, notes: [], also: [], cuts: true }); break }
     }
   }
@@ -127,12 +128,19 @@ function solid(g: Guess, note: Item, ix: Index): boolean {
 // ---------------------------------------------------------------- un titre clair, sans IA
 const WHAT: [RegExp, string][] = [[/dhcp|\bbail\b|plus d['’]adresse/, 'DHCP'], [/\bdns\b|resolution de nom/, 'DNS'], [/sauvegarde|backup/, 'sauvegarde'], [/\bvpn\b/, 'VPN'], [/wi-?fi|borne/, 'Wi-Fi'], [/imprim/, 'impression'], [/disque|raid/, 'disque'], [/certificat/, 'certificat'], [/mot de passe|\bmdp\b/, 'mot de passe'], [/onduleur/, 'onduleur']]
 const DO: [RegExp, string][] = [[/redemarre (?:tout )?seul|reboot/, 'Redémarrages'], [/ne (?:repond|marche|demarre|fonctionne)|n['’]arriv|\bpanne\b|\bhs\b|plante|plus (?:de|d['’])|bloque|coupe|erreur/, 'Panne'], [/\blent(?:e|s|eur)?\b|\brame\b/, 'Lenteurs'], [/remplac|change(?:r|ment)/, 'Remplacement'], [/install|mise en (?:place|service)/, 'Installation'], [/mises? a jour|\bmaj\b|migr/, 'Mise à jour'], [/configur|parametr/, 'Configuration'], [/visite|passe chez/, 'Visite']]
+/** « mdp wifi : Bonjour2026 » : un titre se voit partout, ce qui suit n'y va jamais */
+function sayless(s: string): string {
+  const m = /(?<![\p{L}\p{N}])(mdp|mots? de passe|passwords?|passwd|pwd|pass|passe|code|pin|cl[ée]|psk|secret)(?![\p{L}\p{N}])/iu.exec(s)
+  if (!m) return s
+  const head = s.slice(0, m.index + m[0].length), rest = s.slice(head.length).replace(/\s*[:=].*$/s, '')
+  return (head + rest.split(/(?<=\s)/).filter((w) => !(/\d/.test(w) || /[^\p{L}\s'’,()-]/u.test(w))).join('')).trim()
+}
 export function titleFrom(text: string): string {
   text = text.replaceAll(BAR, '').replace(/[ \t]{2,}/g, ' ')
   const f = fold(text), act = DO.find(([re]) => re.test(f))?.[1], what = WHAT.find(([re]) => re.test(f))?.[1], who = clues(text).find((c) => c.kind === 'nom')?.s
   if (act && (what || who)) return act + (what ? ' ' + what : '') + (who ? ` sur ${who}` : '')
   if (what && who) return `${what[0].toUpperCase() + what.slice(1)} de ${who}`
-  const first = text.trim().split(/\n|[.!?](?=\s|$)/)[0].trim()
+  const first = sayless(text.trim().split(/\n|[.!?](?=\s|$)/)[0].trim())
   return first.length > 48 ? first.slice(0, 48).replace(/\s+\S*$/, '') + '…' : first
 }
 /** un titre qui ne dit rien : seul celui-là est proposé au changement */

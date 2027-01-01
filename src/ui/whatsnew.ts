@@ -80,9 +80,13 @@ async function showIfNews(seen: string | null): Promise<boolean> {
   return true
 }
 
+let late: [string | null, (() => void)?] | null = null
+/** La barre latérale vient d'être posée : le badge arrivé trop tôt s'y montre. */
+export const lateBadge = () => { if (late) updateBadge(...late) }
 /** Badge discret « Nouvelle version » (barre latérale) : `run` lance la mise à jour. '' = numéro inconnu (web), null = on le retire. */
 export function updateBadge(next: string | null, run?: () => void) {
   const b = document.getElementById('majBadge') as HTMLButtonElement | null
+  late = b ? null : [next, run] // Trame encore verrouillée : montré dès que la barre latérale existe
   if (!b) return
   b.hidden = next === null
   // audit 0.3.8 : barre latérale repliée, le badge est caché avec elle : une pastille sur ⟩⟩ signale la mise à jour

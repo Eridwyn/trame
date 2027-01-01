@@ -663,6 +663,7 @@ export class NoteStore {
       ...[...sink.values()].map((a) => ({ store: 'assets' as const, value: a })),
       { store: 'versions', value: { noteId, t: Date.now(), title: n.title, doc, why } satisfies Version },
     ])
+    this.lastSnap.set(noteId, Date.now()) // cette version vaut « Avant modification » : pas une seconde, identique
   }
 
   async restore(v: Version) {
