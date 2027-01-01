@@ -74,17 +74,17 @@ describe('le même texte changé sur deux appareils', () => {
     expect(await C.sync()).toEqual([])
     expect(await A.sync()).toEqual([['de A', true]])
   })
-  it('A a continué à écrire sur sa note avant que la version n’arrive : il est prévenu quand même', async () => {
+  it('la note arrive avant les versions, et A continue à écrire : il est prévenu aussitôt, et une seule fois', async () => {
     const { all: [A, B], id } = await devices(2)
     await A.write(id, { doc: para('de A') }); await B.write(id, { doc: para('de B') })
     await A.sync(); await B.sync()
     // l'historique n'est pas encore arrivé dans le dossier recopié : seule la note l'est
     const list = A.st.list.bind(A.st)
     A.st.list = async () => (await list()).filter((f) => !f.name.startsWith('v/'))
-    expect(await A.sync()).toEqual([])
+    expect(await A.sync()).toEqual([['de A', true]])
     await A.write(id, { doc: para('de B, suite de A') }); await A.sync()
     A.st.list = list
-    expect(await A.sync()).toEqual([['de A', true]])
+    expect(await A.sync()).toEqual([])
   })
   it('texte de A arrivé chez B pendant que B tape : B le remplace et le dit, A est prévenu', async () => {
     const { all: [A, B], id } = await devices(2)

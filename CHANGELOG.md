@@ -6,7 +6,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### En bref
 
-- **Le fil : change une valeur, Trame la suit.** Une adresse, un nom ou un prix change dans un tableau, une phrase, une commande ou un schéma ? Trame montre où il vit ailleurs, et même tout un réseau peut déménager. Tu coches, et tout s'annule d'un coup.
+- **Le fil : tu changes une adresse, Trame retrouve les notes qui portent l'ancienne.** L'adresse d'un serveur a changé ? Trame te montre tous les endroits où l'ancienne est encore écrite : notes, tableaux, commandes et schémas. Tu coches ceux à corriger, et tout s'annule d'un coup. Il suit aussi un nom de machine ou un prix.
 - **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État » ou « Adresse IP » en haut d'une colonne : totaux, dates, pastilles et icônes arrivent tout seuls. Tes anciens tableaux ne changent pas : tu choisis pour chacun, avec ⋯.
 - **Range tes notes par projet.** Un client, une formation, un chantier : clic droit sur un dossier (appui long au téléphone), « En faire un projet ». Trame reconnaît ensuite où va chaque note, sans IA, et rien ne bouge sans ton accord.
 - **La barre d'écriture vient à toi**, au-dessus du texte sélectionné ou sous le pouce. Tu préfères tous les boutons en haut ? Réglages, Apparence, « Barre d'écriture » : Complète.
@@ -66,6 +66,17 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Un appareil resté en 0.3.21 montre les données floutées en clair, et garde la note en lecture seule : mets-le à jour.
 - Schéma : autour d'un switch très chargé, les câbles qui se recouvraient passent maintenant côte à côte.
 - Guides de l'aide : celui des modèles de notes ne revient plus parfois à la première étape au moment de choisir le modèle.
+
+## 0.3.23
+
+### En bref
+
+- **Deux appareils qui envoient la même note au même moment ne perdent plus de texte.** Avant, le texte de l'un pouvait disparaître sans laisser de trace. Maintenant, le plus récent reste dans la note, l'autre est dans ses versions, et Trame te le dit.
+
+### Détails
+
+- Juste avant de remplacer ou de supprimer une note sur ton stockage, Trame vérifie qu'un autre appareil ne vient pas de la changer.
+- Mets à jour tous tes appareils : la protection est complète quand ils l'ont tous.
 
 ## 0.3.22
 

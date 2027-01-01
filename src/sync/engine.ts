@@ -21,6 +21,9 @@
  *    passage (relu juste avant) : modifié entre-temps, il attend le tour suivant.
  *  - Un enregistrement ILLISIBLE ici (abîmé) n'est jamais envoyé : la bonne copie du stockage le remplace.
  *  - Un stockage incomplet (sous-dossier absent, famille de fichiers vidée) arrête la synchro.
+ *  - Deux appareils envoient la même note en même temps : le fichier est relu juste avant d'être remplacé ou
+ *    effacé (changedThere), et un texte envoyé d'ici que l'autre appareil a recouvert sans l'avoir vu rejoint
+ *    l'historique (keepUnseen).
  *  - Une version « retirée ici seulement » (Alléger l'historique, store/trimmed.ts) n'est ni effacée du
  *    stockage ni retéléchargée, pas plus que les fichiers joints qu'elle utilise.
  */
@@ -72,6 +75,10 @@ interface Base {
    * conflit tranché sur un autre appareil, c'est celui-ci qu'il faut prévenir (announceLost)
    */
   s?: string[]
+  /** (notes) heure d'envoi, quand cette base vient d'un envoi d'ici : l'autre appareil ne l'a peut-être pas vu (keepUnseen) */
+  o?: number
+  /** (notes) avec `o` : ce que nos envois ont changé depuis la dernière note reçue (t : titre, d : texte) ; absent : on ne sait pas */
+  w?: string
   /** (en-tête du coffre) repère de la clé de secours et du mot de passe à cette synchro : `rec.pw` */
   k?: string
 }
@@ -446,6 +453,8 @@ interface Round {
   keptIds: Set<string> | null
   /** enregistrements illisibles ici que le stockage n'a pas pu remplacer : ni envoyés, ni effacés (voir healDamaged) */
   readonly damaged: Set<string>
+  /** notes d'ici, déjà envoyées, remplacées dans ce passage par celle d'un autre appareil (voir keepUnseen) */
+  readonly replaced: { mine: Note; sent: number; title: boolean; doc: boolean }[]
   /** un tour de plus est nécessaire */
   again: boolean
 }
@@ -712,10 +721,19 @@ async function upload(run: Round, name: string, L: Local, note?: Note) {
   if (!got) return // effacé ici entre-temps : vu au prochain passage
   hooks.busy?.()
   const parts = note ?? (name.startsWith('n/') ? await partsOf(run, name, got.hash, got.env) : undefined)
-  const was = run.state.files[name]?.c
+  const old = run.state.files[name]
   setBase(run, name, got.hash, await st.write(name, got.env), parts)
-  if (name.startsWith('n/')) rememberSent(run.state.files[name], was)
+  if (name.startsWith('n/')) markSent(run.state.files[name], old)
   rep.up++
+}
+
+/** Une note vient de partir : quand, ce qui y a été écrit ici, et son texte (voir keepUnseen et announceLost). */
+function markSent(b: Base, old: Base | undefined) {
+  const was = textPart(old?.c)?.split('.'), now = textPart(b.c)?.split('.')
+  const before = old?.o === undefined ? '' : (old.w ?? 'td')
+  b.w = ['t', 'd'].filter((x, i) => before.includes(x) || !was || !now || was[i] !== now[i]).join('')
+  b.o = Date.now()
+  rememberSent(b, old?.c)
 }
 
 /** textes envoyés d'ici gardés par note : le dernier, et ceux qu'un autre appareil a remplacés entre-temps */
@@ -740,6 +758,50 @@ async function announceLost(run: Round, v: Version): Promise<void> {
   if (!b?.s?.includes(print)) return
   b.s = b.s.filter((x) => x !== print)
   run.rep.lost.push({ id: v.noteId, t: v.t, title: v.title || 'Sans titre', here: true })
+}
+
+/**
+ * Un autre appareil a-t-il écrit ce fichier depuis le listage de ce passage ? (de grosses images parties avant la
+ * note laissent le temps) Relu juste avant de le remplacer ou de l'effacer : différent de la base, il n'est pas
+ * touché, et le tour suivant voit le vrai conflit.
+ */
+async function changedThere(run: Round, name: string): Promise<boolean> {
+  const b = run.state.files[name], data = await run.st.read(name)
+  if (!data || !b || (await envSha(data)) === b.l) return false
+  b.r = '' // l'endroit n'est plus celui de la base, même si son empreinte (taille, date) n'a pas bougé
+  run.rep.postponed++
+  run.again = true
+  return true
+}
+
+const DAY = 864e5
+/**
+ * Une note envoyée d'ici vient d'être remplacée par celle d'un autre appareil. Cet appareil avait-il vu la nôtre ?
+ * Oui s'il en a gardé une photo (« Avant modification », ou un conflit réglé là-bas) : elle est dans les versions,
+ * arrivées elles aussi. Sinon les deux envois se sont croisés, et notre texte n'est plus nulle part : il rejoint
+ * l'historique. Au-delà d'un jour, la photo a pu être éclaircie : le texte est gardé aussi, sans parler de conflit.
+ */
+async function keepUnseen(run: Round): Promise<void> {
+  const { rep } = run
+  for (const { mine, sent, title: titled, doc } of run.replaced) {
+    const was = stable(mine.doc)
+    const all = await db.getAllByIndex<Version>('versions', 'byNote', mine.id)
+    // titre et texte à part : la photo prise là-bas peut porter un autre titre que le nôtre
+    if ((!titled || all.some((v) => v.title === mine.title)) && (!doc || all.some((v) => stable(v.doc) === was))) continue
+    const sure = Date.now() - sent < DAY
+    const t = await freeVersionT(run, mine.id, mine.updated)
+    await db.put('versions', {
+      noteId: mine.id, t, saved: Date.now(), title: mine.title, doc: mine.doc,
+      why: sure ? CONFLICT_WHY : 'Avant la synchro : texte remplacé par un plus récent',
+    } satisfies Version)
+    if (sure) {
+      const title = mine.title || 'Sans titre'
+      rep.conflicts.push(title)
+      const b = run.state.files[await memoName(run.vault.header.id, run.names, 'notes', mine.id)], print = textPrint(mine)
+      if (b?.s?.includes(print)) { b.s = b.s.filter((x) => x !== print); rep.lost.push({ id: mine.id, t, title, here: true }) }
+    }
+    run.again = true // envoyée au tour suivant
+  }
 }
 
 /** `L` : ce qu'il y avait ici en début de passage (absent : rien) ; changé depuis → tour suivant. */
@@ -920,6 +982,8 @@ async function step(run: Round, name: string): Promise<void> {
         const got = await fetchRemote(run, name)
         if (got && used.has(got.rec.k)) { await download(run, name); return }
       }
+      // notes et réglages : changé là-bas depuis le listage, la modification gagne au tour suivant
+      if (/^[nm]\//.test(name) && (await changedThere(run, name))) return
       hooks.busy?.(); await st.remove(name); delete state.files[name]; rep.deleted++
     }
     else { hooks.busy?.(); await download(run, name) }
@@ -940,7 +1004,7 @@ async function step(run: Round, name: string): Promise<void> {
       if (L.store === 'versions') { if (same === false) await versionClash(run, name, L); else state.files[name] = { l: L.hash, r: R }; return }
     }
     hooks.busy?.()
-    if (lc && !rc) await upload(run, name, L)
+    if (lc && !rc) { if (!(await changedThere(run, name))) await upload(run, name, L) }
     else if (!lc && rc) {
       // un outil de synchro peut remplacer un fichier par une version PLUS ANCIENNE (dernier envoyé
       // au NAS ≠ dernier modifié) : une note n'est jamais remplacée par une plus ancienne
@@ -1139,6 +1203,11 @@ async function resolveNote(run: Round, name: string, L: Local, { rec, data }: Re
     // note : NoteStore.update prend au moins l'heure précédente + 1, même si l'horloge de l'appareil retarde.)
     // Sinon (copie plus ancienne apparue là-bas) : traitée comme un conflit, la perdante va dans l'historique.
     if ((await stillHere(L)) !== true) { rep.postponed++; return false }
+    if (base.o !== undefined) {
+      // seulement ce qui a été écrit ici : un titre envoyé d'ici et repris là-bas avec un nouveau texte n'a rien perdu
+      const w = base.w ?? 'td', title = w.includes('t') && mine.title !== theirs.title, doc = w.includes('d') && stable(mine.doc) !== stable(theirs.doc)
+      if (title || doc) run.replaced.push({ mine, sent: base.o, title, doc })
+    }
     await storeRaw('notes', id, data, theirs)
     setBase(run, name, dh, remote.get(name)!, theirs)
     rep.changedNotes.push(id)
@@ -1210,7 +1279,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     for (const d of st.missing ?? []) if (Object.keys(state.files).some((n) => n.startsWith(d + '/'))) throw new StorageEmptied(d)
     const run: Round = {
       vault: vault as OpenVault, st, hooks, rep, stateKey, state, dataKey, names, remoteList, rinfo, remote, local: new Map(),
-      kept: new Set(), keptAssets: new Map(), keptNow: null, keptUnused: [], used: null, keptIds: null, damaged: new Set(), again: false,
+      kept: new Set(), keptAssets: new Map(), keptNow: null, keptUnused: [], used: null, keptIds: null, damaged: new Set(), replaced: [], again: false,
     }
     if (await syncHeader(run)) return true
     await scanLocal(run)
@@ -1223,6 +1292,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     await guardDeletions(run, sorted)
     await transfer(run, sorted)
     await conflictCopies(run)
+    await keepUnseen(run)
 
     await fillSettings(run)
     // la marque n'est gardée que si tout est réglé : sinon le prochain passage refait tout

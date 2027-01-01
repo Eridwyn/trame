@@ -1150,25 +1150,25 @@ export const TOPICS: Topic[] = [
   },
   {
     id: 'fil', theme: 'tableaux',
-    title: 'Changer une valeur partout',
-    summary: 'Une adresse change ? Trame te montre où elle vit dans tes autres notes.',
+    title: 'Corriger une adresse partout',
+    summary: 'L’adresse d’un serveur a changé ? Trame retrouve toutes les notes qui portent l’ancienne.',
     words: 'fil flou floutée masque taille lier projet changer réseau vlan schéma phrase commande passerelle remplacer partout adresse ip nom prix autres notes commandes endroits mettre à jour propager',
     pc: {
-      where: 'dans un tableau : change une valeur, puis {Entrée}',
+      where: 'dans un tableau : change une adresse, un nom ou un prix, puis {Entrée}',
       steps: [
-        ['Change la valeur dans son tableau, puis {Entrée}.', 'La nouvelle adresse dans la case'],
-        ['Si elle vit ailleurs, Trame ouvre le fil et montre chaque endroit, avant et après.', 'Le fil relie la case aux autres endroits'],
+        ['Change l’adresse dans son tableau, puis {Entrée}.', 'La nouvelle adresse dans la case'],
+        ['Si l’ancienne est écrite ailleurs, Trame ouvre le fil et montre chaque endroit, avant et après.', 'Le fil relie la case aux autres endroits'],
         ['{Voir} ouvre la note sans fermer le fil. Décoche ce qui ne doit pas changer.', 'Une autre note ouverte, le fil toujours à côté'],
         ['Clique sur {Changer ces endroits}. Rien ne change avant ce bouton.', '« Changer ces 2 endroits » entouré'],
         ['C’est à jour partout.', 'La note à jour'],
       ],
     },
     tel: {
-      where: '{✏️}, puis change une valeur dans un tableau',
+      where: '{✏️}, puis change une adresse, un nom ou un prix dans un tableau',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Change la valeur dans son tableau, puis {Entrée} ou touche une autre case.', 'La nouvelle adresse dans la case'],
-        ['Si elle vit ailleurs, Trame te le dit en bas. Touche {Changer aussi}.', 'Le message en bas, « Changer aussi » entouré'],
+        ['Change l’adresse dans son tableau, puis {Entrée} ou touche une autre case.', 'La nouvelle adresse dans la case'],
+        ['Si l’ancienne est écrite ailleurs, Trame te le dit en bas. Touche {Changer aussi}.', 'Le message en bas, « Changer aussi » entouré'],
         ['Le fil montre chaque endroit, avant et après.', 'Le fil relie la case aux autres endroits'],
         ['{Voir} ouvre la note sans fermer le fil. Décoche ce qui ne doit pas changer.', 'Une autre note ouverte au-dessus du fil'],
         ['Touche {Changer ces endroits}. Rien ne change avant ce bouton.', '« Changer ces 2 endroits » entouré'],
