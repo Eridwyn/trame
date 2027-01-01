@@ -166,6 +166,12 @@ export class App {
     this.wireContext()
     this.editor = createEditor($('#editorHost'), () => this.onEdit())
     this.store.isEditing = (id) => this.isEditing(id)
+    this.store.onTaken = (id, f) => {
+      const n = this.store.get(id)
+      if (!n || this.current?.id !== id) return
+      if (f.includes('title')) { ($('#title') as HTMLTextAreaElement).value = n.title; fitTitle() }
+      if (f.includes('doc') && !this.isEditing(id)) { const sc = $('#scroll'), top = sc.scrollTop; this.showDoc(n.doc, true); sc.scrollTop = top }
+    }
     this.store.unreadable = (d) => !canRead(this.editor.schema, d)
     this.toc = new Toc(() => this.editor)
     // le sommaire suit tout changement du texte (frappe, collage, IA, synchro…)

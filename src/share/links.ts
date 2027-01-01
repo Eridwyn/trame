@@ -163,6 +163,16 @@ export async function purgeExpired(hosts: LinkHost[], now = Date.now()): Promise
   return { purged, waiting }
 }
 
+/** Un lien retiré ou caché d'un côté l'est dans la liste réunie `s`, quoi qu'ait changé l'autre côté. */
+export function withRemoved(s: LinkStore, ...sides: (LinkStore | undefined)[]): LinkStore {
+  const all = sides.flatMap((x) => x?.list ?? [])
+  return { list: s.list.map((l) => {
+    const twins = all.filter((x) => x.id === l.id)
+    const at = twins.flatMap((x) => x.removed ?? []), hid = twins.flatMap((x) => x.hidden ?? [])
+    return { ...l, ...(at.length ? { removed: Math.min(...at) } : {}), ...(hid.length ? { hidden: Math.min(...hid) } : {}) }
+  }) }
+}
+
 /** Synchro : fusion lien par lien ; un lien retiré d'un côté est retiré partout. */
 export function mergeLinks(mine: LinkStore | undefined, theirs: LinkStore): LinkStore {
   const m = new Map<string, ShareLink>()

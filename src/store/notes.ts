@@ -41,6 +41,9 @@ const JOURNAL_ENC = 'trame-journal-enc'
 export const JOURNAL_ORPHAN = 'trame-journal-orphelin'
 const META_FIELDS = ['folder', 'trashed', 'pinned'] as const
 type Meta = Pick<Note, (typeof META_FIELDS)[number]>
+/** Repris d'ailleurs seulement si rien n'y a été touché ici depuis la dernière lecture (voir `touched`). */
+const TEXT_FIELDS = ['title', 'doc', 'tplFolder', 'tplTitle', 'origin', 'parts', 'imported', 'legacyId'] as const
+type Taken = Partial<Meta & Pick<Note, (typeof TEXT_FIELDS)[number]>>
 
 /** Chiffre le journal de secours (fourni par le coffre une fois ouvert). */
 export interface TextCrypt {
@@ -86,6 +89,14 @@ export class NoteStore {
   protected known = new Map<string, string>()
   /** Dossier, corbeille, épingle tels que la base les avait à ce moment-là (pour garder ceux changés ailleurs). */
   private knownMeta = new Map<string, Meta>()
+  /**
+   * Ce qui a été changé ici, note par note, depuis cette lecture : le reste, s'il a changé ailleurs, est repris de là-bas
+   * (0.3.22 : un titre venu d'un autre appareil pendant la frappe du texte était recouvert par l'ancien). Absent : on ne sait pas.
+   */
+  private touched = new Map<string, Set<string>>()
+  private touch(id: string, keys: string[]) { const t = this.touched.get(id) ?? new Set(); keys.forEach((k) => t.add(k)); this.touched.set(id, t) }
+  /** Titre ou texte repris d'un autre appareil au moment d'enregistrer (l'interface redessine la note si elle est ouverte). */
+  onTaken: ((id: string, fields: string[]) => void) | null = null
   /** Note en cours de frappe, pas encore copiée dans la mémoire (fourni par l'interface) : jamais rechargée. */
   isEditing: (id: string) => boolean = () => false
   /** Document que cette version de Trame ne sait pas lire (fourni par l'éditeur). */
@@ -184,7 +195,8 @@ export class NoteStore {
     }
   }
 
-  protected see(n: Note) {
+  protected see(n: Note, clean = true) {
+    if (clean) this.touched.delete(n.id)
     this.known.set(n.id, stampOf(n))
     this.knownMeta.set(n.id, { folder: n.folder, trashed: n.trashed, pinned: n.pinned })
   }
@@ -231,6 +243,7 @@ export class NoteStore {
     // l'heure d'une note ne recule jamais (horloge en retard ici, version venue d'un appareil en avance) :
     // une modification faite après avoir vu une version est toujours « plus récente » qu'elle
     Object.assign(n, patch, { updated: Math.max(Date.now(), n.updated + 1) })
+    this.touch(id, Object.keys(patch))
     this.rev.set(id, (this.rev.get(id) ?? 0) + 1)
     this.dirty.add(id)
     this.schedule()
@@ -252,6 +265,7 @@ export class NoteStore {
       if (!n || n.folder === m.folder) continue
       n.folder = m.folder
       n.moved = Math.max(Date.now(), (n.moved ?? 0) + 1)
+      this.touch(m.id, ['folder'])
       this.rev.set(m.id, (this.rev.get(m.id) ?? 0) + 1)
       this.dirty.add(m.id)
       done.push(m.id)
@@ -308,6 +322,7 @@ export class NoteStore {
     // copie figée de ce qu'on écrit : si l'utilisateur tape pendant l'écriture, la note restera sale
     const copies = ids.map((id) => structuredClone(this.notes.get(id))).filter(Boolean) as Note[]
     const stamp = new Map(copies.map((c) => [c.id, this.rev.get(c.id) ?? 0]))
+    const touched = new Map(copies.map((c) => [c.id, new Set(this.touched.get(c.id))]))
     this.setState({ kind: 'saving' })
     try {
       // garantie 5 : fichiers intégrés → magasin de fichiers, écrits avec la note
@@ -315,7 +330,7 @@ export class NoteStore {
       for (const c of copies) c.doc = await externalizeDoc(c.doc, sink)
       for (const v of snaps) v.doc = await externalizeDoc(v.doc, sink)
       // une version arrivée d'ailleurs pendant la frappe (base changée depuis notre dernière lecture) → historique
-      const fromThere = new Map<string, Partial<Meta>>()
+      const fromThere = new Map<string, Taken>()
       for (const c of copies) {
         const k = this.known.get(c.id)
         if (k === undefined) continue
@@ -326,11 +341,13 @@ export class NoteStore {
         c.updated = Math.max(c.updated, there.updated + 1)
         if (there.moved !== undefined) c.moved = Math.max(c.moved ?? 0, there.moved)
         // dossier, corbeille, épingle changés ailleurs et pas ici : on garde ceux d'ailleurs
-        const base = this.knownMeta.get(c.id), meta: Partial<Meta> = {}
+        const base = this.knownMeta.get(c.id), meta: Taken = {}
         if (base) for (const f of META_FIELDS) if (c[f] === base[f] && there[f] !== base[f]) Object.assign(meta, { [f]: there[f] })
+        const mine = touched.get(c.id)!
+        if (mine.size) for (const f of TEXT_FIELDS) if (!mine.has(f) && !sameJSON(there[f], c[f])) Object.assign(meta, { [f]: there[f] })
         Object.assign(c, meta)
         fromThere.set(c.id, meta)
-        if (JSON.stringify(there.doc) !== JSON.stringify(c.doc)) {
+        if (there.title !== c.title || JSON.stringify(there.doc) !== JSON.stringify(c.doc)) {
           const t = await freeT(c.id, there.updated, snaps.filter((v) => v.noteId === c.id).map((v) => v.t))
           snaps.push({ noteId: c.id, t, saved: Date.now(), title: there.title, doc: there.doc, why: 'Modifiée sur un autre appareil pendant que tu tapais' })
         }
@@ -342,6 +359,7 @@ export class NoteStore {
       ])
       // la mémoire suit la version allégée, si rien n'a bougé pendant l'écriture
       let metaChanged = false
+      const redraw: [string, string[]][] = []
       for (const c of copies) {
         const m = this.notes.get(c.id)
         if (!m) continue
@@ -350,16 +368,24 @@ export class NoteStore {
         if (c.moved !== undefined && c.moved > (m.moved ?? 0)) m.moved = c.moved
         const meta = fromThere.get(c.id), base = this.knownMeta.get(c.id)
         for (const f of META_FIELDS) if (meta && f in meta && base && m[f] === base[f]) { Object.assign(m, { [f]: meta[f] }); metaChanged = true }
+        // titre, texte : sauf s'ils viennent d'être touchés ici pendant l'écriture
+        const got = TEXT_FIELDS.filter((f) => meta && f in meta && ((this.rev.get(c.id) ?? 0) === stamp.get(c.id) || !this.touched.get(c.id)?.has(f)))
+        if (got.length) {
+          for (const f of got) Object.assign(m, { [f]: meta![f] })
+          this.lastSnap.delete(c.id) // la prochaine modification d'ici en garde d'abord une photo
+          redraw.push([c.id, got]); metaChanged = true
+        }
       }
       // seulement les photos écrites (une photo prise pendant l'écriture attend la suivante)
       for (const v of taken) if (this.pendingSnaps.get(v.noteId) === v) this.pendingSnaps.delete(v.noteId)
       this.writes++
       for (const c of copies) {
-        this.see(c)
+        this.see(c, (this.rev.get(c.id) ?? 0) === stamp.get(c.id))
         this.failed.delete(c.id)
         if ((this.rev.get(c.id) ?? 0) === stamp.get(c.id)) this.dirty.delete(c.id)
       }
       if (metaChanged) this.emit()
+      for (const [id, f] of redraw) this.onTaken?.(id, f)
       // seulement ce qui est vraiment écrit : une note retapée pendant l'écriture reste dans le journal
       // (sinon, page tuée juste après, la dernière frappe serait perdue)
       await this.clearJournal(copies.map((c) => c.id).filter((id) => !this.dirty.has(id)))

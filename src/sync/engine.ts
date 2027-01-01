@@ -7,7 +7,7 @@
  *   - changé des deux côtés   → note : fusion partie par partie (texte, dossier, corbeille, épingle : voir
  *                               merge.ts) ; un TEXTE changé des deux côtés : le plus récent gagne, l'autre
  *                               va dans l'HISTORIQUE (jamais perdu) ;
- *                               réglages : liste des dossiers fusionnée, sinon celui d'ici gagne ;
+ *                               réglages : fusionnés élément par élément (settings.ts), dossiers selon leur journal ;
  *   - supprimé d'un côté, modifié de l'autre → la modification gagne (rien n'est perdu).
  *
  * Garanties (tests/sync.test.ts) :
@@ -40,9 +40,10 @@ import { INK_LISTS, mergeInkList } from '../drawing/ink-prefs'
 import { KEY as MEMOS_KEY, mergeMemos, type MemoStore } from '../tools/memos'
 import { KEY as PORTS_KEY, mergePorts, type PortStore } from '../tools/ports'
 import { KEY as TPL_KEY, mergeTemplates, type TemplateStore } from '../modules/commandes'
-import { KEY as LINKS_KEY, mergeLinks, type LinkStore } from '../share/links'
+import { KEY as LINKS_KEY, mergeLinks, withRemoved, type LinkStore } from '../share/links'
 import { LOG_KEY, mergeFolders, mergeLogs, type FolderLog } from '../store/folder-log'
-import { fingerprint, mergeNotes } from './merge'
+import { fingerprint, isCurrentPrint, mergeNotes, stable } from './merge'
+import { mergeSetting, printOf, TREE_KEYS, type Print } from './settings'
 import { readTrimmed } from '../store/trimmed'
 import { readPurges } from '../store/purges'
 import { expectedDeletions } from './expected'
@@ -62,6 +63,8 @@ const CONFLICT_RE = /^n\/([0-9a-f]{32}).+$/
  */
 interface Base {
   l: string; r: string; p?: string[]; c?: string
+  /** (réglages) empreinte de chaque élément à cette synchro, pour la fusion (settings.ts) */
+  m?: Print
   /** (en-tête du coffre) repère de la clé de secours et du mot de passe à cette synchro : `rec.pw` */
   k?: string
 }
@@ -328,8 +331,8 @@ function lostHere(here: K.VaultHeader, there: K.VaultHeader, hb: Base | undefine
 
 /**
  * Notes synchronisées avant la 0.3.2 : leur base n'a pas l'empreinte des parties (`c`), et la fusion partie par
- * partie (dossier changé d'un côté, texte de l'autre) ne peut pas se faire. Pour chaque note de la base sans
- * `c` et INCHANGÉE ici depuis cette synchro (même enveloppe), la note d'ici est exactement celle de la base :
+ * partie (dossier changé d'un côté, texte de l'autre) ne peut pas se faire. Avant la 0.3.22, le titre et le texte
+ * y comptent ensemble. Pour chaque note de la base sans `c` à jour et INCHANGÉE ici depuis cette synchro (même enveloppe), la note d'ici est exactement celle de la base :
  * son empreinte est calculée et rangée. Rien n'est écrit dans les notes (ni texte, ni heure). Une fois par
  * lancement et par endroit ; quelques notes à la fois, pour laisser la main à l'écran.
  */
@@ -338,7 +341,7 @@ async function fillPartPrints(vault: Vault, stateKey: string): Promise<void> {
   const done = `${await dbId()}\u0000${vault.header.id}\u0000${stateKey}`
   if (filledBases.has(done)) return
   const state = await readState(vault.header.id, stateKey)
-  const missing = Object.entries(state.files).filter(([n, b]) => n.startsWith('n/') && !b.c)
+  const missing = Object.entries(state.files).filter(([n, b]) => n.startsWith('n/') && !isCurrentPrint(b.c))
   if (!missing.length) { filledBases.add(done); return }
   const master = vault.masterCopy()
   const found = new Map<string, string>()
@@ -371,7 +374,7 @@ async function fillPartPrints(vault: Vault, stateKey: string): Promise<void> {
   if (found.size) {
     // relue juste avant d'écrire : seule l'empreinte s'ajoute, et seulement si la base n'a pas bougé pour cette note
     const now = await readState(vault.header.id, stateKey)
-    for (const [name, c] of found) { const b = now.files[name]; if (b && !b.c && b.l === state.files[name].l) b.c = c }
+    for (const [name, c] of found) { const b = now.files[name]; if (b && !isCurrentPrint(b.c) && b.l === state.files[name].l) b.c = c }
     await db.put('meta', now, stateKey)
   }
   filledBases.add(done)
@@ -683,7 +686,7 @@ function setBase(run: Round, name: string, l: string, r: string, note?: Note | s
 async function partsOf(run: Round, name: string, h: string, env: Uint8Array): Promise<string | undefined> {
   const { state, dataKey } = run
   const b = state.files[name]
-  if (b?.c && b.l === h) return b.c
+  if (b && isCurrentPrint(b.c) && b.l === h) return b.c
   const known = partsMemo.get(h)
   if (known) return known
   syncStats.noteOpens++
@@ -984,6 +987,23 @@ async function resolveConflict(run: Round, name: string, L: Local): Promise<bool
 /** Un fichier distant déchiffré et vérifié. */
 type Remote = NonNullable<Awaited<ReturnType<typeof fetchRemote>>>
 
+/**
+ * Empreinte des réglages tels qu'ils étaient à la dernière synchro (Base.m), pour ceux qui n'en ont pas encore : la
+ * valeur d'ici est celle de la base (même enveloppe). Changée depuis : rien, la fusion se rabat sur la règle d'avant.
+ */
+async function fillSettings(run: Round): Promise<void> {
+  const { vault, names, state, dataKey } = run
+  for (const key of TREE_KEYS) {
+    const b = state.files[await memoName(vault.header.id, names, 'meta', key)]
+    if (!b || b.m !== undefined) continue
+    const rec = await db.rawGet('meta', key)
+    if (rec === undefined) continue
+    const env = await sealedEnv('meta', key, rec)
+    if ((await envSha(env)) !== b.l) continue
+    try { b.m = printOf(decode(await envelope.open(dataKey, env)).v) } catch (e) { console.warn('Trame : réglage illisible, empreinte non calculée', key, e) }
+  }
+}
+
 /** Réglage modifié des deux côtés : fusion quand elle est connue, sinon celui d'ici gagne. */
 async function resolveMeta(run: Round, name: string, L: Local, { rec, data }: Remote): Promise<boolean> {
   const { vault, rep, state, names, remote } = run
@@ -1011,19 +1031,22 @@ async function resolveMeta(run: Round, name: string, L: Local, { rec, data }: Re
     await upload(run, name, L)
     return false
   }
-  if (rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === PORTS_KEY || rec.k === MEMOS_KEY || rec.k === LINKS_KEY || rec.k === GRAPH_KEY || INK_LISTS.has(rec.k)) {
+  const was = state.files[name]?.m
+  if (was !== undefined || rec.k === MOD_KEY || rec.k === TPL_KEY || rec.k === PORTS_KEY || rec.k === MEMOS_KEY || rec.k === LINKS_KEY || rec.k === GRAPH_KEY || INK_LISTS.has(rec.k)) {
     // réglages modifiés des deux côtés : fusion (le plus récent gagne, modèle par modèle ; icônes et
     // schémas du dessin réunis par id, audit 0.3.8 v4 données I1)
     const mine = await db.get<never>('meta', rec.k)
-    const merged = rec.k === MOD_KEY ? mergeModules(mine, rec.v as ModuleState) : rec.k === TPL_KEY ? mergeTemplates(mine, rec.v as TemplateStore)
+    const both = was !== undefined && mine !== undefined ? mergeSetting(rec.k, mine, rec.v, was) : undefined
+    const merged = both !== undefined ? (rec.k === LINKS_KEY ? withRemoved(both as LinkStore, mine, rec.v as LinkStore) : both)
+      : rec.k === MOD_KEY ? mergeModules(mine, rec.v as ModuleState) : rec.k === TPL_KEY ? mergeTemplates(mine, rec.v as TemplateStore)
       : rec.k === PORTS_KEY ? mergePorts(mine, rec.v as PortStore)
       : rec.k === MEMOS_KEY ? mergeMemos(mine, rec.v as MemoStore)
       : rec.k === GRAPH_KEY ? mergeGraphPrefs(mine, rec.v as GraphPrefs) : INK_LISTS.has(rec.k) ? mergeInkList(mine, rec.v) : mergeLinks(mine, rec.v as LinkStore)
-    if (JSON.stringify(merged) === JSON.stringify(rec.v)) {
+    if (stable(merged) === stable(rec.v)) {
       if ((await stillHere(L)) !== true) { rep.postponed++; return false }
       await storeRaw('meta', rec.k, data, rec.v); state.files[name] = { l: await sha(data), r: remote.get(name)! }; rep.changedNotes.push(''); return false
     }
-    if (JSON.stringify(merged) === JSON.stringify(mine)) { await upload(run, name, L); return false }
+    if (stable(merged) === stable(mine)) { await upload(run, name, L); return false }
     await db.put('meta', merged, rec.k) // mélange des deux : écrit ici, envoyé au tour suivant
     rep.changedNotes.push('')
     return true
@@ -1150,6 +1173,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     await scanLocal(run)
     run.kept = await trimmedNames(run) // après le relevé de l'état d'ici, jamais avant
     await healDamaged(run)
+    await fillSettings(run) // réglages synchronisés par une version d'avant
 
     const all = new Set([...run.local.keys(), ...[...remote.keys()].filter((n) => n !== HEADER_FILE), ...Object.keys(state.files).filter((n) => n !== HEADER_FILE)])
     const sorted = [...all].sort((a, b) => ORDER.indexOf(STORE[a[0]]) - ORDER.indexOf(STORE[b[0]]))
@@ -1157,6 +1181,7 @@ async function oneRound(vault: Vault, st: Storage, hooks: SyncHooks, rep: SyncRe
     await transfer(run, sorted)
     await conflictCopies(run)
 
+    await fillSettings(run)
     // la marque n'est gardée que si tout est réglé : sinon le prochain passage refait tout
     state.mark = run.again || rep.postponed ? undefined : mark
     await db.put('meta', state, stateKey)
