@@ -2,6 +2,18 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.23
+
+### En bref
+
+- **Tu modifies la même note sur deux appareils en même temps ? Trame garde les deux textes.** Le plus récent s'affiche, l'autre reste dans la note, sous 🕘 Versions, et un message te prévient. Avant, il arrivait que l'un des deux disparaisse quand les deux appareils l'envoyaient au même moment.
+
+### Détails
+
+- Mets Trame à jour sur tous tes appareils. Tant que l'un d'eux garde l'ancienne version, ce cas rare peut encore arriver.
+- Avant de remplacer ou de supprimer une note là où tes appareils se synchronisent (dossier, NAS ou Google Drive), Trame vérifie qu'un autre appareil ne vient pas de la modifier.
+- Mise à jour de sécurité d'un composant de Trame.
+
 ## 0.3.22
 
 ### En bref
