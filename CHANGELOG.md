@@ -6,24 +6,25 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 ### En bref
 
-- **Tes anciens tableaux ne changent pas** : tu choisis pour chacun, avec ⋯ dans la barre du tableau.
-- **Range tes notes par projet.** Un client, une formation, un chantier : clic droit sur un dossier (appui long au téléphone), « En faire un projet ». Écris ta note, Trame reconnaît le projet à ses machines et à ses adresses, te le propose et trouve un titre clair. Sans IA, et rien ne bouge sans ton accord.
+- **Le fil : change une valeur, Trame la suit.** Une adresse, un nom ou un prix change dans un tableau, une phrase, une commande ou un schéma ? Trame montre où il vit ailleurs, et même tout un réseau peut déménager. Tu coches, et tout s'annule d'un coup.
+- **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État » ou « Adresse IP » en haut d'une colonne : totaux, dates, pastilles et icônes arrivent tout seuls. Tes anciens tableaux ne changent pas : tu choisis pour chacun, avec ⋯.
+- **Range tes notes par projet.** Un client, une formation, un chantier : clic droit sur un dossier (appui long au téléphone), « En faire un projet ». Trame reconnaît ensuite où va chaque note, sans IA, et rien ne bouge sans ton accord.
+- **La barre d'écriture vient à toi**, au-dessus du texte sélectionné ou sous le pouce. Tu préfères tous les boutons en haut ? Réglages, Apparence, « Barre d'écriture » : Complète.
+- **Tu peux flouter un mot de passe ou une donnée confidentielle.** Mets à jour tous tes appareils : ceux restés en 0.3 la montrent en clair.
+
+### Détails
+
 - **Trie tes anciennes notes d'un coup** : Ctrl+K, « Trier mes notes par projet ». Tu coches, et tout s'annule pendant 7 jours.
-- **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État » ou « Adresse IP » en haut d'une colonne : totaux, dates, pastilles et icônes arrivent tout seuls. Une colonne mal devinée revient en texte d'un clic.
-- **Trier, filtrer, déplacer, continuer une suite**, et coller depuis Excel ou une console. Entrée passe à la case du dessous, Maj+Entrée va à la ligne.
-- **Le fil : change une valeur, Trame la suit.** Une adresse, un nom ou un prix change dans un tableau, une phrase, une commande ou un schéma ? Trame montre où il vit ailleurs, schémas compris. Tu coches, et tout s'annule d'un coup.
 - **Un réseau déménage ? Ses machines suivent.** Change une adresse, choisis « Tout le réseau » : chacune garde la fin de la sienne, dans tes notes et tes schémas.
+- **Trier, filtrer, déplacer, continuer une suite**, et coller depuis Excel ou une console. Entrée passe à la case du dessous, Maj+Entrée va à la ligne.
+- Une colonne mal devinée revient en texte d'un clic. Tape / dans la note pour insérer.
 - **Le même tableau en fiches, par état, en calendrier ou en graphique**, d'un clic, seulement quand il s'y prête.
 - **Un tableau d'équipements devient un schéma, et inversement**, avec la configuration du switch. Adresse en double ou port pris deux fois : Trame le signale et propose la correction.
 - **Range tes notes rapides en tableau** : une machine par ligne, dans le désordre. Dans 🧰 Outils réseau.
 - **Floute tes données confidentielles** : un mot de passe, une colonne, un coin de capture, un équipement de schéma. L'œil barré, ou Ctrl+Maj+X. Un clic les montre quelques secondes.
-- **Ce qui est flouté ne sort pas** : PDF, lien, page web ou demande à l'IA, la donnée est retirée. Attention : un appareil resté en 0.3.21 la montre en clair, mets-le à jour.
+- **Ce qui est flouté ne sort pas** : PDF, lien, page web ou demande à l'IA, la donnée est retirée.
 - **Des icônes brodées**, chacune avec sa forme et sa couleur, cousues point par point.
-- **Une barre d'écriture qui vient à toi** : au-dessus du texte sélectionné sur ordinateur, sous le pouce au téléphone. Tape / pour insérer. Tous les boutons en haut ? Réglages, Apparence, « Barre d'écriture » : Complète.
 - **Moins de cadres** : un contour reste seulement là où il sert.
-
-### Détails
-
 - Pas de projet ? Trame reste rangée comme avant.
 - La page d'un projet réunit ses schémas, ce qui reste à faire, ses tableaux et ses notes, et dit à quoi Trame le reconnaît.
 - Dans la note, clique sur une machine d'un schéma : son adresse se change dans sa fiche, sans ouvrir l'outil.
