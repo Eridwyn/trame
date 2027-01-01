@@ -183,7 +183,7 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
         ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node), view)
       }
       img.addEventListener('dblclick', () => !elsewhere() && edit())
-      tools = netTools(dom, img, edit, elsewhere)
+      tools = netTools(dom, img, edit, elsewhere, p.editor, livePos)
       tools.set(shownSrc)
       // « Flouter » de la barre : l'outil s'ouvre prêt à le faire
       dom.addEventListener('tr-flou', () => { if (!elsewhere()) edit('flou') })

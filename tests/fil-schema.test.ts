@@ -4,6 +4,7 @@ import { tidy, applyPlaces } from '../src/drawing/net/tidy'
 import { blurEl } from '../src/drawing/net/blur'
 import { renumbered, rewrite, slotsOf, type InkEdit } from '../src/drawing/net/rewrite'
 import type { InkDoc, InkEl } from '../src/drawing/net/types'
+import { editsFor } from '../src/editor/net-edit'
 
 const kind = (k?: string) => k || '?'
 const make = () => {
@@ -60,5 +61,14 @@ describe('le fil dans les schémas', () => {
     expect(renumbered(a, b)).toEqual([{ old: '192.168.10.11', now: '192.168.20.11', who: 'PC-01', name: false, mask: '/24' }, { old: 'PC-02', now: 'PC-03', who: 'PC-03', name: true }])
     blurEl(node(b, 'PC-01'))
     expect(renumbered(a, b).length).toBe(1)
+  })
+  it('la fiche : une adresse, avec ou sans son masque', () => {
+    const f = { name: '', key: '3.ifs.0', ip: '10.0.0.9', mask: '/24' }, out = (t: string, x = f) => editsFor(x, t)?.map((e) => [e.keys[0], e.text])
+    expect(out('10.0.0.7')).toEqual([['3.ifs.0.ip', '10.0.0.7']])
+    expect(out(' 10.0.0.7/25 ')).toEqual([['3.ifs.0.ip', '10.0.0.7'], ['3.ifs.0.mask', '/25']])
+    expect(out('10.0.0.9/24')).toEqual([])
+    for (const t of ['', '10.0.0', '10.0.0.300', '10.0.0.7/33', '10.0.0.7/', 'abc']) expect(out(t), t).toBeUndefined()
+    const long = { ...f, mask: '255.255.255.0' }
+    expect(out('10.0.0.7/24', long)).toEqual([['3.ifs.0.ip', '10.0.0.7']]); expect(out('10.0.0.7/25', long)).toBeUndefined()
   })
 })

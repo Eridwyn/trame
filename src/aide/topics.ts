@@ -1181,7 +1181,7 @@ export const TOPICS: Topic[] = [
       ] },
       { title: 'Ailleurs que dans un tableau', kind: 'list', rows: [
         ['Dans une phrase ou une commande', 'Change une adresse : quand tu t’arrêtes d’écrire, {Changer aussi ailleurs} apparaît dessous. Sans clic, rien ne se passe.'],
-        ['Dans un schéma', 'Change une adresse dans l’outil, puis {Terminer} : la même étiquette apparaît sur le schéma.'],
+        ['Dans un schéma', 'Touche une machine et change son adresse dans sa fiche, ou passe par l’outil puis {Terminer} : la même étiquette apparaît sur le schéma.'],
         ['Les schémas suivent', 'Ceux de tes autres notes changent aussi, passerelles comprises, sans les ouvrir.'],
         ['Tout un réseau', 'L’adresse change de réseau ? Choisis {Tout le réseau} : chaque machine garde la fin de son adresse, et tu coches machine par machine.'],
       ] },
@@ -2111,7 +2111,7 @@ export const TOPICS: Topic[] = [
     id: 'fiche-schema', theme: 'schemas',
     title: 'Lire un schéma dans la note',
     summary: 'La fiche d’un équipement au survol, une couche à la fois, et ce qui part quand tu partages.',
-    words: 'survol fiche équipement détail info bulle couche câblage vlan adresses partager remarque cacher',
+    words: 'changer modifier adresse ip survol fiche équipement détail info bulle couche câblage vlan adresses partager remarque cacher',
     pc: {
       where: 'dans la note, sur le schéma',
       steps: [
@@ -2131,7 +2131,7 @@ export const TOPICS: Topic[] = [
     sections: [
       { title: 'Où la fiche s’affiche', kind: 'table', rows: [
         ['Où', 'Ce qu’on voit'],
-        ['Dans ta note', 'La fiche au survol, avec tes remarques'],
+        ['Dans ta note', 'La fiche au survol, avec tes remarques. Clique sur la machine (au téléphone, {✏️} d’abord) : son adresse se change là'],
         ['Page web et lien', 'La fiche au survol, avec ce que tu as coché'],
         ['PDF', 'Un tableau sous le schéma, avec ce que tu as coché'],
       ] },

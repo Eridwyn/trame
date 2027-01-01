@@ -26,6 +26,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 
 - Pas de projet ? Trame reste rangée comme avant.
 - La page d'un projet réunit ses schémas, ce qui reste à faire, ses tableaux et ses notes, et dit à quoi Trame le reconnaît.
+- Dans la note, clique sur une machine d'un schéma : son adresse se change dans sa fiche, sans ouvrir l'outil.
 - Hors d'un tableau, le fil n'ouvre rien tout seul : une petite étiquette « Changer aussi ailleurs » apparaît sous la valeur, quand tu t'arrêtes d'écrire.
 - Si la nouvelle adresse est déjà celle d'une autre machine, le fil ne propose rien : ta phrase parle simplement d'elle.
 - Un schéma changé par le fil garde ses zones floutées, et une donnée floutée n'est jamais suivie.
