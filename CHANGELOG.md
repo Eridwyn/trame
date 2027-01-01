@@ -2,6 +2,17 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.3.23
+
+### En bref
+
+- **Deux appareils qui envoient la même note au même moment ne perdent plus de texte.** Avant, le texte de l'un pouvait disparaître sans laisser de trace. Maintenant, le plus récent reste dans la note, l'autre est dans ses versions, et Trame te le dit.
+
+### Détails
+
+- Juste avant de remplacer ou de supprimer une note sur ton stockage, Trame vérifie qu'un autre appareil ne vient pas de la changer.
+- Mets à jour tous tes appareils : la protection est complète quand ils l'ont tous.
+
 ## 0.3.22
 
 ### En bref

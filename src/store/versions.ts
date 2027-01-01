@@ -9,7 +9,7 @@ const DAY = 864e5
 
 /** Version créée pour SAUVER un contenu (conflit, restauration, sauvegarde, journal…). */
 export function isRescue(v: Version): boolean {
-  return /^(Conflit|Copie en conflit|Avant restauration|Depuis une sauvegarde|Modifiée sur un autre appareil|Journal de secours)/.test(v.why ?? '')
+  return /^(Conflit|Copie en conflit|Avant restauration|Avant la synchro|Depuis une sauvegarde|Modifiée sur un autre appareil|Journal de secours)/.test(v.why ?? '')
 }
 
 /** Date d'enregistrement d'une version (`t` peut être l'heure, ancienne, de la note sauvée). */
