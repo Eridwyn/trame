@@ -122,8 +122,8 @@ export function openThread(app: App, start: Start, places: Places, now: string |
   // ------------------------------------------------------------ ce qui est montré
   function refresh() {
     const k = list.checked().length + (input ? 1 : 0)
-    const moved = list.moving
     list.paint(next)
+    const moved = list.moving
     apply.textContent = busy ? 'Un instant…' : input ? (next === null ? 'Changer partout' : `Changer partout (${k})`) : !k ? 'Rien de coché' : moved > 1 && whole ? `Déplacer ${plural(moved, 'machine', 'machines')}` : k > 1 ? `Changer ces ${k} endroits` : 'Changer cet endroit'
     apply.disabled = busy || (next === null && !several) || !k
     if (input) hint.textContent = next === null && input.value.trim() !== old ? 'Cette valeur ne ressemble pas à l’ancienne.' : list.checked().length ? `Écris la nouvelle valeur : elle ira ${loose ? 'ici' : 'dans la case'} et aux endroits cochés (${list.checked().length} sur ${list.rows.length}).` : `Rien de coché : seule ${loose ? 'cette ligne' : 'la case'} changera.`

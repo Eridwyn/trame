@@ -101,6 +101,7 @@ try {
     await panel(p).locator('.fil-machine').first().waitFor(); await p.waitForTimeout(1200)
     await p.screenshot({ path: 'e2e/out-fil2-4.png' })
     same(await panel(p).locator('.fil-machine .fil-line').allTextContents(), ['Le réseau 192.168.10.0192.168.20.0', 'PC-10 192.168.10.10192.168.20.10', 'SRV-1 192.168.10.20192.168.20.20', 'R1 192.168.10.254192.168.20.254'], 'machine par machine, chacune garde la fin de son adresse')
+    same(await go(p).textContent(), 'Déplacer 3 machines', 'le bouton dit combien de machines bougent')
     await panel(p).locator('.fil-machine', { hasText: 'SRV-1' }).locator('input').uncheck()
     same(await go(p).textContent(), 'Déplacer 2 machines', 'une machine décochée')
     await go(p).click(); await shut(p)
