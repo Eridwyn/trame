@@ -105,6 +105,8 @@ main .editor{min-height:0}
 .editor table[data-align="center"]{width:auto;min-width:0;margin-left:auto;margin-right:auto}
 .editor .tableWrapper{background:linear-gradient(to right,var(--panel) 30%,transparent) left/24px 100% no-repeat local,linear-gradient(to left,var(--panel) 30%,transparent) right/24px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) left/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,color-mix(in srgb,var(--text) 25%,transparent),transparent) right/12px 100% no-repeat scroll}
 @media print{.editor .tableWrapper{background:none!important;overflow:visible}}
+@media screen and (prefers-color-scheme:dark){.editor table.tr2{--tr-ok:#6fd49b;--tr-deep:100%;--tr-go:#8ab4ff;--tr-ink:45%}}
+@media screen and (prefers-color-scheme:dark){.editor .tr-view{--tr-ok:#6fd49b;--tr-deep:100%;--tr-go:#8ab4ff;--tr-ink:45%;--tv:#8b8bf5}.editor .tv-plot img{background:#fff}}
 .editor li[data-checked]>div{flex:1;min-width:0}
 .editor li[data-checked="true"]>div{color:var(--muted);text-decoration:line-through}
 .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
@@ -155,6 +157,10 @@ main .editor{min-height:0}
   .editor table:is(.inkplan,:has(tr>:nth-child(9))):not([data-fp]) :is(td,th){min-width:0!important;padding:3px 4px;white-space:normal;overflow-wrap:anywhere;hyphens:none}
   .editor table:is(.inkplan,:has(tr>:nth-child(9))):not([data-fp]) :is(td,th) :is(p,.nw){white-space:normal;margin:0}
   .editor table:is(.inkplan,:has(tr>:nth-child(9))):not([data-fp]) :is(colgroup,col){display:none}
+  /* nouveau tableau : dates, noms et prix d'un seul tenant à l'écran, coupés aux espaces sur une feuille trop étroite */
+  .editor table.tr2:not([data-fp]) :is(td,th){white-space:normal}
+  .editor table.tr2 tr{break-inside:avoid}
+  .editor .tv-config pre{background:none!important;border:0;break-inside:auto}.editor .tv-config>.tv-head{break-after:avoid}
   .editor table.entier :is(td,th){overflow-wrap:normal!important;word-break:normal!important}.adr{white-space:nowrap}
   .editor table.inkplan tr{break-inside:avoid}
   .editor pre{white-space:pre-wrap;background:#f5f6fa!important;color:#1f2333!important;border:1px solid #d3d7e3;break-inside:avoid;

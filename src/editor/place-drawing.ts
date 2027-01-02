@@ -8,6 +8,8 @@ import type { Node as PMNode, NodeType, ResolvedPos } from '@tiptap/pm/model'
 import { GapCursor } from '@tiptap/pm/gapcursor'
 import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state'
 import { storedForm } from '../store/externalize'
+import { blurPlan } from '../secret/plan'
+import { zonesOf, type Zone } from '../secret/zones'
 import { ctx } from './context'
 import { insertPlanAfter, planAt } from './plan'
 
@@ -83,7 +85,7 @@ function around(doc: PMNode, pos: number): [string, string] {
   return [a, b]
 }
 
-export type Placer = ((src: string, plan: string | null) => Promise<void>) & { twin?: Twin }
+export type Placer = ((src: string, plan: string | null) => Promise<void>) & { twin?: Twin; /** zones floutées de l'image de départ */ zones?: Zone[] }
 
 /** Retient le dessin (ou la photo) qu'on ouvre ; la fonction rendue met le résultat à sa place. */
 export function drawingPlacer(editor: Editor, livePos: () => number | undefined, opened: PMNode): Placer {
@@ -93,6 +95,8 @@ export function drawingPlacer(editor: Editor, livePos: () => number | undefined,
   const near = mine < 0 ? ['', ''] : around(editor.state.doc, start[mine].pos)
   const twins = start.filter((f) => f.src === orig), twin: Twin = { nth: Math.max(0, twins.indexOf(start[mine])), of: Math.max(1, twins.length) }
 
+  /** le dessin trouvé a lui aussi changé, ailleurs */
+  let theirs = false
   /** null : le dessin de départ n'est plus dans la note, ou on ne sait pas dire lequel c'est */
   const locate = (form: (s: string) => string): number | null => {
     const { doc } = editor.state, now = drawingsIn(doc), src0 = form(orig)
@@ -107,7 +111,7 @@ export function drawingPlacer(editor: Editor, livePos: () => number | undefined,
       if (diff.length === 1) {
         if (diff[0] !== mine) return now[mine].pos
         const f = now[mine]
-        if (doc.nodeAt(f.pos)?.type.name === opened.type.name && !start.some((q) => form(q.src) === form(f.src)) && beside(f, false)) return f.pos
+        if (doc.nodeAt(f.pos)?.type.name === opened.type.name && !start.some((q) => form(q.src) === form(f.src)) && beside(f, false)) { theirs = true; return f.pos }
       }
     }
     // un jumeau ajouté ou retiré ailleurs : seul celui qui a les mêmes voisins est sûrement le nôtre
@@ -115,16 +119,20 @@ export function drawingPlacer(editor: Editor, livePos: () => number | undefined,
     return sure.length === 1 ? sure[0].pos : null
   }
 
-  const place: Placer = async (src, plan) => {
-    let at: number | null
+  const find = async (): Promise<number | null> => {
+    theirs = false
     const now = drawingsIn(editor.state.doc)
-    if (now.length === start.length && now.every((f, i) => f.src === start[i].src)) at = locate((s) => s)
-    else {
-      // une note relue de la base a ses images sorties dans le magasin de fichiers : comparer les formes enregistrées
-      const forms = new Map<string, string>()
-      for (const s of new Set([orig, ...start.map((f) => f.src), ...now.map((f) => f.src)])) forms.set(s, await storedForm(s).catch(() => s))
-      at = locate((s) => forms.get(s) ?? s)
-    }
+    if (now.length === start.length && now.every((f, i) => f.src === start[i].src)) return locate((s) => s)
+    // une note relue de la base a ses images sorties dans le magasin de fichiers : comparer les formes enregistrées
+    const forms = new Map<string, string>()
+    for (const s of new Set([orig, ...start.map((f) => f.src), ...now.map((f) => f.src)])) forms.set(s, await storedForm(s).catch(() => s))
+    return locate((s) => forms.get(s) ?? s)
+  }
+  const place: Placer = async (src, plan) => {
+    let at = await find()
+    // le sien ne disparaît pas sans rien dire : gardé dans « Versions » d'abord, puis remplacé. Pas pu le garder : rien n'est remplacé
+    const over = theirs && at != null
+    if (over) try { await ctx.keepVersion('Conflit : schéma changé ailleurs pendant que tu le modifiais'); at = await find() } catch (e) { console.warn('Trame : version pas gardée', e); at = null }
     const { state } = editor
     const node = at == null ? null : state.doc.nodeAt(at)
     // une image annotée devient un dessin (même comportement que l'ancien carnet) ; légende, largeur… gardées
@@ -141,7 +149,10 @@ export function drawingPlacer(editor: Editor, livePos: () => number | undefined,
     // ouvert par « Modifier », ou note rechargée entre-temps : le curseur est peut-être ailleurs, on revient à ce dessin
     editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)))
     if (plan) insertPlanAfter(editor, at, plan)
+    else if (blurPlan(editor, at, src)) ctx.toast('Le tableau d’adressage, dessous, est flouté aux mêmes endroits.')
+    if (over && node) ctx.toast('Ce schéma avait aussi été changé ailleurs pendant que tu le modifiais. C’est le tien qui est gardé ; l’autre est dans 🕘 Versions.', 15000)
   }
   place.twin = twin
+  if (opened.type.name === 'image') place.zones = zonesOf(opened.attrs.cls)
   return place
 }

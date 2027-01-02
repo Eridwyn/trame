@@ -56,7 +56,7 @@ export const TOPICS: Topic[] = [
       where: 'sur le site trame.markcha.fr',
       steps: [
         ['Ouvre {trame.markcha.fr}. Pour essayer tout de suite, sans rien installer : {Ouvrir dans le navigateur}.', 'Le bouton « Ouvrir dans le navigateur » entouré'],
-        ['Pour l’appli Windows, descends jusqu’à «Télécharger». {Télécharger l’installateur} convient à presque tout le monde, le {.zip} va sur une clé USB.', 'Les versions proposées, l’installateur entouré'],
+        ['Pour l’appli Windows, descends jusqu’à «Télécharger». {Télécharger} prend la version à installer, pour presque tout le monde. {Télécharger le .zip} va sur une clé USB.', 'Les versions proposées, l’installateur entouré'],
         ['Lance le fichier téléchargé. Si Windows affiche «Windows a protégé votre ordinateur», clique sur «Informations complémentaires», puis «Exécuter quand même».'],
         ['Trame s’ouvre. Tu as déjà des notes ailleurs ? Dis-lui où elles sont. Sinon, {＋ Créer mon coffre}.', 'L’écran de bienvenue de Trame'],
       ],
@@ -65,7 +65,7 @@ export const TOPICS: Topic[] = [
       where: 'sur le site trame.markcha.fr, dans ton navigateur',
       steps: [
         ['Ouvre {trame.markcha.fr} et touche {Ouvrir dans le navigateur}.', 'Le bouton « Ouvrir dans le navigateur » entouré'],
-        ['Le même choix se trouve plus bas, dans «Télécharger». Il n’y a rien à télécharger sur un téléphone.', 'Le bouton « Ouvrir Trame en ligne » entouré'],
+        ['Le même choix se trouve plus bas, dans «Télécharger». Il n’y a rien à télécharger sur un téléphone.', 'Le bouton « Ouvrir Trame » entouré'],
         ['Trame s’ouvre. Indique où sont tes notes, ou touche {＋ Créer mon coffre}.', 'L’écran de bienvenue de Trame'],
         ['Pour avoir une icône comme les autres applis, ouvre le menu du navigateur et choisis «Installer l’application» ou «Ajouter à l’écran d’accueil».'],
       ],
@@ -372,6 +372,7 @@ export const TOPICS: Topic[] = [
       ['Donne le mot de passe à part', 'Par téléphone ou de vive voix, jamais dans le même message que le lien.'],
       ['Ce que la personne peut savoir de toi', 'Comme pour tout échange direct, elle peut voir l’adresse Internet de ton appareil. Pour un lien public, préfère Google Drive.'],
       ['Relis tes commentaires', 'Ils sont visibles dans le partage.'],
+      ['Une image restée sur un autre site', 'La personne voit une carte à sa place, et l’affiche avec {🖼 Images du web} si elle le veut : ce site verrait alors son adresse Internet. Tes propres images s’affichent toujours.'],
     ],
     trouble: [
       ['La personne voit «Auteur hors ligne»', 'Ton appareil est éteint, ou Trame y est fermée ou verrouillée depuis un moment. Rouvre-la, puis demande-lui de cliquer sur {↻ Réessayer}.'],
@@ -515,7 +516,7 @@ export const TOPICS: Topic[] = [
         ['Direct ou Drive', 'Qui envoie la note : ton appareil, ou ton Google Drive.'],
         ['À jour ou figé', '«À jour» suit tes modifications.'],
         ['🔒 et PDF', 'Un mot de passe est demandé, le PDF est autorisé.'],
-        ['{📋} et {▦}', 'Copier le lien de nouveau, ou afficher le QR code d’un lien direct.'],
+        ['{📋} et {▦ QR}', 'Copier le lien de nouveau, ou afficher le QR code d’un lien direct.'],
       ] },
     ],
     tips: [
@@ -629,7 +630,7 @@ export const TOPICS: Topic[] = [
     summary: 'Laisse une remarque sur un bout de texte, sans le modifier.',
     words: 'commentaire annotation remarque marge bulle noter relire',
     pc: {
-      where: 'barre d’outils, bouton {💬}, à côté des couleurs',
+      where: 'sélectionne du texte : bouton {💬}',
       steps: [
         ['Sélectionne le passage, puis clique sur {💬}.', 'Un passage sélectionné et le bouton 💬 entouré'],
         ['Écris ton commentaire et clique sur {Ajouter}.', 'La fenêtre « Commenter ce passage »'],
@@ -637,10 +638,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis fais glisser la barre d’outils jusqu’à {💬}',
+      where: '{✏️}, {➕} en bas, puis {💬}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Appuie longuement sur un mot, étends la sélection, puis touche {💬}. Fais glisser la barre vers la gauche si tu ne le vois pas.', 'Le passage sélectionné et le bouton 💬'],
+        ['Appuie longuement sur un mot, étends la sélection, puis touche {➕} en bas et {💬}.', 'Le passage sélectionné et le bouton 💬'],
         ['Écris ton commentaire et touche {Ajouter}.', 'La fenêtre du commentaire'],
         ['Le passage devient jaune, avec une petite bulle.', 'Le passage commenté'],
         ['Pour relire le commentaire, touche le passage jaune. Il s’ouvre juste dessous, même sans {✏️}.', 'Le commentaire ouvert dans une bulle, sous le passage'],
@@ -661,9 +662,59 @@ export const TOPICS: Topic[] = [
     trouble: [
       ['Le bouton 💬 est grisé', 'Il faut d’abord sélectionner du texte, ou placer le curseur dans un passage déjà commenté.'],
       ['Au téléphone, rien ne s’ouvre quand je touche', 'Vise le texte jaune, pas la marge à côté. Un second toucher ailleurs referme la bulle.'],
-      ['Je n’ai pas la barre d’outils', 'Au téléphone, touche {✏️}. Sur ordinateur, regarde si la note est dans la corbeille ou si Trame est déjà ouverte dans un autre onglet : elle est alors en lecture seule.'],
+      ['Je n’ai pas la barre d’outils', 'Au téléphone, touche {✏️}. Sur ordinateur, elle apparaît quand tu sélectionnes du texte. Sinon, regarde si la note est dans la corbeille ou si Trame est déjà ouverte dans un autre onglet : elle est alors en lecture seule.'],
     ],
     see: ['encadre', 'couleur-texte'],
+  },
+  {
+    id: 'flouter', theme: 'ecrire',
+    title: 'Flouter un mot de passe',
+    summary: 'Cache une donnée confidentielle à l’écran et dans ce que tu partages. Mets d’abord tous tes appareils à jour.',
+    words: 'flou flouter masquer cacher secret confidentiel mot de passe code caviarder anonymiser donnée sensible capture image schéma dessin adresse ip',
+    pc: {
+      where: 'sélectionne la donnée : bouton œil barré, ou {Ctrl+Maj+X}',
+      steps: [
+        ['Sélectionne la donnée, puis clique sur l’œil barré.', 'La donnée sélectionnée et le bouton Flouter entouré'],
+        ['Elle est cachée à l’écran, et retirée de ce que tu partages. Dans ta note, elle est toujours là.', 'La donnée floutée dans la note'],
+        ['Passe dessus : {Voir} la montre quelques secondes, {Copier} la copie sans l’afficher, {Ne plus flouter} enlève le flou.', 'Le petit menu du flou, « Voir » entouré'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis l’œil barré en bas',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Appuie longuement sur la donnée, puis touche l’œil barré, en bas.', 'La donnée sélectionnée et le bouton Flouter entouré'],
+        ['Elle est cachée à l’écran, et retirée de ce que tu partages. Dans ta note, elle est toujours là.', 'La donnée floutée dans la note'],
+        ['Touche le flou : {Voir} la montre quelques secondes, {Copier} la copie sans l’afficher.', 'Le petit menu du flou, « Voir » entouré'],
+      ],
+    },
+    sections: [
+      { title: 'Ce qui se floute', kind: 'list', rows: [
+        ['Du texte', 'Sans rien choisir, le bouton floute le mot où tu es, ou ce que tu vas écrire.'],
+        ['Une colonne de tableau', 'Une colonne «Mot de passe» se floute toute seule. Pour une autre : flèche du titre, puis {Flouter la colonne}.'],
+        ['Une partie d’image', 'Clique sur l’image, puis {Flouter}, et trace un rectangle.'],
+        ['Un équipement de schéma', 'Ouvre le schéma, clique sur l’équipement : à droite, sous {Flouter}, choisis {Nom}, {Adresses et détails} ou {Remarque}. Le tableau d’adressage suit.'],
+        ['Un coin de dessin', 'Clique sur le dessin, puis {Flouter}, et trace un rectangle. Dans l’outil, c’est la touche {F}, en mode {Dessin}.'],
+      ] },
+      { title: 'Ce qui sort de Trame', kind: 'list', rows: [
+        ['Schéma et dessin', 'L’image, le SVG, le fichier draw.io et le dossier technique partent sans la donnée. Dans l’outil, {Voir} la montre, à toi seul.'],
+        ['PDF, lien, page web, paquet', 'La donnée est retirée de la copie envoyée, une barre pleine la remplace, ou du flou dans un dessin. Rien n’est récupérable dessous.'],
+        ['Assistant IA', 'Il ne la reçoit pas, et ta donnée reste à sa place dans la note.'],
+        ['Copier dans une autre appli', 'Le bouton {Copier} du flou donne la vraie donnée. Un passage copié à la souris porte une barre à sa place ; recollé dans Trame, tout revient.'],
+      ] },
+    ],
+    tips: [
+      ['Redemander avant de montrer', 'Dans {🛡 Coffre et sécurité}, Trame peut demander ton mot de passe, ton PIN ou ton empreinte avant de montrer ou copier une donnée floutée.'],
+      ['Ce que ça protège', 'Le flou et cette demande arrêtent quelqu’un devant ton Trame ouvert. Ce qui protège tes notes d’un vol, c’est le coffre verrouillé : {Ctrl+L}.'],
+      ['Recherche', 'Une donnée floutée ne se trouve pas par la recherche, et n’apparaît dans aucun extrait.'],
+    ],
+    trouble: [
+      ['Une colonne se floute alors que je n’ai rien demandé', 'C’est son titre. Flèche du titre, puis {Ne plus flouter la colonne}.'],
+      ['J’ai déjà envoyé la note', 'Le flou ne change pas ce qui est parti. Révoque l’ancien lien, change le mot de passe, puis fais un nouveau lien.'],
+      ['Je la vois en clair sur un autre appareil', 'Il a une version de Trame d’avant la 0.4.0. Mets-le à jour : tant qu’il ne l’est pas, il peut aussi laisser la donnée passer dans un lien «toujours à jour».'],
+      ['Un câble de mon schéma ne se floute pas', 'Un câble sans texte n’a rien à cacher. Les noms de ports restent lisibles : pose une zone dessus pour les retirer.'],
+    ],
+    see: ['pin', 'commenter', 'colonnes-tableau'],
   },
   {
     id: 'taille-police', theme: 'ecrire',
@@ -671,7 +722,7 @@ export const TOPICS: Topic[] = [
     summary: 'Pour quelques mots, ou pour toutes tes notes d’un coup.',
     words: 'grand petit écriture caractère fonte agrandir texte police taille gros lisible',
     pc: {
-      where: 'barre d’outils, bouton {Aa}',
+      where: 'sélectionne du texte : bouton {Aa}',
       steps: [
         ['Sélectionne le texte, puis clique sur {Aa}.', 'Le texte sélectionné et le bouton Aa entouré'],
         ['Choisis une taille ou une police.', 'Le menu des tailles et des polices, « Grand » entouré'],
@@ -679,10 +730,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis fais glisser la barre jusqu’à {Aa}',
+      where: '{✏️}, {➕} en bas, puis {Aa}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Sélectionne le texte, puis touche {Aa}.', 'Le bouton Aa entouré'],
+        ['Sélectionne le texte, puis touche {➕} en bas et {Aa}.', 'Le bouton Aa entouré'],
         ['Choisis une taille ou une police.', 'Le menu des tailles et des polices'],
         ['Seul le texte choisi change.', 'Le passage agrandi'],
       ],
@@ -711,7 +762,7 @@ export const TOPICS: Topic[] = [
     summary: 'Faire ressortir un mot, au surligneur ou en couleur.',
     words: 'couleur surligneur fluo rouge jaune stabilo texte marquer',
     pc: {
-      where: 'barre d’outils, boutons {A} et {✎}',
+      where: 'sélectionne du texte : boutons {A} et {✎}',
       steps: [
         ['Sélectionne le texte. {✎} surligne, {A} colore les lettres.', 'Le texte sélectionné et le bouton Surligner entouré'],
         ['La petite flèche {▾} à côté ouvre les couleurs.', 'La palette du surligneur ouverte'],
@@ -719,7 +770,7 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis fais glisser la barre jusqu’à {A} et {✎}',
+      where: '{✏️}, puis {✎} en bas ; {A} est dans {➕}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
         ['Sélectionne le texte. {✎} surligne, {A} colore les lettres.', 'Le bouton Surligner entouré'],
@@ -746,18 +797,18 @@ export const TOPICS: Topic[] = [
     summary: 'Un cadre de couleur pour une info, un avertissement ou un point validé.',
     words: 'bulle attention info astuce validé cadre bloc important avertissement',
     pc: {
-      where: 'barre d’outils, boutons {💡} {⚠️} {✅}',
+      where: 'tape {/encadré} dans la note, ou {➕} en haut',
       steps: [
-        ['Clique dans la ligne à encadrer, puis sur {💡}, {⚠️} ou {✅}.', 'Le bouton ⚠️ entouré dans la barre d’outils'],
-        ['La ligne passe dans l’encadré.', 'La phrase dans un encadré orange'],
+        ['Clique dans la ligne à encadrer, à la fin, tape une espace et {/encadré}, puis choisis {💡}, {⚠️} ou {✅}.', 'Les trois encadrés proposés dans la note'],
+        ['La ligne passe dans l’encadré.', 'La phrase dans un encadré de couleur'],
       ],
     },
     tel: {
-      where: '{✏️}, puis fais glisser la barre jusqu’à {💡} {⚠️} {✅}',
+      where: '{✏️}, {➕} en bas, puis {💡} {⚠️} {✅}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Touche la ligne à encadrer, puis {💡}, {⚠️} ou {✅}.', 'Le bouton ⚠️ entouré'],
-        ['La ligne passe dans l’encadré.', 'La phrase dans un encadré orange'],
+        ['Touche la ligne à encadrer, {➕} en bas, puis {💡}, {⚠️} ou {✅}.', 'Le bouton ⚠️ entouré'],
+        ['La ligne passe dans l’encadré.', 'La phrase dans un encadré de couleur'],
       ],
     },
     sections: [
@@ -799,7 +850,7 @@ export const TOPICS: Topic[] = [
     },
     sections: [
       { title: 'Plier autre chose qu’un titre', kind: 'list', rows: [
-        ['Quelques lignes', 'Sélectionne-les et clique sur {▸} dans la barre d’outils. La première ligne reste visible.'],
+        ['Quelques lignes', 'Sélectionne-les et clique sur {⋯}, puis {▸}. La première ligne reste visible.'],
         ['Une image ou un schéma', 'Clique dessus, puis {▴ Replier}. Il ne reste qu’une ligne.'],
         ['Toute la note', '{Ctrl+K}, puis {/tout-replier} ou {/tout-deplier}.'],
       ] },
@@ -810,7 +861,7 @@ export const TOPICS: Topic[] = [
       ['Rien n’est caché aux autres', 'Le PDF, la page web et les liens montrent tout.'],
     ],
     trouble: [
-      ['Je n’ai pas de flèche', 'Elle n’existe que pour les vrais titres. Choisis {Titre 1} à {Titre 4} dans la liste {Texte} de la barre d’outils.'],
+      ['Je n’ai pas de flèche', 'Elle n’existe que pour les vrais titres. Choisis {Titre 1} à {Titre 4} dans la liste {Texte} de la barre, ou tape {/titre}.'],
       ['Le pliage s’arrête trop tôt', 'Il va jusqu’au prochain titre de même niveau. Mets les sous-parties en titre plus petit.'],
       ['Un passage a disparu', 'Il est sans doute sous un titre plié. {/tout-deplier} montre tout.'],
     ],
@@ -842,7 +893,7 @@ export const TOPICS: Topic[] = [
       { title: 'Mettre une image dans une note', kind: 'list', rows: [
         ['Une capture d’écran', '{Ctrl+V} juste après l’avoir prise.'],
         ['Un fichier', 'Glisse-le dans la note, ou clique sur {🖼}.'],
-        ['Une photo au téléphone', 'Touche {✏️}, puis {🖼} dans la barre.'],
+        ['Une photo au téléphone', 'Touche {✏️}, {➕} en bas, puis {🖼}.'],
       ] },
     ],
     tips: [
@@ -860,26 +911,32 @@ export const TOPICS: Topic[] = [
   {
     id: 'titres', theme: 'ecrire',
     title: 'Faire des titres et des listes',
-    summary: 'Avec la barre d’outils, ou en tapant un signe au début de la ligne.',
-    words: 'titre liste puce numero numerote case cocher tache citation markdown raccourci gras italique barre separateur',
+    summary: 'Avec la barre d’écriture, ou en tapant un signe au début de la ligne.',
+    words: 'barre ecriture legere complete icones inserer slash titre liste puce numero numerote case cocher tache citation markdown raccourci gras italique barre separateur',
     pc: {
-      where: 'dans la barre d’outils, liste {Texte}',
+      where: 'tape {/titre} dans la note, ou sélectionne la ligne : liste {Texte}',
       steps: [
-        ['Clique dans la ligne, puis ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
+        ['Sélectionne la ligne, puis ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
         ['Choisis {Titre 2}. La ligne devient un titre.', 'La ligne est devenue un titre'],
         ['Pour une liste, tape un tiret et une espace. Chaque Entrée ajoute un point, deux Entrée arrêtent la liste.', 'Une liste à puces sous le texte'],
       ],
     },
     tel: {
-      where: '{✏️}, puis liste {Texte} dans la barre',
+      where: '{✏️}, {➕} en bas, puis la liste {Texte}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Touche la ligne, puis ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
+        ['Touche la ligne, puis {➕} en bas, et ouvre la liste {Texte}.', 'La liste « Texte » entourée'],
         ['Choisis {Titre 2}. La ligne devient un titre.', 'La ligne est devenue un titre'],
         ['Pour une liste, tape un tiret et une espace.', 'Une liste à puces sous le texte'],
       ],
     },
     sections: [
+      { title: 'La barre d’écriture', kind: 'list', rows: [
+        ['Elle vient à toi', 'Sur PC, sélectionne du texte : la barre apparaît juste au-dessus. {⋯} montre le reste.'],
+        ['Insérer', 'Tape {/} au début d’une ligne ou après une espace, puis les premières lettres : {/tableau}, {/image}, {/encadré}… {➕} ouvre la même liste.'],
+        ['Au téléphone', 'Elle est en bas, sous le pouce. {➕} ouvre tout le reste.'],
+        ['Tout garder en haut', '{⚙ Réglages et outils}, {🎨 Apparence}, puis «Barre d’écriture» : {Complète}.'],
+      ] },
       { title: 'À taper au début d’une ligne', kind: 'table', rows: [
         ['Tu tapes', 'Tu obtiens'],
         ['{#} à {####} puis espace', 'Un titre, du plus grand au plus petit'],
@@ -905,6 +962,7 @@ export const TOPICS: Topic[] = [
       ['De vrais titres', 'Ils se plient, et ils forment le sommaire de la note.'],
     ],
     trouble: [
+      ['La barre cache ce que je lis', '{Échap} la ferme. Elle revient à la prochaine sélection.'],
       ['Le signe reste affiché', 'Il faut être tout au début de la ligne, et taper l’espace après.'],
       ['Un raccourci fait autre chose', 'Certains navigateurs gardent des touches pour eux. Dans Vivaldi, autorise les raccourcis du site à passer en premier.'],
     ],
@@ -972,8 +1030,8 @@ export const TOPICS: Topic[] = [
         ['Une ligne', 'Fais glisser de la première à la dernière case de la ligne.'],
         ['Une colonne', 'Fais glisser de haut en bas.'],
         ['Tout le tableau', 'Fais glisser d’un coin à l’autre.'],
-        ['Juste les titres', '{En-tête ligne} et {En-tête col.} leur donnent un fond discret, sans choisir de couleur.'],
-        ['Le texte, pas la case', 'Utilise {A} dans la barre d’outils du haut.'],
+        ['Juste les titres', '{⋯}, puis {Première ligne en en-tête} : un fond discret, sans choisir de couleur.'],
+        ['Le texte, pas la case', 'Sélectionne-le, puis utilise {A}.'],
       ] },
     ],
     tips: [
@@ -994,43 +1052,332 @@ export const TOPICS: Topic[] = [
     summary: 'Ajouter ou enlever des lignes et des colonnes.',
     words: 'insérer créer supprimer rangée ajouter ligne colonne tableau nouveau',
     pc: {
-      where: '{▦} pour créer, puis la barre «Tableau»',
+      where: 'tape {/tableau} pour créer, puis la barre «Tableau»',
       steps: [
-        ['Place le curseur où tu le veux et clique sur {▦}. Tu obtiens un tableau de 3 sur 3.', 'Le bouton ▦ entouré'],
-        ['Écris, et passe d’une case à l’autre avec {Tab}. {↓＋} ajoute une ligne sous celle où tu es.', 'Le bouton ↓＋ entouré dans la barre Tableau'],
+        ['Place le curseur où tu le veux et tape {/tableau}, puis Entrée. Choisis sa taille sur le petit quadrillage.', '« Tableau » proposé dans la note'],
+        ['Écris. {Tab} passe à la case suivante, {Entrée} à celle du dessous. {↓＋} ajoute une ligne sous celle où tu es.', 'Le bouton ↓＋ entouré dans la barre Tableau'],
         ['{→＋} ajoute une colonne à droite.', 'Le bouton →＋ entouré'],
         ['Le tableau a grandi.', 'Le tableau avec une ligne et une colonne de plus'],
       ],
     },
     tel: {
-      where: '{✏️}, puis {▦}, puis la barre «Tableau»',
+      where: '{✏️}, {▦} en bas, puis la barre «Tableau»',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais glisser la barre jusqu’à {▦} et touche-le.', 'Le bouton ▦ entouré'],
+        ['Touche {▦}, en bas, et choisis la taille.', 'Le bouton ▦ entouré'],
         ['Touche une case. {↓＋} ajoute une ligne dessous.', 'Le bouton ↓＋ entouré'],
         ['{→＋} ajoute une colonne à droite.', 'Le bouton →＋ entouré'],
         ['Le tableau a grandi.', 'Le tableau agrandi'],
       ],
     },
     sections: [
-      { title: 'Tous les boutons', kind: 'list', rows: [
-        ['{↑＋} {↓＋}', 'Une ligne au-dessus, une ligne en dessous.'],
-        ['{←＋} {→＋}', 'Une colonne à gauche, une colonne à droite.'],
-        ['{−ligne} {−col.}', 'Supprime celle où se trouve le curseur.'],
-        ['{🗑 Tableau}', 'Supprime tout le tableau.'],
+      { title: 'Ce que tu peux faire', kind: 'list', rows: [
+        ['Ajouter', 'Passe la souris sur le tableau : {＋} en bas ajoute une ligne, {＋} à droite une colonne. {↓＋} et {→＋} font pareil depuis la barre.'],
+        ['Déplacer', 'Attrape la petite poignée à gauche d’une ligne, ou au-dessus d’une colonne, et tire.'],
+        ['Supprimer, dupliquer, vider', 'Clique sur cette même poignée : son menu s’ouvre.'],
+        ['Tout le reste', '{⋯}, au bout de la barre «Tableau» : en-têtes, centrage, suppression du tableau.'],
+      ] },
+      { title: 'Au clavier', kind: 'list', rows: [
+        ['{Entrée}', 'Case du dessous. Sur la dernière ligne, une ligne de plus.'],
+        ['{Maj+Entrée}', 'À la ligne, dans la même case. Au téléphone : {↵} dans la barre «Tableau».'],
+        ['{Alt+Maj+flèches}', 'Déplace la ligne ou la colonne où tu es.'],
       ] },
     ],
     tips: [
       ['Le plus rapide', 'Dans la dernière case, {Tab} crée une nouvelle ligne.'],
-      ['Largeur des colonnes', 'Place la souris sur le trait entre deux colonnes et tire.'],
-      ['Aligner', 'Les boutons à droite de la barre alignent le contenu des cases, en largeur et en hauteur.'],
+      ['Largeur des colonnes', 'Place la souris sur le trait entre deux colonnes et tire : les autres ne bougent pas. Au téléphone : la poignée de la colonne, puis {Plus large}.'],
+      ['Depuis Excel ou une console', 'Copie, puis {Ctrl+V} : Trame en fait un tableau. {Ctrl+Maj+V} garde du texte.'],
     ],
     trouble: [
       ['J’ai supprimé la mauvaise ligne', '{Ctrl+Z} la remet.'],
+      ['Mes anciens tableaux n’ont pas changé', 'C’est voulu. Pour en changer un : clique dedans, {⋯}, puis {Passer au nouvel aspect}. Le chemin inverse est au même endroit.'],
       ['Le tableau dépasse de l’écran du téléphone', 'C’est normal : fais-le glisser de côté avec le doigt.'],
       ['Je ne peux pas écrire sous le tableau', 'Clique juste en dessous, dans la zone vide de la note.'],
     ],
-    see: ['couleur-tableau', 'fusionner'],
+    see: ['colonnes-tableau', 'trier-tableau', 'couleur-tableau', 'fusionner'],
+  },
+  {
+    id: 'colonnes-tableau', theme: 'tableaux',
+    title: 'Laisser un tableau s’habiller tout seul',
+    summary: 'Un titre de colonne suffit : Prix, Date, État, Fait…',
+    words: 'type colonne prix total date état pastille case à cocher personne vlan adresse ip équipement icône automatique',
+    pc: {
+      where: 'dans n’importe quel nouveau tableau',
+      steps: [
+        ['Écris un titre de colonne, comme «Prix» ou «État».', 'Les titres Prix et État dans le tableau'],
+        ['Remplis les cases : les prix s’alignent, les états deviennent des pastilles, et le total s’écrit dessous.', 'Le tableau rempli, ses pastilles et son total'],
+        ['Trame a mal deviné ? Passe sur le titre et clique sur la petite flèche.', 'La petite flèche du titre entourée'],
+        ['Choisis {Laisser en texte}. Trame ne devinera plus cette colonne.', 'Le menu de la colonne, « Laisser en texte » entouré'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, dans n’importe quel nouveau tableau',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Écris un titre de colonne, comme «Prix» ou «État».', 'Les titres Prix et État dans le tableau'],
+        ['Remplis les cases : les prix s’alignent, les états deviennent des pastilles, et le total s’écrit dessous.', 'Le tableau rempli, ses pastilles et son total'],
+        ['Trame a mal deviné ? Touche le titre, puis la petite flèche.', 'La petite flèche du titre entourée'],
+        ['Choisis {Laisser en texte}. Trame ne devinera plus cette colonne.', 'Le menu de la colonne, « Laisser en texte » entouré'],
+      ],
+    },
+    sections: [
+      { title: 'Le titre que tu écris', kind: 'list', rows: [
+        ['Prix, Coût, Budget…', 'Montants alignés, et le total sous le tableau. Clique dessus pour la moyenne ou le moins cher.'],
+        ['Quantité', 'Des nombres. Avec un prix à côté, le total en tient compte.'],
+        ['Date, Pour le, Échéance…', 'Écris «vendredi», «demain» ou «14/1» : Trame met la vraie date.'],
+        ['Fait, Payé, Reçu…', 'Une case à cocher sur chaque ligne, et l’avancement dessous.'],
+        ['État', 'Une pastille de couleur : À faire, En cours, Fait, En panne…'],
+        ['Qui, Responsable…', 'Les initiales de chacun, toujours de la même couleur.'],
+      ] },
+      { title: 'Dans un tableau de réseau', kind: 'list', rows: [
+        ['Les machines', 'Une icône selon le nom : {SRV-1} est un serveur, {SW-1} un switch, {PC-1} un ordinateur.'],
+        ['Les VLAN', 'Une couleur par VLAN, la même dans toutes tes notes.'],
+        ['La valeur suivante', 'Dans une case vide, elle s’affiche en gris : {Tab} l’écrit. Au téléphone, touche la case une deuxième fois.'],
+        ['Remplir plusieurs lignes', 'Tire vers le bas le coin de la case, ou choisis {Remplir en dessous} dans le menu du titre.'],
+        ['À vérifier', 'Adresse en double, port pris deux fois, mauvais VLAN : c’est dit sous le tableau, avec la correction.'],
+      ] },
+    ],
+    tips: [
+      ['Le texte ne change pas', 'Trame habille ce que tu écris. Clique dans une case pour le voir tel quel.'],
+      ['Choisir sans rien taper', 'Passe sur une case de date, d’état ou de personne : la petite flèche propose les valeurs.'],
+      ['Pareil au PDF', 'Le PDF et la page partagée montrent la même chose que ta note.'],
+    ],
+    trouble: [
+      ['Ma colonne reste en texte', 'Trame attend que les cases correspondent au titre, par exemple des nombres sous «Prix». Tu peux choisir toi-même : flèche du titre, puis {Type de la colonne…}.'],
+      ['Rien ne se passe dans un ancien tableau', 'Clique dedans, {⋯}, puis {Passer au nouvel aspect}.'],
+    ],
+    see: ['fil', 'trier-tableau', 'lignes-colonnes', 'couleur-tableau'],
+  },
+  {
+    id: 'fil', theme: 'tableaux',
+    title: 'Corriger une adresse partout',
+    summary: 'L’adresse d’un serveur a changé ? Trame retrouve toutes les notes qui portent l’ancienne.',
+    words: 'fil flou floutée masque taille lier projet changer réseau vlan schéma phrase commande passerelle remplacer partout adresse ip nom prix autres notes commandes endroits mettre à jour propager',
+    pc: {
+      where: 'dans un tableau : change une adresse, un nom ou un prix, puis {Entrée}',
+      steps: [
+        ['Change l’adresse dans son tableau, puis {Entrée}.', 'La nouvelle adresse dans la case'],
+        ['Si l’ancienne est écrite ailleurs, Trame ouvre le fil : la liste des endroits à corriger, avant et après.', 'Le fil relie la case aux autres endroits'],
+        ['{Voir} ouvre la note sans fermer le fil. Décoche ce qui ne doit pas changer.', 'Une autre note ouverte, le fil toujours à côté'],
+        ['Clique sur {Changer ces endroits}. Rien ne change avant ce bouton.', '« Changer ces 2 endroits » entouré'],
+        ['C’est à jour partout où tu as coché.', 'La note à jour'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis change une adresse, un nom ou un prix dans un tableau',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Change l’adresse dans son tableau, puis {Entrée} ou touche une autre case.', 'La nouvelle adresse dans la case'],
+        ['Si l’ancienne est écrite ailleurs, Trame te le dit en bas. Touche {Changer aussi}.', 'Le message en bas, « Changer aussi » entouré'],
+        ['Le fil montre chaque endroit, avant et après.', 'Le fil relie la case aux autres endroits'],
+        ['{Voir} ouvre la note sans fermer le fil. Décoche ce qui ne doit pas changer.', 'Une autre note ouverte au-dessus du fil'],
+        ['Touche {Changer ces endroits}. Rien ne change avant ce bouton.', '« Changer ces 2 endroits » entouré'],
+        ['C’est à jour partout où tu as coché.', 'La note à jour, et « Tout annuler »'],
+      ],
+    },
+    sections: [
+      { title: 'Sans rien changer d’abord', kind: 'list', rows: [
+        ['Le petit brin sous la case', 'Il apparaît quand tu touches une valeur qui vit aussi ailleurs, avec le nombre d’endroits. Clique dessus pour les voir.'],
+      ] },
+      { title: 'Ailleurs que dans un tableau', kind: 'list', rows: [
+        ['Dans une phrase ou une commande', 'Change une adresse : quand tu t’arrêtes d’écrire, {Changer aussi ailleurs} apparaît dessous. Sans clic, rien ne se passe.'],
+        ['Dans un schéma', 'Touche une machine et change son adresse dans sa fiche, ou passe par l’outil puis {Terminer} : la même étiquette apparaît sur le schéma.'],
+        ['Les schémas suivent', 'Ceux de tes autres notes changent aussi, passerelles comprises, sans les ouvrir.'],
+        ['Tout un réseau', 'L’adresse change de réseau ? Choisis {Tout le réseau} : chaque machine garde la fin de son adresse, et tu coches machine par machine.'],
+        ['Un réseau change de taille', '/24 devient /25 ? Les masques suivent, sans déplacer personne. Une machine qui n’y tient plus est signalée : à toi de la placer.'],
+        ['Un autre projet', 'Si la valeur vit dans un projet pas encore lié, le fil te le dit. {Lier} l’ajoute, puis tu coches.'],
+      ] },
+    ],
+    tips: [
+      ['Ce qui est suivi', 'Les adresses, les noms de machines, les prix, les téléphones, les références. Pas un simple «10», ni une date.'],
+      ['Avec des projets', 'Le fil reste dans le projet de ta note et dans ceux qui lui sont liés. Ailleurs, il te dit ce qu’il a vu, sans y toucher. {Lier} l’y emmène.'],
+      ['Sans projet', 'Le fil cherche dans tout ton carnet et écrit le dossier de chaque note. Ce qui vient d’un autre dossier est décoché : c’est peut-être un autre client.'],
+      ['Décochés d’avance', 'Une ligne datée, ou qui parle d’une autre machine : Trame dit pourquoi, et te laisse choisir.'],
+      ['Une donnée floutée', 'Le fil dit où elle est, sans la montrer. Décochée d’avance ; si tu la coches, elle change et reste floutée.'],
+      ['Revenir en arrière', '{Tout annuler} remet toutes les notes comme avant. Une version de chacune est aussi gardée.'],
+    ],
+    trouble: [
+      ['Le fil ne s’ouvre pas', 'Il part d’un tableau au nouvel aspect. Pour un ancien : {⋯}, puis {Passer au nouvel aspect}.'],
+      ['Un dessin n’est pas cochable', 'Un texte écrit à la main sur un dessin, ou un très ancien schéma : le fil te montre où il est. Ouvre-le pour changer l’adresse.'],
+    ],
+    see: ['colonnes-tableau', 'ancienne-version'],
+  },
+  {
+    id: 'formes-tableau', theme: 'tableaux',
+    title: 'Voir un tableau en fiches ou en graphique',
+    summary: 'Le même tableau en fiches, par état, en calendrier, en graphique ou en organigramme.',
+    words: 'graphique courbe barres croisé nuage points fiches cartes kanban par état calendrier agenda organigramme comparer prix meilleur rapport',
+    pc: {
+      where: 'sous le tableau',
+      steps: [
+        ['Sous le tableau, clique sur la forme voulue, par exemple {Graphique}.', 'Les formes sous le tableau, « Graphique » entouré'],
+        ['Avec deux colonnes de nombres, {Croisé} les compare et dit où est le meilleur rapport.', 'Le graphique croisé : prix et luminosité de quatre projecteurs'],
+        ['{Fiches} montre une fiche par ligne.', 'Une fiche par projecteur'],
+        ['{Tableau} te ramène aux cases.', '« Tableau » entouré'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis sous le tableau',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Sous le tableau, touche la forme voulue, par exemple {Graphique}.', 'Les formes sous le tableau, « Graphique » entouré'],
+        ['Avec deux colonnes de nombres, {Croisé} les compare et dit où est le meilleur rapport.', 'Le graphique croisé : prix et luminosité'],
+        ['{Fiches} montre une fiche par ligne.', 'Une fiche par projecteur'],
+        ['{Tableau} te ramène aux cases.', '« Tableau » entouré'],
+      ],
+    },
+    sections: [
+      { title: 'Sous le tableau', kind: 'table', rows: [
+        ['{Fiches}', 'Dès trois colonnes : une fiche par ligne.'],
+        ['{Par état}', 'Avec une colonne «État» : tire une carte d’une colonne à l’autre, ou touche {⋮}.'],
+        ['{Calendrier}', 'Avec une colonne «Date» : tire une ligne sur un autre jour pour changer sa date.'],
+        ['{Graphique}', 'Avec une colonne de nombres : des barres, ou une courbe si chaque ligne a sa date.'],
+        ['{Organigramme}', 'Si une colonne cite les autres lignes, comme «Rattaché à» : tire quelqu’un sur son responsable.'],
+      ] },
+      { title: 'Croiser deux colonnes', kind: 'list', rows: [
+        ['{Croisé}', 'Prix et luminosité, prix et note… Chaque ligne devient un point, et Trame dit où est le meilleur rapport.'],
+        ['Les points en creux', 'Un autre choix est aussi bon ou meilleur sur les deux colonnes.'],
+        ['Choisir les colonnes', 'Dès trois colonnes de nombres, deux listes en haut du graphique.'],
+      ] },
+    ],
+    tips: [
+      ['Ce sont les mêmes données', 'Change une valeur dans une fiche : la case du tableau change aussi. Reviens au tableau quand tu veux.'],
+      ['Pareil au PDF', 'Le PDF et la page partagée montrent la forme choisie.'],
+      ['Au téléphone', 'Reste appuyé sur une carte pour la soulever.'],
+    ],
+    trouble: [
+      ['Pas de choix sous mon tableau', 'Trame ne propose que ce qui lui va. Il faut une ligne de titres, et pas de case fusionnée.'],
+      ['Ma colonne n’a pas de graphique', 'Toutes ses cases doivent être des nombres, avec la même unité.'],
+    ],
+    see: ['colonnes-tableau', 'trier-tableau', 'schema-tableau'],
+  },
+  {
+    id: 'schema-tableau', theme: 'tableaux',
+    title: 'Un schéma depuis un tableau, et inversement',
+    summary: 'Le schéma et la configuration du switch se font tout seuls, et modifier l’un modifie l’autre.',
+    words: 'schéma réseau tableau automatique config switch cisco vlan port adresse brancher lié',
+    pc: {
+      where: 'sous un tableau d’équipements',
+      steps: [
+        ['Sous le tableau, clique sur {Les deux}.', '« Les deux » entouré sous le tableau'],
+        ['Le schéma se dessine tout seul : une zone par VLAN, un câble par port.', 'Le tableau et son schéma'],
+        ['Clique sur un équipement du schéma pour changer son nom, son adresse, son port ou son VLAN.', 'La fiche de l’équipement ouverte dans le schéma'],
+        ['Le tableau a suivi. Dans l’autre sens aussi : change une case, le schéma se met à jour.', 'Le nouveau nom, dans le tableau et dans le schéma'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, puis sous un tableau d’équipements',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Sous le tableau, touche {Les deux}.', '« Les deux » entouré sous le tableau'],
+        ['Le schéma se dessine tout seul : une zone par VLAN, un câble par port.', 'Le tableau et son schéma'],
+        ['Touche un équipement du schéma pour changer son nom, son adresse, son port ou son VLAN.', 'La fiche de l’équipement ouverte dans le schéma'],
+        ['Le tableau a suivi. Dans l’autre sens aussi : change une case, le schéma se met à jour.', 'Le nouveau nom, dans le tableau et dans le schéma'],
+      ],
+    },
+    sections: [
+      { title: 'Sous un tableau d’équipements', kind: 'table', rows: [
+        ['{Les deux}', 'Le tableau, et son schéma juste en dessous.'],
+        ['{Schéma}', 'Le schéma seul. Une zone par VLAN, un câble par port.'],
+        ['{Config}', 'La configuration Cisco des ports, à relire avant de la coller. {Copier} la prend en entier.'],
+      ] },
+      { title: 'Changer le tableau depuis le schéma', kind: 'list', rows: [
+        ['Modifier', 'Clique sur un équipement : nom, adresse, port et VLAN s’ouvrent.'],
+        ['Changer de VLAN', 'Tire l’équipement dans une autre zone. Son VLAN et son adresse changent dans le tableau.'],
+        ['Ajouter', '{+} sur une zone : le nom suivant, une adresse et un port libres sont déjà remplis.'],
+        ['Retirer', 'Clique sur l’équipement, puis {Retirer}. Sa ligne part aussi du tableau, et {Annuler} la remet.'],
+      ] },
+    ],
+    tips: [
+      ['Dire à quel switch', 'Écris son nom dans le titre, comme «Port SW-01», ou ajoute une colonne «Switch» s’il y en a plusieurs.'],
+      ['Au téléphone', 'Reste appuyé sur un équipement pour le soulever.'],
+      ['Une adresse en double', 'Les équipements concernés sont entourés de rouge.'],
+    ],
+    trouble: [
+      ['Pas de {Schéma} sous mon tableau', 'Il faut une colonne de noms, une ligne de titres, et une colonne «Adresse IP», «Port» ou «VLAN».'],
+      ['Un switch n’est relié à rien', 'Trame ne devine pas quand il y en a plusieurs. Ajoute une colonne «Switch».'],
+    ],
+    see: ['formes-tableau', 'schema', 'texte-en-tableau'],
+  },
+  {
+    id: 'texte-en-tableau', theme: 'tableaux',
+    title: 'Ranger des notes rapides en tableau',
+    summary: 'Une machine par ligne, nom, adresse et port dans l’ordre que tu veux : Trame en fait un tableau.',
+    words: 'texte vrac ranger convertir transformer notes rapides tableau inventaire liste',
+    pc: {
+      where: '{Ctrl+P}, puis {/texte-en-tableau}',
+      steps: [
+        ['Sélectionne les lignes, une machine par ligne.', 'Trois lignes de notes sélectionnées'],
+        ['Fais {Ctrl+P}, tape {/texte-en-tableau}, puis Entrée.', 'La commande /texte-en-tableau choisie'],
+        ['Le tableau prend leur place.', 'Le tableau rempli : équipement, adresse, port, VLAN et notes'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, {➕} en bas, puis {🧰}',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Touche {➕} en bas, puis {🧰}.', 'Le bouton Outils réseau entouré'],
+        ['Ouvre {▦ Texte en tableau}.', 'L’onglet « Texte en tableau » entouré'],
+        ['Écris ou colle tes lignes, une machine par ligne. Le tableau apparaît dessous.', 'Les lignes écrites et le tableau qui se fait'],
+        ['Touche {📥 Insérer dans la note}.', '« Insérer dans la note » entouré'],
+        ['Le tableau est dans ta note.', 'Le tableau dans la note'],
+      ],
+    },
+    sections: [
+      { title: 'Deux façons', kind: 'list', rows: [
+        ['Du texte déjà dans ta note', 'Choisis les lignes, puis {Ctrl+P} et {/texte-en-tableau}. Le tableau prend leur place.'],
+        ['Du texte à écrire ou à coller', '{🧰}, onglet {▦ Texte en tableau}. Le tableau apparaît pendant que tu écris.'],
+      ] },
+      { title: 'Ce que Trame reconnaît', kind: 'list', rows: [
+        ['Sur chaque ligne, dans n’importe quel ordre', 'Un nom de machine, une adresse IP, un port, un VLAN et une adresse MAC.'],
+        ['Le reste de la ligne', 'Il va dans une colonne «Notes».'],
+        ['Une ligne sans rien de tout ça', 'Elle reste en texte, au-dessus du tableau.'],
+      ] },
+    ],
+    tips: [
+      ['Un exemple', '«pc1 192.168.10.11/24 gi0/1 vlan 10 poste formateur»'],
+      ['Le nom du switch', 'S’il est cité une seule fois au-dessus, il va dans le titre de la colonne des ports.'],
+    ],
+    trouble: [
+      ['Rien ne se passe', 'Il faut au moins deux lignes avec un nom de machine, et une adresse, un port ou un VLAN. Sinon la fenêtre s’ouvre avec ton texte.'],
+    ],
+    see: ['schema-tableau', 'colonnes-tableau', 'outils-reseau'],
+  },
+  {
+    id: 'trier-tableau', theme: 'tableaux',
+    title: 'Trier et filtrer un tableau',
+    summary: 'Ranger les lignes, ou ne montrer que celles qui t’intéressent.',
+    words: 'tri ordre alphabétique croissant décroissant filtre masquer cacher lignes ranger',
+    pc: {
+      where: 'la petite flèche du titre de la colonne',
+      steps: [
+        ['Passe sur le titre de la colonne et clique sur la petite flèche.', 'La petite flèche du titre entourée'],
+        ['Choisis {Trier les lignes du plus petit au plus grand}.', 'Le menu de la colonne, le tri entouré'],
+        ['Pour ne voir que certaines lignes : {Filtrer…}, puis décoche ce que tu veux cacher.', 'La fenêtre du filtre, une personne décochée'],
+        ['Sous le tableau, «2 lignes sur 3» te le rappelle. {Tout afficher} remet tout.', '« Tout afficher » entouré sous le tableau'],
+      ],
+    },
+    tel: {
+      where: '{✏️}, touche le titre de la colonne, puis la petite flèche',
+      steps: [
+        ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
+        ['Touche le titre de la colonne, puis la petite flèche.', 'La petite flèche du titre entourée'],
+        ['Choisis {Trier les lignes du plus petit au plus grand}.', 'Le menu de la colonne, le tri entouré'],
+        ['Pour ne voir que certaines lignes : {Filtrer…}, puis décoche ce que tu veux cacher.', 'La fenêtre du filtre, une personne décochée'],
+        ['Sous le tableau, «2 lignes sur 3» te le rappelle. {Tout afficher} remet tout.', '« Tout afficher » entouré sous le tableau'],
+      ],
+    },
+    tips: [
+      ['Chaque colonne à sa façon', 'Les adresses, les dates et les prix se rangent par valeur, et PC2 passe avant PC10.'],
+      ['Rien n’est perdu', 'Une ligne filtrée est seulement cachée. Vider ou supprimer des lignes ne touche que celles que tu vois.'],
+      ['Au PDF', 'Les lignes cachées n’y sont pas, et le total ne compte que celles qui se voient.'],
+      ['Revenir en arrière', '{Ctrl+Z} remet l’ordre d’avant.'],
+    ],
+    trouble: [
+      ['Trier est refusé', 'Le tableau a des cases fusionnées en hauteur. {⊟ Scinder} les sépare, et le tri marche.'],
+      ['Il me manque des lignes', 'Un filtre est sans doute resté. Regarde sous le tableau : {Tout afficher}.'],
+    ],
+    see: ['colonnes-tableau', 'lignes-colonnes'],
   },
   {
     id: 'fusionner', theme: 'tableaux',
@@ -1038,18 +1385,18 @@ export const TOPICS: Topic[] = [
     summary: 'Réunir plusieurs cases en une, et placer le tableau au milieu.',
     words: 'cellules scinder aligner milieu réunir regrouper centrer séparer',
     pc: {
-      where: 'barre «Tableau», boutons {⊞ Fusionner} et {⇔ Centrer}',
+      where: 'barre «Tableau» : {⊞ Fusionner}, et {⋯} pour centrer',
       steps: [
         ['Fais glisser la souris sur les cases à réunir, puis clique sur {⊞ Fusionner}.', 'Deux cases sélectionnées et le bouton Fusionner entouré'],
         ['Elles ne font plus qu’une. Les textes sont gardés, l’un sous l’autre.', 'Les deux cases réunies'],
-        ['Pour placer le tableau au milieu de la page, clique dedans puis sur {⇔ Centrer}.', 'Le bouton Centrer entouré'],
+        ['Pour placer le tableau au milieu de la page, clique dedans, puis {⋯} et {Centrer le tableau dans la page}.', 'Le bouton Centrer entouré'],
       ],
     },
-    tel: { none: 'Fusionner demande de sélectionner plusieurs cases, ce qui se fait à la souris. Ouvre la note sur un ordinateur : le résultat s’affichera bien sur ton téléphone. {⇔ Centrer} et {⊟ Scinder} marchent, eux, au téléphone.' },
+    tel: { none: 'Touche une case, puis tire le rond de son coin pour en choisir plusieurs, et {⊞ Fusionner}. Pour centrer : {⋯}, puis {Centrer le tableau dans la page}.' },
     tips: [
       ['Revenir en arrière', 'Clique dans la case fusionnée, puis sur {⊟ Scinder}.'],
       ['Un titre sur toute la largeur', 'Fusionne la première ligne, puis centre son texte.'],
-      ['Centrer change la largeur', 'Le tableau prend la largeur de son contenu. Un second clic sur {⇔ Centrer} le remet sur toute la page.'],
+      ['Centrer change la largeur', 'Le tableau prend la largeur de son contenu. Le même choix, une seconde fois, le remet sur toute la page.'],
     ],
     trouble: [
       ['«Fusionner» est grisé', 'Il faut au moins deux cases sélectionnées. Pars de l’intérieur d’une case et fais glisser jusqu’à la suivante.'],
@@ -1096,7 +1443,7 @@ export const TOPICS: Topic[] = [
     ],
     trouble: [
       ['La liste s’est fermée', 'Efface les crochets et retape {[[}. {Échap} la ferme aussi.'],
-      ['Je ne trouve pas les crochets au clavier', 'Sur un clavier français, fais {AltGr+5} deux fois. Le bouton {📝} de la barre d’outils les tape pour toi.'],
+      ['Je ne trouve pas les crochets au clavier', 'Sur un clavier français, fais {AltGr+5} deux fois. Ou tape {/lien}, puis choisis {📝}.'],
       ['Le lien est rouge et barré', 'La note a été supprimée. Si elle est encore dans la corbeille, restaure-la et le lien remarche.'],
     ],
     see: ['chercher', 'sommaire'],
@@ -1157,7 +1504,7 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {☑} dans la barre, ou tape {[]}',
+      where: '{✏️}, puis {☑} dans la barre du bas, ou tape {[]}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
         ['Tape {[]} puis un espace : une case apparaît. Écris la tâche et ajoute {📅} suivi de la date.', 'Une tâche avec sa date'],
@@ -1195,17 +1542,17 @@ export const TOPICS: Topic[] = [
     summary: 'La liste cliquable de tes titres, toujours à jour.',
     words: 'table des matières titres plan sommaire numéroté chapitre',
     pc: {
-      where: 'barre d’outils, bouton {📑}',
+      where: 'tape {/sommaire} dans la note',
       steps: [
-        ['Place le curseur où tu veux le sommaire, puis clique sur {📑}.', 'Le bouton Sommaire entouré'],
+        ['Place le curseur où tu veux le sommaire, puis tape {/sommaire} et Entrée.', '« Sommaire » proposé dans la note'],
         ['Il se remplit avec tes titres. Un clic sur une ligne y mène.', 'Le sommaire numéroté dans la note'],
       ],
     },
     tel: {
-      where: '{✏️}, puis {📑} vers la fin de la barre',
+      where: '{✏️}, {➕} en bas, puis {📑}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Place le curseur, puis fais glisser la barre jusqu’à {📑}.', 'Le bouton Sommaire entouré'],
+        ['Place le curseur, puis touche {➕} en bas et {📑}.', 'Le bouton Sommaire entouré'],
         ['Il se remplit avec tes titres. En lecture, touche une ligne pour y aller.', 'Le sommaire numéroté'],
       ],
     },
@@ -1297,6 +1644,86 @@ export const TOPICS: Topic[] = [
       ['Mon sous-dossier a disparu', 'Son dossier parent est plié. Clique sur la petite flèche.'],
     ],
     see: ['explorateur', 'ia-ranger', 'chercher'],
+  },
+  {
+    id: 'projet', theme: 'organiser',
+    title: 'Ranger ses notes par projet',
+    summary: 'Tu écris, Trame reconnaît le client ou le chantier, et te propose où ranger.',
+    words: 'projet client chantier formation organiser classer ranger proposer reconnaitre lier pourquoi a ranger titre automatique',
+    pc: {
+      where: 'clic droit sur un dossier, puis {⭐ En faire un projet}',
+      steps: [
+        ['Clic droit sur le dossier d’un client, puis {⭐ En faire un projet}. Ses notes ne bougent pas.', 'Le menu du dossier, « En faire un projet » entouré'],
+        ['Sa page s’ouvre : schémas, tâches, tableaux, notes, et ce qui le fait reconnaître.', 'La page du projet'],
+        ['Reviens à {‹ Tout Trame}, fais {＋ Nouvelle note} et écris directement. Le titre peut attendre.', 'Une note dans « À ranger », un titre proposé en couleur'],
+        ['En bas, Trame dit à qui elle ressemble. Clique sur {Ranger}.', 'Le bandeau sous la note, « Ranger » entouré'],
+      ],
+    },
+    tel: {
+      where: '{☰}, puis appuie longuement sur un dossier',
+      steps: [
+        ['Appuie longuement sur le dossier d’un client, puis {⭐ En faire un projet}. Ses notes ne bougent pas.', 'Le menu du dossier, « En faire un projet » entouré'],
+        ['Sa page s’ouvre : schémas, tâches, tableaux, notes, et ce qui le fait reconnaître.', 'La page du projet'],
+        ['Fais {☰}, {‹ Tout Trame}, puis {＋ Nouvelle note}. Écris directement, le titre peut attendre.', 'Une note dans « À ranger », un titre proposé en couleur'],
+        ['En bas, Trame dit à qui elle ressemble. Touche {Ranger}.', 'Le bandeau sous la note, « Ranger » entouré'],
+      ],
+    },
+    sections: [
+      { title: 'Comment Trame reconnaît le projet', kind: 'list', rows: [
+        ['{Pourquoi ?}', 'Montre ce que ta note a en commun avec les notes déjà rangées : une machine, une adresse, un domaine, le nom du projet.'],
+        ['«C’est pour qui ?»', 'Le même nom existe dans deux projets : Trame te laisse choisir.'],
+        ['{Pas là}', 'Dans {Pourquoi ?} : Trame ne propose plus ce projet pour cette note.'],
+        ['«À ranger»', 'Rien de connu dans la note ? Elle attend là, et {Choisir où} la range à la main.'],
+      ] },
+    ],
+    tips: [
+      ['Sans IA', 'Trame compare tes notes entre elles, sur ton appareil. Rien ne part.'],
+      ['Le titre proposé', 'Il est en couleur tant qu’il n’est pas à toi. Écris le tien : il passe avant.'],
+      ['Depuis la page du projet', '{＋ Nouvelle note} range la note droit dans ce projet, sans rien demander.'],
+      ['Lier deux projets', 'Sur la page du projet, {＋ Lier}. Le fil passe alors de l’un à l’autre.'],
+      ['Redevenir un dossier', 'Sur la page du projet, {⋯}, puis «Redevenir un simple dossier». Les notes restent dedans.'],
+    ],
+    trouble: [
+      ['Trame ne propose rien', 'Il lui faut un indice : une machine, une adresse ou le nom du projet, déjà présents dans ses notes. Plus un projet a de notes, mieux il est reconnu.'],
+      ['«En faire un projet» n’est pas dans le menu', 'Ce dossier est déjà dans un projet, ou il en contient un. Un projet ne va pas dans un autre.'],
+      ['Une donnée floutée n’aide pas', 'C’est voulu : Trame ne s’en sert pas pour ranger.'],
+    ],
+    see: ['trier-projets', 'dossiers', 'fil'],
+  },
+  {
+    id: 'trier-projets', theme: 'organiser',
+    title: 'Trier ses anciennes notes par projet',
+    summary: 'Trame prépare les lots, tu coches, et tu as 7 jours pour annuler.',
+    words: 'trier anciennes notes projet vrac desordre ranger lot annuler rangement dossiers truc sans titre',
+    pc: {
+      where: '{Ctrl+K}, puis {/trier}',
+      steps: [
+        ['Fais {Ctrl+K}, tape {/trier}, puis Entrée.', 'L’action /trier dans la barre'],
+        ['Un dossier ressemble à un projet ? Clique sur {En faire un projet}.', 'La liste « Ça ressemble à un projet »'],
+        ['Dans chaque lot, décoche ce qui n’y va pas.', 'Un lot avec ses cases, l’ancien titre barré et le nouveau'],
+        ['Clique sur {Ranger ces notes}. Rien ne bouge avant ce bouton.', 'Le bouton du lot entouré'],
+      ],
+    },
+    tel: {
+      where: '{☰}, {🔍 Chercher}, puis {/trier}',
+      steps: [
+        ['Touche {🔍 Chercher}, tape {/trier}, puis touche la ligne.', 'L’action /trier dans la barre'],
+        ['Un dossier ressemble à un projet ? Touche {En faire un projet}.', 'La liste « Ça ressemble à un projet »'],
+        ['Dans chaque lot, décoche ce qui n’y va pas.', 'Un lot avec ses cases, l’ancien titre barré et le nouveau'],
+        ['Touche {Ranger ces notes}. Rien ne bouge avant ce bouton.', 'Le bouton du lot entouré'],
+      ],
+    },
+    tips: [
+      ['Tes titres', 'Seul un titre qui ne dit rien, comme «truc» ou «test 2», est remplacé. L’ancien est barré à côté du nouveau.'],
+      ['«À toi de dire»', 'La note va aussi bien dans deux projets : choisis le bon d’un clic.'],
+      ['«Rien reconnu»', 'Ces notes restent où elles sont. {Ranger…} les place à la main.'],
+      ['Une note partagée', 'Montrée par un lien «toujours à jour», elle est rangée mais garde son titre.'],
+    ],
+    trouble: [
+      ['Je veux tout remettre comme avant', '{Annuler} juste après, ou {Annuler ce rangement} en haut de cette page : chacun y reste 7 jours. Une note déplacée ou renommée depuis reste comme elle est.'],
+      ['Trame ne reconnaît aucune note', 'Commence par faire un projet d’un dossier qui a déjà quelques notes : c’est là qu’elle apprend.'],
+    ],
+    see: ['projet', 'explorateur', 'ia-ranger'],
   },
   {
     id: 'palette', theme: 'organiser',
@@ -1537,9 +1964,9 @@ export const TOPICS: Topic[] = [
     summary: 'Pose tes équipements ou écris ton réseau : Trame range, câble et choisit les adresses.',
     words: 'dessin réseau équipement ip routeur switch câble liaison interface vlan zone ranger simuler dossier couche survol',
     pc: {
-      where: 'barre d’outils, bouton {✏️}, ou {Alt+D}',
+      where: '{Alt+D}, ou tape {/dessin} dans la note',
       steps: [
-        ['Clique sur {✏️} pour ouvrir l’outil.', 'Le bouton ✏️ entouré dans la barre d’outils'],
+        ['Fais {Alt+D}, ou tape {/dessin} et Entrée : l’outil s’ouvre.', '« Dessin, schéma » proposé dans la note'],
         ['Clique sur un équipement à gauche, ou glisse-le sur la feuille.', 'La liste des équipements, le switch entouré'],
         ['Donne-lui un nom et une adresse, à droite. Un PC a déjà sa carte réseau, avec son DNS et le DHCP.', 'Les réglages du PC : nom, carte réseau, adresse et DNS'],
         ['Choisis {Relier}, puis clique sur un équipement et sur celui à relier.', 'Le switch relié à un PC'],
@@ -1548,9 +1975,9 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️} en haut, puis {✏️} dans la barre d’outils',
+      where: '{✏️} en haut, {➕} en bas, puis {🖧}',
       steps: [
-        ['Passe en modification, puis fais glisser la barre jusqu’à {✏️} Dessin.', 'Le bouton ✏️ Dessin entouré'],
+        ['Passe en modification, puis touche {➕} en bas et {🖧}.', 'Le bouton Dessin, schéma entouré'],
         ['Touche un équipement dans la liste au-dessus de la feuille : il se pose.', 'La liste des équipements, le switch entouré'],
         ['Donne-lui un nom et une adresse, sous la feuille. Un PC a déjà sa carte réseau, avec son DNS et le DHCP.', 'Les réglages du PC : nom, carte réseau, adresse et DNS'],
         ['Touche l’icône {Relier} (deux carrés reliés), puis un équipement et celui à relier.', 'Le switch relié à un PC'],
@@ -1632,7 +2059,7 @@ export const TOPICS: Topic[] = [
     tips: [
       ['Les pastilles sur le schéma', 'Rouge : une erreur. Orange : un conseil. Clique dessus pour lire.'],
       ['Ça ne bloque rien', 'Tu peux terminer le dessin même avec des erreurs, si c’est voulu.'],
-      ['Calculer un réseau', '{🧰} dans la barre d’outils ouvre le calcul IP et le découpage en sous-réseaux.'],
+      ['Calculer un réseau', '{🧰}, en haut de la note, ouvre le calcul IP et le découpage en sous-réseaux.'],
     ],
     trouble: [
       ['Il ne signale rien alors que c’est faux', 'Trame ne contrôle que ce qui est rempli. Vérifie que l’adresse et le masque sont bien remplis.'],
@@ -1648,7 +2075,7 @@ export const TOPICS: Topic[] = [
     pc: {
       where: 'dans l’outil schéma, bouton {Clavier}, à gauche',
       steps: [
-        ['Ouvre l’outil avec {✏️}, puis clique sur {Clavier}.', 'Le bouton Clavier entouré'],
+        ['Ouvre l’outil avec {Alt+D}, puis clique sur {Clavier}.', 'Le bouton Clavier entouré'],
         ['Écris une ligne par chose. Le schéma se dessine à mesure, et {PC-10..13} pose quatre postes d’un coup.', 'Le texte du réseau et le schéma qu’il donne'],
         ['Un doute sur l’écriture ? Sous le texte, l’«Aide-mémoire» a des exemples : un clic en ajoute un.', 'L’aide-mémoire, un exemple entouré'],
         ['C’est bon ? Clique sur {Terminer}.', 'Le bouton Terminer entouré'],
@@ -1657,7 +2084,7 @@ export const TOPICS: Topic[] = [
     tel: {
       where: 'dans l’outil schéma, bouton {Clavier}, au-dessus de la feuille',
       steps: [
-        ['Ouvre l’outil avec {✏️}, puis touche {Clavier}.', 'Le bouton Clavier entouré'],
+        ['Ouvre l’outil ({➕}, puis {🖧}), puis touche {Clavier}.', 'Le bouton Clavier entouré'],
         ['Écris une ligne par chose. Le schéma se dessine à mesure, et {PC-10..13} pose quatre postes d’un coup.', 'Le texte du réseau et le schéma qu’il donne'],
         ['Un doute sur l’écriture ? Sous le texte, l’«Aide-mémoire» a des exemples : un clic en ajoute un.', 'L’aide-mémoire, un exemple entouré'],
         ['C’est bon ? Touche {Terminer}.', 'Le bouton Terminer entouré'],
@@ -1769,7 +2196,7 @@ export const TOPICS: Topic[] = [
     id: 'fiche-schema', theme: 'schemas',
     title: 'Lire un schéma dans la note',
     summary: 'La fiche d’un équipement au survol, une couche à la fois, et ce qui part quand tu partages.',
-    words: 'survol fiche équipement détail info bulle couche câblage vlan adresses partager remarque cacher',
+    words: 'changer modifier adresse ip survol fiche équipement détail info bulle couche câblage vlan adresses partager remarque cacher',
     pc: {
       where: 'dans la note, sur le schéma',
       steps: [
@@ -1789,7 +2216,7 @@ export const TOPICS: Topic[] = [
     sections: [
       { title: 'Où la fiche s’affiche', kind: 'table', rows: [
         ['Où', 'Ce qu’on voit'],
-        ['Dans ta note', 'La fiche au survol, avec tes remarques'],
+        ['Dans ta note', 'La fiche au survol, avec tes remarques. Clique sur la machine (au téléphone, {✏️} d’abord) : son adresse se change là'],
         ['Page web et lien', 'La fiche au survol, avec ce que tu as coché'],
         ['PDF', 'Un tableau sous le schéma, avec ce que tu as coché'],
       ] },
@@ -1889,7 +2316,7 @@ export const TOPICS: Topic[] = [
     summary: 'Masque, plage, découpage et VLSM, puis le résultat dans la note.',
     words: 'calcul ip masque cidr vlsm sous-reseau ports osi ajouter port perso memo tableau vlan tcp broadcast plage hotes wildcard decouper',
     pc: {
-      where: 'bouton {🧰} de la barre, ou {Alt+O}',
+      where: 'bouton {🧰} en haut de la note, ou {Alt+O}',
       steps: [
         ['Dans ta note, clique sur {🧰}.', 'Le bouton Outils réseau entouré'],
         ['Tape une adresse. Masque, réseau, broadcast et plage s’affichent aussitôt.', 'Le calcul pour 192.168.50.0/24'],
@@ -1900,10 +2327,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {🧰} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {🧰}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais défiler la barre, puis touche {🧰}.', 'Le bouton Outils réseau entouré'],
+        ['Touche {➕} en bas, puis {🧰}.', 'Le bouton Outils réseau entouré'],
         ['Tape une adresse. Masque, réseau, broadcast et plage s’affichent aussitôt.', 'Le calcul pour 192.168.50.0/24'],
         ['Pour des tailles différentes, ouvre {📐 VLSM}.', 'L’onglet VLSM entouré'],
         ['Donne le réseau, puis un besoin par ligne.', 'Trois besoins et leur plan'],
@@ -1920,6 +2347,7 @@ export const TOPICS: Topic[] = [
         ['OSI / TCP-IP', 'Les couches et leurs protocoles.'],
         ['Masques CIDR', 'Le tableau des masques et du nombre d’hôtes.'],
         ['Mémos', 'Tes propres tableaux : VLAN, codes d’erreur, adresses habituelles. {＋ Nouveau mémo} en crée un.'],
+        ['Texte en tableau', 'Des notes rapides, une machine par ligne, rangées en tableau.'],
       ] },
     ],
     tips: [
@@ -1940,7 +2368,7 @@ export const TOPICS: Topic[] = [
     summary: 'Tes commandes habituelles, avec des trous à remplir.',
     words: 'bibliotheque commandes variables modeles cisco vlan ssh powershell script copier reutiliser',
     pc: {
-      where: 'bouton {🧩} de la barre, ou {Alt+M}',
+      where: 'bouton {🧩} en haut de la note, ou {Alt+M}',
       steps: [
         ['Clique sur {🧩}.', 'Le bouton Commandes entouré'],
         ['Choisis un modèle, par exemple «VLAN + port en accès».', 'Le modèle entouré dans la liste'],
@@ -1949,10 +2377,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {🧩} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {🧩}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais défiler la barre, puis touche {🧩}.', 'Le bouton Commandes entouré'],
+        ['Touche {➕} en bas, puis {🧩}.', 'Le bouton Commandes entouré'],
         ['Choisis un modèle.', 'Le modèle entouré dans la liste'],
         ['Remplis les cases.', 'Les cases remplies'],
         ['Plus bas, {📋 Copier} ou {📥 Insérer dans la note}.', 'Le bouton Copier entouré'],
@@ -2115,18 +2543,18 @@ export const TOPICS: Topic[] = [
     summary: 'Ses pages dans ta note, à surligner et à annoter.',
     words: 'pdf inserer annoter surligner pages cours joindre piece jointe texte',
     pc: {
-      where: 'bouton {📄} de la barre',
+      where: 'tape {/pdf} dans la note',
       steps: [
-        ['Place-toi où tu veux le PDF, puis clique sur {📄} et choisis le fichier.', 'Le bouton Insérer un PDF entouré'],
+        ['Place-toi où tu veux le PDF, tape {/pdf} puis Entrée, et choisis le fichier.', '« PDF » proposé dans la note'],
         ['Choisis les pages, puis {🖼 Pages (annotables)}.', '« Pages (annotables) » entouré'],
         ['Les pages sont dans la note, avec le PDF d’origine à côté.', 'La note avec la page du PDF'],
       ],
     },
     tel: {
-      where: '{✏️}, puis {📄} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {📄}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais défiler la barre, touche {📄} et choisis le fichier.', 'Le bouton Insérer un PDF entouré'],
+        ['Touche {➕} en bas, puis {📄}, et choisis le fichier.', 'Le bouton Insérer un PDF entouré'],
         ['Choisis les pages, puis {🖼 Pages (annotables)}.', '« Pages (annotables) » entouré'],
         ['Les pages sont dans la note.', 'La note avec la page du PDF'],
       ],
@@ -2189,7 +2617,7 @@ export const TOPICS: Topic[] = [
     summary: 'Trame se sert de ton compte IA, ou d’une IA gratuite sur ton PC.',
     words: 'ia intelligence artificielle claude openai chatgpt ollama cle api brancher configurer gratuit abonnement prix',
     pc: {
-      where: 'bouton {✨} de la barre, ou {Alt+I}',
+      where: 'bouton {✨} en haut de la note, ou {Alt+I}',
       steps: [
         ['Clique sur {✨}.', 'Le bouton Assistant entouré'],
         ['La première fois, clique sur {Réglages}.', 'Le bouton Réglages entouré'],
@@ -2198,10 +2626,10 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {✨} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {✨}',
       steps: [
         ['Touche {✏️} pour pouvoir modifier la note.', 'Le bouton ✏️ entouré en haut à droite'],
-        ['Fais défiler la barre jusqu’au bout, puis touche {✨}.', 'Le bouton Assistant entouré'],
+        ['Touche {➕} en bas, puis {✨}.', 'Le bouton Assistant entouré'],
         ['La première fois, touche {Réglages}.', 'Le bouton Réglages entouré'],
         ['Choisis ton fournisseur.', 'Les réglages de l’IA'],
         ['Colle ta clé, puis {Tester et lister les modèles}. Si c’est bon, {Enregistrer}.', 'Le bouton Tester entouré'],
@@ -2244,7 +2672,7 @@ export const TOPICS: Topic[] = [
       ],
     },
     tel: {
-      where: '{✏️}, puis {✨} dans la barre',
+      where: '{✏️}, {➕} en bas, puis {✨}',
       steps: [
         ['Ouvre l’assistant avec {✨}, puis choisis une action, par exemple {📌 Résumé}.', 'L’action Résumé entourée'],
         ['Précise ta demande si tu veux, puis {Générer}.', 'Le bouton Générer entouré'],
@@ -2324,7 +2752,7 @@ export const TOPICS: Topic[] = [
     tips: [
       ['Un seul dossier', 'Clic droit sur le dossier, puis {✨ Ranger ce dossier avec l’IA…}.'],
       ['Ce qui est envoyé', 'Les noms des dossiers, et pour chaque note son titre, son dossier et ses premiers mots.'],
-      ['Ce qui ne bouge jamais', 'Tes modèles et ton Journal.'],
+      ['Ce qui ne bouge jamais', 'Tes projets, tes modèles et ton Journal.'],
     ],
     trouble: [
       ['Le résultat ne me plaît pas', '{Ctrl+Z} juste après, ou {/annuler-rangement} dans {Ctrl+K}, remet tout comme avant.'],
@@ -2368,7 +2796,7 @@ export const TOPICS: Topic[] = [
     ],
     tips: [
       ['Personne d’autre ne peut lire', 'Tout est chiffré avant de partir. Sans ton mot de passe, le stockage ne contient que des fichiers illisibles.'],
-      ['Modifiée sur deux appareils', 'Si la même note change des deux côtés, la plus récente gagne. L’autre reste dans les versions précédentes.'],
+      ['Modifiée sur deux appareils', 'Si le même texte change des deux côtés, le plus récent reste. L’appareil dont le texte a été remplacé te prévient : {Voir les deux versions} les montre ensemble, et tu peux reprendre la tienne.'],
       ['Sans Internet', 'Tu continues à écrire. Tout part au retour de la connexion.'],
       ['Partager, c’est autre chose', 'La synchro est pour tes appareils. Pour donner une note à quelqu’un, envoie un lien.'],
     ],

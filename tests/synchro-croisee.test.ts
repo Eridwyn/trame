@@ -67,6 +67,8 @@ const NOTE: NoteAct[] = [
   { name: 'texte', what: 'doc', run: (s, id, w) => s.update(id, { doc: para('texte ' + w) }), seen: (n, w) => text(n).includes('texte ' + w) },
   { name: 'dossier', what: 'folder', run: (s, id, w) => s.update(id, { folder: 'D' + w }), seen: (n, w) => n.folder === 'D' + w },
   { name: 'dossier (glissée)', what: 'folder', run: (s, id, w) => s.move([{ id, folder: 'M' + w }]), seen: (n, w) => n.folder === 'M' + w },
+  // le titre proposé cède toujours à celui que la personne a tapé en face
+  { name: 'rangée dans un projet', what: 'folder', run: (s, id, w) => s.move([{ id, folder: 'R' + w, title: 'proposé' }]), seen: (n, w) => n.folder === 'R' + w },
   { name: 'épingle', what: 'pinned', run: (s, id) => s.update(id, { pinned: true }), seen: (n) => n.pinned },
   { name: 'épingle retirée', what: 'pinned', start: { pinned: true }, run: (s, id) => s.update(id, { pinned: false }), seen: (n) => !n.pinned },
   { name: 'corbeille', what: 'trashed', run: (s, id) => s.update(id, { trashed: 1000 }), seen: (n) => !!n.trashed },
@@ -131,7 +133,7 @@ describe('une note changée sur deux appareils avant la synchro', () => {
   it('changement reçu pendant qu’on change autre chose dans la même note : les deux restent', async () => {
     const st = new MemoryStorage(), [A, B] = await pair(st)
     await A.use()
-    const cases = NOTE.flatMap((a) => NOTE.filter((b) => b.what !== a.what).map((b) => { const n = A.store.create('Général', 'avant', para('avant')); A.store.update(n.id, { ...a.start, ...b.start }); return { id: n.id, a, b } }))
+    const cases = NOTE.flatMap((a) => NOTE.filter((b) => b.what !== a.what && !(a.what === 'title' && b.name === 'rangée dans un projet')).map((b) => { const n = A.store.create('Général', 'avant', para('avant')); A.store.update(n.id, { ...a.start, ...b.start }); return { id: n.id, a, b } }))
     await A.store.flush(); await settle(st, A, B)
     await A.use(); for (const c of cases) await c.a.run(A.store, c.id, 'A')
     await A.sync(st)
@@ -209,6 +211,14 @@ const SETTINGS: Record<string, { start: Any | Any[]; acts: SetAct[]; list?: true
     { name: 'vue enregistrée', what: 'neuf', run: (v, w, now) => { v.views.push({ name: w, s: { depth: 3 } }); v.t = now }, seen: (v, w) => v.views.some((x: Any) => x.name === w) },
     { name: 'vue supprimée', what: 'v', run: (v, _w, now) => { v.views = v.views.filter((x: Any) => x.name !== 'v'); v.t = now }, seen: (v) => !v.views.some((x: Any) => x.name === 'v') }] },
   ai: { start: { provider: 'claude', key: {}, model: {}, t: 1 }, acts: [at('fournisseur', ['provider']), at('clé Claude', ['key', 'claude']), at('clé OpenAI', ['key', 'openai']), at('modèle Claude', ['model', 'claude']), at('modèle Ollama', ['model', 'ollama']), at('adresse Ollama', ['ollamaUrl'])] },
+  // une seule case : seul « le plus récent reste » se vérifie
+  flou: { start: { ask: false, t: 1 }, acts: [at('redemander', ['ask'])] },
+  projets: { start: { list: { p: { f: 'P', ft: 1, ot: 1, links: {}, ids: [], it: 0 }, q: { f: 'Q', ft: 1, ot: 1, links: {}, ids: [], it: 0 }, r: { f: 'R', ft: 1, ot: 1, links: {}, ids: [], it: 0 } }, no: {} }, acts: [
+    { name: 'dossier renommé', what: 'f', run: (v, w, now) => { Object.assign(v.list.p, { f: 'P' + w, ft: now }) }, seen: (v, w) => v.list.p.f === 'P' + w },
+    { name: 'projet défait', what: 'off', run: (v, _w, now) => { Object.assign(v.list.p, { off: true, ot: now }) }, seen: (v) => !!v.list.p.off },
+    { name: 'nouveau projet', what: 'neuf', run: (v, w, now) => { v.list['n' + w] = { f: 'N' + w, ft: now, ot: now, links: {}, ids: [], it: 0 } }, seen: (v, w) => !!v.list['n' + w] },
+    ...['q', 'r'].map((o): SetAct => ({ name: 'lié à ' + o, what: 'lien ' + o, run: (v, _w, now) => { v.list.p.links[o] = { on: true, t: now } }, seen: (v) => !!v.list.p.links[o]?.on })),
+    { name: '« Pas là »', what: 'neuf', run: (v, w, now) => { v.no['note' + w] = now }, seen: (v, w) => !!v.no['note' + w] }] },
   partages: { start: { list: ['a', 'z'].map((id) => ({ id, title: 't', notes: 1, host: 'p2p', url: 'u', created: 1, expires: null, updated: 1, p2p: { secret: 's', share: 'x' } })) }, acts: [
     field('titre', 'a', 'title'), field('durée', 'a', 'expires'), added('ajout', (id, updated) => ({ id, title: 'x', updated })),
     { name: 'révocation', what: 'revoque', run: (v, _w, now) => { Object.assign(item(v, 'a'), { removed: now, updated: now }) }, seen: (v) => !!item(v, 'a').removed }] },

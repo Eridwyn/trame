@@ -2,6 +2,76 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; numéros de version selon `package.json`.
 
+## 0.4.0
+
+### En bref
+
+- **Le fil : tu changes une adresse, Trame retrouve les notes qui portent l'ancienne.** L'adresse d'un serveur a changé ? Trame te montre où l'ancienne est encore écrite : notes, tableaux, commandes et schémas. Tu coches ce qu'il faut corriger, et un bouton remet tout comme avant si tu t'es trompé. Il suit aussi un nom de machine ou un prix.
+- **Un tableau qui se règle par ses titres.** Écris « Prix », « Date », « État » ou « Adresse IP » en haut d'une colonne : totaux, dates, couleurs et icônes arrivent tout seuls. Tes anciens tableaux ne changent pas : clique dans l'un d'eux, puis sur ⋯ dans sa barre, pour lui donner le nouvel aspect.
+- **Range tes notes par projet.** Un client, une formation, un chantier : clic droit sur un dossier (appui long au téléphone), « En faire un projet ». Quand une note parle de ses machines ou de ses adresses, Trame te propose de l'y ranger. Sans IA, et rien ne bouge sans ton accord.
+- **La barre d'écriture vient à toi**, au-dessus du texte sélectionné ou sous le pouce. Tu préfères tous les boutons en haut ? Réglages, Apparence, « Barre d'écriture » : Complète.
+- **Tu peux flouter un mot de passe ou une donnée confidentielle** : cachée à l'écran, retirée de ce que tu partages. Mets d'abord à jour tous tes appareils : sur un ancien Trame elle reste lisible, et peut partir dans une note partagée par lien.
+
+### Le fil
+
+- **Un réseau déménage ? Ses machines suivent.** Change une adresse, choisis « Tout le réseau » : chacune garde la fin de la sienne, dans tes notes et tes schémas.
+- Hors d'un tableau, rien ne s'ouvre tout seul : une petite étiquette « Changer aussi ailleurs » apparaît sous l'adresse, quand tu t'arrêtes d'écrire.
+- Dans la note, clique sur une machine d'un schéma : son adresse se change dans sa fiche, sans ouvrir l'outil.
+- Avec des projets, le fil reste dans celui de ta note et dans ceux que tu lui lies. Ailleurs, il te dit ce qu'il a vu, sans y toucher, et te propose de lier l'autre projet.
+- Pas encore de projet ? Il cherche dans tout ton carnet, écrit le dossier à côté de chaque note, et laisse décoché ce qui vient d'un autre dossier : la même adresse existe souvent chez deux clients.
+- Deux projets liés ont chacun un « SRV-1 » ? Celui de l'autre reste décoché.
+- Tu écris l'adresse d'une autre machine ? Le fil se tait : tu parles sans doute d'elle.
+- Un réseau change de taille, comme /24 vers /25 ? Les masques suivent sans déplacer personne, et Trame signale les machines qui n'y tiennent plus.
+- Une donnée floutée qui porte l'ancienne adresse est signalée sans être montrée, et décochée. Coche-la : elle change et reste floutée.
+
+### Tableaux
+
+- **Trier, filtrer, déplacer, continuer une suite**, et coller depuis Excel ou une console. Entrée passe à la case du dessous, Maj+Entrée va à la ligne.
+- Une colonne mal devinée ? La petite flèche de son titre la remet en texte, et Trame ne la devine plus.
+- **Le même tableau en fiches, par état, en calendrier, en organigramme ou en graphique**, d'un clic, seulement quand il s'y prête. Tire une carte d'un état ou d'un jour à l'autre : la case du tableau change.
+- Compare des lampes par prix et luminosité : Trame montre la plus avantageuse.
+- **Un tableau d'équipements devient un schéma, et inversement**, avec la configuration du switch. Tire une machine dans un autre VLAN : son VLAN et son adresse changent dans le tableau. Adresse en double ou port pris deux fois : Trame le signale et propose la correction.
+- **Range tes notes rapides en tableau** : écris une machine par ligne, avec son nom, son adresse et son port dans l'ordre que tu veux. Dans 🧰 Outils réseau.
+- Dans un tableau de réseau, la prochaine adresse libre ou le prochain nom s'affiche en gris dans une case vide : Tab l'écrit, ou un deuxième toucher au téléphone.
+- Tirer le coin d'une case continue une suite d'adresses, de noms, de ports, de VLAN ou de dates. Au téléphone, le menu d'un titre propose aussi « Remplir en dessous ».
+- Dans un long tableau, les titres restent en haut de l'écran et reviennent en haut de chaque page du PDF. Plus large que l'écran, c'est la première colonne qui reste visible.
+- Les lignes cachées par un filtre ne partent ni au PDF ni dans une page partagée.
+- Tirer un trait entre deux colonnes ne bouge plus les autres, et la dernière colonne se règle aussi. ▦ propose la taille du tableau.
+- Une case colorée copiée puis collée ne surligne plus son texte.
+
+### Projets
+
+- **Trie tes anciennes notes d'un coup** : Ctrl+K, puis tape /trier. Tu coches, et tu as 7 jours pour annuler un rangement.
+- La page d'un projet réunit ses schémas, ce qui reste à faire, ses tableaux et ses notes, et dit à quoi Trame le reconnaît.
+- Pas de projet ? Trame reste rangée comme avant. « Ranger mes notes » avec l'IA laisse les projets comme ils sont.
+- Une note montrée par un lien « toujours à jour » garde son titre quand tu la ranges.
+
+### Données floutées
+
+- **Un mot de passe, une colonne, un coin de capture, un équipement de schéma** : l'œil barré, ou Ctrl+Maj+X. Un clic les montre quelques secondes. Une colonne « Mot de passe » se floute toute seule.
+- **Elles sont retirées de ce que tu envoies, pas de ta note** : PDF, lien, page web, image de schéma, dossier technique ou demande à l'IA.
+- Elles n'apparaissent pas dans la recherche. Un passage copié dans une autre appli porte une barre à leur place ; recollé dans Trame, tout revient. Le bouton « Copier » du flou, lui, donne la vraie donnée.
+- Coffre et sécurité, « Redemander avant de montrer » : Trame redemande ton mot de passe, ton PIN ou ton empreinte avant de les montrer.
+
+### Plusieurs appareils
+
+- **Le même texte changé sur deux appareils ?** Rien n'est perdu : la note affiche le plus récent, et Trame te prévient là où ton texte a été remplacé. Un bouton montre les deux versions, et tu peux reprendre la tienne.
+- Un schéma changé sur un autre appareil pendant que tu le modifies : Trame garde le tien, te le dit, et range l'autre dans 🕘 Versions.
+- **Un appareil pas encore à jour (0.3)** ouvre les nouveaux tableaux et les projets sans rien perdre. Mais il montre les données floutées, et refait lui-même tes liens « toujours à jour » : une colonne ou un coin d'image flouté peut y apparaître. Une note où du texte est flouté y reste en lecture seule.
+
+### Le reste
+
+- **Des icônes brodées**, chacune avec sa forme et sa couleur : ouvre un panneau, la sienne se brode sous tes yeux. Si ton appareil demande moins d'animations, elles ne bougent pas.
+- **Moins de cadres** : un contour reste seulement là où il sert. Ton appareil demande plus de contraste ? Les contours reviennent.
+- Au téléphone, ＋ ouvre tout le reste de la barre, avec les noms.
+- Barre d'écriture légère : Échap la ferme, Alt+F10 y place le clavier. La commande /barre passe de l'une à l'autre.
+- Les encadrés portent leur icône, dans la note, au PDF et dans les pages partagées. Celui qui commence déjà par un emoji garde le tien, sans doublon.
+- Le menu / ne s'ouvre ni dans le code ni sur un chemin comme /etc, et Entrée ne choisit rien tant qu'aucune lettre n'est tapée.
+- Schéma : autour d'un switch très chargé, les câbles qui se recouvraient passent maintenant côte à côte.
+- **Ouvrir un lien partagé ne contacte plus les sites des images du web.** Une carte dit où est l'image, et la personne qui lit les affiche si elle veut avec « Images du web ». Tes propres images s'affichent comme avant.
+- Une mise à jour prête alors que Trame est encore verrouillée est proposée dès que tu l'ouvres.
+- Guides de l'aide : celui des modèles de notes ne revient plus parfois à la première étape au moment de choisir le modèle.
+
 ## 0.3.23
 
 ### En bref

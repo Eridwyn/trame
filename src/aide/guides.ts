@@ -139,8 +139,12 @@ const NET = (name: string, label: string, after: string, empty: string): Guide =
 })
 const hasNet = (c: Ctx) => { let yes = false; editor(c).state.doc.descendants((n) => { if (n.type.name === 'drawing' && isNetSrc(n.attrs.src)) yes = true; return !yes }); return yes }
 const TABLE: Step = {
-  when: (c) => !!c.app.current && !hasTable(c), must: true, done: hasTable,
+  when: (c) => !!c.app.current && !hasTable(c), must: true, done: (c) => hasTable(c) || !!q('.tr-size'),
   at: tool('Insérer un tableau'), text: 'Il n’y a pas de tableau dans cette note. § {▦} pour en ajouter un.',
+}
+const SIZE: Step = {
+  when: (c) => !!c.app.current && !hasTable(c), must: true, done: hasTable,
+  at: '.tr-size>div', text: 'Choisis sa taille sur le petit quadrillage.', show: () => q('.tr-size button.on:nth-child(19)')?.click(),
 }
 const CELL: Step = {
   must: true, done: (c) => editor(c).isActive('table'),
@@ -177,7 +181,7 @@ const palette = (cmd: string, label: string): Step[] => [
 ]
 const CLIP: Step[] = [{ ...LIST, done: (c) => LIST.done!(c) || !!q('.overlay') }, { at: '#clipBtn', text: '§ {📥}, à côté de «Nouvelle note».' }]
 const AI = '.ai-panel:not([hidden])'
-const AI_OPEN: Step = { at: tool('Assistant IA'), text: '§ {✨}, au bout de la barre d’outils.' }
+const AI_OPEN: Step = { at: tool('Assistant IA'), text: '§ {✨}, dans la barre d’outils.' }
 const AI_KEY: Step = { when: () => shown(q(`${AI} .ai-warn button`)), must: true, done: () => !shown(q(`${AI} .ai-warn button`)), at: `${AI} .ai-warn button`, text: 'L’assistant n’est pas encore branché : on commence par là.', go: 'ia-brancher' }
 const moduleOff = (id: string, name: string) => () => (q(`[data-mod="${id}"]`)?.hidden ? `Le module «${name}» est coupé. Rallume-le dans {⚙ Réglages et outils}, {🧩 Modules}.` : null)
 
@@ -225,6 +229,10 @@ export const GUIDES: Record<string, Guide> = {
     steps: [...EDIT, WRITE('Le routeur a une sous-interface par VLAN.'), SELECT('le passage à commenter'), { at: tool('Commenter'), text: '§ {💬}.' },
       { at: inDialog('.dlg-in'), done: filled(inDialog('.dlg-in')), text: 'Écris ta remarque.', show: (_c, el) => type(el, 'À vérifier') }, { at: button(/^(Ajouter|Enregistrer)$/), text: '§ {Ajouter}.' }],
   },
+  flouter: {
+    name: 'Flouter un mot de passe', after: 'Un clic dessus propose de le voir, de le copier ou de ne plus le flouter.', note: true, no: inNote,
+    steps: [...EDIT, WRITE('Azerty-1234'), SELECT('la donnée à cacher'), { at: tool('Flouter une donnée'), text: '§ {Flouter}, l’œil barré.' }],
+  },
   'taille-police': { name: 'Changer la taille ou la police', after: 'La prochaine fois : sélectionne, puis {Aa}.', note: true, no: inNote, steps: [...EDIT, WRITE('Un texte à agrandir.'), SELECT('le texte à changer'), { at: '.tb-aa>button', text: '§ {Aa}.' }, { at: '.aa-menu.open', text: 'Choisis une taille ou une police.', show: () => [...document.querySelectorAll<HTMLElement>('.aa-menu .aa-i')].find((b) => b.textContent === 'Grand')?.click() }] },
   'couleur-texte': { name: 'Surligner du texte', after: '{A}, juste à côté, colore les lettres de la même façon.', note: true, no: inNote, steps: [...EDIT, WRITE('Un mot important.'), SELECT('le texte à marquer'), { at: '.hlpal .pal-open', text: '§ la petite flèche {▾}, à côté de {✎}.' }, { at: '.hlpal .pal.open', text: 'Choisis ta couleur.', show: () => q('.hlpal .pal.open .pal-sw')?.click() }] },
   encadre: { name: 'Ajouter un encadré', after: 'Un second appui sur le même bouton enlève l’encadré. Le texte reste.', note: true, no: inNote, steps: [...EDIT, WRITE('Sauvegarder avant de commencer.'), CURSOR, { at: tool('Encadré info'), text: '§ {💡} pour une info, {⚠️} pour un avertissement ou {✅} pour un point validé.' }] },
@@ -245,11 +253,11 @@ export const GUIDES: Record<string, Guide> = {
   },
 
   // ---------- Tableaux
-  'couleur-tableau': { name: 'Changer la couleur d’un tableau', after: 'La prochaine fois : une case, puis {🎨}. Pour plusieurs cases, fais-les glisser avant.', note: true, no: inNote, steps: [...EDIT, TABLE, CELL, { at: '.cellpal>button', text: '§ {🎨}, dans la barre «Tableau».' }, { at: '.cellpal .pal.open', text: 'Choisis ta couleur.', show: () => document.querySelectorAll<HTMLElement>('.cellpal .pal.open .pal-sw')[2]?.click() }] },
-  'lignes-colonnes': { name: 'Ajouter une ligne à un tableau', after: '{→＋} ajoute une colonne, de la même façon.', note: true, no: inNote, steps: [...EDIT, TABLE, CELL, { at: tool('Ligne en dessous'), text: '§ {↓＋} : une ligne s’ajoute dessous.' }] },
+  'couleur-tableau': { name: 'Changer la couleur d’un tableau', after: 'La prochaine fois : une case, puis {🎨}. Pour plusieurs cases, fais-les glisser avant.', note: true, no: inNote, steps: [...EDIT, TABLE, SIZE, CELL, { at: '.cellpal>button', text: '§ {🎨}, dans la barre «Tableau».' }, { at: '.cellpal .pal.open', text: 'Choisis ta couleur.', show: () => document.querySelectorAll<HTMLElement>('.cellpal .pal.open .pal-sw')[2]?.click() }] },
+  'lignes-colonnes': { name: 'Ajouter une ligne à un tableau', after: '{→＋} ajoute une colonne, de la même façon.', note: true, no: inNote, steps: [...EDIT, TABLE, SIZE, CELL, { at: tool('Ligne en dessous'), text: '§ {↓＋} : une ligne s’ajoute dessous.' }] },
   fusionner: {
     name: 'Fusionner des cases', after: '{⊟ Scinder} refait deux cases.', note: true, no: (c) => inNote(c) ?? (c.phone ? 'Fusionner demande de glisser sur plusieurs cases : c’est plus simple sur un ordinateur.' : null),
-    steps: [...EDIT, TABLE, {
+    steps: [...EDIT, TABLE, SIZE, {
       must: true, done: (c) => editor(c).can().mergeCells(), at: '#editorHost table', text: 'Fais glisser la souris d’une case à l’autre, pour en choisir plusieurs.',
       show: (c) => { const at: number[] = []; editor(c).state.doc.descendants((n, pos) => { if (n.type.name === 'tableCell') at.push(pos); return true }); if (at.length > 1) editor(c).chain().focus().setCellSelection({ anchorCell: at[0], headCell: at[1] }).run() },
     }, { at: tool('Fusionner les cellules'), text: '§ {⊞ Fusionner}.' }],
@@ -269,6 +277,14 @@ export const GUIDES: Record<string, Guide> = {
   sommaire: { name: 'Ajouter un sommaire', after: 'Il se met à jour tout seul quand tu changes tes titres.', note: true, no: inNote, steps: [...EDIT, CURSOR, { at: tool('Sommaire dans la note'), text: '§ {📑}, dans la barre d’outils.' }] },
   modele: { name: 'Partir d’un modèle', after: '{/enregistrer-modele} fait un modèle de la note ouverte.', no: writable, steps: [...palette('modele', '/modele'), { at: '.tpl-card', text: 'Choisis un modèle.' }] },
   dossiers: { name: 'Créer un dossier', after: (c) => c.phone ? 'Pour y ranger une note : {⋯}, puis {📁 Changer de dossier…}.' : 'Fais glisser une note dessus pour l’y ranger. Clic droit sur un dossier pour en créer un dedans.', no: writable, steps: [LIST, { at: '#addFolder', text: '§ {＋}, à côté de «Dossiers».' }, { at: inDialog('.dlg-in'), done: filled(inDialog('.dlg-in')), text: 'Donne-lui un nom.', show: (_c, el) => type(el, 'Nouveau dossier') }, { at: button(/^(OK|Créer|Ajouter)$/), text: 'Valide.' }] },
+  projet: {
+    name: 'Créer un projet', no: writable, after: 'Reviens à {‹ Tout Trame} et écris une nouvelle note : si elle parle d’une machine ou d’une adresse de ce projet, Trame te le propose en bas.',
+    steps: [...palette('projet', '/projet'), { at: inDialog('.dlg-in:not([role=combobox])'), done: filled(inDialog('.dlg-in:not([role=combobox])')), text: 'Écris le nom du client, de la formation ou du chantier.', show: (_c, el) => type(el, 'Client Martin') }, { at: button(/^Créer$/), text: '§ {Créer}.' }],
+  },
+  'trier-projets': {
+    yours: true, name: 'Trier tes anciennes notes', no: writable, after: 'Coche ce qui te va, puis {Ranger}. Tu as 7 jours pour annuler un rangement, depuis cette page.',
+    steps: [{ ...LIST, done: (c) => LIST.done!(c) || !!q('.overlay') || shown(q('.pj-tabs')) }, ...palette('trier', '/trier').slice(1), { at: '.pj-tabs', text: '«À ranger» montre tes notes en attente, «Mes anciens dossiers» tout le reste. Les lots proposés sont en dessous.', read: true }],
+  },
   palette: { name: 'Lancer une action au clavier', after: '{Ctrl+K} ouvre la même barre, et {Ctrl+P} depuis le texte d’une note.', steps: palette('jour', '/jour') },
   'tableau-bord': { yours: true, name: 'Composer ton tableau de bord', after: 'Fais glisser les blocs pour les déplacer, et ferme avec {✓}.', steps: [{ ...LIST, done: (c) => LIST.done!(c) || c.app.atHome }, { must: true, done: (c) => c.app.atHome && !(c.phone && view() === 'list'), at: '#homeBtn', text: '§ {Trame}, tout en haut de la liste.' }, { at: button('✎ Modifier'), text: '§ {✎ Modifier}.' }, { at: '.w-add button', text: 'Choisis ce que tu veux ajouter.' }] },
   calendrier: { yours: true, name: 'Ouvrir le calendrier', after: 'Touche un jour pour voir ce qu’il y a, ou y ajouter une tâche ou un rendez-vous.', steps: palette('agenda', '/agenda') },
@@ -278,8 +294,8 @@ export const GUIDES: Record<string, Guide> = {
   raccourcis: { name: 'Voir les raccourcis', after: '{F1} ouvre la même liste.', steps: [...SETTINGS, setting('keysBtn', '⌨ Raccourcis')] },
 
   // ---------- Schémas et réseau
-  schema: { yours: true, name: 'Dessiner un schéma', after: 'L’outil est ouvert. Choisis un équipement dans la liste, donne-lui un nom, puis {Terminer} le met dans la note.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {✏️}, dans la barre d’outils.' }] },
-  'clavier-schema': { yours: true, name: 'Écrire un réseau au clavier', after: 'L’outil est ouvert. Choisis {Clavier}, puis écris une ligne par câble : {PC-01 > SW1}. L’aide-mémoire, dessous, a des exemples et des réseaux tout prêts.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {✏️}, dans la barre d’outils.' }] },
+  schema: { yours: true, name: 'Dessiner un schéma', after: 'L’outil est ouvert. Choisis un équipement dans la liste, donne-lui un nom, puis {Terminer} le met dans la note.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {🖧}, dans la barre d’outils.' }] },
+  'clavier-schema': { yours: true, name: 'Écrire un réseau au clavier', after: 'L’outil est ouvert. Choisis {Clavier}, puis écris une ligne par câble : {PC-01 > SW1}. L’aide-mémoire, dessous, a des exemples et des réseaux tout prêts.', note: true, no: (c) => inNote(c) ?? moduleOff('dessin', 'Dessins et schémas')(), steps: [...EDIT, CURSOR, { at: tool('Dessin / schéma'), text: '§ {🖧}, dans la barre d’outils.' }] },
   simuler: NET('Simuler un trajet ou une panne', 'Simuler', 'Choisis les deux machines, et Trame suit le chemin. {Et si je coupe ?} essaie une panne.', 'L’outil est ouvert. Dessine ton réseau, puis passe en mode {Vérifier}.'),
   'dossier-technique': NET('Sortir un dossier technique', 'Dossier', 'Coche ce que tu veux dedans, puis {Enregistrer en PDF}.', 'L’outil est ouvert. Dessine ton réseau, puis {Plus} › «Dossier technique».'),
   'fiche-schema': NET('Lire un schéma', 'VLAN', 'Le schéma ne montre plus que les VLAN ; {Tout} revient. Pour la fiche d’un équipement, passe la souris dessus, ou touche-le.', 'L’outil est ouvert. Dessine ton réseau, puis {Terminer} : dans la note, chaque équipement a sa fiche.'),

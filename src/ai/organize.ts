@@ -8,7 +8,7 @@
  *
  * Ce qui part chez le fournisseur d'IA choisi : la liste des dossiers, et pour chaque note son titre,
  * son dossier et ses premiers caractères. Jamais les images, pièces jointes ni le reste du texte.
- * Les modèles (dossier « Modèles ») et les notes du jour (« Journal ») ne bougent pas.
+ * Les projets, les modèles (dossier « Modèles ») et les notes du jour (« Journal ») ne bougent pas.
  */
 import type { App } from '../ui/app'
 import type { Note } from '../model'
@@ -20,6 +20,7 @@ import { readUndo, writeUndo, undoAvailable } from './organize-undo'
 import { LOG_KEY, type FolderLog } from '../store/folder-log'
 import { isTemplateFolder } from '../templates/templates'
 import { JOURNAL } from '../ui/dashboard'
+import { projectOf } from '../projets/projets'
 import { ask, loadConfig, missing, ALL_PROVIDERS, modelOf, AiError } from './providers'
 
 export const MAX_NOTES = 300
@@ -32,6 +33,7 @@ export interface Plan { folders: string[]; moves: Move[]; why: string }
 export function candidates(notes: Note[], scope: string | null): Note[] {
   return notes
     .filter((n) => !n.trashed && !isTemplateFolder(n.folder) && n.folder !== JOURNAL && !n.folder.startsWith(JOURNAL + SEP))
+    .filter((n) => !projectOf(n.folder)) // un projet a déjà sa place : l'IA n'y touche pas
     .filter((n) => !scope || inFolder(n.folder, scope))
     .sort((a, b) => b.updated - a.updated)
     .slice(0, MAX_NOTES)
@@ -55,7 +57,7 @@ export function buildRequest(list: Note[], folders: string[], scope: string | nu
   })
   return [
     scope ? `Range seulement les notes du dossier « ${scope} » (dans ce dossier ou ses sous-dossiers, ou ailleurs si c'est clairement mieux).` : 'Range l’ensemble du carnet.',
-    `Dossiers existants : ${folders.filter((f) => !isTemplateFolder(f) && f !== JOURNAL).join(' ; ') || '(aucun)'}`,
+    `Dossiers existants : ${folders.filter((f) => !isTemplateFolder(f) && f !== JOURNAL && !projectOf(f)).join(' ; ') || '(aucun)'}`,
     `Notes (${list.length}) :`,
     ...lines,
   ].join('\n')
@@ -73,7 +75,7 @@ export function parsePlan(raw: string, list: Note[]): Plan {
     const parts = f.split(/\s*\/\s*/).map((p) => normFolder(p).slice(0, 60).trim()).filter(Boolean).slice(0, 3)
     const name = parts.join(SEP)
     const top = parts[0]?.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-    if (!name || top === 'modeles' || top === 'journal' || isTemplateFolder(name) || name === JOURNAL || name.startsWith(JOURNAL + SEP)) return null
+    if (!name || top === 'modeles' || top === 'journal' || isTemplateFolder(name) || name === JOURNAL || name.startsWith(JOURNAL + SEP) || projectOf(name)) return null
     return name
   }
   const moves: Move[] = []
@@ -167,7 +169,7 @@ export async function openOrganize(app: App, scope: string | null = null) {
     title: '✨ Ranger mes notes' + (scope ? ` : « ${scope} »` : ''),
     body: h('div', {},
       h('p', { textContent: `L’IA (${prov}${modelOf(cfg) ? ', ' + modelOf(cfg) : ''}) va proposer un plan de dossiers et des déplacements pour ${list.length} note${list.length > 1 ? 's' : ''}${total > list.length ? ` (les ${MAX_NOTES} plus récentes)` : ''}. Rien ne bouge avant que tu aies coché et validé.` }),
-      h('p', { class: 'muted small', textContent: 'Envoyés : la liste des dossiers et, pour chaque note, son titre, son dossier et ses premiers mots. Jamais les images, pièces jointes ni le reste du texte. Les modèles et le Journal ne bougent pas.' })),
+      h('p', { class: 'muted small', textContent: 'Envoyés : la liste des dossiers et, pour chaque note, son titre, son dossier et ses premiers mots. Jamais les images, pièces jointes ni le reste du texte. Les projets, les modèles et le Journal ne bougent pas.' })),
     ok: 'Demander un plan',
   })
   if (!ok) return

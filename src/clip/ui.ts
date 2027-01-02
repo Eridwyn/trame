@@ -1,4 +1,5 @@
 /** Fenêtre « Capturer » (page web, Word, PDF) et réception du favori « Envoyer à Trame ». */
+import { INBOX, placeForNew } from '../projets/projets'
 import type { App } from '../ui/app'
 import type { JSONContent } from '@tiptap/core'
 import { h, toast, dialog, modal } from '../ui/dom'
@@ -9,8 +10,8 @@ import { openFolderImport } from './folder-ui'
 
 export const CLIP_FOLDER = 'Web'
 
-async function newNote(app: App, title: string, doc: JSONContent, folder = CLIP_FOLDER) {
-  if (!app.store.folders.includes(folder)) await app.store.setFolders([...app.store.folders, folder])
+async function newNote(app: App, title: string, doc: JSONContent, folder = placeForNew(app) ?? CLIP_FOLDER) {
+  if (folder !== INBOX && !app.store.folders.includes(folder)) await app.store.setFolders([...app.store.folders, folder])
   app.commitEditor()
   const n = app.store.create(folder, title, doc)
   await app.store.flush()
@@ -96,7 +97,7 @@ export async function openClipper(app: App) {
     try {
       const r = await docxToDoc(f, f.name)
       done()
-      await newNote(app, r.title, r.doc, app.current?.folder ?? CLIP_FOLDER)
+      await newNote(app, r.title, r.doc, placeForNew(app) ?? app.current?.folder ?? CLIP_FOLDER)
       toast('Document Word importé ✅' + (r.warnings ? ` (${r.warnings} mise(s) en forme simplifiée(s))` : ''))
     } catch (e) { await dialog({ title: 'Import Word impossible', body: String(e instanceof Error ? e.message : e), cancel: false }) }
   }
@@ -105,7 +106,7 @@ export async function openClipper(app: App) {
     const [f] = await pickFiles('application/pdf,.pdf', false)
     if (!f) return
     done()
-    await newNote(app, f.name.replace(/\.pdf$/i, ''), { type: 'doc', content: [{ type: 'paragraph' }] }, app.current?.folder ?? CLIP_FOLDER)
+    await newNote(app, f.name.replace(/\.pdf$/i, ''), { type: 'doc', content: [{ type: 'paragraph' }] }, placeForNew(app) ?? app.current?.folder ?? CLIP_FOLDER)
     await importPdf(app.editor, f)
   }
 }

@@ -34,13 +34,16 @@ export const available = (app: App) => commands.filter((c) => (!c.mod || isOn(c.
 
 interface Item { kind: 'cmd' | 'arg' | 'note' | 'help' | 'port' | 'new'; label: string; sub?: string; icon: string; complete?: string; run: () => void }
 
-/** Commandes qui correspondent à ce qui suit le « / » : début du nom d'abord, puis n'importe où (nom, libellé, synonymes). */
+/** Commandes qui correspondent à ce qui suit le « / ». */
 export function matchCommands(list: Command[], q: string): Command[] {
   const k = fold(q.trim())
   if (!k) return list
-  const starts = list.filter((c) => fold(c.name).startsWith(k) || (c.also ?? []).some((a) => fold(a).startsWith(k)))
-  const inside = list.filter((c) => !starts.includes(c) && (fold(c.name).includes(k) || fold(c.label).includes(k) || (c.also ?? []).some((a) => fold(a).includes(k))))
-  return [...starts, ...inside]
+  // le nom d'abord, puis les synonymes, puis n'importe où ; le nom entier passe devant tout (« /ranger » puis Entrée)
+  const rank = (c: Command) => {
+    const name = fold(c.name), also = (c.also ?? []).map(fold)
+    return name === k ? 0 : name.startsWith(k) ? 1 : also.some((a) => a.startsWith(k)) ? 2 : name.includes(k) || fold(c.label).includes(k) || also.some((a) => a.includes(k)) ? 3 : 4
+  }
+  return list.map((c) => [rank(c), c] as const).filter(([r]) => r < 4).sort((a, b) => a[0] - b[0]).map(([, c]) => c)
 }
 
 /** Mode commande : « / » seul, ou « / » + un mot qui correspond à une commande (sinon c'est une recherche, ex. /etc/hosts). */

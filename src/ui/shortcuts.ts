@@ -39,6 +39,7 @@ const SECTIONS: [string, Row[]][] = [
     ['Ctrl+Maj+S', 'Barré'],
     ['Ctrl+E', 'Code dans le texte'],
     ['Ctrl+Maj+H', 'Surligner'],
+    ['Ctrl+Maj+X', 'Flouter une donnée confidentielle, une colonne choisie, une zone d’image ou de dessin (ou retirer le flou)'],
     ['Ctrl+Maj+1 … 4 · Ctrl+Alt+1 … 4', 'Titre 1 à 4 (chiffres de la rangée du haut ; Ctrl+Alt peut être pris par AltGr sous Windows)'],
     ['Ctrl+Maj+0 · Ctrl+Alt+0', 'Texte normal'],
     ['Ctrl+Alt+C', 'Bloc de code'],
@@ -47,6 +48,14 @@ const SECTIONS: [string, Row[]][] = [
     ['Ctrl+Maj+L · E · R · J', 'Aligner à gauche · centrer · à droite · justifier'],
     ['Tab · Maj+Tab', 'Indenter · désindenter une liste'],
     ['Maj+Entrée', 'Retour à la ligne sans nouveau paragraphe'],
+  ]],
+  ['Dans un tableau', [
+    ['Entrée', 'Case du dessous (sur la dernière ligne : une ligne de plus)'],
+    ['Maj+Entrée', 'À la ligne, dans la même case'],
+    ['Tab · Maj+Tab', 'Case suivante · précédente'],
+    ['Alt+Maj+flèches', 'Déplacer la ligne ou la colonne'],
+    ['Espace', 'Cocher ou décocher, dans une colonne de cases'],
+    ['Ctrl+Maj+V', 'Coller en texte, sans en faire un tableau'],
   ]],
   ['Saisie rapide (comme Markdown / Obsidian), en début de ligne', [
     ['# · ## · ### · ####  puis espace', 'Titre 1 à 4'],
@@ -58,6 +67,8 @@ const SECTIONS: [string, Row[]][] = [
     ['```  puis Entrée', 'Bloc de code (```powershell, ```bash, ```cisco-ios… pour la couleur)'],
     ['---', 'Ligne de séparation'],
     ['| Nom | IP |  puis Entrée', 'Tableau avec ces colonnes'],
+    ['/', 'Insérer : tableau, image, encadré, titre… (en début de ligne ou après une espace)'],
+    ['Alt+F10', 'Aller à la barre d’écriture au clavier'],
     ['[[', 'Lien vers une autre note'],
   ]],
   ['Saisie rapide dans le texte', [

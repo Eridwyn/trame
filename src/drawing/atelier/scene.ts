@@ -2,6 +2,7 @@
 import { isHost, isOutside, isStamp, isSwitch, type InkEl } from '../net/types'
 import { Sim, type Hop, type Trace } from '../net/sim'
 import { ficheHtml, ficheOf, placeCard } from '../net/fiche'
+import { Graph } from '../net/graph'
 import type { Issue } from '../net/issues'
 import type { Atelier } from './atelier'
 import type { BBox } from './moteur'
@@ -144,7 +145,7 @@ export class Scene {
     if (this.E.isConn(e)) return this.along(this.line(e), 0.5)
     const b = this.E.bbox(e), u = this.E.U1(), L = this.E.NL
     if (L && isStamp(e) && !L.B.has(id)) return null
-    const low = L?.Z.find((q) => q.z === e)?.low
+    const low = L?.Z.find((q) => (q.z._r ?? q.z) === e)?.low
     return e.t === 'rect' ? [b.X - 4 * u, low ? b.Y - 4 * u : b.y + 4 * u] : [b.X - 3 * u, b.y + 3 * u]
   }
   private badges(): { id: string; p: P; tip: boolean; n: number }[] {
@@ -267,7 +268,8 @@ export class Scene {
   private show(id: string) {
     const n = this.el(id), E = this.E
     if (!n || !E.isOpen) return
-    this.card.innerHTML = ficheHtml(ficheOf(this.at.graph(), n))
+    const F = E.face(), g = new Graph(F, E.kname)
+    this.card.innerHTML = ficheHtml(ficheOf(g, F.els.find((e) => e.id === id) ?? n))
     this.card.hidden = false
     const b = E.bbox(n), r = E.stage.getBoundingClientRect(), [x, y] = E.toScr(b.x, b.y), [X, Y] = E.toScr(b.X, b.Y)
     placeCard(this.card, { left: r.left + x, right: r.left + X, top: r.top + y, bottom: r.top + Y })

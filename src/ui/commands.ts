@@ -8,11 +8,17 @@ import { openModules, openCommandes } from '../modules/ui'
 import { openDesktopDownload, REPO } from './desktop-download'
 import { FONTS, TEXT_SIZES, saveFonts, savedFont, savedSize } from './fonts'
 import { openThemes } from './apparence'
+import { BAR_MODES, saveBar, savedBar } from './bar'
 import { saveTheme, savedAccent, savedBg, saveTextWidth, BGS, ACCENTS, TEXT_WIDTHS, type Bg } from './themes'
 import { openShortcuts } from './shortcuts'
 import { openClipper } from '../clip/ui'
 import { openExplorer } from './explorer'
+import { askProject, undoFiling } from '../projets/offer'
+import { active, inbox } from '../projets/projets'
+import { lastFiling } from '../projets/undo'
+import { canUndoThread, undoThread } from '../thread/watch'
 import { openOrganize, undoOrganize, canUndoOrganize, openTemplatePicker, saveAsTemplate, openAI, openHelp } from './lazy'
+import { chosen, turnChosen } from '../editor/table/rough'
 import { openTools } from '../tools/panel'
 import { calendarWidget, addTask, TODO_TITLE, gcalTrial, setGcalTrial } from '../calendar/ui'
 
@@ -93,6 +99,15 @@ export function appCommands(): Command[] {
       },
     },
     {
+      name: 'barre', icon: '▤', label: 'Barre d’écriture : légère (sur le texte sélectionné) ou complète', also: ['outils', 'boutons', 'mise-en-forme'],
+      args: BAR_MODES.map(([id, l]) => ({ name: id, label: 'Barre ' + l.toLowerCase() })),
+      run: (_a, arg) => {
+        const m = BAR_MODES.find(([id]) => id === fold(arg))
+        if (m) { saveBar(m[0]); toast(`Barre d’écriture : ${m[1].toLowerCase()}`); return }
+        saveBar(savedBar() === 'legere' ? 'complete' : 'legere')
+      },
+    },
+    {
       name: 'taille', icon: '🔠', label: 'Taille du texte des notes : petite, normale, grande, très grande', also: ['police', 'zoom', 'agrandir', 'texte'],
       args: [...TEXT_SIZES.map(([id, l]) => ({ name: id, label: 'Taille : ' + l })), ...FONTS.map(([id, l]) => ({ name: id, label: 'Police : ' + l }))],
       run: (_a, arg) => {
@@ -119,9 +134,14 @@ export function appCommands(): Command[] {
     { name: 'ipv6', icon: '🌐', label: 'Calcul IPv6 : abréger, développer, découper un préfixe', also: ['ip', 'prefixe', 'slaac'], mod: 'reseau', run: (a) => openTools(a.editor, 'ipv6') },
     { name: 'ports', icon: '🔌', label: 'Ports : la liste, et les tiens', also: ['port', 'service'], mod: 'reseau', run: (a, arg) => openTools(a.editor, 'ports', arg) },
     { name: 'memo', icon: '📋', label: 'Mémos : tes propres tableaux', also: ['memos', 'tableau-memo'], mod: 'reseau', run: (a) => openTools(a.editor, 'memos') },
+    { name: 'texte-en-tableau', icon: '▦', label: 'Ranger du texte en tableau (le texte choisi, sinon une fenêtre)', also: ['tableau', 'vrac', 'ranger-texte'], mod: 'reseau', when: (a) => !a.readOnly, run: (a) => { if (!noteToWrite(a)) return; if (!turnChosen(a.editor)) openTools(a.editor, 'texte', chosen(a.editor)?.text) } },
     { name: 'commandes', icon: '🧩', label: 'Commandes à variables (Alt+M)', also: ['config', 'variables'], mod: 'commandes', run: (a, arg) => void openCommandes(a.editor, arg || undefined) },
     { name: 'explorateur', icon: '🗂', label: 'Explorateur pleine page (Alt+E)', when: () => !isPhone(), run: (a) => openExplorer(a) },
     { name: 'ranger', icon: '✨', label: 'Ranger mes notes avec l’IA (plan de dossiers à cocher)', also: ['organiser', 'trier', 'classer'], mod: 'ia', when: (a) => !a.readOnly, run: (a) => void openOrganize(a) },
+    { name: 'projet', icon: '📁', label: 'Nouveau projet', also: ['client', 'projets', 'organiser'], when: (a) => !a.readOnly, run: (a) => void askProject(a) },
+    { name: 'trier', icon: '📥', label: 'Trier mes notes par projet', also: ['ranger', 'projets', 'organiser', 'classer'], when: (a) => !a.readOnly, run: (a) => a.showSort(inbox(a).length && active() ? 'ranger' : 'anciennes') },
+    { name: 'annuler-tri', icon: '↶', label: 'Annuler le dernier rangement par projet', also: ['tri', 'projets'], when: (a) => !a.readOnly && !!lastFiling(), run: (a) => void undoFiling(a) },
+    { name: 'annuler-fil', icon: '↶', label: 'Annuler le dernier « Changer partout »', also: ['fil', 'partout'], when: (x) => !x.readOnly && canUndoThread(), run: () => undoThread() },
     { name: 'annuler-rangement', icon: '↶', label: 'Annuler le dernier rangement par l’IA', mod: 'ia', when: () => canUndoOrganize(), run: (a) => {
       // audit 0.3.8 bis : en lecture seule, dit pourquoi au lieu de « 0 note remise en place »
       if (a.readOnly) { toast('Lecture seule : Trame est déjà ouverte dans un autre onglet'); return }
@@ -144,7 +164,7 @@ export function appCommands(): Command[] {
 }
 
 /** Commandes qui se font sur la note, donc dans sa fenêtre séparée ; les autres partent dans la fenêtre principale. */
-const HERE = new Set(['theme', 'largeur', 'taille', 'tout-replier', 'tout-deplier', 'bloc-depliant', 'sommaire', 'dessin', 'calcul-ip', 'ipv6', 'commandes', 'ia', 'epingler', 'versions', 'partager', 'corbeille', 'chercher', 'verrouiller', 'raccourcis'])
+const HERE = new Set(['theme', 'largeur', 'barre', 'taille', 'tout-replier', 'tout-deplier', 'bloc-depliant', 'sommaire', 'dessin', 'calcul-ip', 'ipv6', 'commandes', 'ia', 'epingler', 'versions', 'partager', 'corbeille', 'chercher', 'verrouiller', 'raccourcis'])
 export const soloCommands = (solo: { ask(op: string, ...args: unknown[]): void }): Command[] =>
   appCommands().map((c) => (HERE.has(c.name) ? c : { ...c, run: (_a, arg) => solo.ask('command', c.name, arg) }))
 

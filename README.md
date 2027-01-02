@@ -14,8 +14,8 @@ Carnet de notes **local-first** et **chiffré** : tes notes restent chez toi (to
 - **Commandes à variables** : un bouton « Générer » demande les valeurs et copie la commande complète.
 - **Tableau de bord**, calendrier, tâches à échéance, modèles de notes.
 - **Assistant IA** avec ta propre clé (Claude, OpenAI, Ollama…) : questions à tes notes, résumés, tutoriels à partir de captures.
-- **Chiffré, sans compte** : rien ne passe par un serveur de Trame. Synchro sur ton Google Drive, ton NAS (WebDAV), kDrive ou un simple dossier.
-- **Partage par lien** en direct, d'appareil à appareil, révocable.
+- **Chiffré, sans compte** : tes notes ne sont sur aucun serveur de Trame. Synchro sur ton Google Drive, ton NAS (WebDAV), kDrive ou un simple dossier.
+- **Partage par lien** en direct, d'appareil à appareil, révocable. Un petit point de rendez-vous met les deux appareils en relation et ne voit aucun contenu ([ce qu'il garde](https://trame.markcha.fr/confidentialite)).
 - **Windows** (installable ou portable sur clé USB, une note par fenêtre si tu veux) et **navigateur** (installable, fonctionne hors ligne).
 
 <table><tr>

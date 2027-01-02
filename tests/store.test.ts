@@ -23,6 +23,15 @@ describe('enregistrement des notes', () => {
     expect(textOf(s2.get(n.id)!.doc as never)).toBe('bonjour')
   })
 
+  it("une version vient d'être gardée : la modification qui suit n'en ajoute pas une seconde, identique", async () => {
+    const s = new NoteStore(); await s.load()
+    const n = s.create('Général', 'T'); s.update(n.id, { doc: para('un') }); await s.flush()
+    const s2 = new NoteStore(); await s2.load()
+    await s2.snapshot(n.id, 'Avant « changer partout »')
+    s2.update(n.id, { doc: para('deux') }); await s2.flush()
+    expect((await s2.versions(n.id)).filter((v) => textOf(v.doc as never) === 'un').map((v) => v.why)).toEqual(['Avant « changer partout »'])
+  })
+
   it("si l'écriture échoue : erreur visible, note gardée en mémoire et dans le journal", async () => {
     const s = new NoteStore(); await s.load()
     const n = s.create('Général', 'T')

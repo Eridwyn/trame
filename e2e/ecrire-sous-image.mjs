@@ -123,6 +123,7 @@ const CAS = {
   async 'insérer un tableau'() {
     await ouvrir(P('Avant'), DESSIN, P('Après')); await choisir()
     await page.locator('button[title^="Insérer un tableau"]').first().click()
+    await page.locator('.tr-size button').nth(18).click()
     await attendu('Avant | drawing | table | Après', 'dessin sélectionné, ▦ : le tableau vient dessous')
   },
   async 'Ctrl+Z puis on écrit'() {

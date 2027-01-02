@@ -11,8 +11,14 @@ export const ctx = {
   isMainEditor: (_editor: unknown): boolean => true,
   /** Aller au titre n° i de la note ouverte (comme un clic dans le panneau Sommaire). */
   goToHeading: (_i: number): boolean => false,
-  editDrawing: (_src: string | null, _done: (newSrc: string, plan: string | null) => void | Promise<void>, _view?: 'way' | 'dossier'): void => {},
-  toast: (_msg: string): void => {},
+  editDrawing: (_src: string | null, _done: (newSrc: string, plan: string | null) => void | Promise<void>, _view?: 'way' | 'dossier' | 'flou'): void => {},
+  /** Le fil : cette case (position) contenait `old`, un geste de Trame vient de la changer */
+  valueChanged: null as ((at: number, old: string) => void) | null,
+  /** Le fil : un schéma de la note vient d'être refait par l'outil */
+  drawingChanged: null as ((before: string, after: string) => void) | null,
+  /** Garde la note telle qu'elle est dans « Versions », avec cette raison. */
+  keepVersion: async (_why: string): Promise<void> => {},
+  toast: (_msg: string, _ms?: number, _action?: { label: string; run: () => void; anywhere?: boolean; valid?: () => boolean; keys?: boolean }): void => {},
   openAI: (): void => {},
   /** Rend le focus à l'éditeur, curseur où il était (après la fermeture du dessin). */
   focusEditor: (): void => {},

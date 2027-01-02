@@ -6,30 +6,19 @@
 import type { JSONContent } from '@tiptap/core'
 import type { Note } from '../model'
 import { KEEP, type Col, type Keep } from '../drawing/net/fiche'
-import { migrateDoc } from '../drawing/net/migrate'
+import { dataOf } from '../drawing/net/read'
 import { planRows, type PlanRow } from '../drawing/net/plan'
 import { Graph } from '../drawing/net/graph'
 import { shownIn, type InkDoc } from '../drawing/net/types'
 import { inlineUrl, isAssetRef, load } from '../store/assets'
+import { bareSvg, bodyOf, isSvg } from '../secret/ink'
+import { solidNotes } from '../secret/redact'
 import { figureOf, type Figure } from '../drawing/bridge'
 
 export type NetNodes = Figure['nodes']
 
-const isSvg = (s: unknown): s is string => typeof s === 'string' && /^data:image\/svg\+xml/i.test(s)
-function bodyOf(src: string): string | null {
-  const i = src.indexOf(','), b = src.slice(i + 1)
-  try { return /;base64/i.test(src.slice(0, i)) ? new TextDecoder().decode(Uint8Array.from(atob(b), (c) => c.charCodeAt(0))) : decodeURIComponent(b) } catch { return null }
-}
-const urlOf = (s: string) => 'data:image/svg+xml;charset=utf-8,' + s.replace(/[\r\n\t]+/g, ' ').replace(/[%#"<>&]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()).replace(/[^\x20-\x7E]+/g, encodeURIComponent)
 /** le dessin est un schéma réseau (au moins un équipement) */
 export const isNetSrc = (src: unknown) => isSvg(src) && /inkdata/.test(src) && /(%22|")t\1(?::|%3A)\1stamp\1/i.test(/;base64/i.test(src.slice(0, 60)) ? bodyOf(src) ?? '' : src)
-/** l'image sans ses données modifiables */
-export function bareSvg(src: string): string {
-  if (!isSvg(src) || (!/;base64/i.test(src.slice(0, 60)) && !src.includes('inkdata'))) return src
-  const s = bodyOf(src)
-  return s && s.includes('inkdata') ? urlOf(s.replace(/<metadata\b[^>]*>[\s\S]*?<\/metadata>/g, '')) : src
-}
-
 /** la même chose pour une image rangée à part : '' si elle part telle quelle (une référence ne change jamais de contenu) */
 const bared = new Map<string, string>()
 async function bareAsset(ref: string): Promise<string> {
@@ -68,17 +57,6 @@ const noIp = (n: JSONContent) => mapText(n, (s) => s.replace(/\s*\(?\b(?:\d{1,3}
 const noPort = (n: JSONContent) => mapText(n, (s) => (/^\s*\d+\s*(,|$)/.exec(s) ? s.replace(/,.*$/s, '') : ''))
 const tight = (s: string) => fold(s).replace(/ /g, '')
 
-/** les données d'un dessin, sans ouvrir l'outil ; `lh` : ses calques masqués, gardés à la demande */
-function dataOf(src: string, lh = false): InkDoc | null {
-  const m = /<metadata\b[^>]*id=['"]inkdata['"][^>]*>([\s\S]*?)<\/metadata>/.exec(bodyOf(src) || '')
-  if (!m) return null
-  try {
-    const d = JSON.parse(m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&')) as InkDoc & { lh?: unknown }
-    if (!lh) delete d.lh
-    migrateDoc(d)
-    return d
-  } catch { return null }
-}
 /** ce que les schémas partagés contiennent de décoché : reconnu dans un tableau dont l'en-tête a été retiré ou renommé */
 export function hiddenValues(docs: InkDoc[], keep: Keep): Set<string> {
   const out = new Set<string>(), COL: [keyof Keep, (keyof PlanRow)[]][] = [['ip', ['ip', 'dns', 'vip', 'mac', 'gw', 'routes']], ['port', ['itf', 'pitf', 'cable', 'info', 'ssid']], ['role', ['os', 'role']], ['note', ['note']]]
@@ -144,7 +122,9 @@ export function reducePlan(t: JSONContent, keep: Keep, secret: Set<string> = new
 const holds = (n: JSONContent): boolean => n.type === 'drawing' || !!n.content?.some(holds)
 
 /** Copies des notes prêtes à partager : dessins sans leurs données, schémas avec les fiches choisies (attribut `net`). */
-export async function shareNets(notes: Note[], keep: Keep = KEEP): Promise<Note[]> {
+/** prépare des notes (déjà passées par cleanForShare) à sortir : images floutées remplacées, schémas réduits à ce qui est coché */
+export async function shareNets(whole: Note[], keep: Keep = KEEP): Promise<Note[]> {
+  const notes = await solidNotes(whole)
   const one = async (src: string): Promise<Record<string, unknown>> => {
     if (!isNetSrc(src)) return { src: bareSvg(src) }
     let f: Figure | null

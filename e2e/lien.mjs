@@ -22,7 +22,7 @@ try {
     const n = (id, title, content) => ({ id, title, folder: 'Réseau', doc: { type: 'doc', content }, created: 1, updated: 2, pinned: false })
     const html = R.buildPage([
       n('a', 'VLAN', [{ type: 'paragraph', content: [{ type: 'text', text: 'voir ' }, { type: 'noteLink', attrs: { id: 'b', title: 'Trunk' } }, { type: 'text', text: ' · ' }, { type: 'text', text: 'site', marks: [{ type: 'link', attrs: { href: 'https://example.org' } }] }] }]),
-      n('b', 'Trunk', [{ type: 'paragraph', content: [{ type: 'text', text: 'Tag 802.1Q' }] }]),
+      n('b', 'Trunk', [{ type: 'paragraph', content: [{ type: 'text', text: 'Tag 802.1Q' }] }, { type: 'image', attrs: { src: 'https://ailleurs.exemple/photo.png', alt: 'Baie' } }, { type: 'rawHtml', attrs: { html: '<p>x<img src="https://ailleurs.exemple/brut.png"></p>' } }]),
     ], { title: 'Cours réseau' })
     const s = await L.sealPage(html)
     const link = L.makeLink(location.href, { kind: 'url', url: 'https://stockage.exemple/partage.bin' }, s.key)
@@ -33,9 +33,26 @@ try {
   const u = new URL(link)
   ok(u.pathname.endsWith('/lire.html') && u.hash.length > 50, 'lien : ' + link.slice(0, 60) + '…')
   await page.route('https://stockage.exemple/**', (r) => r.fulfill({ status: 200, body: Buffer.from(data), headers: { 'access-control-allow-origin': '*' } }))
+  const asked = []
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  await bctx.route('https://ailleurs.exemple/**', (r) => { asked.push(r.request().headers().referer ?? 'sans referer'); return r.fulfill({ status: 200, body: PNG, headers: { 'content-type': 'image/png' } }) })
   await page.goto(link)
   const fr = page.frameLocator('iframe')
   await fr.locator('section h1').first().waitFor()
+  // images gardées sur un autre site : rien n'est demandé avant le clic du lecteur
+  await page.waitForTimeout(600)
+  ok(asked.length === 0 && await fr.locator('.web-img').count() === 2, 'images du web : aucune demande à l’autre site à l’ouverture')
+  ok(/^🖼 Baie : image gardée sur ailleurs\.exemple/.test(await fr.locator('.web-img').first().textContent()), 'une carte dit où est l’image')
+  await fr.locator('a.notelink').click()
+  await fr.locator('.web-img').first().waitFor()
+  await shot('0-images-retenues')
+  await page.click('.bar button:has-text("Images du web (2)")')
+  await fr.locator('img[src="https://ailleurs.exemple/photo.png"]').waitFor()
+  ok(await fr.locator('section:target h1').textContent() === 'Trunk', 'la note ouverte le reste')
+  await fr.locator('img[src="https://ailleurs.exemple/photo.png"]').evaluate((i) => i.complete || new Promise((r) => { i.onload = i.onerror = r }))
+  ok(await fr.locator('img[src^="https://ailleurs"]').evaluateAll((l) => l.length === 2 && l.every((i) => i.naturalWidth === 1)), 'au clic, les images s’affichent')
+  ok(asked.length === 2 && asked.every((x) => x === 'sans referer') && !await page.isVisible('.bar button:has-text("Images du web")'), 'sans dire d’où vient le lecteur, et le bouton disparaît')
+  await page.goto('about:blank'); await page.goto(link); await fr.locator('section h1').first().waitFor()
   ok((await fr.locator('section:first-of-type h1').textContent()) === 'VLAN', 'la page s’affiche, déchiffrée')
   ok((await page.title()) === 'Cours réseau', 'titre de l’onglet')
   ok(await page.isVisible('.bar button:has-text("PDF")'), 'PDF autorisé : bouton 📄 PDF dans la barre')

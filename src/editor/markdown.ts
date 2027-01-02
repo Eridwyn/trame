@@ -95,7 +95,7 @@ export const MarkdownExtras = Extension.create({
         const { tableHeader, tableCell, tableRow, table, paragraph } = state.schema.nodes
         if (!table) return false
         const cell = (type: typeof tableCell, t: string) => type.create(null, paragraph.create(null, t ? state.schema.text(t) : null))
-        const node = table.create(null, [
+        const node = table.create({ cls: 'tr2' }, [
           tableRow.create(null, cells.map((t) => cell(tableHeader, t))),
           tableRow.create(null, cells.map(() => cell(tableCell, ''))),
         ])

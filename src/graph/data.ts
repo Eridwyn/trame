@@ -223,11 +223,12 @@ export function equipmentOfSvg(svg: string): string[] {
   const m = /<metadata[^>]*id=['"]inkdata['"][^>]*>([\s\S]*?)<\/metadata>/.exec(svg)
   if (!m) return []
   const txt = m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&apos;/g, "'").replace(/&amp;/g, '&')
-  let data: { els?: { t?: string; lb?: unknown; p?: { name?: unknown } }[] }
+  let data: { els?: { t?: string; fl?: unknown; lb?: unknown; p?: { name?: unknown } }[] }
   try { data = JSON.parse(txt) } catch { return [] }
   const out = new Set<string>()
   for (const e of data.els ?? []) {
-    if (e?.t !== 'stamp') continue
+    // un nom flouté n'apparaît pas dans le graphe non plus
+    if (e?.t !== 'stamp' || (Array.isArray(e.fl) ? e.fl.includes('name') : e.fl)) continue
     const name = typeof e.p?.name === 'string' && e.p.name.trim() ? e.p.name : typeof e.lb === 'string' ? e.lb.split('\n')[0] : ''
     if (name.trim() && name.length <= 60) out.add(name.trim())
   }

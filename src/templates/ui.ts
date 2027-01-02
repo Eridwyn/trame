@@ -2,6 +2,7 @@
  * Modèles de note : choisir un modèle, remplir ses champs, créer la note ; enregistrer une note comme modèle ;
  * bandeau d'un modèle ouvert (titre des notes créées, dossier où les ranger, « Utiliser »).
  */
+import { INBOX, placeForNew } from '../projets/projets'
 import type { App } from '../ui/app'
 import { h, toast, dialog, fold } from '../ui/dom'
 import { withParents, folderTree } from '../clip/folder'
@@ -108,9 +109,9 @@ export async function useTemplate(app: App, tpl: TemplateDef, folder?: string) {
     if (ex) { app.open(ex.id); toast('Cette note du jour existe déjà : la voici.'); return }
   }
   const cur = app.current?.folder
-  let target = folder ?? fresh.folder ?? (cur && !isTemplateFolder(cur) ? cur : undefined) ?? app.store.folders.find((f) => !isTemplateFolder(f)) ?? 'Général'
+  let target = folder ?? fresh.folder ?? placeForNew(app) ?? (cur && !isTemplateFolder(cur) ? cur : undefined) ?? app.store.folders.find((f) => !isTemplateFolder(f)) ?? 'Général'
   if (isTemplateFolder(target)) target = 'Général' // une note faite d'un modèle n'est pas un modèle
-  if (!app.allFolders().includes(target)) await app.store.setFolders(withParents([...app.store.folders, target])).catch((e) => console.warn('Trame : dossier du modèle', e))
+  if (target !== INBOX && !app.allFolders().includes(target)) await app.store.setFolders(withParents([...app.store.folders, target])).catch((e) => console.warn('Trame : dossier du modèle', e))
   const n = app.store.create(target, title, doc)
   app.open(n.id)
   app.editor.commands.focus('start')

@@ -13,6 +13,8 @@ export interface PlanRow {
   gw: string; os: string; role: string; note: string; zone: string
   /** première ligne de l'équipement, et nombre de lignes qu'il occupe (fusion des cellules) */
   first: boolean; span: number
+  /** l'équipement du dessin */
+  id: string
 }
 export const PLAN_COLS: [keyof PlanRow, string][] = [
   ['eq', 'Équipement'], ['type', 'Type'], ['itf', 'Interface'], ['ip', 'Adresse IP'], ['mask', 'Masque'], ['vlan', 'VLAN'], ['dns', 'DNS'], ['vip', 'Adresse de secours'], ['mac', 'Adresse MAC'],
@@ -22,6 +24,12 @@ export const PLAN_COLS: [keyof PlanRow, string][] = [
 /** colonnes propres à l'équipement (cellules fusionnées sur toutes ses lignes) */
 export const PLAN_EQ: (keyof PlanRow)[] = ['eq', 'type', 'gw', 'os', 'role', 'routes', 'ssid', 'note', 'zone']
 
+/** ce qui est flouté dans le dessin l'est aussi dans son tableau : les cases dont la valeur n'est plus la même une fois le flou posé */
+export function planSecrets(real: PlanRow[], shown: PlanRow[]): Set<string>[] {
+  const by = new Map<string, Set<string>>()
+  for (const r of shown) for (const [k] of PLAN_COLS) by.set(`${r.id} ${k}`, (by.get(`${r.id} ${k}`) ?? new Set()).add(String(r[k])))
+  return real.map((r) => new Set(PLAN_COLS.flatMap(([k]) => (r[k] && !by.get(`${r.id} ${k}`)?.has(String(r[k])) ? [k] : []))))
+}
 export function planRows(doc: InkDoc, kindName: (k?: string) => string, cableName: (cb?: string) => string = () => ''): PlanRow[] {
   const show = shownIn(doc), g0 = new Graph(doc, kindName), SS = doc.els.filter((e) => isStamp(e) && show(e))
   const byId = new Map(doc.els.filter((e) => e.id).map((e) => [e.id!, e]))
@@ -32,7 +40,7 @@ export function planRows(doc: InkDoc, kindName: (k?: string) => string, cableNam
   const rows: PlanRow[] = []
   for (const n of SS.slice().sort((a, b) => nm(a).localeCompare(nm(b), 'fr', { numeric: true }))) {
     const p = n.p || {}
-    const base = { eq: nm(n), type: kindName(n.k), gw: p.gw || '', os: p.os || '', role: p.role || '', note: p.note || '', routes: (n.routes || []).map((r) => `${r.net} via ${r.via}`).join(', '), ssid: (n.ssid || []).map((s) => s.name + (s.vlan ? ` (VLAN ${s.vlan})` : '')).join(', '), zone: zone(n) }
+    const base = { id: n.id || '', eq: nm(n), type: kindName(n.k), gw: p.gw || '', os: p.os || '', role: p.role || '', note: p.note || '', routes: (n.routes || []).map((r) => `${r.net} via ${r.via}`).join(', '), ssid: (n.ssid || []).map((s) => s.name + (s.vlan ? ` (VLAN ${s.vlan})` : '')).join(', '), zone: zone(n) }
     const ifs = n.ifs || []
     const mine: PlanRow[] = []
     const ifCols = (f?: Iface) => ({ itf: f?.name || '', ip: f?.ip || (f?.dhcp ? 'DHCP' : ''), mask: f?.mask || '', vlan: f ? vlanOf(f) : '', dns: (f?.dns || '').replace(/[\s,;]+/g, ', '), vip: f?.vr && f.vip ? `${VR_NAME[f.vr]} ${f.vip}` : '', mac: f?.mac || '' })

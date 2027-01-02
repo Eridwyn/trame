@@ -16,13 +16,17 @@ import Subscript from '@tiptap/extension-subscript'
 import Superscript from '@tiptap/extension-superscript'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
+import { Code } from '@tiptap/extension-code'
 import { CodeBlock } from '@tiptap/extension-code-block'
 import { codeColors, codeBlockView } from './code'
 import { FoldAttrs, FoldBlock } from './fold'
 import { InsertBelowMedia, KeepMedia } from './keep-media'
 import { Sommaire } from './sommaire'
+import { crossesHidden, deleteSeenRows, FILTERED } from './table/edit'
+import { openText, zoneOf } from './table/model'
 import { ctx } from './context'
 import { imageView, drawingView, videoView, youtubeView, noteLinkView, pdfView, rawView, ytUrl } from './views'
+import type { Node as PmNode } from '@tiptap/pm/model'
 
 // ---------------------------------------------------------------- utilitaires
 const styleWidth = (el: HTMLElement) => {
@@ -46,6 +50,10 @@ declare module '@tiptap/core' {
   }
 }
 
+/** L'encadré commence déjà par un emoji tapé à la main : son icône ferait doublon, elle n'est pas affichée (classe calculée, jamais enregistrée). */
+const ownIcon = (n: PmNode) => /^\s*\p{Extended_Pictographic}/u.test(n.firstChild?.textContent ?? '')
+const calloutClass = (n: PmNode) => `callout ${n.attrs.kind}${ownIcon(n) ? ' emoji' : ''}`
+
 export const Callout = Node.create({
   name: 'callout',
   group: 'block',
@@ -61,7 +69,15 @@ export const Callout = Node.create({
     }
   },
   parseHTML: () => [{ tag: 'div.callout' }],
-  renderHTML: ({ HTMLAttributes }) => ['div', HTMLAttributes, 0],
+  renderHTML: ({ node, HTMLAttributes }) => ['div', { ...HTMLAttributes, class: calloutClass(node) }, 0],
+  // dans la note, la classe suit ce qu'on tape
+  addNodeView() {
+    return ({ node }) => {
+      const dom = document.createElement('div')
+      dom.className = calloutClass(node)
+      return { dom, contentDOM: dom, update: (n) => { if (n.type !== node.type) return false; const c = calloutClass(n); if (dom.className !== c) dom.className = c; return true } }
+    }
+  },
   addCommands() {
     return {
       toggleCallout:
@@ -290,7 +306,8 @@ export const Kbd = Mark.create({
 const cellAttrs = {
   background: {
     default: null as string | null,
-    parseHTML: (el: HTMLElement) => el.style.backgroundColor || null,
+    // data-bg : tableau collé (paste.ts). En style, la couleur surlignerait aussi le texte de la case
+    parseHTML: (el: HTMLElement) => el.style.backgroundColor || el.dataset.bg || null,
     // le ton (case claire ou foncée) donne la couleur du texte, lisible quel que soit le thème
     renderHTML: (a: Record<string, unknown>) => { const st = css('background-color', a.background); return st ? { style: st, 'data-ton': cellTone(String(a.background)) } : {} },
   },
@@ -313,6 +330,24 @@ const TrameTable = Table.extend({
       cls: { default: null, parseHTML: (el) => el.getAttribute('class') || null, renderHTML: (a) => (a.cls ? { class: a.cls } : {}) },
       // 0.3.10 : tableau centré dans la page (largeur ajustée au contenu), gardé dans le PDF et le partage
       align: { default: null, parseHTML: (el) => (el.getAttribute('data-align') === 'center' ? 'center' : null), renderHTML: (a) => (a.align === 'center' ? { 'data-align': 'center' } : {}) },
+    }
+  },
+  // un filtre cache des lignes : on ne retire que celles qui se voient, et on ne fusionne pas par-dessus
+  addCommands() {
+    const base = this.parent?.() ?? {}
+    return {
+      ...base,
+      deleteRow: () => (p) => {
+        const z = zoneOf(p.state)
+        if (!z || !crossesHidden(z)) return base.deleteRow!()(p)
+        if (p.dispatch) deleteSeenRows(p.tr, z)
+        return true
+      },
+      mergeCells: () => (p) => {
+        if (!crossesHidden(zoneOf(p.state))) return base.mergeCells!()(p)
+        if (p.dispatch) ctx.toast(FILTERED)
+        return false
+      },
     }
   },
 })
@@ -338,9 +373,11 @@ const TrameTaskItem = TaskItem.extend({
     }
   },
   parseHTML() { return [...(this.parent?.() ?? []), { tag: 'ul.checklist > li', priority: 60 }] },
-}).configure({ nested: true, a11y: { checkboxLabel: taskCheckboxLabel } })
+}).configure({ nested: true, a11y: { checkboxLabel: (n, checked) => taskCheckboxLabel({ textContent: openText(n) ?? n.textContent }, checked) } })
 
 const TrameCodeBlock = CodeBlock.extend({
+  // un mot de passe dans une configuration se floute aussi
+  marks: 'secret',
   addAttributes() {
     return {
       ...this.parent?.(),
@@ -410,6 +447,24 @@ export const Comment = Mark.create({
   renderHTML: ({ mark }) => ['span', { class: 'cmt', 'data-comment': mark.attrs.text, title: '💬 ' + mark.attrs.text }, 0],
 })
 
+/**
+ * Donnée confidentielle : le texte reste entier dans la note (chiffrée comme le reste), il est caché à l'écran et
+ * retiré de tout ce qui sort (secret/mask.ts). Un Trame d'avant la 0.4.0 ne connaît pas cette marque : il ouvre la
+ * note en lecture seule, et ne peut donc pas la perdre.
+ */
+export const Secret = Mark.create({
+  name: 'secret',
+  // autour de toutes les autres : un passage flouté, même en gras à moitié, reste d'un seul tenant
+  priority: 1001,
+  inclusive: false,
+  // `ref` : seulement dans une copie, pour retrouver la donnée en la recollant (secret/copy.ts)
+  addAttributes: () => ({ ref: { default: null, parseHTML: () => null, renderHTML: (a) => (a.ref ? { 'data-ref': a.ref } : {}) } }),
+  parseHTML: () => [{ tag: 'span[data-secret]' }],
+  renderHTML: ({ HTMLAttributes }) => ['span', { ...HTMLAttributes, class: 'secret', 'data-secret': '', spellcheck: 'false' }, 0],
+})
+/** le code n'accepte toujours aucune autre mise en forme, sauf le flou */
+const TrameCode = Code.extend({ excludes: 'code bold italic strike underline link textStyle highlight subscript superscript kbd comment' })
+
 export function schemaExtensions(): AnyExtension[] {
   return [
     KeepMedia,
@@ -417,9 +472,12 @@ export function schemaExtensions(): AnyExtension[] {
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4] },
       codeBlock: false,
+      code: false,
       link: { openOnClick: false, autolink: true, defaultProtocol: 'https', HTMLAttributes: { rel: 'noopener noreferrer', target: null } },
       undoRedo: { depth: 300 },
     }),
+    TrameCode,
+    Secret,
     TrameCodeBlock,
     TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right', 'justify'] }),
     TextStyleKit.configure({ backgroundColor: false, fontFamily: false, lineHeight: false, textStyle: false }),
@@ -430,7 +488,7 @@ export function schemaExtensions(): AnyExtension[] {
     Kbd,
     TrameTaskList,
     TrameTaskItem,
-    TrameTable.configure({ resizable: true, lastColumnResizable: false, allowTableNodeSelection: true }),
+    TrameTable.configure({ resizable: true, lastColumnResizable: true, allowTableNodeSelection: true }),
     TableRow,
     TrameHeader,
     TrameCell,

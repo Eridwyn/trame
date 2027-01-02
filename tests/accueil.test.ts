@@ -147,6 +147,10 @@ describe('palette', () => {
     expect(matchCommands(cmds, 'liens').map((c) => c.name)).toEqual(['graphe'])
     expect(matchCommands(cmds, '').length).toBe(3)
   })
+  it('le nom entier passe avant une commande voisine : /ranger puis Entrée range les notes', () => {
+    const l: Command[] = [{ name: 'texte-en-tableau', icon: '', label: 'Ranger du texte', also: ['ranger-texte'], run }, { name: 'ranger', icon: '', label: 'Ranger mes notes', run }]
+    expect(matchCommands(l, 'ranger').map((c) => c.name)).toEqual(['ranger', 'texte-en-tableau'])
+  })
   it('« / » + commande ; un chemin reste une recherche', () => {
     setCommands(cmds)
     const app = {} as never

@@ -7,6 +7,8 @@ import { typeForName } from '../store/assets'
 import type { NodeViewRendererProps, NodeViewRenderer } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import { ctx, linkPainters } from './context'
+import { allow } from '../secret/gate'
+import { withZones, zonesOf } from '../secret/zones'
 import { netTools, type DrawView } from './net-view'
 import { drawingPlacer, leaveDrawing } from './place-drawing'
 
@@ -79,7 +81,14 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
     let tools: ReturnType<typeof netTools> | null = null
     let shownSrc = ''
     let near = false
-    const load = () => { const s = shownSrc; void ctx.displayUrl(s || '').then((u) => { if (shownSrc === s) img.src = u }) }
+    /** zones floutées : l'image montrée est une autre, sans elles ; `open` : l'original, le temps d'un regard */
+    let shownCls = '', open = false, shut: ReturnType<typeof setTimeout> | undefined
+    const zoneWords = () => (kind === 'image' ? withZones('', zonesOf(node.attrs.cls)) ?? '' : '')
+    const load = () => {
+      const s = shownSrc, z = shownCls, o = open
+      void (z && !o ? import('../secret/redact').then((m) => m.blurredUrl(s, z)) : ctx.displayUrl(s || '')).then((u) => { if (shownSrc === s && shownCls === z && open === o) img.src = u })
+    }
+    const hide = () => { clearTimeout(shut); if (!open) return; open = false; img.removeAttribute('src'); load() }
     const paint = () => {
       const a = node.attrs
       const folded = !!a.folded
@@ -88,8 +97,10 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       bar.textContent = `▸ ${kind === 'image' ? '🖼' : '✏️'} ${a.caption || a.alt || what + ' repliée'}`.replace('Dessin repliée', 'Dessin replié')
       bar.title = 'Cliquer pour afficher ' + (kind === 'image' ? 'l’image' : 'le dessin')
       bar.setAttribute('aria-label', bar.title)
-      if (!folded && a.src !== shownSrc) {
-        shownSrc = a.src
+      dom.classList.toggle('blurred', !!zoneWords())
+      if (!folded && (a.src !== shownSrc || zoneWords() !== shownCls)) {
+        if (zoneWords() !== shownCls) img.removeAttribute('src')
+        shownSrc = a.src; shownCls = zoneWords(); open = false; clearTimeout(shut)
         tools?.set(a.src || '')
         if (near) load()
         else whenNear(dom, () => { near = true; load() })
@@ -172,11 +183,22 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
         ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node), view)
       }
       img.addEventListener('dblclick', () => !elsewhere() && edit())
-      tools = netTools(dom, img, edit, elsewhere)
+      tools = netTools(dom, img, edit, elsewhere, p.editor, livePos)
       tools.set(shownSrc)
+      // « Flouter » de la barre : l'outil s'ouvre prêt à le faire
+      dom.addEventListener('tr-flou', () => { if (!elsewhere()) edit('flou') })
       img.title = 'Double-clic pour modifier le dessin'
     } else {
-      img.addEventListener('dblclick', () => !elsewhere() && ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node)))
+      img.addEventListener('click', () => {
+        if (!shownCls) return
+        if (open) { hide(); return }
+        void allow().then((ok) => { if (!ok || !dom.isConnected || !shownCls) return; open = true; load(); clearTimeout(shut); shut = setTimeout(hide, 8000) })
+      })
+      addEventListener('blur', hide); addEventListener('beforeprint', hide); document.addEventListener('visibilitychange', hide)
+      img.addEventListener('dblclick', () => {
+        if (!elsewhere()) annotate()
+      })
+      const annotate = () => ctx.editDrawing(node.attrs.src, drawingPlacer(p.editor, livePos, node))
     }
 
     return {
@@ -186,7 +208,7 @@ function mediaView(kind: 'image' | 'drawing'): NodeViewRenderer {
       deselectNode: () => dom.classList.remove('sel'),
       stopEvent: (e) => cap.contains(e.target as Node) || e.target === handle || e.target === fold || e.target === bar || !!(e.target as HTMLElement).closest?.('.tr-net'),
       ignoreMutation: () => true,
-      destroy: () => { if (typedCaption === writeCaption) typedCaption = null; forget(dom); tools?.destroy() },
+      destroy: () => { if (typedCaption === writeCaption) typedCaption = null; forget(dom); tools?.destroy(); clearTimeout(shut); removeEventListener('blur', hide); removeEventListener('beforeprint', hide); document.removeEventListener('visibilitychange', hide) },
     }
   }
 }

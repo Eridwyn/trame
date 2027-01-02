@@ -70,6 +70,16 @@ try {
   ok(!(await page.$('.dlg.share')), 'Partager : Échap ferme')
   ok(await active() === '#shareBtn', 'Partager : focus rendu au bouton 📤')
 
+  // ---------------------------------------------------------------- moins de cadres, petites animations
+  const look = () => page.evaluate(() => { const c = getComputedStyle(document.querySelector('.dlg.share .sh-out')), f = getComputedStyle(document.querySelector('#sh-title')); return { card: c.borderTopColor, back: c.backgroundColor, field: f.borderTopColor, move: getComputedStyle(document.querySelector('.dlg.share')).animationName } })
+  const none = 'rgba(0, 0, 0, 0)'
+  await page.click('#shareBtn'); await page.waitForSelector('.dlg.share')
+  let l = await look()
+  ok(l.card === none && l.back !== none && l.field !== none && l.move === 'mv-rise', 'Partager : choix sans contour mais avec un fond, champ encore entouré')
+  await page.emulateMedia({ contrast: 'more', reducedMotion: 'reduce' }); l = await look()
+  ok(l.card !== none && l.move === 'none', 'contraste renforcé : les contours reviennent ; animations réduites : rien ne bouge')
+  await page.emulateMedia({ contrast: null, reducedMotion: null }); await page.keyboard.press('Escape')
+
   // ---------------------------------------------------------------- Mot de passe du partage
   let downloads = 0
   page.on('download', () => downloads++)

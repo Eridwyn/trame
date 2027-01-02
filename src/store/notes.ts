@@ -97,6 +97,8 @@ export class NoteStore {
   private touch(id: string, keys: string[]) { const t = this.touched.get(id) ?? new Set(); keys.forEach((k) => t.add(k)); this.touched.set(id, t) }
   /** Titre ou texte repris d'un autre appareil au moment d'enregistrer (l'interface redessine la note si elle est ouverte). */
   onTaken: ((id: string, fields: string[]) => void) | null = null
+  /** Ce qu'on tapait a remplacé un texte arrivé d'un autre appareil (gardé dans la version `t`). */
+  onReplaced: ((id: string, t: number) => void) | null = null
   /** Note en cours de frappe, pas encore copiée dans la mémoire (fourni par l'interface) : jamais rechargée. */
   isEditing: (id: string) => boolean = () => false
   /** Document que cette version de Trame ne sait pas lire (fourni par l'éditeur). */
@@ -257,15 +259,15 @@ export class NoteStore {
    * ce qui suffit à la synchro (nouvelle enveloppe, fusion partie par partie) et aux autres onglets.
    * Une seule écriture pour toutes les notes, un seul rafraîchissement. Rend les notes vraiment déplacées.
    */
-  async move(moves: { id: string; folder: string }[]): Promise<string[]> {
+  async move(moves: { id: string; folder: string; title?: string }[]): Promise<string[]> {
     if (this.refuse()) return []
     const done: string[] = []
     for (const m of moves) {
       const n = this.notes.get(m.id)
-      if (!n || n.folder === m.folder) continue
-      n.folder = m.folder
+      if (!n || (n.folder === m.folder && (m.title === undefined || m.title === n.title))) continue
+      if (n.folder !== m.folder) { n.folder = m.folder; this.touch(m.id, ['folder']) }
+      if (m.title !== undefined && m.title !== n.title) { n.title = m.title; this.touch(m.id, ['title']) }
       n.moved = Math.max(Date.now(), (n.moved ?? 0) + 1)
-      this.touch(m.id, ['folder'])
       this.rev.set(m.id, (this.rev.get(m.id) ?? 0) + 1)
       this.dirty.add(m.id)
       done.push(m.id)
@@ -330,7 +332,7 @@ export class NoteStore {
       for (const c of copies) c.doc = await externalizeDoc(c.doc, sink)
       for (const v of snaps) v.doc = await externalizeDoc(v.doc, sink)
       // une version arrivée d'ailleurs pendant la frappe (base changée depuis notre dernière lecture) → historique
-      const fromThere = new Map<string, Taken>()
+      const fromThere = new Map<string, Taken>(), replaced: [string, number][] = []
       for (const c of copies) {
         const k = this.known.get(c.id)
         if (k === undefined) continue
@@ -350,6 +352,7 @@ export class NoteStore {
         if (there.title !== c.title || JSON.stringify(there.doc) !== JSON.stringify(c.doc)) {
           const t = await freeT(c.id, there.updated, snaps.filter((v) => v.noteId === c.id).map((v) => v.t))
           snaps.push({ noteId: c.id, t, saved: Date.now(), title: there.title, doc: there.doc, why: 'Modifiée sur un autre appareil pendant que tu tapais' })
+          replaced.push([c.id, t])
         }
       }
       await db.putMany([
@@ -386,6 +389,7 @@ export class NoteStore {
       }
       if (metaChanged) this.emit()
       for (const [id, f] of redraw) this.onTaken?.(id, f)
+      for (const r of replaced) this.onReplaced?.(...r)
       // seulement ce qui est vraiment écrit : une note retapée pendant l'écriture reste dans le journal
       // (sinon, page tuée juste après, la dernière frappe serait perdue)
       await this.clearJournal(copies.map((c) => c.id).filter((id) => !this.dirty.has(id)))
@@ -663,6 +667,7 @@ export class NoteStore {
       ...[...sink.values()].map((a) => ({ store: 'assets' as const, value: a })),
       { store: 'versions', value: { noteId, t: Date.now(), title: n.title, doc, why } satisfies Version },
     ])
+    this.lastSnap.set(noteId, Date.now()) // cette version vaut « Avant modification » : pas une seconde, identique
   }
 
   async restore(v: Version) {

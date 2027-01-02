@@ -13,7 +13,9 @@ import { NotesIndex } from './notes-index'
 import { tagsOf } from '../ui/search'
 import { isSendKey, autoGrow, renderInto, answerHtml, answerFragment, liveRender } from './render'
 import { ask, AiError, AiStopped, config, loadConfig, missing, modelOf, modelLabel, providers, ALL_PROVIDERS, saveConfig, listModels, type AiConfig, type Img, type Msg } from './providers'
-import { slimNodes, toHtml, legend, parseAnswer, mediaDropped, diff, applyHunks, restore, previewHtml, type Objs, type Hunk } from './markers'
+import { markCells } from '../secret/mask'
+import { solidInk, solidUrl, zoned } from '../secret/redact'
+import { slimNodes, toHtml, legend, parseAnswer, mediaDropped, diff, applyHunks, restore, standalone, previewHtml, type Objs, type Hunk } from './markers'
 
 const NOTE_MAX = 120_000
 /** pose des attributs (aria-*, role) : plus sûr que les propriétés ariaX, pas reflétées partout */
@@ -77,14 +79,16 @@ async function toJpeg(src: string): Promise<Img | null> {
   } catch { return null }
 }
 
-async function noteImages(objs: Objs): Promise<{ imgs: Img[]; names: string[] }> {
+async function noteImages(objs: Objs, held: ReadonlySet<string>): Promise<{ imgs: Img[]; names: string[] }> {
   const imgs: Img[] = [], names: string[] = []
   for (let i = 0; i < objs.list.length && imgs.length < IMG_MAX; i++) {
     const o = objs.list[i]
-    const srcs = o.type === 'image' || o.type === 'drawing' ? [o.attrs?.src] : o.type === 'imageRow' ? (o.content ?? []).map((c) => c.attrs?.src) : []
-    for (const s of srcs) {
-      if (typeof s !== 'string') continue
-      const j = await toJpeg(s)
+    const pics = o.type === 'image' || o.type === 'drawing' ? [o] : o.type === 'imageRow' ? o.content ?? [] : []
+    for (const c of pics) {
+      const s = c.attrs?.src
+      // image d'une case floutée : elle ne part pas ; zones floutées : la copie nettoyée, jamais l'original
+      if (typeof s !== 'string' || held.has(s)) continue
+      const j = await toJpeg(zoned(c) ? await solidUrl(s, c.attrs!.cls) : await solidInk(s) || s)
       if (j) { imgs.push(j); names.push(`[${o.type === 'drawing' ? 'obj' : 'img'}:${i + 1}]`) }
     }
   }
@@ -103,7 +107,7 @@ async function buildSchemas(text: string, objs: Objs, replaced: Set<number>): Pr
   for (const b of blocks) {
     let spec: Record<string, unknown> | null = null
     try { spec = JSON.parse(b.json) } catch { try { spec = JSON.parse(b.json.replace(/\/\/[^\n]*/g, '').replace(/,\s*([}\]])/g, '$1')) } catch { /* illisible */ } }
-    if (!spec || !(spec.equipements || spec.nodes || spec.devices)) { errors.push('un schéma illisible n’a pas été dessiné'); text = text.replace(b.full, '<div class="callout warn"><p>⚠ Schéma non dessiné : format illisible.</p></div>'); continue }
+    if (!spec || !(spec.equipements || spec.nodes || spec.devices)) { errors.push('un schéma illisible n’a pas été dessiné'); text = text.replace(b.full, '<div class="callout warn"><p>Schéma non dessiné : format illisible.</p></div>'); continue }
     const rep = /(\d+)/.exec(String(spec.remplace ?? spec.replace ?? ''))
     const base = rep && objs.list[+rep[1] - 1]?.type === 'drawing' ? String(objs.list[+rep[1] - 1].attrs!.src) : null
     try {
@@ -113,7 +117,7 @@ async function buildSchemas(text: string, objs: Objs, replaced: Set<number>): Pr
       text = text.replace(b.full, `\n\n<p>[obj:${objs.list.length}]</p>\n\n`)
     } catch (e) {
       errors.push('schéma non dessiné : ' + (e instanceof Error ? e.message : e))
-      text = text.replace(b.full, '<div class="callout warn"><p>⚠ Schéma non dessiné.</p></div>')
+      text = text.replace(b.full, '<div class="callout warn"><p>Schéma non dessiné.</p></div>')
     }
   }
   return { text, errors }
@@ -158,8 +162,12 @@ async function runNote(ia: Shared, act: (typeof ACTIONS)[number], ui: NoteUi) {
   const { from, to } = ed.state.selection
   const objs: Objs = { list: [] }
   const full = snap.toJSON().content as JSONContent[]
-  const slimAll = slimNodes(full, objs)
+  // cases des colonnes floutées : leur texte est marqué (mêmes positions), il part donc en [secret:N] comme le reste
+  const marked = markCells(snap.toJSON() as JSONContent), sealed = ed.schema.nodeFromJSON(marked.doc)
+  const slimAll = slimNodes(marked.doc.content, objs)
   let html = toHtml(slimAll), cut = false
+  // les retirer ferait croire à l'IA qu'elles n'existent plus : on prévient
+  if (/"cls":"[^"]*\bcache\./.test(JSON.stringify(full.filter((n) => n.type !== 'paragraph')))) toast('Les lignes cachées par un filtre sont envoyées à l’IA aussi.', 6000)
   if (html.length > NOTE_MAX) { html = html.slice(0, NOTE_MAX); cut = true }
   const title = app.current.title || '(sans titre)'
   let p = `Note : « ${title} »\n\nDemande : ${act.prompt || extra.value.trim()}`
@@ -167,7 +175,7 @@ async function runNote(ia: Shared, act: (typeof ACTIONS)[number], ui: NoteUi) {
   let selObjs: Objs | null = null
   if (sc === 'sel') {
     selObjs = { list: [] }
-    const selSlim = slimNodes(snap.slice(from, to).content.toJSON() as JSONContent[] ?? [], selObjs)
+    const selSlim = slimNodes(sealed.slice(from, to).content.toJSON() as JSONContent[] ?? [], selObjs)
     const sh = toHtml(selSlim.some((n) => n.type === 'text') ? [{ type: 'paragraph', content: selSlim }] : selSlim)
     p += `\n\nContexte (note complète, pour information) :\n${html.slice(0, 20000)}\n\nTEXTE À TRAITER (sélection ; renvoie seulement sa nouvelle version) :\n${sh}`
   } else if (sc === 'note') {
@@ -189,7 +197,7 @@ async function runNote(ia: Shared, act: (typeof ACTIONS)[number], ui: NoteUi) {
   try {
     if (withImg.checked) {
       live.dataset.wait = 'Préparation des images…'
-      const r = await noteImages(target)
+      const r = await noteImages(target, marked.images)
       images = r.imgs
       if (images.length) p += `\n\nImages jointes, dans l’ordre : ${r.names.join(', ')}.`
       else toast('Aucune image dans ' + (sc === 'sel' ? 'la sélection' : 'la note'))
@@ -263,7 +271,7 @@ function showInsert(app: App, out: HTMLElement, answer: JSONContent[], objs: Obj
   const alone = [...nodes]
   // sélection remplacée : les objets oubliés sont remis à la fin
   let lost = 0
-  if (sc === 'sel') objs.list.forEach((o, i) => { if (!used.has(i + 1) && !replaced.has(i + 1)) { lost++; nodes.push(o.type === 'pdfAttachment' || o.type === 'noteLink' ? { type: 'paragraph', content: [o] } : o) } })
+  if (sc === 'sel') objs.list.forEach((o, i) => { if (!used.has(i + 1) && !replaced.has(i + 1)) { lost++; nodes.push(standalone(o)) } })
   if (lost) out.append(h('p', { class: 'muted', textContent: `${lost} image(s) ou objet(s) oubliés par l’IA : remis à la fin si tu remplaces la sélection.` }))
   const ed = app.editor
   const inlineOnly = () => {

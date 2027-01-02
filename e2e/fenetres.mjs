@@ -92,7 +92,8 @@ try {
   await w1.setViewportSize({ width: 860, height: 800 })
 
   // ---- verrouillage : tout se verrouille, ce qui vient d'être tapé est rangé, un seul déverrouillage
-  await w2.click('.ProseMirror p'); await w2.keyboard.press('Home'); await w2.keyboard.type('Juste avant : ')
+  // une pause après le clic : l'éditeur repose le curseur 20 ms après avoir reçu le focus, « Début » pressé avant serait annulé
+  await w2.click('.ProseMirror p'); await w2.waitForTimeout(150); await w2.keyboard.press('Home'); await w2.keyboard.type('Juste avant : ')
   await w2.keyboard.press('Control+l')
   await a.waitForSelector('#lockScreen'); 
   for (const w of [w1, w2]) await w.waitForSelector('#lockScreen h2:has-text("Trame est verrouillée")')

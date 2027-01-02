@@ -11,6 +11,7 @@ import { followDns, gatewayOf, isDns, newAddress, portFor } from '../net/fix'
 import { stampLabel, endLabel } from '../net/label'
 import { ipNum, netOf } from '../net/ip'
 import { restyle } from '../net/style'
+import { PART_DEFAULT, blurEl, canBlur, hasBlur, isBlurred, isMask, partsOf, type Part } from '../net/blur'
 import { svgi, type Engine, type Mode } from './moteur'
 import { Along, Ride, riders } from './suivre'
 import { Panneau } from './panneau'
@@ -22,13 +23,14 @@ import { Dossier } from './dossier'
 
 const TOOLS: Record<Mode, [string, string][]> = {
   s: [['select', 'Sélection'], ['link', 'Relier'], ['zone', 'Zone'], ['text', 'Texte']],
-  c: [['select', 'Sélection'], ['pen', 'Stylo'], ['hl', 'Surligneur'], ['arrow', 'Flèche'], ['line', 'Ligne'], ['rect', 'Cadre'], ['ell', 'Cercle'], ['dia', 'Losange'], ['text', 'Texte'], ['eraser', 'Gomme']],
+  c: [['select', 'Sélection'], ['pen', 'Stylo'], ['hl', 'Surligneur'], ['arrow', 'Flèche'], ['line', 'Ligne'], ['rect', 'Cadre'], ['ell', 'Cercle'], ['dia', 'Losange'], ['text', 'Texte'], ['mask', 'Flouter une zone'], ['eraser', 'Gomme']],
   v: [['chk', 'Contrôles'], ['way', 'A joint B ?'], ['cut', 'Et si je coupe ?']],
 }
-const KEYS: Record<string, string> = { select: 'V', link: 'C', zone: 'Z', text: 'T', pen: 'P', hl: 'H', arrow: 'A', line: 'L', rect: 'R', ell: 'O', dia: 'D', eraser: 'E' }
+const KEYS: Record<string, string> = { select: 'V', link: 'C', zone: 'Z', text: 'T', pen: 'P', hl: 'H', arrow: 'A', line: 'L', rect: 'R', ell: 'O', dia: 'D', mask: 'F', eraser: 'E' }
 const HINT: Record<string, string> = {
   select: 'Glisse un équipement, ou entoure-en plusieurs pour les déplacer ensemble.', link: 'Clique sur un équipement, puis sur celui à relier.', zone: 'Entoure les équipements à regrouper.', text: 'Clique là où tu veux écrire.',
   cselect: 'Clique sur un trait, une forme ou un texte pour le déplacer.', chk: 'Clique sur une pastille pour lire ce qui ne va pas.', way: 'Clique sur deux machines pour suivre le trajet.', cut: 'Clique sur un câble ou un équipement pour le couper.',
+  mask: 'Glisse sur ce qu\'il faut cacher : ce sera retiré de tout ce qui sort de Trame.',
   pen: 'Dessine à main levée, par-dessus le schéma.', hl: 'Surligne une partie du schéma.', eraser: 'Passe sur un trait pour l\'effacer. Le schéma ne risque rien.', arrow: 'Glisse vers ce que tu veux montrer.', line: 'Glisse pour tracer une ligne.', rect: 'Glisse pour tracer un cadre.', ell: 'Glisse pour entourer.', dia: 'Glisse pour tracer un losange.', hand: 'Glisse pour déplacer la feuille.',
 }
 const COMMON = ['pc', 'laptop', 'server', 'switch', 'router', 'firewall', 'ap', 'nas', 'printer', 'globe']
@@ -99,7 +101,7 @@ export class Atelier {
       <div class="tools" id="inkTools" role="toolbar" aria-label="Outils"></div><span class="grow"></span>
       <div class="pop fnd"><input id="inkFind" type="search" placeholder="Chercher…" aria-label="Chercher une action, un équipement ou une adresse" title="Chercher (Ctrl+K)" autocomplete="off" spellcheck="false"><div class="menu" id="inkRes" hidden></div></div>
       <button type="button" class="t" id="inkUndo" aria-label="Annuler" title="Annuler (Ctrl+Z)">${svgi('undo')}</button><button type="button" class="t" id="inkRedo" aria-label="Rétablir" title="Rétablir (Ctrl+Y)">${svgi('redo')}</button>
-      <button type="button" class="t" id="inkChk"></button>
+      <button type="button" class="t" id="inkEye" hidden></button><button type="button" class="t" id="inkChk"></button>
       <div class="pop r"><button type="button" class="t edge" id="inkMore" aria-haspopup="true">Plus</button><div class="menu" id="inkMoreM" hidden></div></div>
       <button type="button" class="t edge" data-a="cancel" title="Fermer sans enregistrer (Échap)">Fermer</button><button type="button" class="t main" data-a="done" title="Enregistrer dans la note (Ctrl+Entrée)">Terminer</button>`
     bar.insertAdjacentHTML('afterend', `<div class="inkold" id="inkOld" hidden><span>Ce schéma garde son aspect d'origine. Tu peux le passer au nouveau style : mêmes équipements, mêmes adresses, présentation refaite.</span><button type="button" class="t main" id="inkOldGo">Passer au nouveau style</button><button type="button" class="t" id="inkOldNo">Plus tard</button></div>`)
@@ -121,6 +123,9 @@ export class Atelier {
     on('#inkUndo', 'click', () => { this.finish(); E.undo(); this.keys.sync(true) })
     on('#inkRedo', 'click', () => { this.finish(); E.redo(); this.keys.sync(true) })
     on('#inkChk', 'click', () => E.setTool('chk'))
+    on('#inkEye', 'click', () => { if (E.shown) this.hidden(); else void this.reveal() })
+    // l'écran quitté des yeux : ce qui était montré ne le reste pas
+    document.addEventListener('visibilitychange', () => { if (document.hidden && E.isOpen && E.shown) this.hidden() })
     on('#inkMore', 'click', () => { const m = this.$('#inkMoreM'), o = m.hidden; this.closeMenus(); if (o) { this.moreMenu(); m.hidden = false } })
     on('#inkMoreM', 'click', (e) => { const i = btn(e)?.dataset.i; if (i == null) return; this.closeMenus(); this.more()[+i][2]() })
     on('#inkOldGo', 'click', () => this.toNewLook())
@@ -173,8 +178,48 @@ export class Atelier {
     for (const s of ['#inkQ', '#inkList']) this.$(s).hidden = false
     this.lib(); this.tool()
   }
-  /** arrivée directe depuis la note : « Simuler », « Dossier » */
-  start(view: string) { if (view === 'dossier') this.dossier.open(); else if (view === 'way') this.E.setTool('way') }
+  // ------------------------------------------------------------------ flou
+  /** montre les données floutées, après vérification si l'option le demande ; faux : refusé */
+  async reveal(): Promise<boolean> {
+    const { E } = this
+    if (!this.doc || E.shown || !hasBlur(this.doc)) return !!this.doc
+    const D = this.doc
+    if (!(await askParent()) || this.doc !== D) return false
+    E.shown = true
+    this.key = ''; this.refresh()
+    return true
+  }
+  /** les cache de nouveau */
+  hidden() {
+    const { E } = this
+    this.finish()
+    if (this.lm === 'txt') this.setLm('ico')
+    this.E.ov.querySelector('.inkcfg')?.remove()
+    E.shown = false
+    this.scene.hide(); this.key = ''; this.refresh()
+  }
+  /** « Flouter » : la sélection, ou une partie d'un équipement ; déjà flouté : redevient lisible, après vérification */
+  async blur(part?: Part) {
+    const { E } = this, L = E.sel.filter(canBlur)
+    if (!E.sel.length) { if (this.mode === 'c') E.setTool('mask'); else E.toast('Choisis d\'abord ce qu\'il faut flouter.'); return }
+    if (!L.length) { E.toast(E.sel.some(isConn) ? 'Ce câble ne porte aucun texte à flouter.' : 'Rien à flouter ici.'); return }
+    const on = part ? partsOf(L[0]).includes(part) : L.every(isBlurred)
+    if (on && !(await this.reveal())) return
+    if (L.some((e) => !this.doc?.els.includes(e))) return
+    const masks = L.filter(isMask)
+    this.change(() => {
+      for (const e of L) {
+        if (part) { const k = new Set(partsOf(e)); if (on) k.delete(part); else k.add(part); blurEl(e, [...k]) } else if (!on) { if (!isBlurred(e)) blurEl(e, PART_DEFAULT) } else if (!isMask(e)) delete e.fl
+        E.inval(e)
+      }
+      if (on && masks.length) { this.doc.els = this.doc.els.filter((e) => !masks.includes(e)); E.sel = E.sel.filter((e) => !masks.includes(e)) }
+    }, { tidy: false })
+    if (!on) this.hidden(); else { this.key = ''; this.refresh() }
+    if (!on && !this.told) { this.told = true; E.toast('Flouté. L\'œil en haut le montre. Rien n\'en sort : ni PDF, ni lien, ni image.') }
+  }
+  private told = false
+  /** arrivée directe depuis la note : « Simuler », « Dossier », « Flouter » */
+  start(view: string) { if (view === 'flou') this.E.setTool('mask'); else if (view === 'dossier') this.dossier.open(); else if (view === 'way') this.E.setTool('way') }
   closed() { this.anim = null; this.panel.drop(); this.keys.close(); this.closeMenus(); this.dossier.close(); this.scene.reset(); for (const d of this.E.ov.querySelectorAll('.inkdlg,.inkcfg')) d.remove() }
   /** avant d'enregistrer : rien ne reste à moitié déplacé */
   leave() { this.finish(); this.keys.sync() }
@@ -203,6 +248,10 @@ export class Atelier {
     c.hidden = E.mode === 'c' || !D.els.some(isStamp)
     c.className = 't ' + (errs ? 'bad' : tips ? '' : 'ok')
     if (c.dataset.s !== txt) { c.dataset.s = txt; c.innerHTML = svgi(errs ? 'bad' : 'chk') + `<span class="l2">${txt}</span>`; c.title = txt; c.setAttribute('aria-label', errs ? `${errs} point${errs > 1 ? 's' : ''} à vérifier` : tips ? `Vérification : ${txt}` : 'Vérification : tout est bon'); this.squeeze() }
+    const eye = this.$('#inkEye'), seen2 = E.shown ? 'on' : 'off'
+    const none = !hasBlur(D), came = eye.hidden !== none
+    eye.hidden = none
+    if (eye.dataset.s !== seen2) { eye.dataset.s = seen2; const t = E.shown ? 'Cacher les données floutées' : 'Voir les données floutées'; eye.innerHTML = svgi(E.shown ? 'eyeoff' : 'eye') + `<span class="l2">${E.shown ? 'Cacher' : 'Voir'}</span>`; eye.title = t; eye.setAttribute('aria-label', t); this.squeeze() } else if (came) this.squeeze()
     this.$('#inkOld').hidden = !old || this.oldHidden || E.mode === 'c'
     this.$('#inkLayer').hidden = E.mode === 'c' || !E.NL
     this.$('#inkLayer').querySelectorAll<HTMLElement>('[data-y]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.y === E.layer)))
@@ -627,6 +676,8 @@ export class Atelier {
   focusLib() { if (this.mode !== 's') this.setMode('s'); this.setLm('ico'); this.$<HTMLInputElement>('#inkQ').focus() }
   setLm(v: 'ico' | 'txt') {
     if (v === 'txt' && !this.fresh) { this.E.toast('L\'écriture au clavier demande le nouveau style.'); this.oldHidden = false; this.refresh(); return }
+    // le texte dit tout du schéma : il ne s'ouvre qu'une fois ses données montrées
+    if (v === 'txt' && hasBlur(this.doc) && !this.E.shown) { void this.reveal().then((ok) => { if (ok) this.setLm('txt') }); return }
     this.lm = v
     this.$('#kb').hidden = v !== 'txt'
     for (const s of ['#inkQ', '#inkList']) this.$(s).hidden = v === 'txt'
@@ -683,7 +734,7 @@ export class Atelier {
     return [
       ['Ranger le schéma', 'aligner placer auto propre', () => { if (this.mode !== 's') this.setMode('s'); this.doTidy() }, 's'], ['Relier deux équipements', 'cable liaison ligne trunk fibre', t('link'), 's'], ['Créer une zone ou un VLAN', 'rectangle vlan cadre', t('zone'), 's'],
       ['Écrire le réseau au clavier', 'texte rapide', () => this.setLm('txt'), 's'], ['Écrire un texte', 'note titre', t('text'), 'sc'], ['Dessiner à main levée', 'stylo stylet croquis crayon', t('pen'), 'c'], ['Surligner', 'fluo', t('hl'), 'c'], ['Tracer une flèche', 'fleche montrer', t('arrow'), 'c'], ['Tracer une ligne', 'trait droit', t('line'), 'c'],
-      ['Entourer', 'cercle ovale rond ellipse', t('ell'), 'c'], ['Encadrer', 'rectangle carre forme', t('rect'), 'c'], ['Tracer un losange', 'decision organigramme', t('dia'), 'c'], ['Gommer', 'effacer gomme', t('eraser'), 'c'],
+      ['Entourer', 'cercle ovale rond ellipse', t('ell'), 'c'], ['Encadrer', 'rectangle carre forme', t('rect'), 'c'], ['Flouter ce qui est choisi', 'cacher masquer secret confidentiel mot de passe', () => void this.blur(), 'sc'], ['Flouter une zone', 'cacher masquer secret confidentiel rectangle', t('mask'), 'c'], ['Tracer un losange', 'decision organigramme', t('dia'), 'c'], ['Gommer', 'effacer gomme', t('eraser'), 'c'],
       ['Contrôler l\'adressage', 'verifier ip doublon erreur', t('chk'), 'v'], ['Est-ce que A joint B ?', 'tester ping chemin simulation simuler', t('way'), 'v'], ['Et si je coupais ?', 'panne coupure simulation simuler eteindre', t('cut'), 'v'],
       ...(E.NL ? ([['Afficher ou masquer la légende', 'legende', lk('leg'), 's'], ['Afficher ou masquer les adresses', 'ip', lk('ip'), 's'], ['Afficher ou masquer les ports', 'interface', lk('port'), 's'], ['Colorer les câbles par VLAN ou par type', 'couleur', lk('byV'), 's']] as Action[]) : []),
       ['Afficher ou masquer la grille', 'aimant points', () => E.actBar('grid'), 'sc'], ['Tout voir', 'zoom ajuster', () => E.fit(), 'scv'],
@@ -693,11 +744,11 @@ export class Atelier {
   }
   search() { this.E.bar.classList.add('find'); const f = this.$<HTMLInputElement>('#inkFind'); f.focus(); f.select(); this.find() }
   private find() {
-    const { E } = this, q = E.fold(this.$<HTMLInputElement>('#inkFind').value.trim()), g = this.graph(), m = this.mode
-    const els = q ? this.doc.els.filter((e) => E.vis(e) && (isStamp(e) || (e.t === 'rect' && e.lb) || e.t === 'text') && E.fold(E.findText(e) + ' ' + g.name(e)).includes(q)).slice(0, 8) : []
+    const { E } = this, F = E.face(), q = E.fold(this.$<HTMLInputElement>('#inkFind').value.trim()), g = new Graph(F, E.kname), m = this.mode, real = (e: InkEl) => (e._r as InkEl | undefined) ?? e
+    const els = q ? F.els.filter((e) => E.vis(e) && (isStamp(e) || (e.t === 'rect' && e.lb) || e.t === 'text') && E.fold(E.findText(e) + ' ' + g.name(e)).includes(q)).slice(0, 8) : []
     const seen = new Set<string>()
     this.hits = [
-      ...els.map((e) => ({ t: isStamp(e) ? g.name(e) : String(e.s || e.lb || '').replace(/\n/g, ' ').slice(0, 50), s: isStamp(e) ? (e.ifs || []).map((f) => f.ip).filter(Boolean).join(', ') || E.kname(e.k) : e.t === 'text' ? 'Texte' : 'Zone', run: () => { if (m !== 's') this.setMode('s'); this.E.sel = [e]; E.centerOn(e); E.render(); this.refresh() } })),
+      ...els.map((e) => ({ t: isStamp(e) ? g.name(e) : String(e.s || e.lb || '').replace(/\n/g, ' ').slice(0, 50), s: isStamp(e) ? (e.ifs || []).map((f) => f.ip).filter(Boolean).join(', ') || E.kname(e.k) : e.t === 'text' ? 'Texte' : 'Zone', run: () => { if (m !== 's') this.setMode('s'); this.E.sel = [real(e)]; E.centerOn(real(e)); E.render(); this.refresh() } })),
       ...this.actions().filter((a) => (q ? E.fold(a[0] + ' ' + a[1]).includes(q) : a[3].includes(m))).filter((a) => !seen.has(a[0]) && !!seen.add(a[0])).sort((a, b) => +b[3].includes(m) - +a[3].includes(m)).map((a) => ({ t: a[0], s: a[3].includes(m) ? '' : 'Mode ' + MODE_NAME[a[3][0] as Mode], run: a[2] })),
     ].slice(0, q ? 12 : 9)
     this.hi = 0
@@ -727,5 +778,14 @@ export function keepIn(m: HTMLElement) {
   if (x) m.style.transform = `translateX(${x}px)`
   if (r.bottom > innerHeight - 8) { m.style.maxHeight = Math.max(160, innerHeight - 8 - r.top) + 'px'; m.style.overflow = 'auto' }
 }
+
+/** demande à Trame si on a le droit de montrer (mot de passe, PIN ou empreinte, si l'option est allumée) */
+let asked = 0
+const askParent = (): Promise<boolean> => (parent === window ? Promise.resolve(true) : new Promise((ok) => {
+  const n = ++asked
+  const on = (e: MessageEvent) => { if (e.source !== parent || e.origin !== location.origin || e.data?.trame !== 'inkAllowRes' || e.data.n !== n) return; removeEventListener('message', on); ok(e.data.ok === true) }
+  addEventListener('message', on)
+  parent.postMessage({ trame: 'inkAllow', n }, location.origin)
+}))
 
 declare global { interface Window { InkEngine?: Engine; Atelier?: Atelier } }

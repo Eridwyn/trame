@@ -6,11 +6,12 @@
 import type { Editor } from '@tiptap/core'
 import { h } from './dom'
 import { FONTS, SPAN_SIZES, fontStack } from './fonts'
+import { ic } from '../icons/icon'
 import { openThemes } from './apparence'
 
 export function textMenu(editor: Editor): HTMLElement {
   const wrap = h('span', { class: 'tb-pal tb-aa' })
-  const main = h('button', { type: 'button', innerHTML: '<span class="aa">A<small>a</small></span>', title: 'Taille et police du texte sélectionné' })
+  const main = h('button', { type: 'button', innerHTML: ic('fonts'), title: 'Taille et police du texte sélectionné' })
   main.setAttribute('aria-label', 'Taille et police du texte sélectionné')
   main.setAttribute('aria-haspopup', 'true')
   main.setAttribute('aria-expanded', 'false')

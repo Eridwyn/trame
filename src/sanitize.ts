@@ -6,7 +6,7 @@
  * (avant, `java&#9;script:` passait). Les animations SVG (qui peuvent réécrire un lien) sont retirées.
  * Adresses permises : http(s), mailto, tel, blob:, asset: (fichiers du coffre), images en data:, et les
  * adresses relatives (#ancre, /chemin). Jamais javascript:, vbscript:, data:text/html…
- * audit 0.3.8 : les images https restent permises ici (pages clippées) ; les réponses de l’IA passent en plus par
+ * Les images https restent permises ici (notes de l'appli) ; une page partagée les retient (cleanPage), et les réponses de l’IA passent en plus par
  * `answerFragment` (src/ai/render.ts), qui retire tout ce qui se charge sans clic.
  */
 
@@ -141,22 +141,50 @@ export function cleanHtml(html: string, o: CleanOptions = {}): string {
   return d.body.innerHTML
 }
 
-/** Politique de la page d'un partage par lien (la même que celle que Trame y met à la création). */
-export const PAGE_CSP = "default-src 'none'; img-src data: https:; media-src data:; style-src 'unsafe-inline'; frame-src 'none'"
+/**
+ * Politique de la page d'un partage par lien. Les images du web n'y sont pas : les charger montrerait l'adresse IP du
+ * lecteur au site qui les garde. Elles ne s'affichent qu'à sa demande (`web` de cleanPage).
+ */
+export const PAGE_CSP = "default-src 'none'; img-src data:; media-src data:; style-src 'unsafe-inline'; frame-src 'none'"
+
+const WEB_CSS = '.web-img{display:inline-block;max-width:100%;box-sizing:border-box;padding:10px 14px;border:1px solid rgba(127,127,160,.4);border-radius:10px;font-size:13px;line-height:1.4;color:inherit;text-decoration:none;overflow-wrap:anywhere}'
+
+/** Chaque image gardée sur un autre site → une carte qui dit où elle est, et qui l'ouvre à part au clic. */
+function holdWebImages(body: Element, web: boolean): void {
+  for (const img of body.querySelectorAll('img')) {
+    const src = (img.getAttribute('src') ?? '').trim()
+    const kind = /^(https?):/i.exec(src)?.[1].toLowerCase()
+    if (!kind || (web && kind === 'https')) continue
+    let host: string
+    try { host = new URL(src).hostname } catch { img.remove(); continue }
+    // pas de lien dans un lien : la page est relue sous forme de texte, il serait coupé en deux
+    const card = body.ownerDocument.createElement(img.closest('a') ? 'span' : 'a')
+    card.className = kind === 'https' ? 'web-img' : 'web-img seule' // http : jamais chargée ici, seulement ouverte à part
+    if (card.localName === 'a') { card.setAttribute('href', src); card.setAttribute('target', '_blank'); card.setAttribute('rel', 'noopener noreferrer') }
+    const alt = img.getAttribute('alt')?.trim()
+    card.textContent = `🖼 ${alt ? alt + ' : image' : 'Image'} gardée sur ${host}, pas chargée pour ne pas lui montrer ton adresse IP`
+    img.replaceWith(card)
+  }
+}
+
+/** Nombre d'images du web qui attendent l'accord du lecteur, dans une page rendue par cleanPage. */
+export const heldImages = (page: string): number => page.match(/<(?:a|span) class="web-img"/g)?.length ?? 0
 
 /**
  * Page complète d'un partage par lien, reconstruite avant affichage (lire.html) : n'importe qui peut chiffrer
  * sa propre page et forger un lien. On ne garde que le titre, les feuilles de style sans adresse ni import,
  * et le corps nettoyé (sans meta : pas de redirection vers un faux écran ; ni MathML ni SVG), sous notre CSP.
+ * `web` : le lecteur a demandé les images gardées sur d'autres sites.
  */
-export function cleanPage(html: string): string {
+export function cleanPage(html: string, web = false): string {
   const d = new DOMParser().parseFromString(html, 'text/html')
   const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
   const css = [...d.querySelectorAll('style')].map((s) => s.textContent ?? '')
     .filter((t) => !/url\s*\(|image-set|@import|\\|expression|<\//i.test(t))
     .join('\n')
   cleanElement(d.body, { forbidTags: RAW_FORBID })
-  return `<!DOCTYPE html>\n<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}"><title>${esc(d.title)}</title><style>${css}</style></head>` +
+  holdWebImages(d.body, web)
+  return `<!DOCTYPE html>\n<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">` +
+    `<meta http-equiv="Content-Security-Policy" content="${web ? PAGE_CSP.replace('img-src data:', 'img-src data: https:') : PAGE_CSP}"><title>${esc(d.title)}</title><style>${css}\n${WEB_CSS}</style></head>` +
     `<body>${d.body.innerHTML}</body></html>`
 }

@@ -1,8 +1,9 @@
 import type { JSONContent } from '@tiptap/core'
+import { maskDoc } from '../secret/mask'
 
 const BLOCKS = new Set(['paragraph', 'heading', 'codeBlock', 'listItem', 'taskItem', 'tableCell', 'tableHeader', 'blockquote', 'callout'])
 
-/** Texte brut d'une note (recherche, aperçu dans la liste). */
+/** Texte brut d'une note (recherche, aperçu dans la liste, questions à l'IA) : ce qui est flouté n'y est jamais. */
 export function docText(doc: JSONContent | undefined): string {
   const out: string[] = []
   const walk = (n: JSONContent) => {
@@ -15,7 +16,7 @@ export function docText(doc: JSONContent | undefined): string {
     n.content?.forEach(walk)
     if (n.type && BLOCKS.has(n.type)) out.push('\n')
   }
-  if (doc) walk(doc)
+  if (doc) walk(maskDoc(doc))
   return out.join('').replace(/\n{2,}/g, '\n').trim()
 }
 

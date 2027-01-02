@@ -15,7 +15,7 @@ const n = (type, attrs, ...content) => ({ type, ...(attrs ? { attrs } : {}), ...
 const mark = (type, attrs) => ({ type, attrs })
 const svg = (w, h, c) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="${c}"/></svg>`)
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC'
-const cell = (type, text, attrs) => n(type, attrs ?? null, p(text))
+const cell = (type, text, attrs) => n(type, attrs ?? null, text ? p(text) : n('paragraph'))
 
 /** `autre` : l'identifiant d'une autre note du partage (lien entre notes). */
 const NOTE = (autre) => n('doc', null,
@@ -26,6 +26,7 @@ const NOTE = (autre) => n('doc', null,
   p(t('§lien§', mark('link', { href: 'https://example.org/' })), t('§surligné§', 'highlight'), t('§surligné rose§', mark('highlight', { color: '#ffd1dc' })), t('§commenté§', mark('comment', { text: 'Remarque' }))),
   p(t('§couleur§', mark('textStyle', { color: '#d62828' })), t('§taille§', mark('textStyle', { fontSize: '22px' })), t('§police§', mark('textStyle', { font: 'livre' }))),
   n('paragraph', { textAlign: 'center' }, t('§centré§')), n('paragraph', { textAlign: 'right' }, t('§à droite§')), n('paragraph', { textAlign: 'justify' }, t('§justifié§')),
+  p('Le code est ', t('hors-de-vue', mark('secret', { ref: null })), ' à gauche'),
   p('Avant le retour', n('hardBreak'), '§après le retour§'),
   n('bulletList', null, n('listItem', null, p('§puce§'), n('bulletList', null, n('listItem', null, p('§sous puce§'))))),
   n('orderedList', null, n('listItem', null, p('§numéro§'))),
@@ -41,15 +42,28 @@ const NOTE = (autre) => n('doc', null,
     n('tableRow', null, cell('tableCell', '§cellule§'), cell('tableCell', '§cellule colorée§', { background: '#d8f5d0' })),
     n('tableRow', null, cell('tableCell', '§cellule en bas§', { valign: 'bottom' }), cell('tableCell', '§sans coupure§', { nowrap: true }))),
   n('table', { align: 'center' }, n('tableRow', null, cell('tableCell', '§tableau centré§'))),
+  // nouveau tableau : colonnes habillées d'après leur titre, une ligne masquée par un filtre (site « Caché »), total dessous
+  n('table', { cls: 'tr2 cache.site.WyJDYWNow6kiXQ' },
+    n('tableRow', null, ...['§titre réglé§', 'Prix', 'Pour le', 'État', 'Qui', 'Reçu', 'Adresse IP', 'Site'].map((x) => cell('tableHeader', x))),
+    n('tableRow', null, ...['SRV-1', '1150', '14/01/2031', 'Fait §pastille§', '§personne§', 'x', '10.0.0.1/24', '§site§'].map((x) => cell('tableCell', x))),
+    n('tableRow', null, ...['PC-2', '12,5 €', '02/01/2020', 'À faire', 'Léa', '', '10.0.0.2/24', 'Metz'].map((x) => cell('tableCell', x))),
+    n('tableRow', null, ...['PC-3', '99 €', '', 'En panne', 'Secret', '', '10.0.0.3/24', 'Caché'].map((x) => cell('tableCell', x)))),
   n('image', { src: PNG, width: '200px', align: 'center', caption: '§légende centrée§' }),
   n('image', { src: PNG, width: '150px', align: 'right' }), n('image', { src: PNG, small: true, alt: 'petite' }),
   n('image', { src: PNG, width: '120px', caption: '§légende§' }),
+  n('image', { src: PNG, width: '120px', cls: 'flou-100-100-300-300' }),
   n('drawing', { src: svg(320, 90, '#4457ff'), caption: '§légende du dessin§' }),
   n('imageRow', null, n('image', { src: PNG, caption: '§légende en rangée§' }), n('drawing', { src: svg(200, 120, '#0aa') })),
   n('video', { src: 'data:video/webm;base64,GkXfo0AgQoaBAUL3gQFC8oEEQvOBCEKCQAR3ZWJtQoeBAkKFgQIYU4BnQI0VSalmQCgq17FAAw9CQE2AQAZ3aGFtbXlXQUAGd2hhbW15RIlACECPQAAAAAAAFlSua0AxrkAu14EBY8WBAZyBACK1nEADdW5khkAFVl9WUDglhohAA1ZQOIOBAeBABrCBCLqBCB9DtnVAIueBAKNAHIEAAIAwAQCdASoIAAgAAUAmJaQAA3AA/vz0AAA=', width: '260px' }),
   n('youtube', { href: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }),
   p('Pièce jointe : ', n('pdfAttachment', { href: 'data:application/pdf;base64,JVBERi0xLjQK', name: '§pièce§.pdf', size: '12 Ko' }), ' et note : ', n('noteLink', { id: autre, title: '§lien de note§' })),
   n('rawHtml', { html: '<dl><dt>§terme§</dt><dd style="background:#ffe8a3;padding:6px">§définition§</dd></dl>' }),
+  // le même tableau montré autrement
+  ...[['fic', '§fiche§'], ['etat', '§carte§'], ['cal', '§jour§'], ['gr', '§barre§'], ['org', '§chef§']].map(([v, name]) => n('table', { cls: `tr2 vue-${v} graph.bar` }, ...[
+    ['Nom', 'Prix', 'Note', 'Pour le', 'État', 'Sous'], [name, '12', '3', '14/01/2031', 'Fait', ''], ['Baie', '1150', '8', '20/01/2031', 'À faire', name], ['Local', '99', '7', '', 'En panne', name], ['Toit', '30', '7', '', 'En panne', name],
+  ].map((r, i) => n('tableRow', null, ...r.map((x) => cell(i ? 'tableCell' : 'tableHeader', x)))))),
+  // un tableau de réseau avec son schéma, le schéma seul, puis la configuration
+  ...['deux', 'sch', 'cfg'].map((v) => n('table', { cls: `tr2 vue-${v}` }, ...[['Équipement', 'Adresse IP', 'Port SW-01', 'VLAN', 'Notes'], ['PC-01', '10.1.10.11/24', 'Gi0/1', '10', v === 'deux' ? '§réseau§' : ''], ['SRV-01', '10.1.20.10/24', 'Gi0/2', '20', '']].map((r, i) => n('tableRow', null, ...r.map((x) => cell(i ? 'tableCell' : 'tableHeader', x)))))),
   p('§fin§'))
 
 /** Dans l'éditeur, ces textes sont montrés autrement (accepté) : l'export garde le texte, pas le même habillage. */
@@ -106,6 +120,24 @@ function medias(root) {
   pick('img').forEach((e, i) => { out[`image ${i + 1}`] = { ...place(e), chargée: e.naturalWidth > 0 } })
   pick('video').forEach((e) => { out['vidéo'] = { ...place(e), source: !!e.getAttribute('src') } })
   pick('hr').forEach((e) => { const s = getComputedStyle(e); out['ligne de séparation'] = { trait: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, large: place(e).large } })
+  // habit du nouveau tableau : ce que chaque case MONTRE (texte remplacé, pastille, case, icône, initiales), et la ligne du dessous
+  const seen = (e) => {
+    const before = getComputedStyle(e, '::before'), after = getComputedStyle(e, '::after').content, s = getComputedStyle(e), raw = [...e.childNodes].map((x) => (x.nodeType === 3 || getComputedStyle(x).display !== 'none' ? x.textContent : '')).join('')
+    return [after === 'none' || after === 'normal' ? raw : after.replace(/^"|"$/g, ''), s.color, s.backgroundColor, s.borderRadius, before.content === 'none' ? '' : [before.content, before.width, before.backgroundColor, before.borderColor, before.maskImage.length, before.backgroundImage.length].join(' ')].join(' · ')
+  }
+  const cells = [...base.querySelectorAll('table.tr2 td, table.tr2 th')].filter((e) => e.getClientRects().length)
+  cells.forEach((e, i) => { out[`case ${i + 1} du nouveau tableau`] = { montre: seen(e.querySelector('p')), alignée: getComputedStyle(e).textAlign.replace('start', 'left') } })
+  out['nouveau tableau'] = { cases: cells.length, dessous: [...base.querySelectorAll('.tr-foot :is(.tr-sum,.tr-seen,.tr-done)')].map((e) => e.textContent).join(' | '), coins: getComputedStyle(base.querySelector('table.tr2')).borderRadius }
+  // tableaux montrés autrement : mêmes valeurs, mêmes couleurs, mêmes longueurs de barres
+  for (const [i, v] of [...base.querySelectorAll('.tr-view')].entries()) {
+    const all = (sel, f) => [...v.querySelectorAll(sel)].map(f).join(' | '), look = (e, ...k) => k.map((x) => getComputedStyle(e)[x]).join(' ')
+    const net = v.matches('.tv-net') ? { schéma: all('.tv-schema :is(svg,img)', (e) => { const r = e.getBoundingClientRect(); return `${Math.round(r.width)} × ${Math.round(r.height)}` }), config: all('.tv-config :is(b,pre)', (e) => `${e.textContent} ${look(e, 'color', 'fontSize')}`) } : {}
+    out[`tableau en ${v.className.match(/tv-(\w+)/)[1]} (${i + 1})`] = {
+      ...net,
+      valeurs: all('.tv-val:not(:empty)', (e) => seen(e.firstElementChild ?? e)), titres: all('dt:not(:has(+dd>:empty)),small,.tv-title b,.tv-day,.tv-caption', (e) => e.textContent), cadres: all('.tv-card,.tv-lane,.tv-item,.tv-event,.tv-node,.tv-chart', (e) => look(e, 'backgroundColor', 'borderColor', 'borderRadius')),
+      barres: all('.tv-bar', (e) => `${Math.round(33 * e.firstChild.getBoundingClientRect().width / Math.max(...[...e.parentElement.querySelectorAll('i')].map((i) => i.getBoundingClientRect().width)))} ${e.textContent} ${look(e.firstChild, 'backgroundColor')}`),
+    }
+  }
   const row = pick('.imgrow img').map((e) => Math.round(e.getBoundingClientRect().top))
   out['images côte à côte'] = { alignées: row.length === 2 && row[0] === row[1] }
   const yt = base.querySelector('.yt')
@@ -173,6 +205,8 @@ try {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('.sh-out:has-text("Page web")')])
   const html = readFileSync(await dl.path(), 'utf8')
   writeFileSync('e2e/out-exports.html', html)
+  ok(!/Secret|Caché|WyJDYWNow/.test(html), 'une ligne masquée par un filtre n’est nulle part dans le fichier donné')
+  ok(!html.includes('hors-de-vue') && html.includes('██████'), 'une donnée floutée n’est nulle part dans le fichier donné, une barre la remplace')
   const view = await ctx.newPage()
   view.on('pageerror', (e) => errors.push(e.message))
   await view.setContent(html); await images(view)
@@ -198,6 +232,7 @@ try {
   let text = ''
   for (let i = 1; i <= file.numPages; i++) text += (await (await file.getPage(i)).getTextContent()).items.map((x) => x.str).join('')
   const flat = text.replace(/\s+/g, '')
+  if (flat.includes('hors-de-vue')) failures.push('PDF : une donnée floutée y est encore')
   const gone = Object.keys(light).filter((k) => !flat.includes(`§${k}§`.replace(/\s+/g, '')))
   if (gone.length) failures.push(`PDF : texte absent : ${gone.join(', ')}`)
   else console.log(`ok : PDF (${file.numPages} pages) : les ${Object.keys(light).length} textes y sont`)

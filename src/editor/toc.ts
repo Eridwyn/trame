@@ -2,13 +2,21 @@ import { Extension, type Editor } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { BAR, MARK } from '../secret/words'
 
 /** Un titre de la note (H1 à H3) : position dans le document, niveau, texte. */
 export interface TocItem { pos: number; level: number; text: string }
 
 /** Texte d'un titre, liens vers des notes compris (un retour à la ligne vaut une espace). */
-const titleText = (n: PMNode) =>
-  n.textBetween(0, n.content.size, '', (leaf) => (leaf.type.name === 'noteLink' ? String(leaf.attrs.title || 'Note') : leaf.type.name === 'hardBreak' ? ' ' : ''))
+const titleText = (n: PMNode) => {
+  let out = '', was = false
+  n.forEach((leaf) => {
+    const now = leaf.marks.some((m) => m.type.name === MARK)
+    out += now ? (was ? '' : BAR) : leaf.isText ? leaf.text! : leaf.type.name === 'noteLink' ? String(leaf.attrs.title || 'Note') : leaf.type.name === 'hardBreak' ? ' ' : ''
+    was = now
+  })
+  return out
+}
 
 /** Les titres H1-H3 du document, dans l'ordre (les titres vides sont ignorés). */
 export function headings(doc: PMNode): TocItem[] {

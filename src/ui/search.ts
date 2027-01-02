@@ -187,6 +187,9 @@ export class Search {
   /** texte brut indexé d'une note (aperçus) */
   text(id: string) { return this.cache.get(id)?.text ?? '' }
 
+  /** notes actives dont le texte, le titre ou les schémas contiennent ce bout (déjà plié par F) */
+  containing(part: string): string[] { return [...this.cache].filter(([, c]) => !c.trashed && c.full.includes(part)).map(([id]) => id) }
+
   /** nombre de mots du texte indexé (calculé une fois par version de la note) */
   words(id: string) { return this.cache.get(id)?.words ?? 0 }
 

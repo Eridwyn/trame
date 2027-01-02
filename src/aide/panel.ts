@@ -1,4 +1,5 @@
 /** Le panneau « ? » de Trame : chercher une fiche, la lire à côté de sa note, ou se faire guider. */
+import { dress } from '../icons/icon'
 import type { App } from '../ui/app'
 import { h, toast } from '../ui/dom'
 import { isPhone } from '../ui/phone'
@@ -54,7 +55,7 @@ export function openHelp(app: App, id?: string, query = '') {
     guide: (t) => (GUIDED.has(t) ? { label: 'Me guider', attr: `role="button" tabindex="0" data-go="${t}"` } : null),
   }
   const box = (t: Topic) => `<div class="hp-card t-${t.theme}"><b>${esc(GUIDES[t.id]?.name ?? t.title)}</b><div>${GUIDES[t.id] ? `<button type="button" class="p" data-go="${t.id}">Me guider</button>` : ''}<button type="button" data-topic="${t.id}">Lire la fiche</button></div></div>`
-  const fill = (html: string) => { stopLive(); body.innerHTML = html; body.scrollTop = 0; stopLive = enliven(body) }
+  const fill = (html: string) => { stopLive(); body.innerHTML = html; body.scrollTop = 0; stopLive = enliven(body); dress(body) }
 
   const home = () => fill(`<h2 class="hp-h">Je te montre${'\u00a0'}?</h2>${useful(app).map((t) => box(topic(t)!)).join('')}<h2 class="hp-h">Toutes les fiches</h2>${tiles(o)}<p class="hp-bas">Pas trouvé${'\u00a0'}? <a href="${QUESTION}" target="_blank" rel="noopener">Poser une question</a> · Toute l’aide sur <a href="${SITE}/aide" target="_blank" rel="noopener">${SITE.replace('https://', '')}/aide</a></p>`)
   const read = (t: Topic) => { fill(page(t, o, '<button type="button" class="a-bk" data-home>← Toutes les fiches</button>')); body.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true }) }

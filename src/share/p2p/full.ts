@@ -16,6 +16,7 @@ import * as media from '../../store/media'
 import { hex, random } from '../../crypto/bytes'
 import { safeUrl } from '../../sanitize'
 import { loadCodeColors } from '../../editor/code'
+import { netFor } from '../../editor/table/view'
 import type { Note } from '../../model'
 import { inlineDoc, noteBody } from '../render'
 import { pageFromBodies, loadNoteCss } from '../page'
@@ -141,6 +142,7 @@ export function forgetSealCache() {
 
 /** Version complète scellée (FullDoc v2) des notes, pour la clé `full`. */
 export async function sealFull(notes: Note[], title: string, expires: number | null, pdf: boolean, full: CryptoKey, /** ce qui part avec les schémas : change le HTML d'une même note */ net = ''): Promise<Uint8Array> {
+  await netFor(notes.map((n) => n.doc))
   await loadCodeColors() // chargées à la demande : la page partagée a ses couleurs dès la première fois
   const shared = new Set(notes.map((n) => n.id))
   const sharedKey = [...shared].sort().join('\n') + net

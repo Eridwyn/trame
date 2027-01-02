@@ -31,7 +31,8 @@ try {
 
   // ---------- tableau centré
   await p.click('.ProseMirror td >> text=192.168.10.0/24')
-  await p.click('.tb-ctx button:has-text("Centrer")')
+  await p.click('.tb-ctx button[title^="Tout ce que ce tableau"]')
+  await p.locator('.ctxmenu button', { hasText: 'Centrer le tableau dans la page' }).click()
   await p.waitForTimeout(200)
   const pos = await p.evaluate(() => {
     const t = document.querySelector('.ProseMirror table').getBoundingClientRect(), w = document.querySelector('.ProseMirror .tableWrapper').getBoundingClientRect()

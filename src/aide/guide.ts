@@ -3,6 +3,8 @@
  * première étape qui n'est pas faite, d'après l'état réel de Trame : on peut aller plus vite, revenir en arrière,
  * se tromper ou fermer une fenêtre, il retombe sur ses pieds.
  */
+import { dress } from '../icons/icon'
+import { fullBarForGuide } from '../ui/bar'
 import type { App } from '../ui/app'
 import { h, toast } from '../ui/dom'
 import { isPhone } from '../ui/phone'
@@ -11,7 +13,7 @@ import { logo, mood, rich } from './render'
 import './aide.css'
 import './guide.css'
 
-interface Run { id: string; g: Guide; c: Ctx; note: string | null; used: Set<Step>; wrong: string; step: Step | null; since: number; skip: number; over: boolean; kept: Set<Step> }
+interface Run { id: string; g: Guide; c: Ctx; note: string | null; used: Set<Step>; wrong: string; step: Step | null; since: number; skip: number; over: boolean; /** étape montrée, et depuis quand elle semble défaite */ at: number; back: number; kept: Set<Step> }
 let run: Run | null = null
 let root: HTMLElement | null = null
 let timer: ReturnType<typeof setInterval> | undefined
@@ -60,7 +62,8 @@ export function startGuide(app: App, id: string, ready = false) {
   const c: Ctx = { app, phone: isPhone(), before: { text: app.current ? app.editor.state.doc.textContent : '', notes: app.store.active.length } }
   const no = g.no?.(c)
   if (no) { finish(app, id, no, 'perdu'); return }
-  run = { id, g, c, note: g.note && !app.atHome ? app.current?.id ?? null : null, used: new Set(), wrong: '', step: null, since: 0, skip: -1, over: false, kept: new Set() }
+  run = { id, g, c, note: g.note && !app.atHome ? app.current?.id ?? null : null, used: new Set(), wrong: '', step: null, since: 0, skip: -1, over: false, at: 0, back: 0, kept: new Set() }
+  fullBarForGuide(true)
   mount()
   timer = setInterval(tick, 200)
   tick()
@@ -70,6 +73,7 @@ export function startGuide(app: App, id: string, ready = false) {
 export function endGuide(later = false) {
   const r = run
   clearInterval(timer); run = null; showing = false
+  fullBarForGuide(false)
   root?.remove(); root = null
   document.removeEventListener('pointerdown', press, true); document.removeEventListener('pointerup', release, true)
   document.removeEventListener('click', watch, true); document.removeEventListener('keydown', escape)
@@ -161,6 +165,7 @@ function finish(app: App, id: string, text: string, how: 'joie' | 'perdu') {
 
 function bubble(text: string, m: '' | 'joie' | 'perdu', acts: HTMLElement[], left = '') {
   const b = h('div', { class: 'g-bul', role: 'status', innerHTML: `${logo()}<p class="g-tx">${rich(text)}</p>` })
+  dress(b)
   mood(b, m)
   const x = h('button', { type: 'button', class: 'g-x', textContent: '×' })
   x.setAttribute('aria-label', 'Arrêter le guide')
@@ -196,6 +201,12 @@ function draw(shake = false) {
   }
   const now = current(r)
   if (now.end) { done(r); return }
+  // une fenêtre se ferme juste avant que la suivante s'ouvre : on ne revient en arrière que si ça dure
+  if (now.at < r.at && !shake) {
+    r.back ||= Date.now()
+    if (Date.now() - r.back < 700) return
+  }
+  r.at = now.at; r.back = 0
   const s = now.step!
   // ce qui était déjà fait en commençant n'est pas compté
   r.skip = r.skip < 0 ? now.at - 1 : Math.min(r.skip, now.at - 1)

@@ -162,7 +162,7 @@ async function gestes() {
   await autre.waitForSelector('.fatal h2')
   ok(/autre onglet/.test(await autre.textContent('.fatal h2')), 'Trame déjà ouverte : le second onglet renvoie vers elle')
   await autre.close()
-  ok(/☁/.test((await attendre(page, (s) => s.lumiere)).texte), 'et le guide démarre dans le premier')
+  ok(/en haut de la liste/.test((await attendre(page, (s) => s.lumiere)).texte), 'et le guide démarre dans le premier')
   await page.click('.g-x')
   await page.click('#lockBtn')
   await page.waitForSelector('#lockScreen')
@@ -231,6 +231,7 @@ async function site() {
   try {
     for (const d of ['pc', 'tel']) {
       const page = await (await browser.newContext({ ...OPTIONS[d] })).newPage()
+      await page.addInitScript(() => localStorage.removeItem('trame-barre')) // posée par launch() : ici, un vrai nouveau venu
       const soucis = []
       page.on('pageerror', (e) => soucis.push(e.message))
       page.on('console', (m) => { if (m.type() === 'error' && !/icon\.svg/.test(m.location().url)) soucis.push(m.text()) })

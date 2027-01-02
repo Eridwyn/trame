@@ -88,7 +88,7 @@ async function settled(x) {
   await step(x, 'rangement du coffre à côté de Trame.exe', async () => {
     await x.p.evaluate(() => {
       window.__occupe = performance.now()
-      window.__rangement ??= setInterval(() => { if (document.querySelector('#syncBtn').textContent !== '☁') window.__occupe = performance.now() }, 50)
+      window.__rangement ??= setInterval(() => { if (!document.querySelector('#syncBtn .ic[data-ic="cloud"]')) window.__occupe = performance.now() }, 50)
     })
     await x.b.close()
     // sans rien modifier, le passage suivant part dans la minute

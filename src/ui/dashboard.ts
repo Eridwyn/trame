@@ -18,15 +18,18 @@ import { quickPicker } from './apparence'
 import { storageInfo, fmtBytes } from '../store/persist'
 import { isDesktop } from '../platform/desktop'
 import { isPhone } from './phone'
+import { countByProject, inbox, nameOf, projects } from '../projets/projets'
+import { FOLDER } from '../projets/offer'
 import { version } from '../../package.json'
 
-export type WType = 'recherche' | 'raccourcis' | 'reprendre' | 'epinglees' | 'taches' | 'calendrier' | 'jour' | 'ip' | 'commandes' | 'etat' | 'graphe' | 'reglages'
+export type WType = 'projets' | 'recherche' | 'raccourcis' | 'reprendre' | 'epinglees' | 'taches' | 'calendrier' | 'jour' | 'ip' | 'commandes' | 'etat' | 'graphe' | 'reglages'
 export interface Widget { id: string; type: WType; w: number; h: number }
 export interface Board { id: string; name: string; widgets: Widget[] }
 export interface DashState { boards: Board[]; cur: string; start: 'home' | 'last'; /** version de la disposition (2 : calendrier ajouté une fois) */ v?: number }
 
 interface WDef { name: string; icon: string; desc: string; mod?: ModuleId; w: number; h: number }
 export const WIDGETS: Record<WType, WDef> = {
+  projets: { name: 'Projets', icon: '📁', desc: 'Tes projets, et ce qui attend d’être rangé', w: 2, h: 1 },
   recherche: { name: 'Recherche', icon: '⌕', desc: 'Chercher une note, ou / pour une commande', w: 2, h: 1 },
   raccourcis: { name: 'Raccourcis', icon: '⚡', desc: 'Nouvelle note, capture, dessin, outils…', w: 2, h: 1 },
   reprendre: { name: 'Reprendre', icon: '🕘', desc: 'Les dernières notes modifiées', w: 2, h: 2 },
@@ -122,6 +125,12 @@ export class Dashboard {
   constructor(private app: App) { this.el.hidden = true; this.el.setAttribute('role', 'region'); this.el.setAttribute('aria-label', 'Tableau de bord') }
 
   get startOnHome() { return this.state.start === 'home' }
+  /** le premier projet : ses projets se montrent sur l'accueil (retirable comme les autres) */
+  addProjects() {
+    const b = this.state.boards[0]
+    if (!b || this.state.boards.some((x) => x.widgets.some((w) => w.type === 'projets'))) return
+    b.widgets.splice(b.widgets[0]?.type === 'recherche' ? 1 : 0, 0, W('projets')); this.save()
+  }
   private save() { try { localStorage.setItem(KEY, JSON.stringify(this.state)) } catch { /* plein */ } }
   private board() { return this.state.boards.find((b) => b.id === this.state.cur) ?? this.state.boards[0] }
 
@@ -155,9 +164,12 @@ export class Dashboard {
     return true
   }
 
+  /** une page à la place du tableau (projet, tri) */
+  page: ((el: HTMLElement) => void) | null = null
   render() {
     this.clean()
     this.el.hidden = false
+    if (this.page) { this.page(this.el); return }
     const b = this.board()
     const head = h('div', { class: 'home-head' })
     const tabs = h('div', { class: 'home-tabs', role: 'tablist' })
@@ -335,6 +347,15 @@ export class Dashboard {
     }
     const empty = (t: string) => h('p', { class: 'muted small w-empty', textContent: t })
     switch (type) {
+      case 'projets': {
+        const n = inbox(app).length, g = h('div', { class: 'pj-cards' })
+        const counts = countByProject(app)
+        for (const p of projects()) { const b = h('button', { type: 'button', class: 'pj-row', innerHTML: FOLDER }, h('span', { class: 'pj-t', textContent: nameOf(p.f) }), h('small', { textContent: `${counts.get(p.f) ?? 0} notes${p.links.length ? ' · lié à ' + p.links.map(nameOf).join(', ') : ''}` })); b.onclick = () => app.showProject(p.f); g.append(b) }
+        const t = h('button', { type: 'button', class: 'btn small' + (n ? ' primary' : ''), textContent: n ? `📥 ${n} note${n > 1 ? 's' : ''} à ranger` : 'Trier mes notes' })
+        t.onclick = () => app.showSort(n ? 'ranger' : 'anciennes')
+        body.append(g, t)
+        break
+      }
       case 'recherche': {
         const input = h('input', { type: 'search', class: 'w-in', placeholder: 'Chercher une note… ou / pour une commande', autocomplete: 'off' })
         input.setAttribute('aria-label', 'Chercher une note ou lancer une commande')

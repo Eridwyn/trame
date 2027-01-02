@@ -3,7 +3,8 @@
  * puis demande la version complète à l'appareil de l'auteur, en direct. Rien n'est stocké nulle part.
  */
 import * as envelope from '../../crypto/envelope'
-import { cleanPage } from '../../sanitize'
+import { cleanPage, heldImages } from '../../sanitize'
+import { forget, openedNote, webLabel, WEB_TITLE } from '../web-images'
 import { decodeLink, shareKeys, passwordBytes, hexOf, F_PDF, F_LIVE, F_SPLIT, type LinkParts } from './format'
 import { unpackLite } from './lite'
 import { thumbUrls, litePage, setNoteCss } from './lite-read'
@@ -66,14 +67,28 @@ function askPassword(again: boolean): Promise<string> {
   })
 }
 
-/** Montre une page de partage (HTML déjà fabriqué) dans un cadre isolé : aucun script n'y tourne. */
+/** Montre une page de partage (HTML passé par cleanPage) dans un cadre isolé : aucun script n'y tourne. */
 function frame(html: string, pdf: boolean): HTMLIFrameElement {
-  html = cleanPage(html)
   if (!pdf) html = html.replace('</head>', '<style>@media print{body{display:none}}</style></head>')
   const f = document.createElement('iframe')
   f.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox' + (pdf ? ' allow-modals' : ''))
   f.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
   return f
+}
+
+/**
+ * Affiche une page reçue. Images du web : rien n'est demandé à un autre site avant le clic sur `btn` ; ce choix tient
+ * jusqu'à la fermeture de la page.
+ */
+function drawer(btn: HTMLButtonElement, show: (f: HTMLIFrameElement, keepScroll: boolean) => void) {
+  let web = false
+  return function draw(raw: string, pdf: boolean, keepScroll = false) {
+    const html = cleanPage(raw, web), held = heldImages(html)
+    btn.hidden = !held
+    btn.textContent = webLabel(held)
+    btn.onclick = () => { web = true; draw(raw, pdf, true) }
+    show(frame(html, pdf), keepScroll)
+  }
 }
 
 const FAIL: Record<string, string> = {
@@ -133,7 +148,8 @@ export async function openP2P(hash: string) {
   const infoBtn = h('button', { className: 'lp-btn', textContent: 'ⓘ', title: 'Comment marche ce lien', ariaLabel: 'Comment marche ce lien' })
   infoBtn.setAttribute('aria-expanded', 'false')
   const info = h('div', { className: 'lp-info', hidden: true, textContent: ABOUT })
-  const bar = h('div', { className: 'lp-bar' }, h('img', { src: 'icon.svg', alt: '' }), title, pill, h('span', { className: 'lp-sp' }), notify, retry, print, infoBtn)
+  const webBtn = h('button', { className: 'lp-btn', hidden: true, title: WEB_TITLE })
+  const bar = h('div', { className: 'lp-bar' }, h('img', { src: 'icon.svg', alt: '' }), title, pill, h('span', { className: 'lp-sp' }), webBtn, notify, retry, print, infoBtn)
   const wrap = h('div', { className: 'lp-wrap' }, bar, info)
   document.body.replaceChildren(wrap)
   const showInfo = (on: boolean) => { info.hidden = !on; infoBtn.setAttribute('aria-expanded', String(on)) }
@@ -149,16 +165,17 @@ export async function openP2P(hash: string) {
   const say = (text: string, cls = '') => { pill.textContent = text; pill.className = 'lp-pill' + (cls ? ' ' + cls : '') }
   const explain = (t: string) => { info.textContent = last = t; showInfo(true) }
   let current: HTMLIFrameElement | null = null
-  const show = (f: HTMLIFrameElement, keepScroll = false) => {
+  const show = (f: HTMLIFrameElement, keepScroll: boolean) => {
     f.title = title.textContent ?? ''
     const old = current
     // actualisation : on garde l'endroit où le lecteur en était
     const y = keepScroll ? old?.contentWindow?.scrollY ?? 0 : 0
     if (y) f.addEventListener('load', () => f.contentWindow?.scrollTo(0, y), { once: true })
-    if (old) old.replaceWith(f); else wrap.append(f)
-    if (old?.src.startsWith('blob:')) URL.revokeObjectURL(old.src)
+    f.src += openedNote(old)
+    if (old) { old.replaceWith(f); forget(old.src) } else wrap.append(f)
     current = f
   }
+  const draw = drawer(webBtn, show)
   print.onclick = async () => { const f = current; if (f?.contentDocument) await numberPages(f.contentDocument); f?.contentWindow?.print() }
 
   let noThumbs = ''
@@ -174,7 +191,7 @@ export async function openP2P(hash: string) {
     try {
       html = litePage(liteDoc.meta, thumbs, '')
     } catch { message('Lien abîmé', 'La version rangée dans ce lien est illisible. Demande un nouveau lien à la personne qui te l’a envoyé.'); return }
-    show(frame(html, pdf))
+    draw(html, pdf)
   } else message('Connexion…', 'Ce lien court ne contient pas de version allégée : il faut que l’appareil de l’auteur soit allumé.')
 
   const steps: Record<Step, string> = { pow: 'Préparation…', rdv: 'Recherche de l’appareil de l’auteur…', connect: 'Connexion directe…', auth: 'Vérification…', download: 'Réception…' }
@@ -201,7 +218,7 @@ export async function openP2P(hash: string) {
       }
       if (!liteDoc && !got) { document.body.replaceChildren(wrap); title.textContent = doc.title; document.title = doc.title }
       const same = got && got.updated === doc.updated
-      if (!same) show(frame(doc.html, doc.pdf), !!got)
+      if (!same) draw(doc.html, doc.pdf, !!got)
       const before = got
       got = { updated: doc.updated, at: Date.now() }
       print.hidden = !doc.pdf; document.body.classList.toggle('noprint', !doc.pdf)

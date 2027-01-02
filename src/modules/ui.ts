@@ -5,6 +5,7 @@ import { MODULES, PROFILES, current, saveModules, profileOf, type ModuleId } fro
 import { loadTemplates, saveTemplate, deleteTemplate, visible, newTemplate, parseVars, fill, loadFavs, saveFavs, type Template, type Variable } from './commandes'
 import type { Candidate, Kind } from './detect'
 import { ctx } from '../editor/context'
+import { spotsOf } from '../secret/spots'
 import { NO_PREFS, braceName, braces, splitBlock, type VarPrefs } from './braces'
 import { gcalTrial, setGcalTrial } from '../calendar/ui'
 
@@ -68,7 +69,8 @@ const lastValues: Record<string, string> = {} // gardées pendant la session seu
 export async function openCommandes(editor: Editor, startId?: string) {
   const store = await loadTemplates()
   const sel = editor.state.selection
-  const selText = sel.empty ? '' : editor.state.doc.textBetween(sel.from, sel.to, '\n')
+  // un passage flouté choisi ne remplit pas une variable : il s'afficherait en clair dans la fenêtre
+  const selText = sel.empty || spotsOf(editor.state.doc).some((s) => s.from < sel.to && s.to > sel.from) ? '' : editor.state.doc.textBetween(sel.from, sel.to, '\n')
   let chosen: Template | null = visible(store).find((t) => t.id === startId) ?? visible(store)[0] ?? null
   let values: Record<string, string> = {}
 
