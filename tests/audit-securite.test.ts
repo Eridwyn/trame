@@ -56,7 +56,7 @@ describe('vidéos YouTube', () => {
 })
 
 // ---------------------------------------------------------------- audit du 16/12 (v0.2.17)
-import { cleanStyle, cleanFragment, cleanPage, RAW_FORBID } from '../src/sanitize'
+import { cleanStyle, cleanFragment, cleanPage, heldImages, RAW_FORBID } from '../src/sanitize'
 import { rawNodes } from '../src/editor/views'
 import { generateHTML, type JSONContent } from '@tiptap/core'
 import { schemaExtensions } from '../src/editor/schema'
@@ -165,6 +165,29 @@ describe('pièces jointes : type imposé', () => {
     expect(safeType('text/html')).toBe('application/octet-stream')
     expect(safeType('image/png')).toBe('image/png')
     expect(safeType('application/pdf')).toBe('application/pdf')
+  })
+})
+
+describe('lire.html : images du web au clic', () => {
+  const page = '<body><img src="https://ailleurs.test/a.png" alt="Plan"><p><a href="https://site.test/">x<img src=" HTTPS://Ailleurs.test/b.png"></a></p><img src="http://vieux.test/c.png"><img src="data:image/png;base64,AAAA"><video poster="https://ailleurs.test/v.png"></video><p>&lt;a class="web-img"</p></body>'
+  const dom = (s: string) => new DOMParser().parseFromString(s, 'text/html')
+  it('retenues par défaut : plus aucune image d’un autre site, et la page interdit d’en charger', () => {
+    const out = cleanPage(page), d = dom(out)
+    expect([...d.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['data:image/png;base64,AAAA'])
+    expect(d.querySelector('meta[http-equiv]')!.getAttribute('content')).toContain('img-src data:;')
+    expect(heldImages(out)).toBe(2) // la troisième est en http : jamais affichée ici, et le texte qui ressemble à une carte ne compte pas
+    const card = d.querySelector<HTMLAnchorElement>('a.web-img')!
+    expect(card.textContent).toContain('Plan : image gardée sur ailleurs.test')
+    expect([card.getAttribute('href'), card.target, card.rel]).toEqual(['https://ailleurs.test/a.png', '_blank', 'noopener noreferrer'])
+    expect(d.querySelector('p > a')!.getAttribute('href')).toBe('https://site.test/') // image dans un lien : le lien reste entier
+    expect(d.querySelector('p > a > span.web-img')).not.toBeNull()
+  })
+  it('à la demande : celles en https seulement', () => {
+    const out = cleanPage(page, true), d = dom(out)
+    expect(d.querySelectorAll('img').length).toBe(3)
+    expect(heldImages(out)).toBe(0)
+    expect(d.querySelector('a.web-img.seule')!.textContent).toContain('vieux.test')
+    expect(d.querySelector('meta[http-equiv]')!.getAttribute('content')).toContain('img-src data: https:;')
   })
 })
 

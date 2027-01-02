@@ -38,7 +38,8 @@ try {
         { type: 'taskList', content: [
           { type: 'taskItem', attrs: { checked: false }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Brancher le trunk' }] }] },
           { type: 'taskItem', attrs: { checked: true }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Noter les VLAN' }] }] },
-        ] }]),
+        ] },
+        { type: 'rawHtml', attrs: { html: '<p>x<img src="https://ailleurs.exemple/brut.png"></p>' } }]),
     ]
     const r = await C.createP2PLink(notes, { title: 'Cours réseau', expires: Date.now() + 864e5, live: false, pdf: false, base: location.origin + '/lire.html' })
     return { url: r.url, chars: r.chars, id: r.link.id }
@@ -49,6 +50,8 @@ try {
   ok(true, 'l’appareil de l’auteur est joignable (rendez-vous)')
 
   // ---------- le lecteur ouvre le lien : allégée, puis complète en direct
+  const asked = []
+  await lecteurCtx.route('https://ailleurs.exemple/**', (q) => { asked.push(q.request().url()); return q.fulfill({ status: 200, body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), headers: { 'content-type': 'image/png' } }) })
   const lecteur = await lecteurCtx.newPage()
   await lecteur.goto(made.url)
   const fr = lecteur.frameLocator('iframe')
@@ -58,6 +61,12 @@ try {
   ok(true, 'version allégée affichée')
   await pill(lecteur).filter({ hasText: 'Version complète' }).waitFor({ timeout: 30000 })
   ok(true, 'version complète reçue en direct : ' + await pill(lecteur).textContent())
+  await fr.locator('nav a', { hasText: 'Trunk' }).click()
+  await fr.locator('.web-img').waitFor()
+  ok(asked.length === 0, 'image du web : rien n’est demandé à l’autre site avant le clic')
+  await lecteur.click('.lp-btn:has-text("Images du web (1)")')
+  await fr.locator('img[src="https://ailleurs.exemple/brut.png"]').waitFor()
+  ok(asked.length === 1 && await lecteur.isHidden('.lp-btn:has-text("Images du web")'), 'au clic, elle s’affiche et le bouton disparaît')
   ok(await fr.locator('img[src^="data:image/png"]').count() === 1, 'image d’origine dans la version complète')
   ok(await fr.locator('text=Tag 802.1Q').count() >= 1, 'deuxième note présente')
   // audit 0.3.8 : une seule case par tâche (pas de ☐ ajouté en plus), en lecture seule, texte sur la même ligne

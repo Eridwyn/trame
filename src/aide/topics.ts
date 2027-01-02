@@ -372,6 +372,7 @@ export const TOPICS: Topic[] = [
       ['Donne le mot de passe à part', 'Par téléphone ou de vive voix, jamais dans le même message que le lien.'],
       ['Ce que la personne peut savoir de toi', 'Comme pour tout échange direct, elle peut voir l’adresse Internet de ton appareil. Pour un lien public, préfère Google Drive.'],
       ['Relis tes commentaires', 'Ils sont visibles dans le partage.'],
+      ['Une image restée sur un autre site', 'La personne voit une carte à sa place, et l’affiche avec {🖼 Images du web} si elle le veut : ce site verrait alors son adresse Internet. Tes propres images s’affichent toujours.'],
     ],
     trouble: [
       ['La personne voit «Auteur hors ligne»', 'Ton appareil est éteint, ou Trame y est fermée ou verrouillée depuis un moment. Rouvre-la, puis demande-lui de cliquer sur {↻ Réessayer}.'],

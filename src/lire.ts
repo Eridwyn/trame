@@ -4,7 +4,8 @@
  * dans un cadre isolé (le contenu partagé ne peut rien exécuter ni rien lire ici).
  */
 import { parseLink, openPage, type Source } from './share/link'
-import { cleanPage } from './sanitize'
+import { cleanPage, heldImages } from './sanitize'
+import { forget, openedNote, webLabel, WEB_TITLE } from './share/web-images'
 import { numberPages } from './share/pages'
 import { openP2P } from './share/p2p/lire-p2p'
 
@@ -16,6 +17,7 @@ html,body{margin:0;height:100%;font-family:"Segoe UI",system-ui,-apple-system,Ro
 .bar{display:flex;align-items:center;gap:8px;padding:6px 14px;font-size:12.5px;color:#6b7090;border-bottom:1px solid rgba(127,127,160,.25);height:32px;box-sizing:border-box}
 .bar img{width:18px;height:18px}
 .bar .sp{flex:1}
+.bar button{flex:none}
 .bar button{font:inherit;font-size:12.5px;border:1px solid rgba(127,127,160,.35);background:transparent;color:inherit;border-radius:7px;padding:2px 10px;cursor:pointer}
 @media print{.bar{display:none}}
 iframe{border:none;width:100%;height:calc(100% - 32px);display:block;background:transparent}
@@ -87,18 +89,37 @@ async function mainDrive() {
     return
   }
   // n'importe qui peut chiffrer sa propre page et forger un lien : elle passe par le nettoyeur (sans meta refresh…)
+  let web = false // images du web : seulement après un clic
   const prepare = (raw: string) => {
-    const html = cleanPage(raw)
+    const html = cleanPage(raw, web)
     // PDF non autorisé par l'auteur : l'impression du navigateur donne une page vide
     return pdf ? html : html.replace('</head>', '<style>@media print{body{display:none}}</style></head>')
   }
   const titleOf = (html: string) => /<title>([^<]*)<\/title>/.exec(html)?.[1]?.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&') || 'Partage Trame'
-  let html = prepare(page.html)
+  let raw = page.html
+  let html = prepare(raw)
   document.title = titleOf(html)
   document.body.innerHTML = `<div class="bar"><img src="icon.svg" alt="">Partage Trame chiffré, déchiffré dans ton navigateur${expires ? ' · valable jusqu’au ' + new Date(expires).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : ''}<span class="sp"></span></div>`
   if (!pdf) document.body.insertAdjacentHTML('beforeend', '<style>@media print{body{display:none}}</style>')
   const bar = document.querySelector('.bar')!
   const f = document.createElement('iframe')
+  const webBtn = document.createElement('button')
+  webBtn.type = 'button'
+  webBtn.title = WEB_TITLE
+  const countWeb = () => { const n = heldImages(html); webBtn.hidden = !n; webBtn.textContent = webLabel(n) }
+  countWeb()
+  /** refait la page sans quitter l'endroit où on lit */
+  const redraw = () => {
+    html = prepare(raw)
+    countWeb()
+    document.title = f.title = titleOf(html)
+    const y = f.contentWindow?.scrollY ?? 0
+    f.addEventListener('load', () => f.contentWindow?.scrollTo(0, y), { once: true })
+    const old = f.src
+    f.src = URL.createObjectURL(new Blob([html], { type: 'text/html' })) + openedNote(f)
+    forget(old)
+  }
+  webBtn.onclick = () => { web = true; redraw() }
   // un lien « toujours à jour » est redéposé au même endroit : ↻ va chercher la dernière version, sans quitter l'endroit où on lit
   const again = document.createElement('button')
   again.type = 'button'
@@ -109,15 +130,9 @@ async function mainDrive() {
     again.textContent = '↻ Actualisation…'
     try {
       const next = await openPage(await fetchRetry(link.src), link.key)
-      const fresh = prepare(next.html)
-      if (fresh === html) { again.textContent = '✓ Déjà à jour'; return }
-      html = fresh
-      document.title = f.title = titleOf(html)
-      const y = f.contentWindow?.scrollY ?? 0
-      f.addEventListener('load', () => f.contentWindow?.scrollTo(0, y), { once: true })
-      const old = f.src
-      f.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-      URL.revokeObjectURL(old)
+      if (next.html === raw) { again.textContent = '✓ Déjà à jour'; return }
+      raw = next.html
+      redraw()
       again.textContent = '✓ Mis à jour'
     } catch (e) {
       const why = String(e instanceof Error ? e.message : e)
@@ -128,7 +143,7 @@ async function mainDrive() {
       setTimeout(() => { if (!again.disabled) again.textContent = '↻ Actualiser' }, 4000)
     }
   }
-  bar.append(again)
+  bar.append(webBtn, again)
   if (pdf) {
     const print = document.createElement('button')
     print.type = 'button'

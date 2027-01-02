@@ -68,6 +68,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; nu
 - Les encadrés portent leur icône, dans la note, au PDF et dans les pages partagées. Celui qui commence déjà par un emoji garde le tien, sans doublon.
 - Le menu / ne s'ouvre ni dans le code ni sur un chemin comme /etc, et Entrée ne choisit rien tant qu'aucune lettre n'est tapée.
 - Schéma : autour d'un switch très chargé, les câbles qui se recouvraient passent maintenant côte à côte.
+- **Ouvrir un lien partagé ne contacte plus les sites des images du web.** Une carte dit où est l'image, et la personne qui lit les affiche si elle veut avec « Images du web ». Tes propres images s'affichent comme avant.
 - Une mise à jour prête alors que Trame est encore verrouillée est proposée dès que tu l'ouvres.
 - Guides de l'aide : celui des modèles de notes ne revient plus parfois à la première étape au moment de choisir le modèle.
 

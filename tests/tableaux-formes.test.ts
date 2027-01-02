@@ -73,7 +73,7 @@ describe('PDF et page partagée', () => {
   })
   it('les barres gardent leur longueur', () => {
     const clean = cleanPage(`<body>${page(LAMPS, 'tr2 vue-gr graph.bar').innerHTML}</body>`)
-    expect(clean.match(/width:\s*[\d.]+%/g)?.length).toBe(6)
+    expect(clean.split('<body>')[1].match(/width:\s*[\d.]+%/g)?.length).toBe(6)
   })
   it('calendrier : aucun mois n’est oublié', () => {
     const rows = [['Quoi', 'Date', 'Lieu'], ['a', '03/01/2027', 'x'], ['b', '08/06/2027', 'x'], ['c', '08/09/2028', 'x'], ['d', '08/10/2028', 'x'], ['e', '', 'x']]
